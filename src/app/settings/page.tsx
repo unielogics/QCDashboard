@@ -92,6 +92,7 @@ const SECTIONS = [
   { id: "funding_programs", label: "Funding programs", icon: "vault" as const, hidden: false },
   { id: "chatgpt_product_feed", label: "ChatGPT product feed", icon: "link" as const, hidden: false },
   { id: "file_updates", label: "File updates", icon: "bell" as const, hidden: false },
+  { id: "auto_review", label: "AI review", icon: "ai" as const, hidden: false },
   { id: "credit_linking", label: "Credit pulls", icon: "shield" as const, hidden: false },
   { id: "signed_forms", label: "Signed forms", icon: "doc" as const, hidden: false },
   { id: "referrals", label: "Referrals", icon: "user" as const, hidden: false },
@@ -122,6 +123,7 @@ const SECTION_SETTINGS_KEY: Partial<Record<SectionId, keyof AppSettingsData>> = 
   letterhead: "letterhead",
   email_footer: "email_footer",
   file_updates: "file_updates",
+  auto_review: "auto_review",
 };
 
 const LOAN_TYPES = [
@@ -242,6 +244,7 @@ export default function SettingsPage() {
         letterhead: defaultLetterhead(),
         email_footer: defaultEmailFooter(),
         file_updates: defaultFileUpdates(),
+        auto_review: defaultAutoReview(),
       });
     }
   }, [settingsData?.data, error, draft]);
@@ -512,6 +515,16 @@ export default function SettingsPage() {
             canEdit={canEdit}
             dirty={isDirty("file_updates")}
             onSave={() => handleSaveSection("file_updates")}
+            saving={update.isPending}
+          />
+        )}
+        {section === "auto_review" && (
+          <AutoReviewSection
+            draft={draft}
+            setDraft={setDraft}
+            canEdit={canEdit}
+            dirty={isDirty("auto_review")}
+            onSave={() => handleSaveSection("auto_review")}
             saving={update.isPending}
           />
         )}
@@ -913,6 +926,49 @@ function FileUpdatesSection({ draft, setDraft, canEdit }: SectionProps) {
       <Toggle label="Email the client about updates on their file" value={f.client_email_enabled} onChange={(v) => set({ client_email_enabled: v })} disabled={!canEdit} />
       <Toggle label="Email the agent and underwriters" value={f.team_email_enabled} onChange={(v) => set({ team_email_enabled: v })} disabled={!canEdit} />
       <Toggle label="Email the partner company's notice address (titles only)" value={f.company_email_enabled} onChange={(v) => set({ company_email_enabled: v })} disabled={!canEdit} />
+    </Panel>
+  );
+}
+
+// ── Section: AI review ──────────────────────────────────────────────────
+//
+// A file's AI review runs again by itself when the file changes (qcbackend
+// services/auto_review.py). The switch turns that off; the numbers are the
+// limits that keep it calm. The backend bounds each one, so a value out of
+// range is refused on save rather than silently changed.
+
+type AutoReviewSettings = NonNullable<AppSettingsData["auto_review"]>;
+
+function AutoReviewSection({ draft, setDraft, canEdit }: SectionProps) {
+  const a = draft.auto_review ?? defaultAutoReview();
+  const set = (patch: Partial<AutoReviewSettings>) => setDraft((d) => d && ({ ...d, auto_review: { ...a, ...patch } }));
+
+  return (
+    <Panel title="AI review" sub="Live intelligence follows the file: when its documents or answers change, the review runs again by itself.">
+      <Toggle
+        label="Run the review again by itself when a file changes"
+        sub="Off: a review only runs when someone presses Re-run review."
+        value={a.enabled}
+        onChange={(v) => set({ enabled: v })}
+        disabled={!canEdit}
+      />
+      <div className="cg">
+        <Field className="s6" label="Wait for the file to be quiet (minutes)" hint="So ten uploads make one review, not ten. 1 to 60.">
+          <NumInput value={a.quiet_minutes} onChange={(n) => set({ quiet_minutes: n })} disabled={!canEdit || !a.enabled} />
+        </Field>
+        <Field className="s6" label="Shortest time between two reviews of one file (minutes)" hint="1 to 1440.">
+          <NumInput value={a.min_interval_minutes} onChange={(n) => set({ min_interval_minutes: n })} disabled={!canEdit || !a.enabled} />
+        </Field>
+        <Field className="s6" label="Reviews of one file in a day" hint="1 to 96. After that the file waits for someone to press Re-run.">
+          <NumInput value={a.daily_limit} onChange={(n) => set({ daily_limit: n })} disabled={!canEdit || !a.enabled} />
+        </Field>
+        <Field className="s6" label="Reviews of all files together in a day" hint="1 to 5000. A ceiling on what this can spend.">
+          <NumInput value={a.daily_total_limit} onChange={(n) => set({ daily_total_limit: n })} disabled={!canEdit || !a.enabled} />
+        </Field>
+      </div>
+      <p className="sub mt">
+        It never runs on a closed file, a file with no documents, or an MCA refinance held for the desk. A review started by hand is never limited.
+      </p>
     </Panel>
   );
 }
@@ -2285,6 +2341,7 @@ function withDefaults(data: AppSettingsData): AppSettingsData {
     letterhead: data.letterhead ?? defaultLetterhead(),
     email_footer: data.email_footer ?? defaultEmailFooter(),
     file_updates: data.file_updates ?? defaultFileUpdates(),
+    auto_review: { ...defaultAutoReview(), ...(data.auto_review ?? {}) },
   };
 }
 
@@ -2300,6 +2357,11 @@ function defaultFileUpdates(): FileUpdatesSettings {
     team_email_enabled: true,
     company_email_enabled: false,
   };
+}
+
+// The same defaults as qcbackend app/services/auto_review.py. Change both.
+function defaultAutoReview(): AutoReviewSettings {
+  return { enabled: true, quiet_minutes: 2, min_interval_minutes: 10, daily_limit: 12, daily_total_limit: 100 };
 }
 
 function defaultAISpend() {

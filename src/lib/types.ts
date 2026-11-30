@@ -1529,6 +1529,16 @@ export interface AppSettingsData {
     team_email_enabled: boolean;
     company_email_enabled: boolean;
   };
+  // Whether a file's AI review runs again by itself when the file changes, and
+  // its limits (services/auto_review.py). Optional: rows persisted before the
+  // block existed have no key, and the settings page backfills the defaults.
+  auto_review?: {
+    enabled: boolean;
+    quiet_minutes: number;
+    min_interval_minutes: number;
+    daily_limit: number;
+    daily_total_limit: number;
+  };
 }
 export interface AppSettingsRead {
   data: AppSettingsData;

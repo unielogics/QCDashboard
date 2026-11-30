@@ -133,6 +133,7 @@ export default function FilePage() {
         onIngestFromDrive={file.ingestFromDrive}
         onRerun={file.openRerun}
         rerunning={file.rerunning}
+        reviewStanding={file.reviewStanding}
         cockpitResponse={file.cockpitResponse}
         cockpitAdapter={file.cockpitAdapter}
         onCockpitResponse={file.foldCockpitResponse}

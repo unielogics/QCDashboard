@@ -45,6 +45,8 @@ import Link from "next/link";
 import { useReferralPrograms, REFERRAL_TYPE_LABELS } from "@/hooks/useReferralPrograms";
 import { MAIN_STREET_INTENTS } from "@/lib/intakeIndustries";
 import { useCurrentUser } from "@/hooks/useApi";
+import { useReviewStanding } from "@/hooks/useReviewStanding";
+import type { ReviewStanding } from "@/lib/reviewStanding";
 import { useAuthedFetch } from "@/hooks/useAuthedFetch";
 import { LeadCockpit, type LeadCockpitAdapter } from "@/components/admin/LeadCockpit";
 import { RunReviewDialog, type ReviewProgress } from "@/components/admin/RunReviewDialog";
@@ -378,6 +380,18 @@ export default function BrokerAIUnderwriterLeadsPage() {
     }
   }
 
+  // A file's review also runs by itself when the file changes. Ask where it
+  // stands, and load the new review when one lands.
+  const reviewStanding = useReviewStanding({
+    fileId: selectedId,
+    enabled: Boolean(selectedId),
+    read: (signal) => call<ReviewStanding>(`/broker/ai-underwriter-leads/${selectedId}/review-standing`, { signal }),
+    onFinished: () => {
+      void refreshSelectedLead();
+      void loadLeads();
+    },
+  });
+
   async function startRerun(): Promise<{ review_id: string }> {
     if (!selectedId) throw new Error("No lead selected.");
     return call<{ review_id: string }>(`/broker/ai-underwriter-leads/${selectedId}/run-review`, { method: "POST" });
@@ -646,6 +660,7 @@ export default function BrokerAIUnderwriterLeadsPage() {
                   <LeadCockpit
                     response={cockpitResponse}
                     adapter={cockpitAdapter}
+                    reviewStanding={reviewStanding}
                     initialMessages={detail?.messages}
                     onResponse={(r) => {
                       // Keep detail in sync with live cockpit turns so any

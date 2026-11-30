@@ -33,6 +33,8 @@ import {
   MissingTable,
   RiskStrengthTable,
 } from "@/components/intake/IntelligenceCharts";
+import { ReviewStandingNote } from "@/components/admin/ReviewStandingNote";
+import type { ReviewStanding } from "@/lib/reviewStanding";
 import { isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
 import type { InlineImage } from "@/lib/inlineImages";
 import { assertPdfUploadUnlocked, documentUploadErrorMessage, isPasswordProtectedPdfUploadError, passwordProtectedPdfUploadNotice } from "@/lib/documentUpload";
@@ -107,6 +109,7 @@ export function LeadCockpit({
   initialMessages,
   onResponse,
   onRequestRerun,
+  reviewStanding = null,
   programReadiness = null,
   hideFinancialForms = false,
 }: {
@@ -122,6 +125,9 @@ export function LeadCockpit({
    *  parent's RunReviewDialog (themed confirm + live progress) instead of
    *  running inline. */
   onRequestRerun?: () => void;
+  /** Where the review stands when nobody pressed Re-run: it also runs by itself
+   *  when the file changes (lib/reviewStanding). Omitted where nothing reports it. */
+  reviewStanding?: ReviewStanding | null;
   /** The admin screen has its own financial-forms panel; this older one
    *  would otherwise appear twice on the same file. The broker screen has no
    *  replacement yet, so it keeps this. */
@@ -592,10 +598,14 @@ export function LeadCockpit({
             </CellChip>
           ) : null}
           <span className="grow" />
-          <Btn onClick={onRequestRerun ?? handleRunReview} disabled={reviewing}>
-            {reviewing ? "Re-running…" : "Re-run review"}
-          </Btn>
+          {/* Where the review cannot run (held for the desk, or waiting on an answer), a button that only explains so is noise. */}
+          {reviewStanding?.state === "blocked" || reviewStanding?.state === "needs_answers" ? null : (
+            <Btn onClick={onRequestRerun ?? handleRunReview} disabled={reviewing || reviewStanding?.state === "running"}>
+              {reviewing ? "Re-running…" : reviewStanding?.state === "running" ? "Updating…" : "Re-run review"}
+            </Btn>
+          )}
         </div>
+        <ReviewStandingNote standing={reviewStanding} />
 
         <div className="panel-b" style={{ minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
           {missingDocs.length ? (

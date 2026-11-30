@@ -39,6 +39,8 @@ import { CommunicationUnreadBadge, CommunicationUnreadBar } from "@/components/c
 import { EmailContact, PhoneContact } from "@/components/file/ContactActions";
 import { BusinessContactDetails, BusinessContactFields, businessContactChanges, businessContactDraft } from "@/components/file/BusinessContactDetails";
 import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress } from "@/lib/subjectProperty";
+import { ReviewStandingNote } from "@/components/admin/ReviewStandingNote";
+import type { ReviewStanding } from "@/lib/reviewStanding";
 import { PersonalUseReviewBanner, type PersonalUseDecision } from "@/components/file/PersonalUseReviewBanner";
 import { ReApplicationPanel } from "@/components/file/ReApplicationPanel";
 import { FileSsnPanel } from "@/components/file/FileSsnPanel";
@@ -595,6 +597,7 @@ export function LeadDetailPanel({
   onIngestFromDrive,
   onRerun,
   rerunning,
+  reviewStanding = null,
   cockpitResponse,
   cockpitAdapter,
   onCockpitResponse,
@@ -643,6 +646,8 @@ export function LeadDetailPanel({
   onIngestFromDrive: (driveFileIds: string[]) => Promise<DriveIngestResult>;
   onRerun: () => void;
   rerunning: boolean;
+  /** Where the review stands when nobody pressed Re-run: it also runs by itself when the file changes. */
+  reviewStanding?: ReviewStanding | null;
   cockpitResponse: IntakeResponse | null;
   cockpitAdapter: LeadCockpitAdapter | null;
   onCockpitResponse: (r: IntakeResponse) => void;
@@ -2125,6 +2130,7 @@ export function LeadDetailPanel({
               ) : null}
               {prototypeView === "workspace" && submissionStep === 4 ? (
                 <Panel title={mcaAutoReviewBlocked ? mcaReview?.title ?? "MCA refinance review" : "AI review"} actions={<Btn variant="pri" onClick={onRerun} disabled={rerunning || mcaAutoReviewBlocked}>{mcaAutoReviewBlocked ? "Automatic review disabled" : rerunning ? "Reviewing..." : reviewComplete ? "Re-run review" : "Run AI review"}</Btn>}>
+                  <ReviewStandingNote standing={reviewStanding} inset />
                   <section className="ai-review-overview" aria-label="AI review overview">
                     <div className="ai-review-summary-strip">
                       <div className="ai-review-summary-primary">
@@ -2370,7 +2376,7 @@ export function LeadDetailPanel({
                     {([['updates', 'Updates'], ['underwriter', 'Underwriter AI'], ['client', 'Client conversation'], ['email', 'Email'], ['partner', 'Partner channel'], ['internal', 'Internal notes']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={communicationChannel === id} className={communicationChannel === id ? "on" : undefined} onClick={() => navigateCommunication(id)}>{label}{id === "client" ? <CommunicationUnreadBadge count={smsUnread} channel="SMS" /> : id === "email" ? <CommunicationUnreadBadge count={emailUnread} channel="email" /> : null}</button>)}
                   </div>
                   {communicationChannel === "updates" ? <FileTimeline profileId={profileId} tier="desk" refreshKey={fileRevision} /> : null}
-                  {communicationChannel === "underwriter" ? (cockpitResponse && cockpitAdapter ? <div className="intake-underwriter-stage"><LeadCockpit hideFinancialForms response={cockpitResponse} adapter={cockpitAdapter} variant={detail.intake.variant} initialMessages={detail.messages} onResponse={handleCockpitResponse} onRequestRerun={onRerun} programReadiness={programReadiness} /></div> : <div className="empty">Loading the private underwriting conversation...</div>) : null}
+                  {communicationChannel === "underwriter" ? (cockpitResponse && cockpitAdapter ? <div className="intake-underwriter-stage"><LeadCockpit hideFinancialForms reviewStanding={reviewStanding} response={cockpitResponse} adapter={cockpitAdapter} variant={detail.intake.variant} initialMessages={detail.messages} onResponse={handleCockpitResponse} onRequestRerun={onRerun} programReadiness={programReadiness} /></div> : <div className="empty">Loading the private underwriting conversation...</div>) : null}
                   {communicationChannel === "client" && cockpitAdapter ? <AIIntakeClientConversation adapter={cockpitAdapter} intakeId={detail.intake.id} profileId={underwriting?.profile_id ?? profileId} clientName={detail.intake.full_name} /> : null}
                   {communicationChannel === "email" ? communicationProfileId ? <AIIntakeEmailWorkspace key={communicationProfileId} profileId={communicationProfileId} intakeId={detail.intake.id} initialThreadId={initialEmailThreadId} onThreadNavigate={onEmailThreadNavigate} clientName={detail.intake.full_name} contactSuppressed={Boolean(detail.intake.client_contact_suppressed)} offerSelectionCount={availableOfferSelections.length} onComposeOffer={openCurrentOffersComposer} /> : <div className="empty">Email is unavailable until this file’s communication profile can be loaded.</div> : null}
                   {communicationChannel === "partner" ? <UnifiedThreadConversation threadId={`intake:${detail.intake.id}:partner`} emptyLabel="No dealer-partner messages yet." /> : null}
@@ -2720,6 +2726,7 @@ export function LeadDetailPanel({
                   initialMessages={detail.messages}
                   onResponse={handleCockpitResponse}
                   onRequestRerun={onRerun}
+                  reviewStanding={reviewStanding}
                   programReadiness={programReadiness}
                 />
                 <button

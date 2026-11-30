@@ -5,11 +5,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAIReview } from "@/components/admin/AIReviewProvider";
 import type { ClientThreadResponse, LeadCockpitAdapter } from "@/components/admin/LeadCockpit";
 import { api, ApiError } from "@/lib/api";
+import { aiReviewInvalidationKeys } from "@/lib/aiReviewInvalidation";
 import { reviewCompletionNotice } from "@/lib/aiReviewJobs";
 import { isVisualQa, useConsoleAuth, visualQaUser } from "@/lib/consoleAuth";
 import { fileAuthScope, fileDetailKey, fileDetailPath } from "@/lib/fileOpening";
 import type { IntakeResponse } from "@/lib/intake";
 import { mcaRefinanceReviewState } from "@/lib/mcaRefinanceReview";
+import type { ReviewStanding } from "@/lib/reviewStanding";
+import { useReviewStanding } from "@/hooks/useReviewStanding";
 import {
   apiErrorMessage,
   isSourceEvidenceFile,
@@ -66,7 +69,7 @@ function downloadFilename(res: Response, dealer: string, fallbackSuffix: string,
 export function useLeadFile({ leadId, notify, onListChanged, includeDerived = false }: UseLeadFileOptions) {
   const auth = useConsoleAuth();
   const { getToken } = auth;
-  const { requestReview, isReviewing } = useAIReview();
+  const { requestReview, isReviewing, jobFor } = useAIReview();
   const queryClient = useQueryClient();
   const [analysisRequestedFor, setAnalysisRequestedFor] = useState<string | null>(null);
   const scope = fileAuthScope(auth, isVisualQa ? visualQaUser("admin@qc.dev") : null);
@@ -140,6 +143,26 @@ export function useLeadFile({ leadId, notify, onListChanged, includeDerived = fa
     window.addEventListener("qc-ai-review-completed", onReviewCompleted);
     return () => window.removeEventListener("qc-ai-review-completed", onReviewCompleted);
   }, [leadId, reload, onListChanged, notify]);
+
+  // The review also runs by itself when the file changes. Nothing on this
+  // page started that run, so nothing announces it: ask where the review
+  // stands, and load the new one when it lands. Quietly, with no toast: the
+  // review panels say "Up to date" themselves.
+  const reviewStanding = useReviewStanding({
+    fileId: leadId,
+    enabled,
+    read: (signal) => call<ReviewStanding>(`/admin/ai-underwriter-leads/${leadId}/review-standing`, { signal }),
+    onFinished: (_now, before) => {
+      if (!leadId || activeLead.current !== leadId) return;
+      // A review started from this browser is followed by the review dock,
+      // which reloads the file and says so when it finishes.
+      const tracked = jobFor(leadId);
+      if (tracked && (isReviewing(leadId) || (before.review_id && tracked.review_id === before.review_id))) return;
+      for (const queryKey of aiReviewInvalidationKeys(leadId)) void queryClient.invalidateQueries({ queryKey });
+      void reload();
+      onListChanged?.();
+    },
+  });
 
   async function authedFetch(path: string): Promise<Response> {
     const token = await getToken();
@@ -419,6 +442,7 @@ export function useLeadFile({ leadId, notify, onListChanged, includeDerived = fa
     requestDerived,
     reload,
     rerunning: Boolean(leadId && isReviewing(leadId)),
+    reviewStanding,
     cockpitResponse,
     cockpitAdapter,
     foldCockpitResponse,

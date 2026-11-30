@@ -1,0 +1,28 @@
+/* One line under a review panel's heading: a chip, then what it means. Wraps
+   on a narrow panel instead of pushing the heading's button off its row. */
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface2, var(--sunken));
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.detail {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+
+.inset {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
