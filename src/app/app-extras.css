@@ -7517,16 +7517,31 @@ textarea.vm-in { min-height: 88px; resize: vertical; line-height: 1.45; }
 /* A contact card value you act on: the address or number is the button, with
    its copy icon (or a chevron for the call / text / copy menu) beside it. */
 .contact-value { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; max-width: 100%; }
-.contact-link { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 5px; background: transparent; color: var(--accent); font: inherit; font-weight: 700; text-align: right; overflow-wrap: anywhere; cursor: pointer; }
+/* The link's hover pad reaches 4px past the value on each side (negative margins), so its room is the
+   value's width plus that pad. Capped at the bare 100% it came out 8px short and a phone number wrapped. */
+.contact-link { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: calc(100% + 8px); padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 5px; background: transparent; color: var(--accent); font: inherit; font-weight: 700; text-align: right; overflow-wrap: anywhere; cursor: pointer; }
 .contact-link:hover { background: var(--accent-100); text-decoration: underline; text-underline-offset: 2px; }
 .contact-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .contact-link > svg { opacity: .7; }
-.contact-menu { position: fixed; z-index: 70; display: grid; padding: 6px; border: 1px solid var(--line2); border-radius: 8px; background: var(--surface); box-shadow: var(--sh2); }
+/* The value turns green and wears a tick for a moment after it was copied from its menu. */
+.contact-link[data-state="copied"] { color: var(--ok); }
+.contact-link > svg.contact-done { opacity: 1; color: var(--ok); }
+.contact-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Above its own click-away layer (.menu-scrim--portal, 700), the way the page
+   action menu is. Below it, every choice was covered and a click only closed
+   the menu: nothing was called, texted or copied. */
+.contact-menu { position: fixed; z-index: 701; display: grid; padding: 6px; border: 1px solid var(--line2); border-radius: 8px; background: var(--surface); box-shadow: var(--sh2); }
 .contact-menu > a, .contact-menu > button { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 .contact-menu > a:hover, .contact-menu > button:hover, .contact-menu > a:focus-visible, .contact-menu > button:focus-visible { background: var(--accent-100); outline: none; }
 .contact-menu svg { margin-top: 2px; color: var(--accent); }
 .contact-menu b { display: block; font-size: 13px; }
 .contact-menu small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--muted); }
+/* A copy shows its result on the choice that was clicked. */
+.contact-menu > button[data-state="copied"], .contact-menu > button[data-state="copied"]:hover, .contact-menu > button[data-state="copied"]:focus-visible { background: var(--ok-tint); }
+.contact-menu > button[data-state="copied"] svg, .contact-menu > button[data-state="copied"] b { color: var(--ok); }
+.contact-menu > button[data-state="failed"], .contact-menu > button[data-state="failed"]:hover, .contact-menu > button[data-state="failed"]:focus-visible { background: var(--danger-tint); }
+.contact-menu > button[data-state="failed"] svg, .contact-menu > button[data-state="failed"] b { color: var(--danger); }
+.contact-menu > button[data-state] small { color: var(--ink2); }
 
 /* Collection tasks: a title and a status on one line, the actions as icons, then
    what the client sent. */

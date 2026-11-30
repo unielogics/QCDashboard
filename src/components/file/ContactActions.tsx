@@ -7,11 +7,16 @@
 // there), text it (opens the client conversation in a popup, ready to send), or
 // copy it. The address opens the email composer in a popup, with a copy icon
 // beside it for the times it has to go into some other mail program.
+//
+// A copy is shown, not announced: the thing you clicked turns into a green tick
+// for a moment (and says so if the browser refused), so nobody has to paste
+// somewhere to find out whether it worked.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/design-system/Icon";
 import { ActionIcon } from "@/components/ds/ActionIcon";
+import { dialogPortalHost } from "@/lib/dialogStack";
 
 /** "+17028632888" as "+1 (702) 863-2888"; anything that is not a US number as typed. */
 export function formatPhone(value: string | null | undefined): string {
@@ -34,52 +39,98 @@ export function telHref(value: string | null | undefined): string | null {
   return `tel:+${digits}`;
 }
 
+/** What the last copy did, shown for a moment. */
+export type CopyState = "idle" | "copied" | "failed";
+
+/** How long the tick stays, and how long a refusal stays (it takes longer to read). */
+const COPIED_FOR_MS = 2200;
+const FAILED_FOR_MS = 4500;
+/** A menu that copied closes itself once the tick has been seen. */
+const CLOSE_AFTER_COPY_MS = 900;
+
 async function writeClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    // An unfocused document or a blocked permission: fall back to the old way.
+    // An unfocused document or a blocked permission: fall back to the old way,
+    // which copies the selection of a focused text box.
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let area: HTMLTextAreaElement | null = null;
     try {
-      const area = document.createElement("textarea");
+      area = document.createElement("textarea");
       area.value = text;
       area.setAttribute("readonly", "");
+      area.setAttribute("aria-hidden", "true");
+      area.tabIndex = -1;
       area.style.position = "fixed";
+      area.style.top = "0";
+      area.style.left = "0";
       area.style.opacity = "0";
       document.body.appendChild(area);
+      area.focus({ preventScroll: true });
       area.select();
-      const ok = document.execCommand("copy");
-      area.remove();
-      return ok;
+      return document.execCommand("copy");
     } catch {
       return false;
+    } finally {
+      area?.remove();
+      focused?.focus({ preventScroll: true });
     }
   }
 }
 
-/** Copy, and say so for a moment. */
-export function useCopied(): [boolean, (text: string) => Promise<void>] {
-  const [copied, setCopied] = useState(false);
+/** Copy, and show what happened for a moment. Resolves true when it copied. */
+export function useCopied(): [CopyState, (text: string) => Promise<boolean>] {
+  const [state, setState] = useState<CopyState>("idle");
   const timer = useRef<number | null>(null);
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
   const copy = useCallback(async (text: string) => {
-    if (!(await writeClipboard(text))) return;
-    setCopied(true);
+    const ok = await writeClipboard(text);
+    setState(ok ? "copied" : "failed");
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopied(false), 1800);
+    timer.current = window.setTimeout(() => setState("idle"), ok ? COPIED_FOR_MS : FAILED_FOR_MS);
+    return ok;
   }, []);
-  return [copied, copy];
+  return [state, copy];
 }
 
-type MenuItem = { label: string; hint?: string; icon: string; href?: string; onSelect?: () => void };
+type MenuItem = {
+  /** Stays the same while the label changes, so the choice keeps its place and its focus. */
+  id: string;
+  label: string;
+  hint?: string;
+  icon: string;
+  href?: string;
+  onSelect?: () => void;
+  /** A choice that shows its own result: the menu stays open for it, and closes itself after a copy that worked. */
+  copy?: () => Promise<boolean>;
+  state?: CopyState;
+};
 
 const MENU_WIDTH = 248;
 
-function ValueMenu({ label, items, children }: { label: string; items: MenuItem[]; children: ReactNode }) {
+function ValueMenu({ label, items, state = "idle", children }: {
+  label: string;
+  items: MenuItem[];
+  /** What the last copy from this menu did: the value itself wears the tick once the menu has closed. */
+  state?: CopyState;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState({ top: 0, left: 0 });
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const closing = useRef<number | null>(null);
+  useEffect(() => () => { if (closing.current) window.clearTimeout(closing.current); }, []);
+  // Closing for any reason drops a close that was still waiting, so it cannot shut a menu opened again.
+  useEffect(() => { if (!open && closing.current) { window.clearTimeout(closing.current); closing.current = null; } }, [open]);
+
+  async function runCopy(item: MenuItem) {
+    if (!item.copy || !(await item.copy())) return;
+    if (closing.current) window.clearTimeout(closing.current);
+    closing.current = window.setTimeout(() => { closing.current = null; setOpen(false); }, CLOSE_AFTER_COPY_MS);
+  }
 
   const position = useCallback(() => {
     const box = trigger.current?.getBoundingClientRect();
@@ -91,7 +142,8 @@ function ValueMenu({ label, items, children }: { label: string; items: MenuItem[
     setPlace({ top: Math.max(12, top), left });
   }, [items.length]);
 
-  useLayoutEffect(() => { if (open) position(); }, [open, position]);
+  // Placed again when a choice's wording changes (a refusal takes a second line), so a menu that opened upward stays on screen.
+  useLayoutEffect(() => { if (open) position(); }, [open, position, state]);
 
   useEffect(() => {
     if (!open) return;
@@ -131,12 +183,15 @@ function ValueMenu({ label, items, children }: { label: string; items: MenuItem[
         aria-haspopup="menu"
         aria-expanded={open}
         title={label}
+        data-state={state === "idle" ? undefined : state}
         onClick={() => setOpen((value) => !value)}
       >
         {children}
-        <Icon name="chevD" size={12} />
+        {state === "copied" && !open ? <Icon name="check" size={14} stroke={2.6} className="contact-done" aria-hidden /> : <Icon name="chevD" size={12} aria-hidden />}
       </button>
+      <span className="contact-status" role="status">{state === "copied" ? "Copied" : state === "failed" ? "Could not copy" : ""}</span>
       {open && typeof document !== "undefined"
+        // Inside the app's own root, like the dialogs, so the menu keeps the theme the page has.
         ? createPortal(
             <>
               <span className="menu-scrim menu-scrim--portal" onClick={() => setOpen(false)} />
@@ -148,15 +203,19 @@ function ValueMenu({ label, items, children }: { label: string; items: MenuItem[
                       <span><b>{item.label}</b>{item.hint ? <small>{item.hint}</small> : null}</span>
                     </>
                   );
-                  return item.href ? (
-                    <a key={item.label} role="menuitem" href={item.href} onClick={() => setOpen(false)}>{body}</a>
-                  ) : (
-                    <button key={item.label} type="button" role="menuitem" onClick={() => { setOpen(false); item.onSelect?.(); }}>{body}</button>
-                  );
+                  if (item.href) return <a key={item.id} role="menuitem" href={item.href} onClick={() => setOpen(false)}>{body}</a>;
+                  if (item.copy) {
+                    return (
+                      <button key={item.id} type="button" role="menuitem" data-state={item.state && item.state !== "idle" ? item.state : undefined} onClick={() => { void runCopy(item); }}>
+                        {body}
+                      </button>
+                    );
+                  }
+                  return <button key={item.id} type="button" role="menuitem" onClick={() => { setOpen(false); item.onSelect?.(); }}>{body}</button>;
                 })}
               </div>
             </>,
-            document.body,
+            trigger.current ? dialogPortalHost(trigger.current) : document.body,
           )
         : null}
     </>
@@ -176,7 +235,7 @@ export function PhoneContact({
   onText?: () => void;
   label?: string;
 }) {
-  const [copied, copy] = useCopied();
+  const [copyState, copy] = useCopied();
   const shown = formatPhone(phone);
   const dial = telHref(phone);
   if (!shown) {
@@ -194,10 +253,18 @@ export function PhoneContact({
       <span className="contact-value">
         <ValueMenu
           label={`Call or text ${shown}`}
+          state={copyState}
           items={[
-            ...(dial ? [{ label: `Call ${shown}`, hint: "Opens your phone or calling app", icon: "phone", href: dial }] : []),
-            ...(onText ? [{ label: `Text ${who}`, hint: "Opens the client conversation, ready to send", icon: "messages", onSelect: onText }] : []),
-            { label: copied ? "Copied" : "Copy number", hint: shown, icon: copied ? "check" : "copy", onSelect: () => { void copy(phone ?? ""); } },
+            ...(dial ? [{ id: "call", label: `Call ${shown}`, hint: "Opens your phone or calling app", icon: "phone", href: dial }] : []),
+            ...(onText ? [{ id: "text", label: `Text ${who}`, hint: "Opens the client conversation, ready to send", icon: "messages", onSelect: onText }] : []),
+            {
+              id: "copy",
+              label: copyState === "copied" ? "Copied" : copyState === "failed" ? "Could not copy" : "Copy number",
+              hint: copyState === "failed" ? `Your browser blocked it. The number is ${shown}` : shown,
+              icon: copyState === "copied" ? "check" : copyState === "failed" ? "alert" : "copy",
+              state: copyState,
+              copy: () => copy((phone ?? "").trim()),
+            },
           ]}
         >
           {shown}
@@ -218,7 +285,7 @@ export function EmailContact({
   onCompose?: () => void;
   label?: string;
 }) {
-  const [copied, copy] = useCopied();
+  const [copyState, copy] = useCopied();
   const address = (email ?? "").trim();
   if (!address) {
     return (
@@ -242,9 +309,9 @@ export function EmailContact({
           </a>
         )}
         <ActionIcon
-          icon={copied ? "check" : "copy"}
-          label={copied ? "Copied" : "Copy email address"}
-          tone={copied ? "ok" : undefined}
+          icon={copyState === "copied" ? "check" : copyState === "failed" ? "alert" : "copy"}
+          label={copyState === "copied" ? "Copied" : copyState === "failed" ? "Could not copy the address" : "Copy email address"}
+          tone={copyState === "copied" ? "ok" : copyState === "failed" ? "danger" : undefined}
           onClick={() => { void copy(address); }}
         />
       </span>

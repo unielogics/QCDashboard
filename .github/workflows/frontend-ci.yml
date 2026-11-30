@@ -89,6 +89,7 @@ jobs:
           src/lib/__tests__/evidenceReviewDecision.test.ts
           src/lib/__tests__/evidenceDecision.test.ts
           src/components/application/__tests__/DocumentIdentityReview.test.ts
+          src/components/file/__tests__/ContactActions.test.ts
 
       - name: Check TypeScript
         run: pnpm exec tsc --noEmit --pretty false
@@ -96,6 +97,9 @@ jobs:
       - name: Lint changed scope
         run: >-
           pnpm exec eslint
+          src/components/file/ContactActions.tsx
+          src/components/file/__tests__/ContactActions.test.ts
+          tests/contact-actions.spec.ts
           src/lib/evidenceReviewDecision.ts
           src/lib/__tests__/evidenceReviewDecision.test.ts
           src/lib/evidenceDecision.ts
