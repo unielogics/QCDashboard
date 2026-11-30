@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reasonsSentence, reviewedAgo, reviewStandingView, standingFinished, standingPollMs, type ReviewStanding } from "../reviewStanding";
+import { FIGURES_WITHOUT_REVIEW, reasonsSentence, reviewedAgo, reviewStandingView, standingFinished, standingPollMs, type ReviewStanding } from "../reviewStanding";
 
 const NOW = Date.parse("2026-11-30T15:00:00Z");
 const standing = (extra: Partial<ReviewStanding>): ReviewStanding => ({
@@ -42,8 +42,14 @@ describe("what the review panel says about where the review stands", () => {
     const blocked = reviewStandingView(standing({ state: "blocked", message: "Automatic review is off for this file because it has more than 2 active MCAs. Under the MCA refinance rules the desk reviews it by hand." }), NOW);
     expect(blocked).toMatchObject({ tone: "warn", label: "Desk review only", canRerun: false });
     expect(blocked?.detail).toContain("because it has more than 2 active MCAs");
+    // The number cards are filled on such a file too: say they are not an AI verdict.
+    expect(blocked?.detail.endsWith(FIGURES_WITHOUT_REVIEW)).toBe(true);
+    expect(FIGURES_WITHOUT_REVIEW).toBe("The figures below come from the documents on file, not from an AI review.");
     const unanswered = reviewStandingView(standing({ state: "needs_answers", message: "Confirm the number of active MCAs on this file. The review starts by itself once that is done." }), NOW);
     expect(unanswered).toMatchObject({ tone: "warn", label: "Waiting on an answer", canRerun: false });
+    expect(unanswered?.detail.endsWith(FIGURES_WITHOUT_REVIEW)).toBe(true);
+    // A file with a review, or waiting for one, does not carry the line.
+    expect(reviewStandingView(standing({ state: "paused", message: "Run it by hand." }), NOW)?.detail).toBe("Run it by hand.");
     const paused = reviewStandingView(standing({ state: "paused", message: "The automatic review ran twice on the file as it stands and did not settle. Run it by hand." }), NOW);
     expect(paused).toMatchObject({ tone: "warn", label: "Update paused", canRerun: true });
     expect(reviewStandingView(standing({ state: "reading", message: "New documents are still being read. The review starts when they are done." }), NOW))

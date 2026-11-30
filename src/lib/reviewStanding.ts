@@ -37,6 +37,13 @@ export type ReviewStandingView = {
 
 const MINUTE = 60_000;
 
+/**
+ * Said on a file no AI review runs on. Its number cards are still filled, from
+ * the same figures the Financials tab shows, so the desk must not read them as
+ * an AI verdict.
+ */
+export const FIGURES_WITHOUT_REVIEW = "The figures below come from the documents on file, not from an AI review.";
+
 const time = (value: string | null | undefined): number | null => {
   if (!value) return null;
   const parsed = Date.parse(value);
@@ -90,10 +97,10 @@ export function reviewStandingView(standing: ReviewStanding | null | undefined, 
     case "reading":
       return { ...base, tone: "acc", label: "Reading documents", detail: standing.message, busy: true };
     case "blocked":
-      return { ...base, tone: "warn", label: "Desk review only", detail: standing.message, canRerun: false };
+      return { ...base, tone: "warn", label: "Desk review only", detail: `${standing.message} ${FIGURES_WITHOUT_REVIEW}`, canRerun: false };
     case "needs_answers":
       // Nothing to run yet, and nothing for a person to press: it starts by itself once the answer is in.
-      return { ...base, tone: "warn", label: "Waiting on an answer", detail: standing.message, canRerun: false };
+      return { ...base, tone: "warn", label: "Waiting on an answer", detail: `${standing.message} ${FIGURES_WITHOUT_REVIEW}`, canRerun: false };
     case "paused":
       return { ...base, tone: "warn", label: "Update paused", detail: standing.message };
     case "closed":

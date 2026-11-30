@@ -55,6 +55,9 @@ async function fixture(page: Page) {
     if(p.startsWith('/capital/admin/sources/lookup'))return json({profile_id:PROFILE,listing:null,sync:null});
     if(p.endsWith('/program-readiness'))return json({profile_id:PROFILE,selections:[],requirements:[],programs:[],can_advance:false,available_evidence_files:[],evidence_policies:[],candidates:[],automation:{enabled:false}});
     if(p.includes('/underwriting'))return json({profile_id:PROFILE,underwriting_status:'in_underwriting'});
+    // Asked by the file page itself, whatever is being tested on it.
+    if(p.endsWith('/room/invitation'))return json({can_resend:false,recipient_email:null});
+    if(p.endsWith('/review-standing'))return json({state:'off',message:'',reasons:[],starts_at:null,review_id:null,progress:null,reviewed_at:null});
     throw Error('Unexpected synthetic API '+p);
   };
   await page.route('**/*',handler);await page.context().route(ORIGIN+'/immutable/**',handler);

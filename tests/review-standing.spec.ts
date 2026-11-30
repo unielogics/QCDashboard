@@ -27,6 +27,15 @@ window.__response=response('Promising but needs one clarification',1.18);
 window.__after=response('Good probability - book call',1.42);
 window.__standing={state:'current',message:'Up to date with the file.',reasons:[],starts_at:null,review_id:null,progress:null,reviewed_at:new Date(Date.now()-12*60000).toISOString()};
 window.__asked=0;window.__finished=[];window.__reruns=0;
+// An MCA refinance held for the desk: no review, and the figures the server now works out from the documents.
+if(new URLSearchParams(location.search).has('held')){
+  window.__response={intake:{id:'file-1',variant:'mca_refi_v1',status:'manual_review',full_name:'Jordan Sample',business_name:'Sample Diner LLC',email:'jordan.sample@example.com',
+    requested_loan_amount:200000,asset_rows:[],intake_state:{},
+    result_snapshot:{key_metrics:{annualized_adjusted_deposits:1840000,estimated_debt_burden:212000,estimated_dscr:1.18,dscr_basis:'profit_and_loss',financial_metrics_basis:'current_documents_no_ai_review'}}},
+    mca_refinance_policy:{review_mode:'manual_review',auto_underwriting_allowed:false,reason_codes:['more_than_two_active_mcas'],active_mca_count:4,requested_amount:200000,max_amount:350000,max_term_months:120,max_active_mcas:2},
+    assistant_message:'',requested_documents:[],files:[],messages:[],latest_review:null};
+  window.__standing={state:'blocked',message:'Automatic review is off for this file because it has more than 2 active MCAs. Under the MCA refinance rules the desk reviews it by hand.',reasons:['it has more than 2 active MCAs'],starts_at:null,review_id:null,progress:null,reviewed_at:null};
+}
 `;
 
 test.beforeAll(async () => {
@@ -199,6 +208,25 @@ test("a file held for the desk says why, and offers no Re-run that could not run
   await answer(page, { state: "needs_answers", message: "Confirm the number of active MCAs on this file. The review starts by itself once that is done." });
   await expect(note(page)).toContainText("Waiting on an answer");
   await expect(rerun(page)).toHaveCount(0);
+});
+
+test("a file held for the desk shows its own numbers and says they are not an AI review", async ({ page }) => {
+  const errors = await start(page, "?held");
+  await expect(note(page)).toHaveAttribute("data-state", "blocked");
+  await expect(note(page)).toContainText("Desk review only");
+  await expect(note(page)).toContainText("because it has more than 2 active MCAs");
+  await expect(note(page)).toContainText("The figures below come from the documents on file, not from an AI review.");
+  await expect(rerun(page)).toHaveCount(0);
+  // The verdict is still the desk's.
+  await expect(panel(page)).toContainText("accepted for manual desk review");
+  // The cards are filled from the file's own documents instead of reading "Needs evidence".
+  const card = (label: string) => panel(page).locator("div").filter({ hasText: new RegExp(`^${label}`) }).last();
+  await expect(card("Annualized gross deposits")).toContainText("$1.84M");
+  await expect(card("Debt burden")).toContainText("$212k");
+  await expect(card("DSCR estimate")).toContainText("1.18x");
+  await expect(card("Requested capital")).toContainText("$200k");
+  await expectTidy(page);
+  expect(errors).toEqual([]);
 });
 
 test("a paused update, documents still being read, and a file with none each read plainly and keep Re-run", async ({ page }) => {
