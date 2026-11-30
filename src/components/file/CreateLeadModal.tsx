@@ -6,7 +6,8 @@ import { Btn, Callout, cx, Field, IconBtn, Input, Select, StatusLine } from "@/c
 import { Drawer, DrawerSteps } from "@/components/ds/Drawer";
 import { AddressInput, formatAddressParts } from "@/components/property/GoogleAddressInput";
 import { LENDING_INTENTS, MAIN_STREET_INTENTS } from "@/lib/intakeIndustries";
-import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
+import { asksBusinessProfile, emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
+import { cleanPropertyAddress, propertyAddressProblem } from "@/lib/subjectProperty";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 import { Icon } from "@/components/design-system/Icon";
 import { validPhone } from "@/lib/formCoerce";
@@ -93,10 +94,15 @@ export function CreateLeadModal({
   const isMS = variant === "main_street";
   const isMcaFunding = variant === "mca_funding";
   const clientCompletes = completion === "client";
-  const steps = clientCompletes ? ["File type", "Client and invite", "Review"] : ["File type", "Client and entity", "Evidence", "Review"];
+  // A real-estate file is about a property: it is asked for the property
+  // address and never for the business profile (employees, industry, website).
+  const asksProfile = asksBusinessProfile(variant);
+  const steps = clientCompletes ? ["File type", "Client and invite", "Review"] : ["File type", asksProfile ? "Client and entity" : "Client and property", "Evidence", "Review"];
   const reviewStep = steps.length;
   const typeLabel = ({ dealer: "Dealer", real_estate: "Real estate", main_street: "Main Street", mca_funding: "MCA funding", mca_refinance: "MCA refinance" } as const)[variant];
-  const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
+  // "$500,000" is 500000: the signs people type around an amount are not part of it.
+  const num = (s: string) => { const digits = s.replace(/[$,\s]/g, ""); return digits === "" ? undefined : Number(digits); };
+  const amountProblem = (label: string, s: string) => { const value = num(s); return value === undefined || (Number.isFinite(value) && value >= 0) ? "" : `${label} must be a number, like 500000.`; };
 
   function contactError() {
     if (!fullName.trim()) return "Client name is required.";
@@ -105,6 +111,10 @@ export function CreateLeadModal({
     if ((!clientCompletes || smsInvite) && !phone.trim()) return clientCompletes ? "Enter a mobile number for the SMS invitation." : "A client mobile number is required.";
     if (phone.trim() && !validPhone(phone)) return "That number does not look complete. Enter a 10-digit US mobile, or include the country code for an international number.";
     if (!clientCompletes && !isRE && !businessName.trim()) return "Legal business name is required.";
+    if (!clientCompletes && !asksProfile) {
+      return propertyAddressProblem(propertyAddress)
+        || amountProblem("Requested amount", requestedAmount) || amountProblem("Property value / price", propertyValue) || amountProblem("Monthly rent", monthlyRent);
+    }
     if (!clientCompletes) return newBusinessProfileProblem(businessProfile) || "";
     return "";
   }
@@ -123,12 +133,13 @@ export function CreateLeadModal({
         full_name: fullName.trim(),
         business_name: isRE ? undefined : (businessName.trim() || undefined),
         investor_name: isRE ? (investorName.trim() || undefined) : undefined,
-        target_property_address: isRE ? (propertyAddress.trim() || undefined) : undefined,
-        transaction_type: isRE ? (transactionType.trim() || undefined) : undefined,
-        requested_amount: isRE ? num(requestedAmount) : undefined,
-        estimated_value_or_purchase_price: isRE ? num(propertyValue) : undefined,
-        monthly_rent: isRE ? num(monthlyRent) : undefined,
-        estimated_credit_tier: isRE ? (creditTier.trim() || undefined) : undefined,
+        target_property_address: isRE ? (cleanPropertyAddress(propertyAddress) || undefined) : undefined,
+        // The rest of the property's details are asked only when staff complete the application.
+        transaction_type: isRE && !clientCompletes ? (transactionType.trim() || undefined) : undefined,
+        requested_amount: isRE && !clientCompletes ? num(requestedAmount) : undefined,
+        estimated_value_or_purchase_price: isRE && !clientCompletes ? num(propertyValue) : undefined,
+        monthly_rent: isRE && !clientCompletes ? num(monthlyRent) : undefined,
+        estimated_credit_tier: isRE && !clientCompletes ? (creditTier.trim() || undefined) : undefined,
         intent: isMcaFunding ? "merchant_cash_advance" : isMS && !clientCompletes ? intent : undefined,
         notify_client: false,
         preferred_language: preferredLanguage,
@@ -136,7 +147,9 @@ export function CreateLeadModal({
       };
       const payload: CreateLeadPayload = clientCompletes
         ? { ...shared, application_completion: "client", email: email.trim() || undefined, phone: phone.trim() || undefined }
-        : { ...shared, ...newBusinessProfileBody(businessProfile), application_completion: "operator", email: email.trim(), phone: phone.trim() };
+        : asksProfile
+          ? { ...shared, ...newBusinessProfileBody(businessProfile), application_completion: "operator", email: email.trim(), phone: phone.trim() }
+          : { ...shared, variant: "real_estate", target_property_address: cleanPropertyAddress(propertyAddress), application_completion: "operator", email: email.trim(), phone: phone.trim() };
       const result = await onCreate(payload, clientCompletes ? [] : evidenceFiles);
       if (result) setCreated(result);
     } finally {
@@ -257,7 +270,9 @@ export function CreateLeadModal({
       </div> : null}
 
       {step === 2 ? <>
-        <p className="sub">{clientCompletes ? "Enter the client's name and choose how to share the invitation. Business details and evidence can be completed by the client." : "Enter the client and legal entity details."}</p>
+        <p className="sub">{clientCompletes
+          ? asksProfile ? "Enter the client's name and choose how to share the invitation. Business details and evidence can be completed by the client." : "Enter the client's name and choose how to share the invitation. The client completes the rest of the application and adds the documents."
+          : asksProfile ? "Enter the client and legal entity details." : "Enter the client and the property this application is for."}</p>
         {clientCompletes ? <div className="grid g10" role="group" aria-label="Invitation delivery">
           <label className={cx("pick", emailInvite && "on")}><input type="checkbox" checked={emailInvite} onChange={(event) => setEmailInvite(event.target.checked)} />Email invitation</label>
           <label className={cx("pick", smsInvite && "on")}><input type="checkbox" checked={smsInvite} onChange={(event) => setSmsInvite(event.target.checked)} />SMS invitation</label>
@@ -265,45 +280,52 @@ export function CreateLeadModal({
           <span className="sub">{emailInvite || smsInvite ? "The selected messages include the application link. A direct link will also be available to copy." : "Link only: no message will be sent. Copy the direct link after creating the file."}</span>
         </div> : null}
         <div className="fldgrid two"><Field label="Client full name *"><Input aria-label="Client full name" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Jane Doe" /></Field><Field label={`Personal email${!clientCompletes || emailInvite ? " *" : " (optional)"}`}><Input aria-label="Personal email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="client@example.com" /></Field><Field label={`Personal mobile${!clientCompletes || smsInvite ? " *" : " (optional)"}`}><Input aria-label="Personal mobile" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(973) 555-0148" /></Field>{!isRE ? <Field label={`Legal business name${clientCompletes ? " (optional)" : " *"}`}><Input aria-label="Legal business name" value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="Business LLC" /></Field> : <Field label="Investor / entity name (optional)"><Input aria-label="Investor / entity name" value={investorName} onChange={(e) => setInvestorName(e.target.value)} placeholder="Holdings LLC" /></Field>}</div>
-        {!clientCompletes ? <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} disabled={creating} /> : null}
-      </> : null}
-
-      {step === 3 && !clientCompletes && isRE ? (
-        <div className="fldgrid two">
-          <div style={{ gridColumn: "1 / -1" }}>
+        {!clientCompletes && asksProfile ? <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} disabled={creating} /> : null}
+        {!asksProfile ? (
+          <fieldset className="create-property" disabled={creating}>
+            <legend>Property</legend>
             <AddressInput
-              label="Target property address"
+              acceptTyped
+              label={clientCompletes ? "Property address (optional)" : "Property address *"}
+              helperText={clientCompletes
+                ? "Add it if you know it. If you leave it blank, the client is asked for it in their application."
+                : "Pick the address from the list, or just type it. No property chosen yet? Go back and choose Invite client to complete."}
               value={propertyAddress ? { full: propertyAddress } : null}
               onChange={(next) => setPropertyAddress(formatAddressParts(next))}
             />
-          </div>
-          <Field label="Transaction type">
-            <Select aria-label="Transaction type" value={transactionType} onChange={(e) => setTransactionType(e.target.value)}>
-              <option value="">Choose a transaction</option>
-              {RE_TRANSACTION_TYPES.map((option) => <option key={option} value={option}>{option}</option>)}
-            </Select>
-          </Field>
-          <Field label="Estimated credit tier" hint="Strong / Mid / Below threshold, or a score like 720">
-            <Input value={creditTier} onChange={(e) => setCreditTier(e.target.value)} placeholder="Strong Credit, or 720" />
-          </Field>
-          <Field label="Requested amount ($)">
-            <Input value={requestedAmount} onChange={(e) => setRequestedAmount(e.target.value)} inputMode="numeric" placeholder="500000" />
-          </Field>
-          <Field label="Property value / price ($)">
-            <Input value={propertyValue} onChange={(e) => setPropertyValue(e.target.value)} inputMode="numeric" placeholder="800000" />
-          </Field>
-          <Field label="Monthly rent ($)">
-            <Input value={monthlyRent} onChange={(e) => setMonthlyRent(e.target.value)} inputMode="numeric" placeholder="4500" />
-          </Field>
-        </div>
-      ) : null}
+            {!clientCompletes ? (
+              <div className="fldgrid two">
+                <Field label="Transaction type">
+                  <Select aria-label="Transaction type" value={transactionType} onChange={(e) => setTransactionType(e.target.value)}>
+                    <option value="">Choose a transaction</option>
+                    {RE_TRANSACTION_TYPES.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Estimated credit tier" hint="Strong / Mid / Below threshold, or a score like 720">
+                  <Input aria-label="Estimated credit tier" value={creditTier} onChange={(e) => setCreditTier(e.target.value)} placeholder="Strong Credit, or 720" />
+                </Field>
+                <Field label="Requested amount ($)">
+                  <Input aria-label="Requested amount" value={requestedAmount} onChange={(e) => setRequestedAmount(e.target.value)} inputMode="numeric" placeholder="500000" />
+                </Field>
+                <Field label="Property value / price ($)">
+                  <Input aria-label="Property value or price" value={propertyValue} onChange={(e) => setPropertyValue(e.target.value)} inputMode="numeric" placeholder="800000" />
+                </Field>
+                <Field label="Monthly rent ($)">
+                  <Input aria-label="Monthly rent" value={monthlyRent} onChange={(e) => setMonthlyRent(e.target.value)} inputMode="numeric" placeholder="4500" />
+                </Field>
+              </div>
+            ) : null}
+          </fieldset>
+        ) : null}
+      </> : null}
+
       {step === 3 && !clientCompletes ? <>
         <input ref={evidencePicker} type="file" hidden multiple accept=".pdf,.csv,.xlsx,.xls,.zip,image/*" onChange={(event) => setEvidenceFiles(Array.from(event.target.files ?? []))} />
         <button type="button" className={cx("create-evidence-dropzone", dragging && "dragging")} onClick={() => evidencePicker.current?.click()} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); setEvidenceFiles((rows) => [...rows, ...Array.from(event.dataTransfer.files)]); }}><Icon name="upload" size={24} /><b>Drop initial evidence here or click to browse</b><span>Upload multiple files or a ZIP. The draft opens immediately after creation while extraction continues in the background.</span></button>
         {evidenceFiles.length ? <div className="create-evidence-files">{evidenceFiles.map((file, index) => <div key={`${file.name}-${file.size}-${index}`}><Icon name="file" size={14} /><span className="grow trunc"><b className="trunc">{file.name}</b><small>{formatSize(file.size)}</small></span><IconBtn aria-label={`Remove ${file.name}`} title="Remove file" onClick={() => setEvidenceFiles((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}><Icon name="x" size={13} /></IconBtn></div>)}</div> : <Callout tone="mut">Evidence is optional during creation and can be uploaded later from the file header.</Callout>}
       </> : null}
       {step === reviewStep ? <>
-        <div className="create-intake-review"><div><span>File type</span><b>{typeLabel}</b></div><div><span>Client</span><b>{fullName}</b></div><div><span>Entity</span><b>{isRE ? investorName || "Client will complete" : businessName || "Client will complete"}</b></div><div><span>Email</span><b>{email || "Client will complete"}</b></div><div><span>Mobile</span><b>{phone || "Client will complete"}</b></div><div><span>Invitation</span><b>{[emailInvite && "Email", smsInvite && "SMS"].filter(Boolean).join(" + ") || "Direct link only"}</b></div></div>
+        <div className="create-intake-review"><div><span>File type</span><b>{typeLabel}</b></div><div><span>Client</span><b>{fullName}</b></div><div><span>Entity</span><b>{isRE ? investorName || (clientCompletes ? "Client will complete" : "None given") : businessName || "Client will complete"}</b></div>{isRE ? <div><span>Property</span><b>{cleanPropertyAddress(propertyAddress) || "Client will complete"}</b></div> : null}<div><span>Email</span><b>{email || "Client will complete"}</b></div><div><span>Mobile</span><b>{phone || "Client will complete"}</b></div><div><span>Invitation</span><b>{[emailInvite && "Email", smsInvite && "SMS"].filter(Boolean).join(" + ") || "Direct link only"}</b></div></div>
         <Callout tone="acc" icon={<Icon name="arrowR" size={16} />}>{clientCompletes ? "The client can complete the remaining application, ownership details, and documents in the secure application room. You can follow their progress from this file." : "The file opens at Step 1 for ownership. Uploaded evidence is analyzed in the background."} A direct application link is available after creation.</Callout>
         {!clientCompletes ? <>
           <div className="line"><span className="sub">Initial evidence</span><strong>{evidenceFiles.length ? `${evidenceFiles.length} file${evidenceFiles.length === 1 ? "" : "s"}` : "None yet"}</strong></div>

@@ -25,9 +25,6 @@ import { realEstateCopy, getStoredLanguage, resolveCommunicationLanguage, setSto
 import { readPublicIntakeAttribution } from "@/lib/publicIntakeAttribution";
 import { readCapitalReadinessHandoffFragment, readinessFundingPurposeLabel, toCapitalReadinessIntakePrefill, type CapitalReadinessDiagnosticHandoff } from "@/lib/capitalReadinessHandoff";
 import { validPhone } from "@/lib/formCoerce";
-import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
-import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
-import { onboardingCopy } from "@/lib/onboardingCopy";
 import { NO_SMS_CHOICES, OnboardingConsent, smsChoicesBody, type SmsChoices } from "@/components/intake/OnboardingConsent";
 import { metricProvenance } from "@/lib/intake";
 import { IntakeChatActions } from "@/components/intake/IntakeChatActions";
@@ -251,14 +248,14 @@ function useCompactViewport() {
   return compact;
 }
 
+// A real-estate application is about a property and the person borrowing
+// against it: this form asks for no business profile (employees, industry,
+// website). The entity's own details belong to the loan application.
 const initialContact = {
-  ...emptyBusinessProfile(),
   full_name: "",
   email: "",
   phone: "",
   business_name: "",
-  business_website: "",
-  business_description: "",
   target_property_address: "",
   transaction_type: "",
   requested_amount: "",
@@ -550,14 +547,6 @@ export default function DealerAIUnderwriterPage() {
       setStatus(c.errPhoneIncomplete);
       return;
     }
-    const profileProblem = newBusinessProfileProblem(
-      contact,
-      language ?? "en",
-    );
-    if (profileProblem) {
-      setStatus(profileProblem);
-      return;
-    }
     // TODO(compliance-review-es): Spanish wording for the occupancy and purpose
     // questions is AI-assisted and not yet reviewed by a native-Spanish compliance reviewer.
     if (!contact.occupancy || !contact.business_purpose) {
@@ -570,8 +559,8 @@ export default function DealerAIUnderwriterPage() {
     }
     const pinProblem = chosenRoomPinProblem(roomPin, roomPinConfirmation, language ?? "en");
     if (pinProblem) { setStatus(pinProblem); return; }
-    if (!sms.email || !sms.transactional || !/^\d+$/.test(contact.employee_count ?? "")) {
-      setStatus(language === "es" ? "Ingrese el número de empleados y acepte los mensajes y correos sobre su solicitud." : "Enter the employee count and agree to application texts and emails.");
+    if (!sms.email || !sms.transactional) {
+      setStatus(language === "es" ? "Acepte los mensajes y correos sobre su solicitud para comenzar." : "Agree to application texts and emails to start.");
       return;
     }
     if (!legalAccepted) {
@@ -597,7 +586,6 @@ export default function DealerAIUnderwriterPage() {
           occupancy: contact.occupancy || null,
           business_purpose: contact.business_purpose ? contact.business_purpose === "yes" : null,
           purpose_description: contact.purpose_description.trim() || null,
-          ...newBusinessProfileBody(contact),
           secure_room_pin: roomPin,
           terms_accepted: true,
           privacy_accepted: true,
@@ -1591,7 +1579,6 @@ function ContactWidget({
   onStart: () => void;
   onShowLogin: () => void;
 }) {
-  const onb = onboardingCopy(language);
   const requestedAmount = numericOrNull(contact.requested_amount);
   const propertyValue = numericOrNull(contact.estimated_value_or_purchase_price);
   const currentLtv = requestedAmount && propertyValue ? requestedAmount / propertyValue : null;
@@ -1633,12 +1620,9 @@ function ContactWidget({
         <Field label={c.fieldPhone} value={contact.phone} onChange={(value) => setContact({ ...contact, phone: value })} required />
         <Field label={c.fieldBusinessName} value={contact.business_name} onChange={(value) => setContact({ ...contact, business_name: value })} />
       </div>
-      <BusinessProfileFields value={contact} onChange={(patch) => setContact({ ...contact, ...patch })} language={language} includeWebsiteDescription={false} />
-      <Field label={onb.fieldWebsite} value={contact.business_website} onChange={(value) => setContact({ ...contact, business_website: value })} placeholder={onb.fieldWebsitePlaceholder} inputMode="url" required />
-      <div className="qc-public-intake-muted" style={fieldHint}>{onb.fieldWebsiteHint}</div>
-      <TextAreaField label={onb.fieldDescription} value={contact.business_description} onChange={(value) => setContact({ ...contact, business_description: value })} placeholder={onb.fieldDescriptionPlaceholder} required />
       <AddressInput
         publicAccess
+        acceptTyped
         label="Target property address, if known"
         value={contact.target_property_address ? { full: contact.target_property_address } : null}
         onChange={(next) => setContact({ ...contact, target_property_address: formatAddressParts(next) })}

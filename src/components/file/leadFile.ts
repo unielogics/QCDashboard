@@ -87,6 +87,8 @@ export type LeadRow = {
   business_zip?: string | null;
   /** Declared intake industry; reviewed NAICS remains on the application classification. */
   industry?: string | null;
+  /** Real-estate files only: the property the file is for. */
+  target_property_address?: string | null;
   created_at: string;
   updated_at: string;
   last_message_at?: string | null;
@@ -310,6 +312,8 @@ export type LeadContactUpdate = {
   business_state?: string | null;
   business_zip?: string | null;
   industry?: string | null;
+  /** Real-estate files only: the property the file is for; null clears it. */
+  target_property_address?: string | null;
 };
 
 export type RoomDeliveryReceipt = {
@@ -469,7 +473,9 @@ type CreateLeadBase = {
 
 export type CreateLeadPayload = CreateLeadBase & (
   | ({ application_completion: "client"; email?: string; phone?: string } & Partial<NewBusinessProfile>)
-  | ({ application_completion: "operator"; email: string; phone: string } & NewBusinessProfile)
+  // Completed by staff: an operating business states its business profile, and
+  // a real-estate file states the property it is for (it has no business profile).
+  | ({ application_completion: "operator"; email: string; phone: string } & (NewBusinessProfile | { variant: "real_estate"; target_property_address: string }))
 );
 
 // The lead list is a grid of <button> rows rather than a <table>: each row has

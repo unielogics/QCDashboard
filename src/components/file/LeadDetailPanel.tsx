@@ -38,6 +38,7 @@ import type { MarketplaceFinancialAction } from "@/lib/marketplaceIssues";
 import { CommunicationUnreadBadge, CommunicationUnreadBar } from "@/components/communications/CommunicationUnreadBadge";
 import { EmailContact, PhoneContact } from "@/components/file/ContactActions";
 import { BusinessContactDetails, BusinessContactFields, businessContactChanges, businessContactDraft } from "@/components/file/BusinessContactDetails";
+import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress } from "@/lib/subjectProperty";
 import { PersonalUseReviewBanner, type PersonalUseDecision } from "@/components/file/PersonalUseReviewBanner";
 import { ReApplicationPanel } from "@/components/file/ReApplicationPanel";
 import { FileSsnPanel } from "@/components/file/FileSsnPanel";
@@ -865,6 +866,7 @@ export function LeadDetailPanel({
     years_in_business: "",
     business_website: "",
     business_description: "",
+    target_property_address: "",
   });
   const needsUnderwriting = prototypeView === "underwriting" || prototypeView === "financials" || prototypeView === "reviewer" || prototypeView === "production" || productionTermSheetOpen || offerComposerOpen;
   const needsProgramReadiness = prototypeView === "financials" || prototypeView === "reviewer" || prototypeView === "production";
@@ -1461,6 +1463,7 @@ export function LeadDetailPanel({
       years_in_business: detail.intake.years_in_business == null ? "" : String(detail.intake.years_in_business),
       business_website: businessWebsiteDraft(detail.intake),
       business_description: detail.intake.business_description || "",
+      target_property_address: detail.intake.target_property_address || "",
     });
   }, [detail, initialCommunicationChannel, initialEvidenceTab, initialSubmissionStep, initialView, canUnderwrite, canViewPayments]);
 
@@ -1488,9 +1491,13 @@ export function LeadDetailPanel({
       toast.show(businessChanges.problem);
       return;
     }
+    // Only a real-estate file has a property address, and it is sent only when it changed.
+    const property = cleanPropertyAddress(contactDraft.target_property_address);
+    const propertyChange = isRealEstate && property !== cleanPropertyAddress(detail?.intake.target_property_address) ? { target_property_address: property || null } : {};
     setContactSaving(true);
     try {
       await onUpdateContact({
+        ...propertyChange,
         full_name: contactDraft.full_name.trim(),
         business_name: contactDraft.business_name.trim() || null,
         email: contactDraft.email.trim(),
@@ -2405,7 +2412,10 @@ export function LeadDetailPanel({
                   }
                 >
                   <Line label="Legal entity / LLC" value={detail.intake.business_name || "-"} />
-                  <BusinessContactDetails values={detail.intake} />
+                  {/* A real-estate file is about a property: it shows the property address, and business
+                      details only where the file holds some. */}
+                  {isRealEstate ? <Line label="Property address" value={detail.intake.target_property_address || "Not provided"} /> : null}
+                  <BusinessContactDetails values={detail.intake} hideEmpty={isRealEstate} />
                   <Line label="Principal" value={detail.intake.full_name} />
                   <EmailContact email={detail.intake.email} onCompose={canUnderwrite ? () => setContactPopup("email") : undefined} />
                   <PhoneContact phone={detail.intake.phone} firstName={(detail.intake.full_name || "").split(" ")[0]} onText={canUnderwrite ? () => setContactPopup("text") : undefined} />
@@ -2542,6 +2552,7 @@ export function LeadDetailPanel({
           <Field label="Legal entity / LLC"><Input aria-label="Legal entity / LLC" value={contactDraft.business_name} onChange={(event) => setContactDraft({ ...contactDraft, business_name: event.target.value })} /></Field>
           <Field label="Email"><Input aria-label="Email" type="email" value={contactDraft.email} onChange={(event) => setContactDraft({ ...contactDraft, email: event.target.value })} /></Field>
           <Field label="Mobile"><Input aria-label="Mobile" type="tel" value={contactDraft.phone} onChange={(event) => setContactDraft({ ...contactDraft, phone: event.target.value })} /></Field>
+          {isRealEstate ? <div style={{ gridColumn: "1 / -1" }}><Field label="Property address" hint="The property this file is for."><Input aria-label="Property address" autoComplete="off" maxLength={PROPERTY_ADDRESS_MAX} placeholder="Street, city, state and ZIP" value={contactDraft.target_property_address} onChange={(event) => setContactDraft({ ...contactDraft, target_property_address: event.target.value })} /></Field></div> : null}
           <BusinessContactFields value={contactDraft} onChange={(patch) => setContactDraft((current) => ({ ...current, ...patch }))} />
           <Field label="Current requested amount" hint="Use the edit icon next to Current request in File details to update the amount and its use of funds together."><Input aria-label="Requested amount (read only)" value={formatMoney(detail?.intake.requested_loan_amount)} readOnly /></Field>
           <Field label="Estimated credit"><Input aria-label="Estimated credit" type="number" min="300" max="850" value={contactDraft.estimated_credit_score} onChange={(event) => setContactDraft({ ...contactDraft, estimated_credit_score: event.target.value })} /></Field>

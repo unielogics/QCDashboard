@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiBase } from "@/lib/api";
 import { clientApiErrorDetail } from "@/lib/clientRoomDocuments";
-import { newBusinessProfileProblem, type NewBusinessProfile } from "@/lib/businessProfile";
+import { asksBusinessProfile, newBusinessProfileProblem, type NewBusinessProfile } from "@/lib/businessProfile";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 import { LENDING_INTENTS, MAIN_STREET_INTENTS } from "@/lib/intakeIndustries";
 import { RE_TRANSACTION_TYPES, isKnownTransactionType } from "@/lib/realEstateVocabulary";
@@ -18,8 +18,10 @@ type Application = { [K in keyof NewBusinessProfile]: string | null } & {
   funding_need: string | null; funding_need_editable?: boolean; requested_amount_editable?: boolean;
 };
 type FieldKey = Exclude<keyof Application, "vertical" | "submitted_at" | "requested_amount_editable" | "funding_need_editable">;
-const NUMBER_FIELDS = new Set<FieldKey>(["requested_loan_amount", "years_in_business", "estimated_value_or_purchase_price", "monthly_rent"]);
-const ANSWER_FIELDS: readonly FieldKey[] = ["full_name", "email", "phone", "business_name", "business_street", "business_city", "business_state", "business_zip", "industry", "business_website", "business_description", "loan_purpose", "requested_loan_amount", "years_in_business", "target_property_address", "transaction_type", "estimated_value_or_purchase_price", "monthly_rent", "funding_need"];
+const NUMBER_FIELDS = new Set<FieldKey>(["requested_loan_amount", "years_in_business", "estimated_value_or_purchase_price", "monthly_rent", "employee_count"]);
+// The business answers, asked of an operating business and never of a real-estate file.
+const BUSINESS_FIELDS: readonly FieldKey[] = ["business_phone", "employee_count", "business_street", "business_city", "business_state", "business_zip", "industry", "business_website", "business_description", "years_in_business"];
+const ANSWER_FIELDS: readonly FieldKey[] = ["full_name", "email", "phone", "business_name", ...BUSINESS_FIELDS, "loan_purpose", "requested_loan_amount", "target_property_address", "transaction_type", "estimated_value_or_purchase_price", "monthly_rent", "funding_need"];
 
 export function RoomApplicationForm({ token, passcode, onChanged, onContinue }: { token: string; passcode: string; onChanged: () => Promise<void>; onContinue: () => void }) {
   const [application, setApplication] = useState<Application | null>(null);
@@ -28,7 +30,11 @@ export function RoomApplicationForm({ token, passcode, onChanged, onContinue }: 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const endpoint = `${apiBase}/api/v1/application-profiles/public/room/${encodeURIComponent(token)}/application`;
+  // A real-estate application is about a property: it shows and sends no business answers.
+  const asksProfile = asksBusinessProfile(application?.vertical);
   const businessProfile: NewBusinessProfile = {
+    // Every box the block shows is here: one left out can never hold what is typed into it.
+    business_phone: answers.business_phone || "", employee_count: answers.employee_count || "",
     business_street: answers.business_street || "", business_city: answers.business_city || "",
     business_state: answers.business_state || "", business_zip: answers.business_zip || "",
     industry: answers.industry || "", business_website: answers.business_website || "",
@@ -55,13 +61,15 @@ export function RoomApplicationForm({ token, passcode, onChanged, onContinue }: 
   async function save(submit: boolean) {
     if (busy) return;
     setError(""); setNotice("");
-    if (submit) {
+    if (submit && asksProfile) {
       const problem = newBusinessProfileProblem(businessProfile);
       if (problem) { setError(problem); return; }
     }
     setBusy(true);
     try {
-      const fields = Object.fromEntries(Object.entries(answers).map(([key, value]) => [key, value?.trim() ? NUMBER_FIELDS.has(key as FieldKey) ? Number(value) : value.trim() : null]));
+      // What is not asked is not sent, so a save leaves those answers as the file holds them.
+      const sent = Object.entries(answers).filter(([key]) => asksProfile || !BUSINESS_FIELDS.includes(key as FieldKey));
+      const fields = Object.fromEntries(sent.map(([key, value]) => [key, value?.trim() ? NUMBER_FIELDS.has(key as FieldKey) ? Number(value) : value.trim() : null]));
       const response = await fetch(endpoint, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, passcode, submit }) });
       if (!response.ok) throw new Error(clientApiErrorDetail(await response.json().catch(() => null), "Your application could not be saved.").message);
       adopt(await response.json() as Application);
@@ -87,9 +95,9 @@ export function RoomApplicationForm({ token, passcode, onChanged, onContinue }: 
         {field("email", "Email", { required: true, type: "email", maxLength: 320 })}
         {field("phone", "Mobile number", { required: true, type: "tel", placeholder: "Include country code outside the US", maxLength: 32 })}
         {field("business_name", application.vertical === "real_estate" ? "Investor / entity name" : "Legal business name", { required: application.vertical !== "real_estate", maxLength: 180 })}
-        {field("years_in_business", "Years in business", { type: "number", max: 150 })}
+        {asksProfile ? field("years_in_business", "Years in business", { type: "number", max: 150 }) : null}
       </div>
-      <BusinessProfileFields value={businessProfile} onChange={(patch) => setAnswers((current) => ({ ...current, ...patch }))} disabled={busy} />
+      {asksProfile ? <BusinessProfileFields value={businessProfile} onChange={(patch) => setAnswers((current) => ({ ...current, ...patch }))} disabled={busy} /> : null}
       {application.vertical === "main_street" ? <div className="application-room-identity">
         <label className="application-room-field"><span>Funding need *</span><select value={answers.funding_need || ""} onChange={(event) => setAnswers((current) => ({ ...current, funding_need: event.target.value }))} required disabled={busy || application.funding_need_editable === false}><option value="">Choose what you need</option>{MAIN_STREET_INTENTS.map((option) => <option key={option.slug} value={option.slug}>{option.label}</option>)}</select></label>
         {application.funding_need_editable === false ? <p className="application-room-note">This application is for MCA funding. Contact your advisor if you need a different product.</p> : null}
@@ -99,7 +107,7 @@ export function RoomApplicationForm({ token, passcode, onChanged, onContinue }: 
         {lending ? field("requested_loan_amount", "Requested amount ($)", { type: "number", required: true, readOnly: application.requested_amount_editable === false }) : null}
         {lending && application.requested_amount_editable === false ? <p className="application-room-note">Your advisor has reviewed this amount. Contact your advisor if it needs to change.</p> : null}
         {application.vertical === "real_estate" ? <>
-          {field("target_property_address", "Target property address", { required: true, maxLength: 320 })}
+          {field("target_property_address", "Property address", { required: true, maxLength: 320, placeholder: "Street, city, state and ZIP" })}
           <label className="application-room-field"><span>Transaction type *</span><select value={answers.transaction_type || ""} onChange={(event) => setAnswers((current) => ({ ...current, transaction_type: event.target.value }))} required disabled={busy}><option value="">Choose a transaction</option>{answers.transaction_type && !isKnownTransactionType(answers.transaction_type) ? <option value={answers.transaction_type}>{answers.transaction_type}</option> : null}{RE_TRANSACTION_TYPES.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>
           {field("estimated_value_or_purchase_price", "Property value / purchase price ($)", { type: "number", required: true })}
           {field("monthly_rent", "Monthly rent ($)", { type: "number" })}

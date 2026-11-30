@@ -12,6 +12,19 @@ import { US_STATES } from "@/lib/usStates";
 
 export type Lang = "en" | "es";
 
+// A real-estate application is about a property and the person borrowing
+// against it, not an operating business: it has no employee count, industry or
+// website to ask for, so it is never shown the business profile and states its
+// property address instead (./subjectProperty). Both spellings are listed: the
+// short one the create forms and the room send, and the file's own variant.
+// Mirrors qcbackend `business_profile.applies_to`. Change both.
+const NO_PROFILE_KINDS = new Set(["real_estate", "real_estate_dscr_v1"]);
+
+/** Whether a new application of this file type is asked for the business profile. */
+export function asksBusinessProfile(kind: string | null | undefined): boolean {
+  return !NO_PROFILE_KINDS.has((kind ?? "").trim().toLowerCase());
+}
+
 export const DESCRIPTION_MIN = 10;
 export const DESCRIPTION_MAX = 1000;
 

@@ -112,11 +112,13 @@
 .application-room-gate p, .application-room-header p, .application-room-section-head p { margin: 7px 0 0; color: var(--room-muted); line-height: 1.5; }
 .application-room-field { display: grid; gap: 6px; min-width: 0; }
 .application-room-field > span { color: var(--room-muted); font-size: 12px; font-weight: 750; }
-.application-room-field input, .application-room-field textarea, .application-room-queue select {
+.application-room-field input, .application-room-field textarea, .application-room-field select, .application-room-queue select {
   width: 100%; min-width: 0; border: 1px solid var(--room-line); border-radius: 6px;
   background: var(--room-surface); color: var(--room-text); font: inherit;
 }
 .application-room-field input { height: 44px; padding: 0 12px; }
+/* A choice in the application form is a box like the answers beside it, not a bare browser control. */
+.application-room-field select { height: 44px; padding: 0 8px; }
 .application-room-field textarea { min-height: 92px; padding: 11px 12px; resize: vertical; }
 .application-room-primary, .application-room-secondary, .application-room-icon-button, .application-room-task-state + button, .application-room-theme-link {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 6px; font: inherit; font-weight: 750; cursor: pointer;
@@ -7516,6 +7518,14 @@ textarea.vm-in { min-height: 88px; resize: vertical; line-height: 1.45; }
 
 /* A contact card value you act on: the address or number is the button, with
    its copy icon (or a chevron for the call / text / copy menu) beside it. */
+/* New file dialog: the property a real-estate application is for, shown where
+   other file types show the business profile. */
+.create-property { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.create-property > legend { margin-bottom: 4px; padding: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
+/* A field with a hint under it makes its row taller; the field beside it keeps
+   its own height and stays at the top instead of stretching to match. */
+.create-property .fldgrid > * { align-content: start; }
+
 .contact-value { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; max-width: 100%; }
 /* The link's hover pad reaches 4px past the value on each side (negative margins), so its room is the
    value's width plus that pad. Capped at the bare 100% it came out 8px short and a phone number wrapped. */

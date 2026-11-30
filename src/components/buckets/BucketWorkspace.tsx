@@ -1,6 +1,7 @@
 "use client";
 
-import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem, type NewBusinessProfile } from "@/lib/businessProfile";
+import { asksBusinessProfile, emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem, type NewBusinessProfile } from "@/lib/businessProfile";
+import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress, propertyAddressProblem } from "@/lib/subjectProperty";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
@@ -4473,7 +4474,10 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
 
 type ConvertLeadVariant = "dealer" | "real_estate" | "main_street" | "mca_refinance";
 
-type ConvertLeadPayload = NewBusinessProfile & {
+// An operating business states its business profile; a real-estate file states
+// the property the folder is about and has no business profile.
+type ConvertLeadPayload = Partial<NewBusinessProfile> & {
+  target_property_address?: string;
   variant: ConvertLeadVariant;
   full_name: string;
   email: string;
@@ -4544,8 +4548,12 @@ function ConvertToLeadModal({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [businessName, setBusinessName] = useState(bucket.client_name || "");
+  const [propertyAddress, setPropertyAddress] = useState("");
   const [notifyClient, setNotifyClient] = useState(false);
   const [formError, setFormError] = useState("");
+  // A real-estate file is about a property: it is asked for the property
+  // address and never for the business profile.
+  const asksProfile = asksBusinessProfile(variant);
 
   const fileCount = bucket.uploaded_file_count ?? bucket.file_count ?? 0;
   const variantLabel = LEAD_VARIANTS.find((v) => v.value === variant)?.label ?? variant;
@@ -4558,7 +4566,7 @@ function ConvertToLeadModal({
     if (!email.trim() || !email.includes("@")) return "A valid client email is required.";
     if (!phone.trim()) return "A client mobile number is required.";
     if (!validPhone(phone)) return "That number does not look complete. Enter a 10-digit US mobile, or include the country code for an international number.";
-    return newBusinessProfileProblem(businessProfile);
+    return asksProfile ? newBusinessProfileProblem(businessProfile) : propertyAddressProblem(propertyAddress);
   }
 
   function goNext() {
@@ -4587,7 +4595,7 @@ function ConvertToLeadModal({
       email: email.trim(),
       phone: phone.trim(),
       business_name: businessName.trim() || undefined,
-      ...newBusinessProfileBody(businessProfile),
+      ...(asksProfile ? newBusinessProfileBody(businessProfile) : { target_property_address: cleanPropertyAddress(propertyAddress) }),
       intent: variant === "main_street" ? intent : undefined,
       notify_client: notifyClient,
     });
@@ -4707,8 +4715,23 @@ function ConvertToLeadModal({
                 placeholder="Optional"
               />
             </Field>
+            {!asksProfile ? (
+              <div style={{ gridColumn: "1 / -1" }}>
+                <Field label="Property address" req={!propertyAddress.trim()} hint="The property this folder's documents are about.">
+                  <Input
+                    aria-label="Property address"
+                    value={propertyAddress}
+                    maxLength={PROPERTY_ADDRESS_MAX}
+                    autoComplete="off"
+                    onChange={(e) => setPropertyAddress(e.target.value)}
+                    placeholder="Street, city, state and ZIP"
+                    className={cx(!propertyAddress.trim() && "bad")}
+                  />
+                </Field>
+              </div>
+            ) : null}
           </div>
-          <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} />
+          {asksProfile ? <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} /> : null}
         </div>
       ) : null}
 
@@ -4753,6 +4776,12 @@ function ConvertToLeadModal({
                 {businessName.trim() ? ` · ${businessName.trim()}` : ""}
               </span>
             </div>
+            {!asksProfile ? (
+              <div className="kv">
+                <span className="lbl">Property</span>
+                <span style={{ overflowWrap: "anywhere" }}>{cleanPropertyAddress(propertyAddress)}</span>
+              </div>
+            ) : null}
           </Panel>
 
           {fileCount === 0 ? (

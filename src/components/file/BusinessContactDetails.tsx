@@ -79,19 +79,26 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   return <div className="kv"><span className="sub">{label}</span><b style={{ overflowWrap: "anywhere", minWidth: 0 }}>{children}</b></div>;
 }
 
-export function BusinessContactDetails({ values }: { values: BusinessContactValues }) {
+/**
+ * `hideEmpty` is for a real-estate file, which is about a property and is never
+ * asked for these: a row shows only where the file holds an answer, so the card
+ * is not five lines of "Not provided" for questions nobody put to the client.
+ */
+export function BusinessContactDetails({ values, hideEmpty = false }: { values: BusinessContactValues; hideEmpty?: boolean }) {
   const cityState = [clean(values.business_city), [clean(values.business_state), clean(values.business_zip)].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   const address = [clean(values.business_street), cityState].filter(Boolean).join(", ");
   const website = readWebsite(values.business_website || "");
   const industry = MAIN_STREET_INDUSTRIES.find((option) => option.slug === values.industry)?.label || clean(values.industry);
+  const websiteKnown = website.kind === "site" || website.kind === "none" || Boolean(values.business_website_none) || Boolean(clean(values.business_website));
+  const shows = (known: boolean) => known || !hideEmpty;
   return <>
-    <Detail label="Business phone">{values.business_phone || "Not provided"}</Detail>
-    <Detail label="Number of employees">{values.employee_count ?? "Not provided"}</Detail>
-    <Detail label="Business address">{address || "Not provided"}</Detail>
-    <Detail label="Declared industry">{industry || "Not provided"}</Detail>
-    <Detail label="Website">{website.kind === "site"
+    {shows(Boolean(clean(values.business_phone))) ? <Detail label="Business phone">{values.business_phone || "Not provided"}</Detail> : null}
+    {shows(values.employee_count != null) ? <Detail label="Number of employees">{values.employee_count ?? "Not provided"}</Detail> : null}
+    {shows(Boolean(address)) ? <Detail label="Business address">{address || "Not provided"}</Detail> : null}
+    {shows(Boolean(industry)) ? <Detail label="Declared industry">{industry || "Not provided"}</Detail> : null}
+    {shows(websiteKnown) ? <Detail label="Website">{website.kind === "site"
       ? <a href={website.website} target="_blank" rel="noopener noreferrer" title="Open the business website in a new tab">{website.website.replace(/^https?:\/\//, "")}</a>
-      : website.kind === "none" || values.business_website_none ? "None (N/A)" : clean(values.business_website) || "Not provided"}</Detail>
+      : website.kind === "none" || values.business_website_none ? "None (N/A)" : clean(values.business_website) || "Not provided"}</Detail> : null}
     {clean(values.business_description) ? <details><summary className="sub">About the business</summary><p style={{ overflowWrap: "anywhere" }}>{values.business_description}</p></details> : null}
   </>;
 }

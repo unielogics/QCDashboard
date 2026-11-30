@@ -90,6 +90,11 @@ jobs:
           src/lib/__tests__/evidenceDecision.test.ts
           src/components/application/__tests__/DocumentIdentityReview.test.ts
           src/components/file/__tests__/ContactActions.test.ts
+          src/lib/__tests__/subjectProperty.test.ts
+          src/lib/__tests__/businessProfile.test.ts
+          src/components/file/__tests__/BusinessContactDetails.test.ts
+          src/components/file/__tests__/businessPhoneCorrection.test.ts
+          src/components/intake/__tests__/BusinessProfileFields.test.ts
 
       - name: Check TypeScript
         run: pnpm exec tsc --noEmit --pretty false
@@ -97,6 +102,17 @@ jobs:
       - name: Lint changed scope
         run: >-
           pnpm exec eslint
+          src/lib/subjectProperty.ts
+          src/lib/__tests__/subjectProperty.test.ts
+          src/lib/businessProfile.ts
+          src/components/file/CreateLeadModal.tsx
+          src/components/room/RoomApplicationForm.tsx
+          src/components/property/GoogleAddressInput.tsx
+          src/components/file/BusinessContactDetails.tsx
+          src/components/file/__tests__/BusinessContactDetails.test.ts
+          tests/real-estate-new-file.spec.ts
+          tests/room-pin-required.spec.ts
+          tests/referral-partner-programs.spec.ts
           src/components/file/ContactActions.tsx
           src/components/file/__tests__/ContactActions.test.ts
           tests/contact-actions.spec.ts

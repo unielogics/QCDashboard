@@ -34,6 +34,22 @@ describe("business details in the Contact card", () => {
     expect(none).not.toContain("href=");
   });
 
+  it("shows a real-estate file only the business answers it holds, never a row of blanks", () => {
+    // A real-estate file is about a property and is never asked these questions.
+    expect(renderToStaticMarkup(createElement(BusinessContactDetails, { values: {}, hideEmpty: true }))).toBe("");
+    const some = renderToStaticMarkup(createElement(BusinessContactDetails, { values: { business_phone: "+12025550123", business_city: "Tampa", business_state: "FL" }, hideEmpty: true }));
+    expect(some).toContain("Business phone");
+    expect(some).toContain("Tampa, FL");
+    for (const label of ["Number of employees", "Declared industry", "Website", "Not provided"]) expect(some).not.toContain(label);
+    // An explicit "no website" and a count of zero are answers, not blanks.
+    const answered = renderToStaticMarkup(createElement(BusinessContactDetails, { values: { business_website_none: true, employee_count: 0 }, hideEmpty: true }));
+    expect(answered).toContain("None (N/A)");
+    expect(answered).toContain("Number of employees");
+    // An older file keeps what it was given, in full.
+    const full = renderToStaticMarkup(createElement(BusinessContactDetails, { values, hideEmpty: true }));
+    for (const text of ["123 Main Street, Suite 4, Miami, FL 33101-1234", "Professional and medical practices", 'href="https://example.com"', "<details>"]) expect(full).toContain(text);
+  });
+
   it("does not turn an unsafe historical website into an executable link", () => {
     const html = renderToStaticMarkup(createElement(BusinessContactDetails, { values: { business_website: "javascript:alert(1)", industry: "<script>legacy</script>" } }));
     expect(html).not.toContain("href=");

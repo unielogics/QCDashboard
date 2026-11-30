@@ -61,6 +61,7 @@ export function AddressInput({
   disabled = false,
   showZip = true,
   publicAccess = false,
+  acceptTyped = false,
 }: {
   value: AddressParts | null;
   onChange: (next: AddressParts) => void;
@@ -70,6 +71,13 @@ export function AddressInput({
   disabled?: boolean;
   showZip?: boolean;
   publicAccess?: boolean;
+  /**
+   * Keep an address that was typed but not picked from the list, as an
+   * unverified address, when the box is left. Without it the form only hears of
+   * an address that was picked or entered part by part, so one that was simply
+   * typed is dropped without a word, and clearing the box clears nothing.
+   */
+  acceptTyped?: boolean;
 }) {
   const [query, setQuery] = useState(() => formatAddressParts(value));
   const [localValue, setLocalValue] = useState<AddressParts>(() => normalize(value));
@@ -102,6 +110,17 @@ export function AddressInput({
     setLocalValue(next);
     onChange(next);
     setQuery(formatAddressParts(next));
+  };
+
+  // Hands the form what is in the box when it was typed and not picked: the
+  // address as one unverified line, or nothing once the box is emptied.
+  const commitTyped = () => {
+    if (!acceptTyped || disabled) return;
+    const typed = query.trim();
+    if (typed === formatAddressParts(localValue)) return;
+    const next = normalize(typed ? { full: typed, provider: "manual" } : null);
+    setLocalValue(next);
+    onChange(next);
   };
 
   const openManual = () => {
@@ -162,7 +181,10 @@ export function AddressInput({
               value={query}
               disabled={disabled}
               onFocus={() => setMenuOpen(true)}
-              onBlur={() => window.setTimeout(() => setMenuOpen(false), 150)}
+              onBlur={() => {
+                window.setTimeout(() => setMenuOpen(false), 150);
+                commitTyped();
+              }}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setMenuOpen(true);
@@ -212,7 +234,9 @@ export function AddressInput({
             ? "Address resolved"
             : hasSplitAddress(localValue)
               ? "Manual · Unverified"
-              : "Search or enter manually"}
+              : acceptTyped && clean(localValue.full)
+                ? "Typed · Unverified"
+                : "Search or enter manually"}
         </CellChip>
         {!manualOpen ? <Linky onClick={openManual}>Manual entry</Linky> : null}
       </div>

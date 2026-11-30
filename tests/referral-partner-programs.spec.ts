@@ -44,19 +44,13 @@ for (const role of ["dealer_partner", "professional_referral_partner"]) {
     await dialog.getByLabel("Property address").fill("123 Main St, Newark, NJ");
     await dialog.getByLabel("Six-digit room PIN", { exact: true }).fill("123456");
     await dialog.getByLabel("Confirm room PIN", { exact: true }).fill("123456");
-    await dialog.getByLabel("Business phone", { exact: false }).fill("9735550148");
-    await dialog.getByLabel("Number of employees", { exact: false }).fill("4");
-    await dialog.getByLabel("Business street address", { exact: false }).fill("123 Example Road");
-    await dialog.getByLabel("City", { exact: false }).fill("Newark");
-    await dialog.getByLabel("State", { exact: false }).selectOption("NJ");
-    await dialog.getByLabel("ZIP code", { exact: false }).fill("07102");
-    await dialog.getByLabel("Business industry", { exact: false }).selectOption("other");
-    await dialog.getByRole("textbox", { name: /website/i }).fill("N/A");
-    await dialog.getByRole("textbox", { name: /description|describe/i }).fill("We own and manage commercial investment properties.");
+    // A real-estate referral states its property and is asked for no business profile.
+    for (const label of ["Business phone", "Number of employees", "Business street address", "Business industry"]) await expect(dialog.getByLabel(label, { exact: false })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Create file", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Referral file created" })).toBeVisible();
     expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ variant: "real_estate", program_key: "dscr", secure_room_pin: "123456", invitation_channels: [] });
+    expect(posts[0]).toMatchObject({ variant: "real_estate", program_key: "dscr", secure_room_pin: "123456", invitation_channels: [], target_property_address: "123 Main St, Newark, NJ" });
+    for (const key of ["business_phone", "employee_count", "business_street", "industry", "business_website", "business_description"]) expect(posts[0]).not.toHaveProperty(key);
     expect(posts[0]).not.toHaveProperty("broker_user_id");
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await page.goto("/broker/clients");

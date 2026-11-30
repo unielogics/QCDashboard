@@ -19,7 +19,8 @@ import {
 } from "@/components/ds";
 import { ApiError } from "@/lib/api";
 import { useAuthedFetch } from "@/hooks/useAuthedFetch";
-import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
+import { asksBusinessProfile, emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
+import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress, propertyAddressProblem } from "@/lib/subjectProperty";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 
 type Partner = { id: string; name: string; email: string };
@@ -42,8 +43,11 @@ export function DealerChannelComposeDialog({
   const [leadSearch, setLeadSearch] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState("");
   const [partnerId, setPartnerId] = useState("");
-  const [nf, setNf] = useState({ full_name: "", email: "", business_name: "", phone: "", secure_room_pin: "", variant: "dealer" });
+  const [nf, setNf] = useState({ full_name: "", email: "", business_name: "", phone: "", secure_room_pin: "", variant: "dealer", target_property_address: "" });
   const [businessProfile, setBusinessProfile] = useState(emptyBusinessProfile);
+  // A real-estate file is about a property: it is asked for the property
+  // address and never for the business profile.
+  const asksProfile = asksBusinessProfile(nf.variant);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +82,7 @@ export function DealerChannelComposeDialog({
 
   const canSend =
     !!message.trim() &&
-    (mode === "existing" ? !!selectedLeadId : !!nf.full_name.trim() && !!nf.email.trim() && !!nf.phone.trim() && /^\d{6}$/.test(nf.secure_room_pin) && !newBusinessProfileProblem(businessProfile));
+    (mode === "existing" ? !!selectedLeadId : !!nf.full_name.trim() && !!nf.email.trim() && !!nf.phone.trim() && /^\d{6}$/.test(nf.secure_room_pin) && !(asksProfile ? newBusinessProfileProblem(businessProfile) : propertyAddressProblem(nf.target_property_address)));
 
   async function send() {
     if (!canSend || busy) return;
@@ -98,8 +102,10 @@ export function DealerChannelComposeDialog({
               email: nf.email.trim(),
               phone: nf.phone.trim(),
               secure_room_pin: nf.secure_room_pin,
-              ...newBusinessProfileBody(businessProfile),
-              business_name: nf.business_name.trim() || null,
+              // A real-estate file keeps the name as its investor / entity, and states its property.
+              ...(asksProfile
+                ? { ...newBusinessProfileBody(businessProfile), business_name: nf.business_name.trim() || null }
+                : { investor_name: nf.business_name.trim() || null, target_property_address: cleanPropertyAddress(nf.target_property_address) }),
               broker_user_id: partnerId || null,
             }),
           });
@@ -227,7 +233,7 @@ export function DealerChannelComposeDialog({
               </Field>
             </div>
             <div className="fldgrid two">
-              <Field label="Business name">
+              <Field label={asksProfile ? "Business name" : "Investor / entity name"}>
                 <Input
                   value={nf.business_name}
                   onChange={(e) => setNf({ ...nf, business_name: e.target.value })}
@@ -246,11 +252,16 @@ export function DealerChannelComposeDialog({
                   <option value="mca_refinance">MCA refinance</option>
                 </Select>
               </Field>
+              {!asksProfile ? (
+                <Field label="Property address">
+                  <Input aria-label="Property address" value={nf.target_property_address} maxLength={PROPERTY_ADDRESS_MAX} autoComplete="off" placeholder="Street, city, state and ZIP" onChange={(event) => setNf({ ...nf, target_property_address: event.target.value })} />
+                </Field>
+              ) : null}
             </div>
           </div>
         )}
 
-        {mode === "new" ? <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} /> : null}
+        {mode === "new" && asksProfile ? <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} /> : null}
         <Field label="Referral partner">
           <Select value={partnerId} onChange={(e) => setPartnerId(e.target.value)}>
             <option value="">— None (internal only) —</option>

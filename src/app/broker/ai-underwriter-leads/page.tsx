@@ -1,6 +1,7 @@
 "use client";
 
-import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem, type NewBusinessProfile } from "@/lib/businessProfile";
+import { asksBusinessProfile, emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem, type NewBusinessProfile } from "@/lib/businessProfile";
+import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress, propertyAddressProblem } from "@/lib/subjectProperty";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 
 // Referral portal: start program-specific applications on
@@ -114,7 +115,9 @@ type LeadDetail = {
   notes?: LeadNote[];
 };
 
-type CreateLeadPayload = NewBusinessProfile & {
+// An operating business states its business profile; a real-estate referral
+// states the property it is for and has no business profile.
+type CreateLeadPayload = Partial<NewBusinessProfile> & {
   variant: string;
   program_key: string;
   full_name: string;
@@ -742,6 +745,9 @@ function CreateBrokerLeadModal({ onClose, onCreate, creating, initialProgramKey,
   const allowedIntents = program?.intent_keys_by_variant?.[selectedVariant] || [];
   const selectedIntent = allowedIntents.length && !allowedIntents.includes(intent) ? allowedIntents[0] : intent;
   const [created, setCreated] = useState<LeadDetail | null>(null);
+  // A real-estate referral is about a property: it is asked for the property
+  // address and never for the business profile.
+  const asksProfile = asksBusinessProfile(selectedVariant);
 
   async function submit() {
     if (!program || !selectedVariant) { setError("Choose an active program and application type."); return; }
@@ -749,18 +755,18 @@ function CreateBrokerLeadModal({ onClose, onCreate, creating, initialProgramKey,
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError("A valid client email is required."); return; }
     if (!validPhone(phone)) { setError("Enter a complete client mobile number."); return; }
     if (!/^\d{6}$/.test(roomPin) || roomPin !== pinConfirm) { setError("Enter and confirm a matching six-digit room PIN."); return; }
-    const profileProblem = newBusinessProfileProblem(businessProfile);
-    if (profileProblem) { setError(profileProblem); return; }
+    const answersProblem = asksProfile ? newBusinessProfileProblem(businessProfile) : propertyAddressProblem(propertyAddress);
+    if (answersProblem) { setError(answersProblem); return; }
     setError("");
     const result = await onCreate({
       program_key: program.program_key,
       variant: selectedVariant,
       full_name: fullName.trim(), email: email.trim(), phone: phone.trim(),
       business_name: businessName.trim() || undefined,
-      ...newBusinessProfileBody(businessProfile),
+      ...(asksProfile ? newBusinessProfileBody(businessProfile) : {}),
       investor_name: selectedVariant === "real_estate" ? businessName.trim() || undefined : undefined,
-      target_property_address: selectedVariant === "real_estate" ? propertyAddress.trim() || undefined : undefined,
-      industry: businessProfile.industry,
+      target_property_address: selectedVariant === "real_estate" ? cleanPropertyAddress(propertyAddress) || undefined : undefined,
+      industry: asksProfile ? businessProfile.industry : undefined,
       intent: selectedVariant === "main_street" ? selectedIntent : undefined,
       notify_client: false,
       invitation_channels: notifyClient ? ["email"] : [],
@@ -791,7 +797,7 @@ function CreateBrokerLeadModal({ onClose, onCreate, creating, initialProgramKey,
         <Field label="Client email *"><Input aria-label="Client email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
         <Field label="Client mobile *"><Input aria-label="Client mobile" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></Field>
         <Field label={selectedVariant === "real_estate" ? "Borrower entity / investor" : "Business name"}><Input value={businessName} onChange={(event) => setBusinessName(event.target.value)} /></Field>
-        {selectedVariant === "real_estate" ? <Field label="Property address"><Input aria-label="Property address" value={propertyAddress} onChange={(event) => setPropertyAddress(event.target.value)} /></Field> : null}
+        {selectedVariant === "real_estate" ? <Field label="Property address *"><Input aria-label="Property address" value={propertyAddress} maxLength={PROPERTY_ADDRESS_MAX} autoComplete="off" placeholder="Street, city, state and ZIP" onChange={(event) => setPropertyAddress(event.target.value)} /></Field> : null}
         {selectedVariant === "main_street" ? <>
 
           <Field label="Funding need"><Select value={selectedIntent} onChange={(event) => setIntent(event.target.value)}>{(allowedIntents.length ? allowedIntents.map((slug) => ({ slug, label: MAIN_STREET_INTENTS.find((item) => item.slug === slug)?.label || slug.replaceAll("_", " ") })) : MAIN_STREET_INTENTS).map((item) => <option key={item.slug} value={item.slug}>{item.label}</option>)}</Select></Field>
@@ -800,7 +806,7 @@ function CreateBrokerLeadModal({ onClose, onCreate, creating, initialProgramKey,
         <Field label="Confirm room PIN *"><Input aria-label="Confirm room PIN" inputMode="numeric" maxLength={6} value={pinConfirm} onChange={(event) => setPinConfirm(event.target.value.replace(/\D/g, ""))} /></Field>
         <Field label="Client language"><Select value={preferredLanguage} onChange={(event) => setPreferredLanguage(event.target.value as "en" | "es")}><option value="en">English</option><option value="es">Español</option></Select></Field>
       </div>
-      <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} />
+      {asksProfile ? <BusinessProfileFields value={businessProfile} onChange={(patch) => setBusinessProfile((current) => ({ ...current, ...patch }))} /> : null}
       <label className="row"><input type="checkbox" checked={notifyClient} onChange={(event) => setNotifyClient(event.target.checked)} />Email the secure room link to the client</label>
       <p className="sub">Share the PIN separately. Invitations follow the client’s saved communication consent.</p>
       {error ? <StatusLine tone="bad">{error}</StatusLine> : null}

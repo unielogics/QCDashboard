@@ -179,12 +179,17 @@ for (const pathname of ["dealer-ai-underwriter", "funding-review", "mca-refinanc
   await page.getByLabel("Full name", { exact: false }).fill("Fictional owner");
   await page.getByLabel("Email", { exact: false }).first().fill("owner@example.test");
   await page.getByLabel("Mobile number", { exact: false }).fill("+13055550123");
-  await page.getByLabel("Business website", { exact: false }).fill("https://business.example.test");
-  await page.getByLabel("What does your business do?", { exact: false }).fill("Fictional operating business for a transport-only test.");
-  // What every start form asks for besides the PIN: an employee count and the three
-  // consents (terms, application emails, application texts; the fourth box is optional).
-  // The text consents appear once the disclosure has loaded.
-  await page.getByLabel("Number of employees", { exact: false }).fill("12");
+  if (pathname === "funding-review") {
+    // A real-estate start is about a property: it asks for no business profile.
+    for (const label of ["Business website", "What does your business do?", "Number of employees"]) await expect(page.getByLabel(label, { exact: false })).toHaveCount(0);
+  } else {
+    await page.getByLabel("Business website", { exact: false }).fill("https://business.example.test");
+    await page.getByLabel("What does your business do?", { exact: false }).fill("Fictional operating business for a transport-only test.");
+    // What an operating-business start asks for besides the PIN: an employee count.
+    await page.getByLabel("Number of employees", { exact: false }).fill("12");
+  }
+  // Every start asks for the three consents (terms, application emails, application
+  // texts; the fourth box is optional). The text consents appear once the disclosure has loaded.
   await expect(page.getByText("Fictional consent to application texts.")).toBeVisible();
   for (const box of await page.getByRole("checkbox").all()) await box.check();
   if (pathname === "funding-review") {
