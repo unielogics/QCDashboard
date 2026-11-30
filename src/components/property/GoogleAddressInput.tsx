@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { CellChip, Input, Linky, Select, cx } from "@/components/ds";
 import { useAddressAutocomplete, useResolveAddress } from "@/hooks/useApi";
@@ -46,6 +46,10 @@ function normalize(parts: AddressParts | null | undefined): AddressParts {
     provider_place: parts?.provider_place ?? null,
   };
 }
+
+/** Where the list of suggestions sits, measured from where a fixed box is placed from. */
+type ListPlace = { top: number; left: number; width: number; maxHeight: number };
+const OFF_SCREEN: ListPlace = { top: -9999, left: -9999, width: 0, maxHeight: 260 };
 
 function useDebouncedValue(value: string, ms = 250) {
   const [debounced, setDebounced] = useState(value);
@@ -198,6 +202,55 @@ export function AddressInput({
     !suggestions.isFetching &&
     !suggestions.data?.length;
 
+  // The list is placed against the window, not against the box's card: a card
+  // clips what hangs out of it (`.panel` hides its overflow), and the box is
+  // often the last thing in one, which left most of the list cut off.
+  const listOpen = showSuggestions || showManualFallback;
+  const anchor = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<ListPlace>(OFF_SCREEN);
+  const position = useCallback(() => {
+    const box = anchor.current?.getBoundingClientRect();
+    const shown = list.current?.getBoundingClientRect();
+    if (!box || !shown) return;
+    setPlace((current) => {
+      // A fixed box is placed from the window, unless an ancestor is transformed
+      // (a dialog that slides in): then from that ancestor. Where the list
+      // actually landed tells which, and by how much.
+      const originX = shown.left - current.left;
+      const originY = shown.top - current.top;
+      const below = window.innerHeight - box.bottom - 14;
+      const above = box.top - 14;
+      const up = below < 150 && above > below;
+      const maxHeight = Math.round(Math.max(96, Math.min(260, up ? above : below)));
+      const height = Math.min(shown.height, maxHeight);
+      const next = {
+        top: Math.round((up ? box.top - 6 - height : box.bottom + 6) - originY),
+        left: Math.round(box.left - originX),
+        width: Math.round(box.width),
+        maxHeight,
+      };
+      const same = next.top === current.top && next.left === current.left && next.width === current.width && next.maxHeight === current.maxHeight;
+      return same ? current : next;
+    });
+  }, []);
+  // After every render while it is open: the list's height changes with what is
+  // suggested, and one that opens upward is placed by its height. Settles in a
+  // pass or two, before anything is painted.
+  useLayoutEffect(() => {
+    if (listOpen) position();
+  });
+  useEffect(() => {
+    if (!listOpen) return;
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+    };
+  }, [listOpen, position]);
+  const listStyle = { position: "fixed", top: place.top, left: place.left, right: "auto", width: place.width, maxHeight: place.maxHeight, overflowY: "auto" } as const;
+
   const resolvedByProvider = Boolean(localValue.latitude && localValue.longitude);
   // Only an address with a street to it: a city and state on their own are not one yet.
   const missingNumber = Boolean(clean(localValue.street) || clean(localValue.full)) && lacksHouseNumber(localFormattedValue);
@@ -211,7 +264,7 @@ export function AddressInput({
           {/* `.field` is the box; the flex row inside it carries a leading
               search icon and a trailing pending spinner, which is why the
               input is not simply an `<Input>` in a `.row`. */}
-          <div className="field" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div ref={anchor} className="field" style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Icon name="search" size={14} className="sub" />
             <input
               className="grow"
@@ -236,13 +289,15 @@ export function AddressInput({
           </div>
           {showSuggestions ? (
             // `.popmenu` is right-anchored and min-width 212; this one spans
-            // the input and caps its own height.
-            <div className="popmenu" style={{ left: 0, maxHeight: 260, overflowY: "auto" }}>
+            // the input, caps its own height and is placed against the window.
+            <div ref={list} className="popmenu" style={listStyle}>
               {suggestions.data?.map((s) => (
                 <button
                   key={s.place_id}
                   type="button"
                   className="mi"
+                  // An address is read to its end: on a phone it wraps instead of running off the list.
+                  style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => selectSuggestion(s.place_id, s.text)}
                 >
@@ -256,7 +311,7 @@ export function AddressInput({
             </div>
           ) : null}
           {showManualFallback ? (
-            <div className="popmenu" style={{ left: 0 }}>
+            <div ref={list} className="popmenu" style={listStyle}>
               <button type="button" className="mi" onMouseDown={(e) => e.preventDefault()} onClick={openManual}>
                 <b>Enter address manually</b>
                 <small>No address match. Use manual entry for this property.</small>

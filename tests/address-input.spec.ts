@@ -82,6 +82,17 @@ test.beforeAll(async () => {
           <p className="sub">Saved on the file as: <output data-testid="saved">{JSON.stringify(parts)}</output></p>
         </div>;
       }
+      // The box as the last thing in its card, where a card used to cut the list of suggestions off;
+      // with ?form=low the card sits at the bottom of the window.
+      function LastInCard({low}){
+        const [line,setLine]=React.useState('');
+        return <div style={{maxWidth:620,margin:'0 auto',paddingTop:low?'calc(100vh - 190px)':0}}>
+          <div className="panel" data-testid="card" style={{padding:16}}>
+            <AddressInput label="Property address" acceptTyped helperText="" value={line?{full:line}:null} onChange={(next)=>{window.__changes.push(next);setLine(formatAddressParts(next))}}/>
+          </div>
+          <p className="sub">Saved on the file as: <output data-testid="saved">{line}</output></p>
+        </div>;
+      }
       // The file's Contact card, as wide as the rail it sits in.
       function Card(){
         return <div className="panel" style={{maxWidth:330,margin:'0 auto',padding:16}}>
@@ -92,7 +103,7 @@ test.beforeAll(async () => {
       }
       const form=query.get('form');
       createRoot(document.getElementById('root')).render(<div className="app" style={{display:'block',minHeight:'100vh',padding:16}}>
-        {form==='card'?<Card/>:form==='parts'?<PartsForm/>:<LineForm typedAsOneLine={form!=='plain'}/>}
+        {form==='card'?<Card/>:form==='parts'?<PartsForm/>:form==='last'||form==='low'?<LastInCard low={form==='low'}/>:<LineForm typedAsOneLine={form!=='plain'}/>}
       </div>);` },
     outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
     // Never the default API address: on the build box that is the production API.
@@ -112,7 +123,7 @@ test.beforeAll(async () => {
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"></head>
 <body><div id="root"></div><style>body{margin:0}</style><script src="/app.js"></script></body></html>`;
 
-async function start(page: Page, form: "line" | "plain" | "parts" | "card" = "line") {
+async function start(page: Page, form: "line" | "plain" | "parts" | "card" | "last" | "low" = "line") {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.stack ?? error.message));
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -273,6 +284,48 @@ test("the address that was picked is kept when the lookup does not answer", asyn
   await expect(box(page)).toHaveValue(FULL_LINE);
   await expect(page.getByText("Typed · Unverified", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("the whole list of suggestions can be reached when the box is the last thing in its card", async ({ page }, testInfo) => {
+  const errors = await start(page, "last");
+  await box(page).fill("12 Sample Street");
+  const manual = page.getByRole("button", { name: "Enter address manually" });
+  await expect(suggestion(page, FULL_LINE)).toBeVisible();
+  // A card hides whatever hangs out of it. Each choice must take a click where it is drawn.
+  await suggestion(page, FULL_LINE).click({ trial: true });
+  await manual.click({ trial: true });
+  const list = (await page.locator(".popmenu").boundingBox())!;
+  const input = (await box(page).boundingBox())!;
+  const card = (await page.getByTestId("card").boundingBox())!;
+  expect(list.y).toBeGreaterThanOrEqual(input.y + input.height);
+  // It does hang out of the card, which is the case this guards.
+  expect(list.y + list.height).toBeGreaterThan(card.y + card.height);
+  expect(Math.abs(list.x - card.x)).toBeLessThan(40);
+  await page.screenshot({ path: testInfo.outputPath("list-below-card.png"), fullPage: true });
+
+  await suggestion(page, FULL_LINE).click();
+  await expect(saved(page)).toHaveText(FULL_LINE);
+  await expect(page.locator(".popmenu")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("the list opens upward when the box sits at the bottom of the window", async ({ page }, testInfo) => {
+  await start(page, "low");
+  await box(page).fill("12 Sample Street");
+  await expect(suggestion(page, FULL_LINE)).toBeVisible();
+  const list = (await page.locator(".popmenu").boundingBox())!;
+  const input = (await box(page).boundingBox())!;
+  expect(list.y).toBeGreaterThanOrEqual(0);
+  expect(list.y + list.height).toBeLessThanOrEqual(input.y);
+  await page.getByRole("button", { name: "Enter address manually" }).click({ trial: true });
+  // The suggested address is readable to its end, on a phone too: it wraps inside the list.
+  const choice = suggestion(page, FULL_LINE);
+  expect(await choice.evaluate((button) => button.scrollWidth <= button.clientWidth + 1)).toBe(true);
+  expect(await page.locator(".popmenu").evaluate((menu) => menu.scrollWidth <= menu.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath("list-above-box.png"), fullPage: false });
+
+  await suggestion(page, FULL_LINE).click();
+  await expect(saved(page)).toHaveText(FULL_LINE);
 });
 
 test("the Contact card marks a property address that is on file without a house number", async ({ page }, testInfo) => {
