@@ -319,6 +319,22 @@ test("a real-estate client is asked about the property and no business question"
   expect(errors).toEqual([]);
 });
 
+test("the client is told when the property address they typed has no house number", async ({ page }, info) => {
+  await start(page, "?screen=room", roomApi("real_estate"));
+  const address = form(page).getByLabel(/^Property address/);
+  const note = form(page).getByText("This address has no house number.", { exact: false });
+  await expect(address).toHaveAttribute("placeholder", "Number and street, city, state and ZIP");
+  await expect(note).toHaveCount(0);
+
+  await address.fill("Sample Street, Tampa, FL 33602");
+  await expect(note).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.screenshot({ path: info.outputPath("room-no-house-number.png"), fullPage: true });
+
+  await address.fill(PROPERTY);
+  await expect(note).toHaveCount(0);
+});
+
 test("business facts already on a real-estate file are neither shown to the client nor sent back", async ({ page }) => {
   const api = roomApi("real_estate", { business_street: "123 Example Road", business_city: "Newark", business_state: "NJ", business_zip: "07102", industry: "other", business_phone: "+12025550123", employee_count: 3, years_in_business: 6, target_property_address: PROPERTY });
   await start(page, "?screen=room", api);

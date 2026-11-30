@@ -37,6 +37,7 @@ import type { CoverageNoticeValue } from "@/components/file/financials/CoverageN
 import type { MarketplaceFinancialAction } from "@/lib/marketplaceIssues";
 import { CommunicationUnreadBadge, CommunicationUnreadBar } from "@/components/communications/CommunicationUnreadBadge";
 import { EmailContact, PhoneContact } from "@/components/file/ContactActions";
+import { PropertyAddressLine } from "@/components/file/PropertyAddressLine";
 import { BusinessContactDetails, BusinessContactFields, businessContactChanges, businessContactDraft } from "@/components/file/BusinessContactDetails";
 import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress } from "@/lib/subjectProperty";
 import { ReviewStandingNote } from "@/components/admin/ReviewStandingNote";
@@ -2420,7 +2421,7 @@ export function LeadDetailPanel({
                   <Line label="Legal entity / LLC" value={detail.intake.business_name || "-"} />
                   {/* A real-estate file is about a property: it shows the property address, and business
                       details only where the file holds some. */}
-                  {isRealEstate ? <Line label="Property address" value={detail.intake.target_property_address || "Not provided"} /> : null}
+                  {isRealEstate ? <PropertyAddressLine address={detail.intake.target_property_address} /> : null}
                   <BusinessContactDetails values={detail.intake} hideEmpty={isRealEstate} />
                   <Line label="Principal" value={detail.intake.full_name} />
                   <EmailContact email={detail.intake.email} onCompose={canUnderwrite ? () => setContactPopup("email") : undefined} />
@@ -2558,7 +2559,7 @@ export function LeadDetailPanel({
           <Field label="Legal entity / LLC"><Input aria-label="Legal entity / LLC" value={contactDraft.business_name} onChange={(event) => setContactDraft({ ...contactDraft, business_name: event.target.value })} /></Field>
           <Field label="Email"><Input aria-label="Email" type="email" value={contactDraft.email} onChange={(event) => setContactDraft({ ...contactDraft, email: event.target.value })} /></Field>
           <Field label="Mobile"><Input aria-label="Mobile" type="tel" value={contactDraft.phone} onChange={(event) => setContactDraft({ ...contactDraft, phone: event.target.value })} /></Field>
-          {isRealEstate ? <div style={{ gridColumn: "1 / -1" }}><Field label="Property address" hint="The property this file is for."><Input aria-label="Property address" autoComplete="off" maxLength={PROPERTY_ADDRESS_MAX} placeholder="Street, city, state and ZIP" value={contactDraft.target_property_address} onChange={(event) => setContactDraft({ ...contactDraft, target_property_address: event.target.value })} /></Field></div> : null}
+          {isRealEstate ? <div style={{ gridColumn: "1 / -1" }}><Field label="Property address" hint="The property this file is for."><Input aria-label="Property address" autoComplete="off" maxLength={PROPERTY_ADDRESS_MAX} placeholder="Number and street, city, state and ZIP" value={contactDraft.target_property_address} onChange={(event) => setContactDraft({ ...contactDraft, target_property_address: event.target.value })} /></Field></div> : null}
           <BusinessContactFields value={contactDraft} onChange={(patch) => setContactDraft((current) => ({ ...current, ...patch }))} />
           <Field label="Current requested amount" hint="Use the edit icon next to Current request in File details to update the amount and its use of funds together."><Input aria-label="Requested amount (read only)" value={formatMoney(detail?.intake.requested_loan_amount)} readOnly /></Field>
           <Field label="Estimated credit"><Input aria-label="Estimated credit" type="number" min="300" max="850" value={contactDraft.estimated_credit_score} onChange={(event) => setContactDraft({ ...contactDraft, estimated_credit_score: event.target.value })} /></Field>

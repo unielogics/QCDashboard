@@ -4724,7 +4724,7 @@ function ConvertToLeadModal({
                     maxLength={PROPERTY_ADDRESS_MAX}
                     autoComplete="off"
                     onChange={(e) => setPropertyAddress(e.target.value)}
-                    placeholder="Street, city, state and ZIP"
+                    placeholder="Number and street, city, state and ZIP"
                     className={cx(!propertyAddress.trim() && "bad")}
                   />
                 </Field>

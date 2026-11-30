@@ -1809,6 +1809,7 @@ function AssetWidget({ assets, setAssets, busy, onSubmit }: { assets: AssetRow[]
           <div key={row.id || index} style={assetTableRow}>
             <AddressInput
               publicAccess
+              acceptTyped
               label="Property address"
               value={row.address ? { full: row.address } : null}
               onChange={(next) => update(index, { address: formatAddressParts(next) })}

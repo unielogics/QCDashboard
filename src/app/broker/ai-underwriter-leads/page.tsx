@@ -812,7 +812,7 @@ function CreateBrokerLeadModal({ onClose, onCreate, creating, initialProgramKey,
         <Field label="Client email *"><Input aria-label="Client email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
         <Field label="Client mobile *"><Input aria-label="Client mobile" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} /></Field>
         <Field label={selectedVariant === "real_estate" ? "Borrower entity / investor" : "Business name"}><Input value={businessName} onChange={(event) => setBusinessName(event.target.value)} /></Field>
-        {selectedVariant === "real_estate" ? <Field label="Property address *"><Input aria-label="Property address" value={propertyAddress} maxLength={PROPERTY_ADDRESS_MAX} autoComplete="off" placeholder="Street, city, state and ZIP" onChange={(event) => setPropertyAddress(event.target.value)} /></Field> : null}
+        {selectedVariant === "real_estate" ? <Field label="Property address *"><Input aria-label="Property address" value={propertyAddress} maxLength={PROPERTY_ADDRESS_MAX} autoComplete="off" placeholder="Number and street, city, state and ZIP" onChange={(event) => setPropertyAddress(event.target.value)} /></Field> : null}
         {selectedVariant === "main_street" ? <>
 
           <Field label="Funding need"><Select value={selectedIntent} onChange={(event) => setIntent(event.target.value)}>{(allowedIntents.length ? allowedIntents.map((slug) => ({ slug, label: MAIN_STREET_INTENTS.find((item) => item.slug === slug)?.label || slug.replaceAll("_", " ") })) : MAIN_STREET_INTENTS).map((item) => <option key={item.slug} value={item.slug}>{item.label}</option>)}</Select></Field>

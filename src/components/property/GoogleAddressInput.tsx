@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { CellChip, Input, Linky, Select, cx } from "@/components/ds";
 import { useAddressAutocomplete, useResolveAddress } from "@/hooks/useApi";
+import { lacksHouseNumber, partsFromTypedLine, streetEdit } from "@/lib/typedAddress";
 import { US_STATES } from "@/lib/usStates";
 import type { AddressParts } from "@/lib/types";
 
@@ -20,7 +21,10 @@ export function formatAddressParts(parts: AddressParts | null | undefined, fallb
   const full = clean(parts.full);
   if (full) return full;
   const cityLine = [parts.city, parts.state, parts.zip].map(clean).filter(Boolean).join(" ");
-  return [parts.street, cityLine].map(clean).filter(Boolean).join(", ").trim() || fallback.trim();
+  // The unit rides with the street ("12 Sample Street Apt 4B"), so a line
+  // rebuilt from the parts never loses it.
+  const streetLine = [parts.street, parts.line2].map(clean).filter(Boolean).join(" ");
+  return [streetLine, cityLine].filter(Boolean).join(", ").trim() || fallback.trim();
 }
 
 function hasSplitAddress(parts: AddressParts | null | undefined) {
@@ -72,10 +76,15 @@ export function AddressInput({
   showZip?: boolean;
   publicAccess?: boolean;
   /**
-   * Keep an address that was typed but not picked from the list, as an
-   * unverified address, when the box is left. Without it the form only hears of
-   * an address that was picked or entered part by part, so one that was simply
-   * typed is dropped without a word, and clearing the box clears nothing.
+   * How an address that was typed and not picked from the list is kept when
+   * the box is left. It is always kept, and emptying the box clears the
+   * address: the box never shows an address the form does not hold.
+   *
+   * With this set the typed line is kept as one unverified line and the split
+   * fields stay closed, for a form that stores the address as a single line.
+   * Without it the line is split into street, city, state and ZIP where that
+   * is certain (otherwise all of it becomes the street) and the split fields
+   * open, for a form that stores the parts.
    */
   acceptTyped?: boolean;
 }) {
@@ -112,15 +121,29 @@ export function AddressInput({
     setQuery(formatAddressParts(next));
   };
 
-  // Hands the form what is in the box when it was typed and not picked: the
-  // address as one unverified line, or nothing once the box is emptied.
-  const commitTyped = () => {
-    if (!acceptTyped || disabled) return;
-    const typed = query.trim();
-    if (typed === formatAddressParts(localValue)) return;
-    const next = normalize(typed ? { full: typed, provider: "manual" } : null);
+  /** The address a typed line stands for, when it is not an edit of the one already in the box. */
+  const typedAddress = (line: string): AddressParts =>
+    normalize(acceptTyped ? { full: line, provider: "manual" } : { ...partsFromTypedLine(line), full: line, provider: "manual" });
+
+  const keep = (next: AddressParts, openSplit = false) => {
     setLocalValue(next);
     onChange(next);
+    if (openSplit) setManualOpen(true);
+  };
+
+  // Hands the form what is in the box when it was typed and not picked, so the
+  // box never shows an address the form does not hold. A house number added in
+  // front of a picked street keeps the rest of that address; any other line is
+  // a new, unverified address; an emptied box clears it.
+  const commitTyped = () => {
+    if (disabled) return;
+    const typed = query.trim();
+    const current = formatAddressParts(localValue);
+    if (typed === current) return;
+    if (!typed) return keep(normalize(null));
+    const edited = streetEdit(localValue, current, typed);
+    if (edited) return keep(normalize(edited));
+    keep(typedAddress(typed), !acceptTyped);
   };
 
   const openManual = () => {
@@ -133,7 +156,19 @@ export function AddressInput({
   };
 
   const selectSuggestion = async (placeId: string, fallbackText: string) => {
-    const resolved = await resolveAddress.mutateAsync({ place_id: placeId, address: fallbackText, session_token: sessionToken });
+    // What was typed goes along: a lookup that only knows the street answers
+    // without the house number, and the number the person typed must not be lost.
+    const resolved = await resolveAddress
+      .mutateAsync({ place_id: placeId, address: fallbackText, session_token: sessionToken, typed: query.trim() || null })
+      .catch(() => null);
+    if (!resolved) {
+      // The lookup did not answer. The address that was picked is still the
+      // person's address: it is kept, unverified, and not dropped.
+      setQuery(fallbackText.trim());
+      setMenuOpen(false);
+      keep(typedAddress(fallbackText.trim()), !acceptTyped);
+      return;
+    }
     const next = normalize(resolved.address);
     const formatted = formatAddressParts(next, fallbackText);
     const resolvedNext = {
@@ -164,6 +199,8 @@ export function AddressInput({
     !suggestions.data?.length;
 
   const resolvedByProvider = Boolean(localValue.latitude && localValue.longitude);
+  // Only an address with a street to it: a city and state on their own are not one yet.
+  const missingNumber = Boolean(clean(localValue.street) || clean(localValue.full)) && lacksHouseNumber(localFormattedValue);
 
   return (
     <div className="grid g8">
@@ -238,6 +275,11 @@ export function AddressInput({
                 ? "Typed · Unverified"
                 : "Search or enter manually"}
         </CellChip>
+        {missingNumber ? (
+          <CellChip tone="warn" title="This address has no house number. If the property has one, type it in front of the street.">
+            No house number
+          </CellChip>
+        ) : null}
         {!manualOpen ? <Linky onClick={openManual}>Manual entry</Linky> : null}
       </div>
       {helperText ? <div className="sub">{helperText}</div> : null}

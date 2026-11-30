@@ -96,6 +96,8 @@ jobs:
           src/components/file/__tests__/businessPhoneCorrection.test.ts
           src/components/intake/__tests__/BusinessProfileFields.test.ts
           src/lib/__tests__/reviewStanding.test.ts
+          src/components/property/__tests__/formatAddressParts.test.ts
+          src/lib/__tests__/typedAddress.test.ts
 
       - name: Check TypeScript
         run: pnpm exec tsc --noEmit --pretty false
@@ -114,6 +116,11 @@ jobs:
           tests/real-estate-new-file.spec.ts
           tests/room-pin-required.spec.ts
           tests/referral-partner-programs.spec.ts
+          src/components/property/__tests__/formatAddressParts.test.ts
+          tests/address-input.spec.ts
+          src/lib/typedAddress.ts
+          src/lib/__tests__/typedAddress.test.ts
+          src/components/file/PropertyAddressLine.tsx
           src/lib/reviewStanding.ts
           src/lib/__tests__/reviewStanding.test.ts
           src/hooks/useReviewStanding.ts

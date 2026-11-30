@@ -7,6 +7,7 @@ import { asksBusinessProfile, newBusinessProfileProblem, type NewBusinessProfile
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 import { LENDING_INTENTS, MAIN_STREET_INTENTS } from "@/lib/intakeIndustries";
 import { RE_TRANSACTION_TYPES, isKnownTransactionType } from "@/lib/realEstateVocabulary";
+import { lacksHouseNumber } from "@/lib/typedAddress";
 
 type Application = { [K in keyof NewBusinessProfile]: string | null } & {
   vertical: "dealer" | "main_street" | "real_estate" | "mca";
@@ -80,8 +81,8 @@ export function RoomApplicationForm({ token, passcode, onChanged, onContinue }: 
     finally { setBusy(false); }
   }
 
-  function field(key: FieldKey, label: string, options: { type?: string; required?: boolean; placeholder?: string; max?: number; maxLength?: number; readOnly?: boolean } = {}) {
-    return <label className="application-room-field" key={key}><span>{label}{options.required ? " *" : ""}</span><input type={options.type || "text"} value={answers[key] || ""} onChange={(event) => setAnswers((current) => ({ ...current, [key]: event.target.value }))} required={options.required} placeholder={options.placeholder} min={NUMBER_FIELDS.has(key) ? key === "years_in_business" || key === "monthly_rent" ? 0 : 0.01 : undefined} max={options.max} step={NUMBER_FIELDS.has(key) ? "any" : undefined} maxLength={options.maxLength ?? 255} readOnly={options.readOnly} disabled={busy} /></label>;
+  function field(key: FieldKey, label: string, options: { type?: string; required?: boolean; placeholder?: string; max?: number; maxLength?: number; readOnly?: boolean; note?: string | null } = {}) {
+    return <label className="application-room-field" key={key}><span>{label}{options.required ? " *" : ""}</span><input type={options.type || "text"} value={answers[key] || ""} onChange={(event) => setAnswers((current) => ({ ...current, [key]: event.target.value }))} required={options.required} placeholder={options.placeholder} min={NUMBER_FIELDS.has(key) ? key === "years_in_business" || key === "monthly_rent" ? 0 : 0.01 : undefined} max={options.max} step={NUMBER_FIELDS.has(key) ? "any" : undefined} maxLength={options.maxLength ?? 255} readOnly={options.readOnly} disabled={busy} />{options.note ? <small className="application-room-note">{options.note}</small> : null}</label>;
   }
   const lending = application?.vertical !== "main_street" || LENDING_INTENTS.has(answers.funding_need || "not_sure");
 
@@ -107,7 +108,8 @@ export function RoomApplicationForm({ token, passcode, onChanged, onContinue }: 
         {lending ? field("requested_loan_amount", "Requested amount ($)", { type: "number", required: true, readOnly: application.requested_amount_editable === false }) : null}
         {lending && application.requested_amount_editable === false ? <p className="application-room-note">Your advisor has reviewed this amount. Contact your advisor if it needs to change.</p> : null}
         {application.vertical === "real_estate" ? <>
-          {field("target_property_address", "Property address", { required: true, maxLength: 320, placeholder: "Street, city, state and ZIP" })}
+          {/* Said while it can still be put right: the file is about this property, and its number is part of the address. */}
+          {field("target_property_address", "Property address", { required: true, maxLength: 320, placeholder: "Number and street, city, state and ZIP", note: lacksHouseNumber(answers.target_property_address) ? "This address has no house number. Add it in front of the street if the property has one." : null })}
           <label className="application-room-field"><span>Transaction type *</span><select value={answers.transaction_type || ""} onChange={(event) => setAnswers((current) => ({ ...current, transaction_type: event.target.value }))} required disabled={busy}><option value="">Choose a transaction</option>{answers.transaction_type && !isKnownTransactionType(answers.transaction_type) ? <option value={answers.transaction_type}>{answers.transaction_type}</option> : null}{RE_TRANSACTION_TYPES.map((option) => <option key={option} value={option}>{option}</option>)}</select></label>
           {field("estimated_value_or_purchase_price", "Property value / purchase price ($)", { type: "number", required: true })}
           {field("monthly_rent", "Monthly rent ($)", { type: "number" })}

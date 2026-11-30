@@ -254,7 +254,7 @@ export function DealerChannelComposeDialog({
               </Field>
               {!asksProfile ? (
                 <Field label="Property address">
-                  <Input aria-label="Property address" value={nf.target_property_address} maxLength={PROPERTY_ADDRESS_MAX} autoComplete="off" placeholder="Street, city, state and ZIP" onChange={(event) => setNf({ ...nf, target_property_address: event.target.value })} />
+                  <Input aria-label="Property address" value={nf.target_property_address} maxLength={PROPERTY_ADDRESS_MAX} autoComplete="off" placeholder="Number and street, city, state and ZIP" onChange={(event) => setNf({ ...nf, target_property_address: event.target.value })} />
                 </Field>
               ) : null}
             </div>

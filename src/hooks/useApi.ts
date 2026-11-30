@@ -3922,7 +3922,10 @@ export function useAddressAutocomplete(input: string, sessionToken?: string | nu
 export function useResolveAddress(publicAccess = false) {
   const apiCall = useAuthedApi();
   return useMutation({
-    mutationFn: (payload: { place_id?: string | null; address?: string | null; session_token?: string | null }) =>
+    // `typed` is what the person had typed when they picked the suggestion. A
+    // lookup that only knows the street answers without their house number;
+    // the server keeps the number (and a unit) from this.
+    mutationFn: (payload: { place_id?: string | null; address?: string | null; session_token?: string | null; typed?: string | null }) =>
       (publicAccess ? api : apiCall)<AddressResolveResponse>(
         publicAccess ? "/public/address/resolve" : "/property-intelligence/address/resolve",
         {
