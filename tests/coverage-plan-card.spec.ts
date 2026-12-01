@@ -42,8 +42,13 @@ test.beforeAll(async () => {
       loan('row:d','Sample Credit Union',{category:'line_of_credit',is_mca:false,monthly:1200,balance:40000,payoff:40000,original_amount:null,cadence:'monthly',today:today({kind:'revolving',status:'revolving',balance:null,stated_balance:40000,paid_since:null,paid_pct:null,paid_pct_basis:null,payoff_on:null,note:'A revolving balance moves with use, so it is shown as stated.'})}),
     ];
     const empty={retire:[],exclude:[],add_backs:[],overrides:null,terms_ref:null,note:null,new_loan_amount:null,new_loan_rate_pct:null,new_loan_term_months:null,new_loan_interest_only:false,new_loan_structure:null,new_loan_interest_only_months:null,new_loan_repayment_config:null,new_loan_payments_per_year:null,new_payment_monthly:null,new_payment_source:null,updated_at:'2026-11-30T12:00:00Z'};
-    const initial=query.has('payment')?{...empty,new_payment_monthly:9000,new_payment_source:'manual'}:empty;
-    const basis={key:'tax_return',label:'Tax return 2025',period:'2025',numerator:360000,numerator_label:'Made-up earnings',value:1.24,annual_debt_service:291020.04,status:'acceptable',confidence:'filed',currency_comparable:true,numerator_currency:'USD',denominator_currency:'USD',currency_status:'comparable'};
+    // A recorded refinance: the client terms pay off both advances, and the plan carries what is left of the old debt service.
+    const refinance={...empty,retire:['row:a','row:b'],new_loan_amount:150000,new_loan_rate_pct:12,new_loan_term_months:36,new_loan_structure:'amortizing',new_payment_source:'recorded_terms',
+      terms_ref:{kind:'client_terms',id:'terms-1',version:1,label:'client terms v1',treatment:'refinance',retained_annual_debt_service:64220.04,amount:150000,rate_pct:12,term_months:36},
+      overrides:{income_annual:null,income_note:null,debt_service_monthly:5351.67,debt_service_note:'Refinance per client terms v1'}};
+    const initial=query.has('refinance')?refinance:query.has('payment')?{...empty,new_payment_monthly:9000,new_payment_source:'manual'}:empty;
+    const loss=query.has('loss');
+    const basis={key:'tax_return',label:'Tax return 2025',period:'2025',numerator:loss?-50000:360000,numerator_label:'Made-up earnings',value:loss?-0.17:1.24,annual_debt_service:291020.04,status:'acceptable',confidence:'filed',currency_comparable:true,numerator_currency:'USD',denominator_currency:'USD',currency_status:'comparable'};
     const outlook=obligations.length?{on:'2026-12-01',status:'ready',debts:4,tracked:3,as_of_earliest:'2026-06-01',as_of_latest:'2026-09-01',stated_total:310000,estimated_total:229500,paid_since:80500,paid_since_pct:26,monthly_stated:24251.67,monthly_freed:0,signals:[{key:'advance_halfway',debt_id:'a',lender:'Sample Funding',label:'Sample Funding is about 80% of the payback repaid'}],headline:'Sample Funding is about 80% of the payback repaid.'}:null;
     const make=(record,active)=>({profile_id:'synthetic-a',generated_at:'2026-12-01T14:00:00Z',tax:{years:[]},bank:{accounts:[],recurring:{payees:[],months_read:[]}},
       debt:{obligations,rows:[],documented:[],document:null,service:{monthly:obligations.length?24251.67:null,annual:obligations.length?291020.04:null,source:obligations.length?'debt_schedule_rows':'none'},reconciliation:[],schedule:{status:obligations.length?'rows':'missing',label:obligations.length?'4 rows':'Not requested yet',rows:obligations.length,voided:null,requested_at:null,can_void:true},outlook},
@@ -56,7 +61,7 @@ test.beforeAll(async () => {
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
     const months=[],summary={months:0};
     function App(){
-      const[cockpit,setCockpit]=useState(()=>make(initial,false));
+      const[cockpit,setCockpit]=useState(()=>make(initial,query.has('refinance')));
       window.fixtureSave=async(value)=>{window.__saves.push(value);if(window.__failSave)throw new Error('The plan changed in another tab. Reload it and try again.');const record={...value,updated_at:'2026-12-01T15:00:00Z'};setCockpit(make(record,true));return{profile_id:'synthetic-a',record}};
       const card=<CoverageCard profileId='synthetic-a' businessName='Sample Fabrication LLC' cockpit={cockpit} months={months} summary={summary} accountLabel='All accounts' canEdit={!query.has('readonly')} canReviewDebt canRecordTerms={false} onRecordTerms={()=>{}} termsKind='client' showSummary={false} entry entryActions={<button type='button' className='btn sm' onClick={()=>{window.__terms=(window.__terms||0)+1}}>Open loan terms</button>} entryEmpty={<button type='button' className='btn sm'>Enter the schedule</button>}/>;
       return <QueryClientProvider client={client}><main className='content content--wide'><div className={'fin-cockpit '+overview.overview}>{query.has('inpage')?card:<FileWorkspaceProvider value={{intakeId:'intake-1',profileId:'synthetic-a',pageMode:false}}>{card}</FileWorkspaceProvider>}</div></main></QueryClientProvider>}
@@ -258,5 +263,35 @@ test("when the plan cannot be priced the card still shows what the ticks alone d
   await expect(result(page)).toContainText("New loan paymentNot available");
   await expect(result(page)).toContainText("Coverage (DSCR)1.24x → Not available");
   await expect(result(page)).toContainText("Not availablecash freed each month");
+  expect(errors).toEqual([]);
+});
+
+test("a recorded refinance is measured against the file's own debt payments", async ({ page }, info) => {
+  const errors = await open(page, "?refinance");
+  // The plan already carries what is left of the old debt service ($5,352 a month). The cash freed is still
+  // today's $24,252 less the payments once the plan is in place, never the new payment read as money owed.
+  await expect(card(page)).toContainText("Plan saved");
+  await expect(result(page)).toContainText("2 loans paid off by the new loan");
+  await expect(result(page)).toContainText("Payments that stop−$18,900 / mo");
+  await expect(result(page)).toContainText("New loan payment+$4,982 / mo");
+  await expect(result(page)).toContainText("$13,918cash freed each month");
+  await expect(result(page)).not.toContainText("more to pay each month");
+  await expect(result(page)).not.toContainText("Other monthly changes in the plan");
+  const bars = page.getByLabel("Debt payments a month, today and with the plan");
+  await expect(bars).toContainText("Today$24,252");
+  await expect(bars).toContainText("Plan$10,334");
+  await shot(page, "coverage-plan-card-refinance", info.project.name);
+  expect(errors).toEqual([]);
+});
+
+test("with earnings at a loss the card compares the yearly shortfall, not the ratio", async ({ page }) => {
+  const errors = await open(page, "?loss");
+  await expect(result(page)).toContainText("Short of covering debt, a year$341,020 → $341,020");
+  await expect(result(page)).toContainText("Earnings are negative, so the ratio (-0.17x today) is not a fair comparison.");
+  await expect(result(page)).not.toContainText("Coverage (DSCR)");
+  // Paying off an advance lowers what the business falls short by, which a ratio would show as worse.
+  await page.getByLabel("Pay off Sample Funding", { exact: true }).check();
+  await expect(result(page)).toContainText("Short of covering debt, a year$341,020 → $215,020");
+  await expect(result(page)).toContainText("$10,500cash freed each month, before the new loan's payment");
   expect(errors).toEqual([]);
 });

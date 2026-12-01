@@ -943,7 +943,8 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       hasPlan={savedModifications.length > 0 || Boolean(cockpit.plan.evaluation.active)} totals={selectionTotals} newLoanSet={plan.new_payment_monthly != null || Boolean(plan.new_loan_amount) || termsAdopted}
       waiting={!(requestedCanEdit || canRecordTerms) ? null : budgetPreview.isError || budgetPreview.budget.isError ? "unavailable" : budgetPreview.pending || budgetPreview.budget.isPending ? "calculating" : null}
       coverage={{ before: headline?.value ?? null, after: local.headlineAfter, noDebtBefore: noDebt || currentAnnualService === 0, noDebtAfter: noDebtServiceAfter, pending: unresolvedPayoffs }}
-      service={{ before: local.serviceBefore, after: local.serviceAfter }} outlook={cockpit.debt.outlook} scheduleTag={obligations.length ? null : scheduleCard.tag}
+      shortfall={fundingReview.hasNonpositiveEarnings ? { before: fundingReview.before.cashShortfallAnnual, after: fundingReview.after.cashShortfallAnnual } : null}
+      service={{ before: serviceOriginal ?? local.serviceBefore, after: local.serviceAfterRegular ?? local.serviceAfter }} outlook={cockpit.debt.outlook} scheduleTag={obligations.length ? null : scheduleCard.tag}
       error={error} saved={saved && !dirty ? saved : null}
       blocker={unresolvedPayoffs ? "Earlier payoff selections need a review in the full plan before this can be saved." : dirty && repaymentIssue ? repaymentIssue : null}
       open={linked ? <FileWorkspaceLink tool="coverage" className="btn sm pri">Open coverage plan</FileWorkspaceLink> : <Btn size="sm" variant="pri" onClick={() => { setReviewTab("plan"); setReviewOpen(true); }}>Open coverage plan</Btn>}

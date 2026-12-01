@@ -34,7 +34,15 @@ export type CoveragePlanCardProps = {
   /** The figures that depend on the new loan are being worked out, or could not be. What the ticks alone decide is shown at once. */
   waiting?: "calculating" | "unavailable" | null;
   coverage: { before: number | null; after: number | null; noDebtBefore: boolean; noDebtAfter: boolean; pending: boolean };
-  /** Debt payments a month, today and with the plan. */
+  /**
+   * Set when earnings are zero or negative. A ratio then moves the wrong way as payments fall, so the card
+   * compares the yearly amount the earnings fall short of the debt payments instead.
+   */
+  shortfall?: { before: number | null; after: number | null } | null;
+  /**
+   * Debt payments a month: as the file states them today, and the regular payments once the plan is in place.
+   * The cash freed is the difference between the two, whatever the plan does to get there.
+   */
   service: { before: number | null; after: number | null };
   outlook?: DebtOutlook | null;
   /** Where the debt schedule itself stands (rows, requested, no debt). */
@@ -77,10 +85,15 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
   const picked = totals.selectedCount;
   const blocked = totals.needsReview || totals.monthlyUnknown > 0;
   const stops = totals.needsReview ? null : totals.monthlyRemoved;
+  const added = props.newLoanSet ? totals.monthlyAdded : null;
   const waiting = props.waiting ? (props.waiting === "unavailable" ? "Not available" : "Calculating…") : null;
-  // Cash freed is what stops less what starts. With no new payment set it is the payments that stop, which the
-  // ticks alone decide; with one, it waits for the evaluation that prices the new loan.
-  const freed = blocked ? null : !props.newLoanSet ? stops : waiting ? undefined : totals.netMonthly == null ? null : -totals.netMonthly;
+  const planService = coverage.pending || waiting ? null : service.after;
+  // Cash freed is today's debt payments less the payments once the plan is in place. Measured from the file's own
+  // figure, never from one the plan has already changed, so a recorded refinance does not read as money owed.
+  // undefined = still being worked out; null = cannot be worked out.
+  const freed: number | null | undefined = blocked ? null : waiting ? undefined : service.before == null || planService == null ? null : Math.round((service.before - planService) * 100) / 100;
+  // What the two rows below do not explain (a monthly fee on the new loan, a debt-service figure the desk set).
+  const other = freed == null || stops == null ? null : Math.round((stops - (added ?? 0) - freed) * 100) / 100;
   const payoffToday = estimatedPayoffToday(obligations, retire);
   const tag: CoveragePlanTag = dirty
     ? { label: "Unsaved changes", tone: "warn" }
@@ -91,7 +104,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
   const share = (value: number | null) => (value == null || value <= 0 ? 0 : Math.max(2, Math.round((value / scale) * 100)));
   const coverageBefore = coverage.noDebtBefore ? "No debt" : multiple(coverage.before);
   const coverageAfter = coverage.pending ? "Needs review" : waiting ?? (coverage.noDebtAfter ? "No debt left" : multiple(coverage.after));
-  const planService = coverage.pending || waiting ? null : service.after;
+  const shortfall = props.shortfall ?? null;
   const since = dayLabel(props.outlook?.as_of_earliest);
   const signals = props.outlook?.signals ?? [];
 
@@ -189,13 +202,14 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
             <div className={styles.resultHead}>
               <span>{picked ? `${picked} ${picked === 1 ? "loan" : "loans"} paid off by the new loan` : "No loan ticked yet"}</span>
               <strong className={cx(styles.freed, freed != null && freed > 0 ? styles.tone_ok : freed != null && freed < 0 ? styles.tone_bad : freed === undefined ? styles.tone_mut : undefined)}>
-                {freed === undefined ? waiting : freed == null ? (picked ? "Needs details" : money(0)) : `${freed < 0 ? "−" : ""}${money(Math.abs(freed))}`}
+                {freed === undefined ? waiting : freed == null ? (picked || props.newLoanSet ? "Needs details" : money(0)) : `${freed < 0 ? "−" : ""}${money(Math.abs(freed))}`}
               </strong>
               <span>{freed != null && freed < 0 ? "more to pay each month" : !props.newLoanSet && picked ? "cash freed each month, before the new loan's payment" : "cash freed each month"}</span>
             </div>
             <div className={styles.resultRows}>
               <div><span>Payments that stop</span><b>{totals.needsReview ? "Needs review" : perMonth(stops, "−")}</b></div>
               <div><span>New loan payment</span><b>{!props.newLoanSet ? "Not set yet" : waiting ?? perMonth(totals.monthlyAdded, "+")}</b></div>
+              {other != null && Math.abs(other) >= 1 ? <div><span>Other monthly changes in the plan</span><b>{perMonth(other, other > 0 ? "+" : "−")}</b></div> : null}
               <div>
                 <span>Payoff total</span>
                 <b>
@@ -204,7 +218,17 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                   {totals.payoffUnknown > 0 ? <small>{totals.payoffUnknown} payoff {totals.payoffUnknown === 1 ? "amount" : "amounts"} unknown</small> : null}
                 </b>
               </div>
-              <div><span>Coverage (DSCR)</span><b>{coverageBefore} → {coverageAfter}</b></div>
+              {shortfall ? (
+                <div>
+                  <span>Short of covering debt, a year</span>
+                  <b>
+                    {shortfall.before == null ? "—" : money(shortfall.before)} → {coverage.pending ? "Needs review" : waiting ?? (shortfall.after == null ? "—" : money(shortfall.after))}
+                    <small>Earnings are negative, so the ratio ({coverageBefore} today) is not a fair comparison.</small>
+                  </b>
+                </div>
+              ) : (
+                <div><span>Coverage (DSCR)</span><b>{coverageBefore} → {coverageAfter}</b></div>
+              )}
             </div>
             <div className={styles.pairBars} aria-label="Debt payments a month, today and with the plan">
               <div className={styles.today}><span>Today</span><span><i style={{ width: `${share(service.before)}%` }} /></span><span>{service.before == null ? "—" : money(service.before)}</span></div>
