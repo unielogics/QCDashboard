@@ -1446,7 +1446,8 @@ export function LeadDetailPanel({
     setPrototypeView(
       initialView === "payments" && canViewPayments
         ? "payments"
-        : (initialView === "underwriting" || initialView === "reviewer" || initialView === "production") && canUnderwrite
+        // Financials is a way in too: ?section=financials, and the package link (?workspace=package).
+        : (initialView === "underwriting" || initialView === "financials" || initialView === "reviewer" || initialView === "production") && canUnderwrite
         ? initialView
         : initialView === "communications"
           ? "communications"

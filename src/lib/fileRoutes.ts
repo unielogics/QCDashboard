@@ -13,6 +13,7 @@ export const FILE_SECTIONS = [
   "documents",
   "evidence",
   "banking",
+  "financials",
   "communications",
   "package",
   "payments",
@@ -44,6 +45,13 @@ export function fileHref(id: string, section: FileSection = "overview"): string 
   return section === "overview" ? `/files/${id}` : `/files/${id}?section=${section}`;
 }
 
+/** Where a line of a file's activity opens the file: on the part the line is about. */
+export function activitySection(item: { kind: string; group: string }): FileSection {
+  // The debts have paid down: the coverage plan is the first thing on Financials.
+  if (item.kind.startsWith("debt.")) return "financials";
+  return item.group === "messages" ? "communications" : item.group === "documents" ? "documents" : "timeline";
+}
+
 export type SectionDefinition = {
   key: FileSection;
   label: string;
@@ -60,6 +68,7 @@ export const SECTION_DEFINITIONS: Record<FileSection, SectionDefinition> = {
   documents: { key: "documents", label: "Documents", hint: "The room, checklist and uploads", view: "workspace", activeTab: "workspace", workspaceSection: "documents" },
   evidence: { key: "evidence", label: "Evidence & programs", hint: "Requirements, fit and readiness", view: "underwriting", activeTab: "workspace", evidenceTab: "requirements" },
   banking: { key: "banking", label: "Banking", hint: "Statements and connected accounts", view: "underwriting", activeTab: "workspace", evidenceTab: "banking" },
+  financials: { key: "financials", label: "Financials", hint: "Coverage plan, earnings and debt", view: "financials", activeTab: "workspace" },
   communications: { key: "communications", label: "Communications", hint: "Client thread, email, SMS", view: "communications", activeTab: "workspace" },
   package: { key: "package", label: "Package", hint: "Summary, lender packet, delivery", view: "production", activeTab: "workspace" },
   payments: { key: "payments", label: "Payments", hint: "Fees and collections", view: "payments", activeTab: "workspace" },

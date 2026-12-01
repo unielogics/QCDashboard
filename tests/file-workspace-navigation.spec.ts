@@ -266,6 +266,23 @@ test("standalone marketplace reuses the real guarded loan save before creating a
   expect(f.requests.filter(row => /\/publish|\/issue|\/send/.test(row.path))).toEqual([]); expect(f.errors).toEqual([]);
 });
 
+test("the package link holds the package section in view until the person takes over", async ({ page }) => {
+  const f = await fixture(page, { url: `/files/${INTAKE}?workspace=package` });
+  const section = page.locator("#package-readiness");
+  const settle = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(section).toBeInViewport();
+  // The cards above are still filling in. Whatever they push down is brought back into view.
+  await page.evaluate(() => { document.body.style.paddingTop = "1800px"; document.body.append(document.createElement("i")); });
+  await settle();
+  await expect(section).toBeInViewport();
+  // A key press (or a wheel, a click, a touch) hands the page back: nothing moves it after that.
+  await page.keyboard.press("Shift");
+  await page.evaluate(() => { document.body.style.paddingTop = "5000px"; document.body.append(document.createElement("i")); });
+  await settle();
+  await expect(section).not.toBeInViewport();
+  expect(f.errors).toEqual([]);
+});
+
 test("coverage cross-tool debt and full-terms links open working owners while preserving its unsaved loan", async ({ page }) => {
   const f = await fixture(page, { url: `/files/${INTAKE}/workspace?tool=coverage` }); const amount = page.getByLabel("New loan amount", { exact: true }); await amount.fill("225000"); const original = page.url();
   for (const [name, tool, heading] of [["Open working debt schedule", "forms", "Financial forms"], ["Expand full loan terms", "terms", "Loan terms"]] as const) {

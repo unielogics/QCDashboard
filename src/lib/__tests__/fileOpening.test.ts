@@ -21,7 +21,7 @@ describe("file-opening identity and load boundaries", () => {
     expect(fileDetailPath("file-a", true)).toContain("include_derived=true");
   });
   it("does not calculate full analysis on routine opening or communication sections", () => {
-    for (const section of ["overview", "conversation", "documents", "banking", "evidence", "communications", "payments", "timeline"]) expect(needsFullFileAnalysis(section)).toBe(false);
+    for (const section of ["overview", "conversation", "documents", "banking", "evidence", "financials", "communications", "payments", "timeline"]) expect(needsFullFileAnalysis(section)).toBe(false);
     expect(needsFullFileAnalysis("review")).toBe(true);
     expect(needsFullFileAnalysis("package")).toBe(true);
   });

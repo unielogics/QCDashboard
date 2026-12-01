@@ -60,14 +60,21 @@ export default function FilePage() {
 
   useEffect(() => {
     if (!packageWorkspace || !isDesk) return;
-    let stopped = false;
-    const observer = new MutationObserver(() => { const target = document.getElementById("package-readiness"); if (!stopped && target) { target.scrollIntoView({ block: "start" }); stop(); } });
-    const stop = () => { stopped = true; observer.disconnect(); };
+    // The package section sits under cards that are still filling in when it first appears, and
+    // every card that grows pushes it further down. So the page keeps the section in view while
+    // the tab settles, and lets go the moment the person scrolls, types, clicks or touches the
+    // page, or after fifteen seconds.
+    let stopped = false, frame = 0;
+    const hold = () => { frame = 0; if (!stopped) document.getElementById("package-readiness")?.scrollIntoView({ block: "start" }); };
+    const schedule = () => { if (!stopped && !frame) frame = window.requestAnimationFrame(hold); };
+    const observer = new MutationObserver(schedule);
+    const stop = () => { stopped = true; observer.disconnect(); if (frame) window.cancelAnimationFrame(frame); frame = 0; };
     observer.observe(document.body, { childList: true, subtree: true });
-    const ready = document.getElementById("package-readiness"); if (ready) { ready.scrollIntoView({ block: "start" }); stop(); }
+    schedule();
     const timer = window.setTimeout(stop, 15000);
-    window.addEventListener("wheel", stop, { once: true }); window.addEventListener("keydown", stop, { once: true });
-    return () => { stop(); window.clearTimeout(timer); window.removeEventListener("wheel", stop); window.removeEventListener("keydown", stop); };
+    const inputs = ["wheel", "keydown", "pointerdown", "touchstart"] as const;
+    for (const name of inputs) window.addEventListener(name, stop, { once: true, passive: true });
+    return () => { stop(); window.clearTimeout(timer); for (const name of inputs) window.removeEventListener(name, stop); };
   }, [packageWorkspace, isDesk, leadId]);
 
   if (meLoading || !me || !isDesk || !leadId) return null;
