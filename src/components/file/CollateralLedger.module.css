@@ -1,0 +1,64 @@
+.ledger { container-type: inline-size; border: 1px solid var(--line); border-radius: 10px; min-width: 0; background: var(--surface); }
+.toolbar, .adders, .addAsset, .title, .detailHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.toolbar { justify-content: space-between; gap: 12px; padding: 14px 16px; }
+.title h4 { margin: 0; font-size: 14px; }
+.title span { color: var(--mut); font-size: 12px; }
+.addAsset { border-left: 1px solid var(--line); padding-left: 10px; }
+.addAsset select { width: auto; max-width: 170px; }
+.schedule { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; font-size: 12px; color: var(--mut); }
+.schedule select { width: auto; max-width: 100%; }
+.empty { padding: 24px 16px; border-top: 1px solid var(--line); background: var(--sunken2); border-radius: 0 0 10px 10px; }
+.empty strong { font-size: 14px; }
+.empty p, .notes p { font-size: 12px; line-height: 1.5; margin: 4px 0 0; color: var(--mut); }
+.table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 12px; }
+.table th, .table td { text-align: left; overflow-wrap: anywhere; padding: 9px 7px; border-top: 1px solid var(--line); }
+.table th:first-child, .table td:first-child { padding-left: 15px; }
+.table th:last-child, .table td:last-child { padding-right: 15px; }
+.table thead th { font-weight: 600; background: var(--sunken2); color: var(--mut); }
+.table thead th:first-child { width: 26%; }
+.table thead th:nth-child(5) { width: 10%; }
+.table thead th:last-child { width: 146px; }
+.table :is(input, textarea, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.table input[inputmode=decimal], .ratio, .table tfoot { font-variant-numeric: tabular-nums; }
+.table input[inputmode=decimal] { text-align: right; }
+.table .identity small, .table tfoot small { display: block; color: var(--mut); margin-bottom: 4px; font-weight: 500; font-size: 11px; }
+.table thead th:nth-child(n+2):nth-child(-n+4), .table tfoot td:nth-child(n+2):nth-child(-n+4) { text-align: right; }
+.table .ratio { font-weight: 650; }
+.actions > button { margin: 2px 4px 2px 0; }
+.table .detailCell { padding: 0 14px 14px; border-top: 0; }
+.details { padding: 14px; background: var(--sunken2); border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 12px; }
+.detailHeading { justify-content: space-between; }
+.detailHeading span, .details small { color: var(--mut); }
+.detailHeading b { color: var(--ink); }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.files summary { cursor: pointer; color: var(--accent); }
+.files > div { display: grid; gap: 6px; padding-top: 8px; max-height: 180px; overflow: auto; }
+.files label { display: flex; align-items: center; gap: 7px; }
+.files input[type=checkbox] { width: auto; }
+.table tfoot { background: var(--sunken2); font-weight: 650; }
+.table tfoot small { margin: 2px 0 0; }
+.notes { display: grid; gap: 4px; padding: 8px 15px 12px; border-top: 1px solid var(--line); }
+.review, .notes .review { display: block; color: var(--warn, #895300); font-size: 12px; line-height: 1.4; padding-top: 4px; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@container (max-width: 720px) {
+  .toolbar { align-items: flex-start; }
+  .table, .table tbody, .table tfoot { display: block; width: 100%; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tr { display: block; }
+  .table tr.item, .table tfoot tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px 12px; padding: 12px; border-top: 1px solid var(--line); }
+  .table :is(td, th), .table :is(th, td):first-child, .table :is(th, td):last-child { border-top: 0; padding: 0; }
+  .table :is(td, th)[data-label]::before { content: attr(data-label); display: block; color: var(--mut); font-weight: 500; font-size: 11px; padding-bottom: 3px; }
+  .table .identity, .table .actions, .table tfoot th { grid-column: 1 / -1; }
+  .table input[inputmode=decimal], .table tfoot td:nth-child(n+2):nth-child(-n+4) { text-align: left; }
+  .table td.detailCell { display: block; padding: 0 10px 10px; }
+  .table tfoot td:empty { display: none; }
+  .grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container (max-width: 450px) {
+  .toolbar { padding: 12px; }
+  .title { width: 100%; }
+  .adders { align-items: stretch; }
+  .addAsset { padding-left: 0; border: 0; }
+  .addAsset select { max-width: 140px; }
+  .grid { grid-template-columns: 1fr; }
+}

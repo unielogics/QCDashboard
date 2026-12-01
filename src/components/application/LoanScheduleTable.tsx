@@ -20,7 +20,18 @@ export function LoanScheduleTable({ schedule, title, full = false, risk, pageInd
     const first = page * LOAN_SCHEDULE_PAGE_SIZE;
     const shown = all.slice(first, first + LOAN_SCHEDULE_PAGE_SIZE);
     return <section className={styles.paymentTable} aria-label="Detailed amortization schedule">
-      <div className={styles.tableToolbar}><h3>{title ?? "Payment details"}</h3><span role="status">Payments {first + 1}–{Math.min(first + LOAN_SCHEDULE_PAGE_SIZE, all.length)} of {all.length}</span>{all.length > LOAN_SCHEDULE_PAGE_SIZE ? <><Btn size="sm" aria-label="Previous payment page" disabled={page === 0} onClick={() => onPageIndex?.(page - 1)}>Previous</Btn><Btn size="sm" aria-label="Next payment page" disabled={first + LOAN_SCHEDULE_PAGE_SIZE >= all.length} onClick={() => onPageIndex?.(page + 1)}>Next</Btn></> : null}</div>
+      <div className={styles.tableToolbar}>
+        <h3>{title ?? "Payment details"}</h3>
+        <span role="status">Payments {first + 1}–{Math.min(first + LOAN_SCHEDULE_PAGE_SIZE, all.length)} of {all.length}</span>
+        {all.length > LOAN_SCHEDULE_PAGE_SIZE && <>
+          <Btn size="sm" aria-label="Previous payment page" disabled={page === 0} onClick={() => onPageIndex?.(page - 1)}>Previous</Btn>
+          <Btn size="sm" aria-label="Next payment page" disabled={first + LOAN_SCHEDULE_PAGE_SIZE >= all.length} onClick={() => onPageIndex?.(page + 1)}>Next</Btn>
+          {all.length > 2 * LOAN_SCHEDULE_PAGE_SIZE && <Btn size="sm" onClick={() => {
+            onPageIndex?.(Math.floor((all.length - 1) / LOAN_SCHEDULE_PAGE_SIZE));
+            onSelectPeriod?.(all[all.length - 1].period);
+          }}>Inspect final payment</Btn>}
+        </>}
+      </div>
       <div className={styles.tableScroll} role="region" aria-label="Amortization payments, scroll across for payoff progress and coverage" tabIndex={0}>
         <table><thead><tr><th>Payment / month</th><th>Phase</th><th>Cash due</th><th>Interest</th><th>Principal</th><th>Remaining principal</th><th>Paid down</th><th>Coverage</th></tr></thead><tbody>{shown.map((row) => <tr key={row.period} className={row.period === selectedPeriod ? styles.selectedRow : undefined}>
           <td><button type="button" className={styles.periodButton} aria-label={`Inspect payment ${row.period}, month ${row.month}`} aria-pressed={row.period === selectedPeriod} onClick={() => onSelectPeriod?.(row.period)}>{row.period} · month {row.month}</button></td>

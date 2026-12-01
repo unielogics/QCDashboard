@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const origin = "https://app.qualifiedcommercial.com";
 const signIn = new URL("/sign-in", origin);
-const selectors = [".uw-client-decision", ".uw-decision-heading", ".uw-delivery-disclosure"];
+const selectors = [".uw-client-decision", ".uw-decision-heading", ".uw-delivery-disclosure", ".terms-schedule-download", ".terms-schedule-archive"];
 
 async function verifyRelease() {
   const response = await fetch(signIn, { signal: AbortSignal.timeout(15_000) });
@@ -24,7 +24,7 @@ async function verifyRelease() {
     assert.equal(asset.status, 200, "A dashboard stylesheet is unavailable");
     return asset.text();
   }));
-  assert.ok(results.some(css => selectors.every(selector => css.includes(selector))), "Awaiting the client decision and closing interface");
+  assert.ok(results.some(css => selectors.every(selector => css.includes(selector))), "Awaiting the updated client terms and financing schedules");
 }
 
 for (let attempt = 1; ; attempt++) {

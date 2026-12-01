@@ -6,6 +6,9 @@ on:
       - src/app/app-extras.css
       - src/components/file/UnderwritingFlow.tsx
       - src/components/communications/DeskDecisionDrawer.tsx
+      - src/components/file/TermsDocument*.tsx
+      - src/components/application/ApplicationClientTermsPanel.tsx
+      - src/production-package/TermSheetDrawer.tsx
       - scripts/check-live-client-terms.mjs
       - .github/workflows/client-terms-production.yml
 

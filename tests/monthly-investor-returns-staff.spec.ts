@@ -51,6 +51,7 @@ async function fixture(page: Page, options: { scenario?: StaffProjectionCase } =
     requests.push({ path: p, method, body, query: Object.fromEntries(url.searchParams) });
     const json = (value: unknown) => route.fulfill({ json: value });
     if (p === `/capital/admin/listings/${ID}`) return json(listing);
+    if (p === `/capital/admin/listings/${ID}/refresh` && method === "GET") return json({ listing_id: ID, status: "idle", job_id: null });
     if (p === `/capital/admin/listings/${ID}/ppm`) return json(ppm);
     if (p.endsWith("/file-documents")) return json(fileCatalog(true));
     if (p.endsWith("/investor-returns") || p.endsWith("/investor-returns/preview")) {

@@ -55,3 +55,19 @@ export function dealBudgetChanged(draft: DealBudgetWrite, saved: DealBudget) {
 export function newDealCost(): DealCostRow {
   return { id: crypto.randomUUID(), label: "", category: "closing_cost", payer: "borrower", method: "fixed", value: null, basis: "loan_amount", timing: "closing", settlement: "withheld", enabled: true, recipient_role: "third_party", recipient: null, notes: null, reserve_release: "unknown", origin: "manual" };
 }
+
+export function defaultCostRecipient(category: DealCostRow["category"]): DealCostRow["recipient_role"] {
+  if (category === "escrow_reserve") return "escrow";
+  return ["origination", "consulting", "servicing", "management", "maintenance", "reporting", "software", "monitoring"].includes(category) ? "platform" : "third_party";
+}
+
+export function updateDealCost(row: DealCostRow, patch: Partial<DealCostRow>): DealCostRow {
+  const next = { ...row, ...patch };
+  if (patch.category && patch.category !== row.category && !patch.recipient_role) next.recipient_role = defaultCostRecipient(patch.category);
+  if (next.category === "origination" || next.category === "escrow_reserve") next.timing = "closing";
+  if (next.timing === "closing" && next.earnings_treatment === "operating_expense") next.earnings_treatment = "financing_cost";
+  if (next.category === "origination" && next.payer === "borrower" && next.method === "percent" && (next.recipient_role ?? "platform") === "platform") next.basis = "loan_amount";
+  if (next.settlement === "financed" && (next.payer !== "borrower" || next.timing !== "closing")) next.settlement = "separate";
+  if (next.settlement === "withheld" && (next.payer === "sponsor" || next.payer === "investor" && next.timing === "closing")) next.settlement = "separate";
+  return next;
+}

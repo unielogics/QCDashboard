@@ -10,5 +10,13 @@ function normalize(value: unknown, key = ""): unknown {
 }
 /** Revision refreshes and Decimal serialization do not change the staff's save intent. */
 export function termsSaveIntent(fields: unknown, plan?: FinancialPlanWrite | null, budget?: DealBudgetWrite | null) {
-  return JSON.stringify(normalize({ fields, plan: plan ? { ...plan, expected_updated_at: undefined, expected_deal_budget_revision: undefined, updated_at: undefined, updated_by: undefined, terms_ref: undefined, new_payment_source: undefined } : null, budget: budget ? { ...budget, expected_revision: undefined } : null }));
+  const planIntent = plan ? {
+    ...plan,
+    new_loan_expected_funding_date: plan.new_loan_expected_funding_date ?? null,
+    new_loan_maturity_date: plan.new_loan_maturity_date ?? null,
+    new_loan_maturity_mode: plan.new_loan_maturity_mode ?? "automatic",
+    expected_updated_at: undefined, expected_deal_budget_revision: undefined,
+    updated_at: undefined, updated_by: undefined, terms_ref: undefined, new_payment_source: undefined,
+  } : null;
+  return JSON.stringify(normalize({ fields, plan: planIntent, budget: budget ? { ...budget, expected_revision: undefined } : null }));
 }

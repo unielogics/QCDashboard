@@ -9,7 +9,7 @@ test.beforeAll(async () => {
   const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
   const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
   const output = await mkdtemp(path.join(os.tmpdir(), "qc-collateral-sync-"));
-  await writeFile(path.join(output, "api.js"), "export function useAuthedApi(){return window.fixtureApi}");
+  await writeFile(path.join(output, "api.js"), "export function useAuthedApi(){return window.fixtureApi} export function useCurrentUser(){return {data:null}}");
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `
     import React from 'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{FileCollateralSection}from'@/components/file/FileCollateralSection';import'@/app/globals.css';import'@/app/app-extras.css';
     let record={profile_id:'synthetic-profile',enabled:false,revision:1,can_edit:true,properties:[],assets:[],property_options:[],source_file_options:[]};

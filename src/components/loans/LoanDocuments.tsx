@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import type { ApplicationEvidenceCollection } from "@/lib/applicationProfile";
+import { TermsDocumentDownload } from "@/components/file/TermsDocumentDownload";
+import { termsDocumentTitles } from "@/lib/termsDocuments";
 import { ExecutedContractPicker } from "@/components/servicing/ExecutedContractPicker";
 import { Btn, BtnLink, Callout, Loading, Panel, Sub } from "@/components/ds";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
@@ -97,6 +99,10 @@ export function LoanReferences({loan, onFiled}: {loan: ServicingDetail; onFiled:
     <Panel title="Signed agreements and file documents">
       {loan.term_sheet && <div className={styles.resource}><span>Accepted term sheet <small>Version {loan.term_sheet.version}</small></span>
         {loan.term_sheet.download_path && <LoanDocument path={loan.term_sheet.download_path} title={"Accepted term sheet v" + loan.term_sheet.version} />}</div>}
+      {loan.terms_documents?.map(item => <div className={styles.resource} key={item.kind}>
+        <span>{termsDocumentTitles[item.kind]}<small>Closing terms · v{item.version}</small></span>
+        <TermsDocumentDownload document={item} />
+      </div>)}
       {loan.executed_contracts.map((item) => <div className={styles.resource} key={item.id}>
         <span>{item.title}<small>{item.scope === "file" ? "Client file · " : "Loan · "}{item.signed_at ? "Executed " + calendarDate(item.signed_at) : "Executed"}</small></span>
         {item.download_path && <LoanDocument path={item.download_path} kind={item.download_kind} title={item.title} />}

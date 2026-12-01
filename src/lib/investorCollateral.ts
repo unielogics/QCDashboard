@@ -7,6 +7,7 @@ export type InvestorCollateralProperty = {
   estimated_value?: number | string | null;
   existing_liens_total?: number | string | null;
   available_lien_amount?: number | string | null;
+  proposed_pledge_amount?: number | string | null;
   proposed_lien_position?: number | null;
   valuation_date?: string | null;
   currency: string;
@@ -15,7 +16,11 @@ export type InvestorCollateralProperty = {
   real_estate_property_id?: string | null;
 };
 export type CollateralPropertyOption = Partial<Omit<InvestorCollateralProperty, "id" | "currency">> & { id: string; label: string; currency?: string | null };
-export const collateralAssetTypes = { equipment: "Equipment", vehicle: "Vehicle", inventory: "Inventory", receivables: "Receivables", cash: "Cash", securities: "Securities", other: "Other asset" } as const;
+export const collateralAssetTypes = {
+  equipment: "Equipment", vehicle: "Vehicle", business: "Business interest", jewelry: "Jewelry",
+  bank_account: "Bank account", receivables: "Accounts receivable", inventory: "Inventory",
+  cash: "Cash", securities: "Securities", other: "Other asset",
+} as const;
 export type InvestorCollateralAsset = Omit<InvestorCollateralProperty, "address" | "property_type" | "real_estate_property_id"> & { asset_type: keyof typeof collateralAssetTypes; description: string };
 export type InvestorCollateral = {
   profile_id: string;
@@ -29,22 +34,23 @@ export type InvestorCollateral = {
   property_options: CollateralPropertyOption[];
   source_file_options: Array<{ id: string; label: string }>;
 };
-export type InvestorCollateralSave = Pick<InvestorCollateral, "enabled" | "properties" | "assets"> & { expected_revision: number };
-export type CollateralPropertyDraft = Omit<InvestorCollateralProperty, "estimated_value" | "existing_liens_total" | "available_lien_amount" | "proposed_lien_position"> & {
+export type InvestorCollateralSave = Pick<InvestorCollateral, "enabled" | "properties" | "assets"> & { expected_revision: number; removed_row_ids?: string[] };
+export type CollateralPropertyDraft = Omit<InvestorCollateralProperty, "estimated_value" | "existing_liens_total" | "available_lien_amount" | "proposed_pledge_amount" | "proposed_lien_position"> & {
   estimated_value: string;
   existing_liens_total: string;
   available_lien_amount: string;
+  proposed_pledge_amount: string;
   proposed_lien_position: string;
 };
 export function collateralPropertyDraft(row?: Partial<InvestorCollateralProperty>): CollateralPropertyDraft {
   const text = (value: number | string | null | undefined) => value == null ? "" : String(value);
-  return { id: row?.id ?? crypto.randomUUID(), address: { street: "", city: "", state: "", postal_code: "", ...row?.address }, owner_name: row?.owner_name ?? "", property_type: row?.property_type ?? "", estimated_value: text(row?.estimated_value), existing_liens_total: text(row?.existing_liens_total), available_lien_amount: text(row?.available_lien_amount), proposed_lien_position: text(row?.proposed_lien_position), valuation_date: row?.valuation_date ?? "", currency: row?.currency ?? "USD", notes: row?.notes ?? "", source_file_ids: [...row?.source_file_ids ?? []], real_estate_property_id: row?.real_estate_property_id ?? null };
+  return { id: row?.id ?? crypto.randomUUID(), address: { street: "", city: "", state: "", postal_code: "", ...row?.address }, owner_name: row?.owner_name ?? "", property_type: row?.property_type ?? "", estimated_value: text(row?.estimated_value), existing_liens_total: text(row?.existing_liens_total), available_lien_amount: text(row?.available_lien_amount), proposed_pledge_amount: text(row?.proposed_pledge_amount), proposed_lien_position: text(row?.proposed_lien_position), valuation_date: row?.valuation_date ?? "", currency: row?.currency ?? "USD", notes: row?.notes ?? "", source_file_ids: [...row?.source_file_ids ?? []], real_estate_property_id: row?.real_estate_property_id ?? null };
 }
 export function collateralPropertyPayload(row: CollateralPropertyDraft): InvestorCollateralProperty {
   const amount = (value: string) => value.trim() ? Number(value.replace(/,/g, "")) : null;
-  return { ...row, address: Object.fromEntries(Object.entries(row.address).map(([key, value]) => [key, value.trim()])) as CollateralAddress, owner_name: row.owner_name?.trim() || null, property_type: row.property_type?.trim() || null, estimated_value: amount(row.estimated_value), existing_liens_total: amount(row.existing_liens_total), available_lien_amount: amount(row.available_lien_amount), proposed_lien_position: amount(row.proposed_lien_position), valuation_date: row.valuation_date || null, currency: row.currency.trim().toUpperCase(), notes: row.notes?.trim() || null };
+  return { ...row, address: Object.fromEntries(Object.entries(row.address).map(([key, value]) => [key, value.trim()])) as CollateralAddress, owner_name: row.owner_name?.trim() || null, property_type: row.property_type?.trim() || null, estimated_value: amount(row.estimated_value), existing_liens_total: amount(row.existing_liens_total), available_lien_amount: amount(row.available_lien_amount), proposed_pledge_amount: amount(row.proposed_pledge_amount), proposed_lien_position: amount(row.proposed_lien_position), valuation_date: row.valuation_date || null, currency: row.currency.trim().toUpperCase(), notes: row.notes?.trim() || null };
 }
-export type CollateralAssetDraft = Omit<InvestorCollateralAsset, "estimated_value" | "existing_liens_total" | "available_lien_amount" | "proposed_lien_position"> & Pick<CollateralPropertyDraft, "estimated_value" | "existing_liens_total" | "available_lien_amount" | "proposed_lien_position">;
+export type CollateralAssetDraft = Omit<InvestorCollateralAsset, "estimated_value" | "existing_liens_total" | "available_lien_amount" | "proposed_pledge_amount" | "proposed_lien_position"> & Pick<CollateralPropertyDraft, "estimated_value" | "existing_liens_total" | "available_lien_amount" | "proposed_pledge_amount" | "proposed_lien_position">;
 export function collateralAssetDraft(row?: Partial<InvestorCollateralAsset>): CollateralAssetDraft {
   const { address: _address, property_type: _type, real_estate_property_id: _propertyId, ...common } = collateralPropertyDraft(row);
   return { ...common, asset_type: row?.asset_type ?? "equipment", description: row?.description ?? "" };
@@ -65,7 +71,7 @@ export function collateralDraftErrors(enabled: boolean, properties: CollateralPr
   });
   [...properties.map((row, index) => ({ row, prefix: `Property ${index + 1}: ` })), ...assets.map((row, index) => ({ row, prefix: `Asset ${index + 1}: ` }))].forEach(({row, prefix}) => {
     if (!/^[A-Z]{3}$/.test(row.currency.trim().toUpperCase())) errors.push(prefix + "enter a three-letter currency code.");
-    for (const [key, label] of [["estimated_value", "estimated value"], ["existing_liens_total", "existing liens"], ["available_lien_amount", "available lien amount"]] as const) {
+    for (const [key, label] of [["estimated_value", "estimated value"], ["existing_liens_total", "existing liens"], ["available_lien_amount", "available lien amount"], ["proposed_pledge_amount", "proposed loan allocation"]] as const) {
       const raw = row[key].replace(/,/g, "").trim();
       if (raw && (!/^\d+(\.\d{1,2})?$/.test(raw) || !Number.isFinite(Number(raw)) || Number(raw) > 999999999999)) errors.push(prefix + `enter a nonnegative ${label} with at most two decimal places.`);
     }

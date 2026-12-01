@@ -39,10 +39,12 @@ import { applyAmortizationMonths, copyRepaymentConfig, repaymentPreview, repayme
 import type { FinancialPlanRead, FinancialPlanWrite } from "@/lib/financialCockpit";
 import { LoanScheduleTable } from "@/components/application/LoanScheduleTable";
 import { LoanScheduleReview } from "@/components/application/LoanScheduleReview";
+import { LoanCoverageImpact } from "./LoanCoverageImpact";
 import { LoanPaymentPhases } from "@/components/application/LoanPaymentPhases";
 import scheduleStyles from "./LoanScheduleReview.module.css";
 import { CoverageFundingGap } from "./CoverageFundingGap";
 import type { OfferSelection } from "@/components/communications/OfferDeliveryComposer";
+import { SavedSchedule } from "@/components/file/TermsDocumentLinks";
 import { SavedTermsDownload } from "./SavedTermsDownload";
 import { CoverageClosingPanel } from "@/components/file/CoverageClosingPanel";
 
@@ -486,6 +488,7 @@ export function ApplicationClientTermsPanel({
       setError("");
       setNotice(`Client terms v${data.version} saved.${data.financial_plan ? " The scenario and loan were saved together." : " Payment and DSCR were recalculated from the stored evidence."}${unchanged ? "" : " Further edits remain unsaved."}`);
       queryClient.setQueryData(["application-client-terms", profileId], data);
+      void queryClient.invalidateQueries({ queryKey: ["file-terms-documents", profileId] });
       queryClient.setQueryData(clientTermsSummaryKey(profileId), data);
       for (const key of ["file-deal-budget", "financial-cockpit", "financial-plan", "financial-metrics", "application-underwriting", "advances"]) void queryClient.invalidateQueries({ queryKey: [key, profileId] });
       remember(draftRef.current);
@@ -625,8 +628,9 @@ export function ApplicationClientTermsPanel({
     <header className="client-terms-heading">
       <div>
         <span className="lbl">Client-ready financing terms</span>
-        <h3>{view === "schedule" ? "Principal, interest, payoff progress and repayment risk." : "Structure the offer once. Payment, DSCR, PDF, and email stay in sync."}</h3>
-        <p className="sub">{view === "schedule" ? "This schedule follows the current working terms. Return to Loan terms to edit, apply or save a version." : "APR and time drive the repayment schedule. DSCR is read-only and recalculated from file evidence."}</p>
+        <h3>{view === "terms" ? "Structure the offer once. Payment, DSCR, PDF, and email stay in sync." : loanLabel}</h3>
+        <p className="sub">{view === "terms" ? "APR and time drive the repayment schedule. DSCR is read-only and recalculated from file evidence." :
+          [editorLoan.amount == null ? null : money(editorLoan.amount, 2) + " principal", editorLoan.rate_pct == null ? null : editorLoan.rate_pct + "% APR", editorLoan.term_months == null ? null : editorLoan.term_months + " months"].filter(Boolean).join(" · ") || "Enter the proposed loan amount and repayment period in Loan terms."}</p>
       </div>
       <div className="client-terms-heading-actions">
         <CellChip tone={terms.status === "issued" ? "ok" : terms.version ? "warn" : "mut"}>{terms.version ? `${terms.status === "issued" ? "Issued" : "Draft"} · v${terms.version}` : "Not started"}</CellChip>
@@ -745,14 +749,33 @@ export function ApplicationClientTermsPanel({
     </div>
     </fieldset>
     </div>
-    <div className={scheduleStyles.tabBody} id={`${viewId}-collateral-panel`} role="tabpanel" aria-labelledby={`${viewId}-collateral-tab`} hidden={view !== "collateral"}>
-          <FileCollateralSection inline onPending={setCollateralPending} profileId={profileId} disabled={!canEdit || save.isPending} compact title="Collateral included when saving these terms" />
+    <div className={cx(scheduleStyles.tabBody, "terms-supporting-panel")} id={`${viewId}-collateral-panel`} role="tabpanel" aria-labelledby={`${viewId}-collateral-tab`} hidden={view !== "collateral"}>
+          {view === "collateral" && <SavedSchedule profileId={profileId} termKind="application_term_sheet" sheetId={terms.term_sheet_id} version={terms.version} kind="collateral_schedule" />}
+          <FileCollateralSection loanAmount={editorLoan.amount} loanCurrency={costPreview.value?.currency} inline onPending={setCollateralPending} profileId={profileId} disabled={!canEdit || save.isPending} compact title="Collateral included when saving these terms" />
     </div>
-    <div className={scheduleStyles.tabBody} id={`${viewId}-budget-panel`} role="tabpanel" aria-labelledby={`${viewId}-budget-tab`} hidden={view !== "budget"}>
+    <div className={cx(scheduleStyles.tabBody, "terms-supporting-panel")} id={`${viewId}-budget-panel`} role="tabpanel" aria-labelledby={`${viewId}-budget-tab`} hidden={view !== "budget"}>
+          {view === "budget" && <SavedSchedule profileId={profileId} termKind="application_term_sheet" sheetId={terms.term_sheet_id} version={terms.version} kind="investment_closing_costs" />}
           <DealBudgetSection inline saveWithTerms financialPlan={editorPlan} onGrossAmountChange={amount => replaceDraft({ ...draftRef.current, amount: amount == null ? "" : String(amount) })} onApplySolvedPrincipal={applyCalculatedPrincipal} onFinancingSaved={result => { const amount = result.record.new_loan_amount; if (amount != null) { const next = { ...draftRef.current, amount: String(amount) }; replaceDraft(next); const nextLoan = loanFromClientDraft(next); ownLoanUpdate.current = onFinancingSaved && !sameWorkingLoan(nextLoan, prefillLoan ?? null) ? nextLoan : null; } onFinancingSaved?.(result); }} onPending={setBudgetPending} profileId={profileId} disabled={!canEdit || save.isPending} loan={{ amount: finite(draft.amount), rate_pct: finite(draft.apr_pct), term_months: finite(draft.term_months), structure: draft.loan_structure || defaultStructure(finite(draft.term_months)), interest_only_months: finite(draft.interest_only_months), repayment_config: draft.repayment_config, payments_per_year: draft.repayment_frequency === "custom" ? finite(draft.custom_payments_per_year) : PERIODS[draft.repayment_frequency] }} />
     </div>
     <div className={scheduleStyles.tabBody} id={`${viewId}-schedule-panel`} role="tabpanel" aria-labelledby={`${viewId}-schedule-tab`} hidden={view !== "schedule"}>
-      {preview && !repaymentIssue ? <><CoverageFundingGap value={scenarioCoverage?.coverageReview} basis={scenarioCoverage?.basis ?? "Selected earnings"} /><LoanScheduleReview schedule={preview.schedule} incomeMonthly={riskIncomeAnnual == null ? null : riskIncomeAnnual / 12} existingServiceMonthly={riskExistingAnnual == null ? null : riskExistingAnnual / 12} incomeCurrencyComparable={scenarioCoverage?.incomeCurrencyComparable === true} earningsBasis={scenarioCoverage?.basis ?? terms.calculation.source} /></> : <Callout tone="warn">{repaymentIssue ?? "Enter the principal, APR, maturity and repayment details in Loan terms to calculate the amortization schedule."}</Callout>}
+      {view === "schedule" && (preview && !repaymentIssue ? <LoanScheduleReview
+        schedule={preview.schedule}
+        cadence={draft.repayment_frequency === "custom" ? draft.custom_repayment_label || "Custom schedule" : FREQUENCY_OPTIONS.find(([key]) => key === draft.repayment_frequency)?.[1]}
+        incomeMonthly={riskIncomeAnnual == null ? null : riskIncomeAnnual / 12}
+        existingServiceMonthly={riskExistingAnnual == null ? null : riskExistingAnnual / 12}
+        incomeCurrencyComparable={scenarioCoverage?.incomeCurrencyComparable === true}
+        earningsBasis={scenarioCoverage?.basis ?? terms.calculation.source}
+        coverageImpact={<LoanCoverageImpact
+          before={costEvaluation ? costEvaluation.headline_before : previewScenario ? scenarioCoverage?.before : terms.calculation.dscr_before}
+          after={afterDscr}
+          pending={costPreview.pending}
+          error={costPreview.isError}
+          reason={costEvaluation?.coverage_unavailable_reason ?? scenarioCoverage?.unavailableReason}
+          noDebtLeft={costEvaluation ? costEvaluation.no_debt_left : scenarioCoverage?.noDebtLeft}
+          basis={scenarioCoverage?.basis ?? terms.calculation.source}>
+          {!costPreview.pending && !costPreview.isError && <CoverageFundingGap value={scenarioCoverage?.coverageReview} basis={scenarioCoverage?.basis ?? "Selected earnings"} />}
+        </LoanCoverageImpact>}
+      /> : <Callout tone="warn">{repaymentIssue ?? "Enter the principal, APR, maturity and repayment details in Loan terms to calculate the amortization schedule."} <Btn size="sm" onClick={() => changeView("terms")}>Edit loan terms</Btn></Callout>)}
     </div>
         <Row><Btn variant="pri" onClick={() => { setError(""); save.mutate({ draft: cloneDraft(draftRef.current), version: draftVersionRef.current, plan: editorPlan ?? undefined, budget: costPreview.value ?? undefined }); }} disabled={!canEdit || supportingPending || save.isPending || collateral.isPending || collateral.isError || !dirty || sourceConflict || versionConflict || !!repaymentIssue || principalSaveBlocked}>{save.isPending ? "Recalculating..." : terms.version ? "Save new version" : "Save client terms"}</Btn>{dirty ? <span className="terms-unsaved">Unsaved changes</span> : <span className="sub">Everything shown in the PDF matches version {terms.version || "—"}.</span>}</Row>
   </section>;

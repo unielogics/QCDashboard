@@ -29,7 +29,7 @@ export function CompanyFeeControls({ value, calculation, pending, disabled, onCh
           <label className={styles.field}>Applies when<Select aria-label={`${label} applicability`} value={row.applicability ?? "all"} disabled={disabled} onChange={event => onRowChange(row.id, { applicability: event.target.value as DealCostRow["applicability"] })}><option value="all">Either servicing arrangement</option><option value="company_managed">Company-managed only</option><option value="transferred">Transferred servicing only</option></Select></label>
           <label className={styles.field}>Fee recipient<Select aria-label={`${label} recipient role`} value={row.recipient_role ?? "platform"} disabled={disabled} onChange={event => onRowChange(row.id, { recipient_role: event.target.value as DealCostRow["recipient_role"] })}><option value="platform">Company / platform</option><option value="lender">Lender</option><option value="third_party">Third party</option><option value="escrow">Escrow / reserve custodian</option></Select></label>
         </div>
-        <p className={styles.note}>The full cost table below also controls collection, cash-flow treatment and private recipient notes for this fee.</p>
+        <p className={styles.note}>Use the cost worksheet above to edit collection, cash-flow treatment and private recipient notes.</p>
       </article>;
     })}
     <section className={styles.setup} aria-label="Software and monitoring setup">

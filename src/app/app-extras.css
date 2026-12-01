@@ -7933,6 +7933,18 @@ textarea.vm-in { min-height: 88px; resize: vertical; line-height: 1.45; }
 .paydown-row + .paydown-row { border-top: 1px solid var(--line); }
 .paydown-row-main { display: grid; gap: 3px; min-width: 0; font-size: 13px; line-height: 1.45; }
 .paydown-row > .btn { flex: none; }
+.terms-schedule-download { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.terms-schedule-download strong, .terms-schedule-download small { display: block; }
+.terms-schedule-download small { margin-top: 3px; color: var(--muted); }
+.terms-supporting-panel { padding: 0 clamp(12px, 1.5vw, 24px) 12px; min-width: 0; }
+.terms-supporting-panel[hidden] { display: none; }
+.terms-supporting-panel > .terms-schedule-download { padding: 10px 14px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken2); }
+.terms-schedule-action { display: inline-grid; justify-items: start; gap: 4px; }
+.terms-schedule-action [role="alert"] { max-width: 36ch; }
+.terms-schedule-archive { padding: 12px 16px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.terms-schedule-archive summary { cursor: pointer; font-weight: 600; }
+.terms-schedule-archive[open] summary { margin-bottom: 10px; }
+.terms-archive-pages { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 520px) {
   .paydown-row { flex-direction: column; }
 }
