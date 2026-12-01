@@ -28,6 +28,8 @@ test.beforeAll(async () => {
       {id:'row-c',lender:'Example Bank',debt_type_label:'Term loan',balance:120000,balance_as_of:'2026-06-01',originated_on:null,source:{...saved,source:'desk',by_name:'Avery Example',at:'2026-11-28T15:00:00Z'},suggestion:null},
     ]};
     window.__puts=[];window.__saved=0;
+    // How the screen the drawer is opened from names one of the loans; the others fall back to the schedule's own type.
+    window.__words={'row-a':'Advance · paid daily'};
     window.fixtureApi=async(url,options)=>{
       if(!String(url).endsWith('/application-profiles/synthetic-a/debt-schedule/balance-dates'))throw Error('Unexpected fixture API: '+url);
       if(options?.method==='PUT'){const body=JSON.parse(options.body);window.__puts.push(body);if(window.__refuse)throw Error(window.__refuse);
@@ -35,7 +37,7 @@ test.beforeAll(async () => {
         return{profile_id:'synthetic-a'}}
       return structuredClone(window.__dates)};
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-    function App(){const[open,setOpen]=useState(true);return <QueryClientProvider client={client}><main className='content content--wide'><button type='button' className='btn' onClick={()=>setOpen(true)}>Open balance dates</button><BalanceDatesDrawer open={open} profileId='synthetic-a' onClose={()=>setOpen(false)} onSaved={()=>{window.__saved+=1}}/></main></QueryClientProvider>}
+    function App(){const[open,setOpen]=useState(true);return <QueryClientProvider client={client}><main className='content content--wide'><button type='button' className='btn' onClick={()=>setOpen(true)}>Open balance dates</button><BalanceDatesDrawer open={open} profileId='synthetic-a' loanWords={window.__words} onClose={()=>setOpen(false)} onSaved={()=>{window.__saved+=1}}/></main></QueryClientProvider>}
     createRoot(document.getElementById('root')).render(<App/>);
   ` }, outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' }, loader: { ".module.css": "local-css" }, plugins: [{ name: "synthetic-services", setup(build: { onResolve: (filter: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, (args) => args.path in mocks ? { path: args.path, namespace: "fixture" } : undefined); build.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
   [script, css] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css"))]);
@@ -209,5 +211,25 @@ test("a start date that has not come yet is pointed out and does not block the b
   for (const lender of ["Sample Funding", "Example Capital", "Example Bank"]) await expect(day(page, lender)).toHaveValue("2026-11-25");
   await expect(drawer(page).getByText("left as")).toHaveCount(0);
   await expect(save(page)).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("a loan reads the way the screen it was opened from names it, and two loans from one lender are told apart", async ({ page }) => {
+  const errors = await open(page);
+  // The card's own words for the first loan; the schedule's type for the ones the card did not name.
+  await expect(row(page, "Sample Funding")).toContainText("Advance · paid daily");
+  await expect(row(page, "Sample Funding")).not.toContainText("Merchant cash advance (MCA)");
+  await expect(row(page, "Example Capital")).toContainText("Merchant cash advance (MCA)");
+  // Two loans from the same lender: each is named with its balance.
+  await page.evaluate(() => { const data = (window as unknown as { __dates: { rows: Array<{ id: string; lender: string }> } }).__dates; data.rows.find((item) => item.id === "row-b")!.lender = "Sample Funding"; });
+  await drawer(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Open balance dates", exact: true }).click();
+  await expect(page.getByLabel("The day the Sample Funding ($60,000) balance is from", { exact: true })).toHaveValue("2026-11-20");
+  await expect(page.getByLabel("The day the Sample Funding ($90,000) balance is from", { exact: true })).toHaveValue("2026-11-20");
+  await page.getByLabel("Every balance is from", { exact: true }).fill("2026-10-31");
+  await drawer(page).getByRole("button", { name: "Apply to every loan", exact: true }).click();
+  await expect(drawer(page).getByText("Sample Funding ($90,000) started after that day, so its date was left as it was.")).toBeVisible();
+  await expect(page.getByLabel("The day the Sample Funding ($60,000) balance is from", { exact: true })).toHaveValue("2026-10-31");
+  await expect(page.getByLabel("The day the Sample Funding ($90,000) balance is from", { exact: true })).toHaveValue("2026-11-20");
   expect(errors).toEqual([]);
 });

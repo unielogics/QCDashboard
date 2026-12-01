@@ -7,6 +7,7 @@
 // themselves, and what an upload suggests, come from the API.
 
 import { dayLabel } from "@/lib/debtToday";
+import { money } from "@/lib/financialCockpit";
 
 export type BalanceDateSource = {
   source: "desk" | "document" | "saved" | null;
@@ -36,6 +37,16 @@ export type BalanceDates = { today: string; earliest: string; rows: BalanceDateR
 export type BalanceDateDraft = Record<string, string>;
 
 const schedule = (name: string | null | undefined) => (name ? `"${name}"` : "the uploaded schedule");
+
+/**
+ * What to call each loan in a sentence, by row id: the lender, with the balance added when two loans on the
+ * schedule share a lender ("Sample Funding ($90,000)"), so a note can never point at the wrong one.
+ */
+export function loanNames(rows: Array<Pick<BalanceDateRow, "id" | "lender" | "balance">>): Record<string, string> {
+  const shared = new Map<string, number>();
+  for (const row of rows) shared.set(row.lender, (shared.get(row.lender) ?? 0) + 1);
+  return Object.fromEntries(rows.map((row) => [row.id, (shared.get(row.lender) ?? 0) > 1 ? `${row.lender} (${money(row.balance)})` : row.lender]));
+}
 
 /** Where a row's day came from, in a few words. */
 export function sourceWords(row: Pick<BalanceDateRow, "source" | "balance_as_of">): string {

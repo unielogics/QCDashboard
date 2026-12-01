@@ -17,14 +17,16 @@ import { Btn, Input, Loading, StatusLine, WarnLine } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
 import { errorMessage } from "@/components/marketplace/shared";
 import { useAuthedApi } from "@/hooks/useApi";
-import { allOn, changedDates, dateProblem, sourceWords, startBound, startsInFuture, suggestionWords, withSuggestions, type BalanceDateDraft, type BalanceDates } from "@/lib/balanceDates";
+import { allOn, changedDates, dateProblem, loanNames, sourceWords, startBound, startsInFuture, suggestionWords, withSuggestions, type BalanceDateDraft, type BalanceDates } from "@/lib/balanceDates";
 import { dayLabel } from "@/lib/debtToday";
 import { money, type FinancialCockpit } from "@/lib/financialCockpit";
 import styles from "./BalanceDatesDrawer.module.css";
 
-export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
+export function BalanceDatesDrawer({ open, profileId, loanWords, onClose, onSaved }: {
   open: boolean;
   profileId: string;
+  /** How the screen this was opened from names each loan's type, by debt row id, so one loan reads the same on both. */
+  loanWords?: Record<string, string>;
   onClose: () => void;
   /** The days were saved and the file's figures were read again. */
   onSaved?: () => void | Promise<unknown>;
@@ -66,7 +68,8 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
   const blocked = Object.values(problems).some(Boolean);
   const suggested = rows.filter((row) => row.suggestion && valueOf(row.id, row.balance_as_of) !== row.suggestion.day.slice(0, 10));
   const everyLoanProblem = everyLoan && bounds ? dateProblem({ originated_on: null }, everyLoan, bounds) : null;
-  const left = rows.filter((row) => leftAlone.includes(row.id)).map((row) => row.lender);
+  const names = useMemo(() => loanNames(rows), [rows]);
+  const left = rows.filter((row) => leftAlone.includes(row.id)).map((row) => names[row.id]);
 
   return (
     <Drawer
@@ -121,11 +124,12 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
                   const problem = problems[row.id];
                   const offered = row.suggestion && value !== row.suggestion.day.slice(0, 10) ? row.suggestion : null;
                   const touched = draft[row.id] != null && draft[row.id] !== (row.balance_as_of ? row.balance_as_of.slice(0, 10) : "");
+                  const type = loanWords?.[row.id] || row.debt_type_label;
                   return (
                     <tr key={row.id}>
                       <td>
                         <strong>{row.lender}</strong>
-                        {row.debt_type_label ? <small className="sub">{row.debt_type_label}</small> : null}
+                        {type ? <small className="sub">{type}</small> : null}
                         {row.originated_on ? <small className="sub">Started {dayLabel(row.originated_on)}</small> : null}
                         {bounds && startsInFuture(row, bounds.today) ? <small className={styles.caution}>That start date has not come yet. Correct it on the debt schedule.</small> : null}
                       </td>
@@ -133,7 +137,7 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
                       <td>
                         <Input
                           type="date"
-                          aria-label={`The day the ${row.lender} balance is from`}
+                          aria-label={`The day the ${names[row.id]} balance is from`}
                           aria-invalid={problem ? true : undefined}
                           min={(bounds && startBound(row, bounds.today)) || bounds?.earliest}
                           max={bounds?.today}

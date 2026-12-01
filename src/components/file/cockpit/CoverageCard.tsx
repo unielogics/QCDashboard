@@ -66,7 +66,7 @@ import {
 import { ChartCard, ColumnChart, LineChart, Meter, SERIES, type ChartTable } from "./CockpitCharts";
 import { useFileWorkspace, FileWorkspaceLink } from "@/components/file/FileWorkspaceContext";
 import { ClientTermsDrawer, ClientTermsStrip } from "./ClientTermsStrip";
-import { CoveragePlanCard } from "@/components/file/financials/CoveragePlanCard";
+import { CoveragePlanCard, loanTypeWords } from "@/components/file/financials/CoveragePlanCard";
 import { BalanceDatesDrawer } from "@/components/file/financials/BalanceDatesDrawer";
 import { debtSchedule } from "@/lib/financialsOverview";
 import { estimatedPayoffToday } from "@/lib/debtToday";
@@ -937,7 +937,9 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   </details> : null;
   const planActions = canEdit ? <><Btn size="sm" onClick={clearPlan} disabled={!dirty && !plan.retire.length && !plan.exclude.length && !plan.new_payment_monthly && !plan.new_loan_amount}>Clear plan</Btn><Btn size="sm" variant="pri" disabled={!dirty && !legacySelectionsReviewed || save.isPending || unresolvedPayoffs || !!repaymentIssue} onClick={() => void submit()}>{save.isPending ? "Saving…" : "Save plan"}</Btn></> : null;
   const planReview = <>{programSelection}{unresolvedPayoffs ? <StatusLine tone="warn">Earlier payoff selections are not confirmed schedule obligations. Review their statement evidence before using this scenario. <Btn size="sm" disabled={!canEdit} onClick={() => { setPlan((current) => ({ ...current, retire: current.retire.filter((id) => obligations.some((obligation) => obligation.id === id)) })); setLegacySelectionsReviewed(true); }}>Remove unconfirmed payoff selections</Btn></StatusLine> : null}{planContent}</>;
-  const balanceDates = canReviewDebt ? <BalanceDatesDrawer open={datesOpen} profileId={profileId} onClose={() => setDatesOpen(false)} onSaved={refresh} /> : null;
+  // The drawer names each loan the way this screen does, so the same loan reads the same on both.
+  const loanWords = Object.fromEntries(obligations.filter((o) => o.kind === "row").map((o) => [o.id.replace(/^row:/, ""), loanTypeWords(o)]));
+  const balanceDates = canReviewDebt ? <BalanceDatesDrawer open={datesOpen} profileId={profileId} loanWords={loanWords} onClose={() => setDatesOpen(false)} onSaved={refresh} /> : null;
   if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}{balanceDates}</>;
   const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
   const scheduleCard = entry ? debtSchedule(cockpit) : null;

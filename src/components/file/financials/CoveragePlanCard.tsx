@@ -79,7 +79,8 @@ export type CoveragePlanCardProps = {
 const perMonth = (value: number | null | undefined, sign: "" | "+" | "−" = "") =>
   value == null || !Number.isFinite(value) ? "—" : `${value === 0 ? "" : sign}${money(Math.abs(value))} / mo`;
 
-function typeOf(row: Obligation): string {
+/** How the card names a loan's type under its lender: "Advance · paid weekly", "Term loan". */
+export function loanTypeWords(row: Obligation): string {
   const type = row.is_mca ? "Advance" : debtTypeLabel(row.category) || "Type not stated";
   return row.cadence && row.cadence !== "monthly" ? `${type} · paid ${row.cadence}` : type;
 }
@@ -168,7 +169,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                         <td>
                           {row.lender}{" "}
                           <span className={styles.loanSub}>
-                            {typeOf(row)}
+                            {loanTypeWords(row)}
                             {row.in_debt_service ? "" : " · not in debt service"}
                             {row.payoff_requires_review ? " · payoff needs review" : ""}
                           </span>

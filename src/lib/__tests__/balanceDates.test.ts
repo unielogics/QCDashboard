@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allOn, changedDates, dateProblem, sourceWords, startBound, startsInFuture, suggestionWords, withSuggestions, type BalanceDateRow } from "@/lib/balanceDates";
+import { allOn, changedDates, dateProblem, loanNames, sourceWords, startBound, startsInFuture, suggestionWords, withSuggestions, type BalanceDateRow } from "@/lib/balanceDates";
 
 // The words and checks of the drawer where the desk says which day a balance is from. Every name is made up.
 
@@ -84,5 +84,13 @@ describe("what is sent", () => {
   it("can take every upload's date at once and leave the rest as typed", () => {
     const offered = [rows[0], { ...rows[1], suggestion: { day: "2026-10-31", basis: "printed" as const, file_name: "Debt schedule.pdf" } }, rows[2]];
     expect(withSuggestions(offered, { "row-a": "2026-11-01" })).toEqual({ "row-a": "2026-11-01", "row-b": "2026-10-31" });
+  });
+});
+
+describe("what a loan is called in a sentence", () => {
+  it("is the lender, with the balance when two loans share one", () => {
+    const rows = [row(), row({ id: "row-b", balance: 90_000 }), row({ id: "row-c", lender: "Example Bank", balance: 120_000 })];
+    expect(loanNames(rows)).toEqual({ "row-a": "Sample Funding ($60,000)", "row-b": "Sample Funding ($90,000)", "row-c": "Example Bank" });
+    expect(loanNames([])).toEqual({});
   });
 });
