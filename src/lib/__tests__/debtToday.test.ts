@@ -138,6 +138,13 @@ describe("how much is repaid", () => {
     expect(repaidTone(today({ kind: "amortizing", paid_pct: 100, paid_off: true }))).toBe("ok");
   });
 
+  it("does not highlight a share the schedule's own origination facts contradict", () => {
+    const doubtful = today({ paid_pct_doubtful: true });
+    expect(repaidLabel(doubtful)).toBe("80%");
+    expect(repaidTone(doubtful)).toBeUndefined();
+    expect(repaidBasis(doubtful)).toContain("The balance does not match the payments since origination, so this share is not confirmed.");
+  });
+
   it("says when it finishes", () => {
     expect(finishLabel(today())).toBe("finishes Feb 22, 2027");
     expect(finishLabel(today({ payoff_on: "2026-12-18" }))).toBe("finishes Dec 18");

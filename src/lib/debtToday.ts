@@ -73,12 +73,15 @@ export function repaidLabel(today: DebtToday | null | undefined): string {
 export function repaidBasis(today: DebtToday | null | undefined): string {
   if (!today || today.paid_pct == null) return "Needs the original amount to say how much is repaid.";
   const whole = today.paid_pct_basis === "payback" ? "the total payback (amount funded × factor)" : today.kind === "advance" ? "the amount funded (no factor on file, so this understates it)" : "the original amount";
-  return `Share of ${whole} repaid by today${today.status === "estimated" ? ", counting the payments since the balance was stated" : ""}.`;
+  const doubt = today.paid_pct_doubtful ? " The balance does not match the payments since origination, so this share is not confirmed." : "";
+  return `Share of ${whole} repaid by today${today.status === "estimated" ? ", counting the payments since the balance was stated" : ""}.${doubt}`;
 }
 
 export function repaidTone(today: DebtToday | null | undefined): DebtTone | undefined {
   if (!today || today.paid_pct == null) return undefined;
   if (today.paid_off) return "ok";
+  // A share the schedule itself puts in doubt is printed plainly, not in green.
+  if (today.paid_pct_doubtful) return undefined;
   return today.kind === "advance" && today.paid_pct >= 50 ? "ok" : undefined;
 }
 

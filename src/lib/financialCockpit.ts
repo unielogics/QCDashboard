@@ -216,6 +216,8 @@ export type DebtToday = {
   /** Share of the whole debt repaid by today: of the payback for an advance with a factor, else of the amount first borrowed. */
   paid_pct: number | null;
   paid_pct_basis: "payback" | "original" | null;
+  /** The row's own origination facts contradict the share (its amount or date is in doubt). Shown, never highlighted. */
+  paid_pct_doubtful?: boolean;
   payoff_on: string | null;
   months_left: number | null;
   paid_off: boolean;
