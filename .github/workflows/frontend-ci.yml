@@ -103,6 +103,7 @@ jobs:
           src/lib/__tests__/alertLinks.test.ts
           src/lib/__tests__/fileRoutes.test.ts
           src/lib/__tests__/fileOpening.test.ts
+          src/lib/__tests__/offerDeliveryState.test.ts
 
       - name: Check TypeScript
         run: pnpm exec tsc --noEmit --pretty false
@@ -347,6 +348,13 @@ jobs:
           src/components/marketplace/__tests__/MarketplaceLiveProjections.test.ts
           tests/marketplace-live-projections.spec.ts
           tests/fixtures/marketplaceLiveProjections.ts
+          src/lib/offerDeliveryState.ts
+          src/lib/__tests__/offerDeliveryState.test.ts
+          src/components/communications/DeskDecisionDrawer.tsx
+          src/components/communications/OfferDeliveryHistory.tsx
+          src/components/file/ClosingStipulationsPanel.tsx
+          src/components/file/CoverageClosingPanel.tsx
+          tests/desk-decision.spec.ts
 
       - name: Build production frontend
         run: pnpm build

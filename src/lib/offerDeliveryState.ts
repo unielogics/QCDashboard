@@ -13,6 +13,10 @@ export type OfferDeliveryItem = {
   responded_at?: string | null;
   responded_name?: string | null;
   expires_at?: string | null;
+  /** How the decision reached the file: "desk" when the desk decided with nothing sent. Desk reads only. */
+  response_channel?: string | null;
+  response_statement?: string | null;
+  response_reason?: string | null;
 };
 
 export type OfferDelivery = {
@@ -23,6 +27,9 @@ export type OfferDelivery = {
   expires_at?: string | null;
   recipient_emails: string[];
   items: OfferDeliveryItem[];
+  /** "desk_record": the desk decided on this exact version itself. Nothing was sent or shown to the client. */
+  origin?: "client_delivery" | "desk_record";
+  recorded_at?: string | null;
 };
 
 export type DeliveredTerms = { kind: string; id: string; version: number };
@@ -38,14 +45,32 @@ export function termsReferenceMatches(reference: DeliveredTerms | null, terms: D
   return kind === terms.kind && reference.id === terms.id && reference.version === terms.version;
 }
 
-/** A response always answers the immutable terms version that was delivered. */
+export const isDeskRecord = (delivery: Pick<OfferDelivery, "origin">) => delivery.origin === "desk_record";
+export const isDecided = (item: Pick<OfferDeliveryItem, "decision_status" | "status">) => ["accepted", "declined"].includes(item.decision_status || item.status);
+/** When a record began to count: the email reached the client, or the desk wrote its own decision down. */
+const startedAt = (delivery: OfferDelivery) => delivery.sent_at || (isDeskRecord(delivery) ? delivery.recorded_at : null) || null;
+const time = (value: string | null | undefined) => (value ? Date.parse(value) || 0 : 0);
+
+/** The copies of this exact version that count: emailed to the client, or decided by the desk itself. */
+function recordsOf(deliveries: OfferDelivery[], terms: DeliveredTerms) {
+  return deliveries.flatMap(delivery => {
+    if (!startedAt(delivery) || ["sending", "failed"].includes(delivery.status)) return [];
+    return delivery.items.filter(item => matchesDeliveredTerms(item, terms)).map(item => ({ delivery, item }));
+  });
+}
+
+/** A response always answers one immutable terms version. Once that version has a decision the decision
+ *  stands, whatever is sent afterwards: closing is built on it. Until then the newest copy is the open one. */
 export function currentTermsDelivery(deliveries: OfferDelivery[], terms: DeliveredTerms | null) {
   if (!terms) return null;
-  const matching = deliveries.flatMap(delivery => {
-    if (!delivery.sent_at || ["sending", "failed"].includes(delivery.status)) return [];
-    return delivery.items.filter(item => matchesDeliveredTerms(item, terms))
-      .map(item => ({ delivery, item }));
-  });
-  matching.sort((a, b) => Date.parse(b.delivery.sent_at!) - Date.parse(a.delivery.sent_at!));
+  const matching = recordsOf(deliveries, terms);
+  const decided = matching.filter(entry => isDecided(entry.item));
+  if (decided.length) return decided.sort((a, b) => time(b.item.responded_at) - time(a.item.responded_at))[0];
+  matching.sort((a, b) => time(startedAt(b.delivery)) - time(startedAt(a.delivery)));
   return matching[0] ?? null;
+}
+
+/** Whether this exact version ever reached the client through a delivery. A desk decision does not count. */
+export function deliveredToClient(deliveries: OfferDelivery[], terms: DeliveredTerms | null) {
+  return Boolean(terms && recordsOf(deliveries, terms).some(entry => !isDeskRecord(entry.delivery)));
 }

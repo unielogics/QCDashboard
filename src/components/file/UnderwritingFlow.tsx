@@ -13,7 +13,8 @@ import type { OfferDeliveryReceipt, OfferSelection } from "@/components/communic
 import type { ApplicationUnderwritingState } from "@/lib/applicationProfile";
 import type { UnderwritingLifecycleStatus } from "@/lib/unifiedOperator";
 import type { WorkingFinancing } from "@/lib/workingFinancing";
-import { currentTermsDelivery, termsReferenceMatches, type OfferDelivery } from "@/lib/offerDeliveryState";
+import { currentTermsDelivery, deliveredToClient, termsReferenceMatches, type OfferDelivery } from "@/lib/offerDeliveryState";
+import { DeskDecisionDrawer, type DeskDecisionResponse, type DeskDecisionTerms } from "@/components/communications/DeskDecisionDrawer";
 import { FinancingProposalSummary } from "./FinancingProposalSummary";
 import { CoverageNotice, type CoverageNoticeValue } from "@/components/file/financials/CoverageNotice";
 import { liveFinancingPreview } from "@/lib/liveFinancingPreview";
@@ -61,7 +62,10 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
   const [deliveries, setDeliveries] = useState<OfferDelivery[]>([]);
   const [achOpen, setAchOpen] = useState(false);
   const [merchantOpen, setMerchantOpen] = useState(false);
-  useEffect(() => { setActive("terms"); setDeliveries([]); setAchOpen(false); setMerchantOpen(false); }, [profileId]);
+  // A decision the desk records itself, with nothing sent to the client.
+  const [desk, setDesk] = useState<DeskDecisionResponse | null>(null);
+  const [deskRecorded, setDeskRecorded] = useState(0);
+  useEffect(() => { setActive("terms"); setDeliveries([]); setAchOpen(false); setMerchantOpen(false); setDesk(null); }, [profileId]);
   const response = useMemo(() => currentTermsDelivery(deliveries, terms), [deliveries, terms]);
   const decision = response?.item.decision_status ?? response?.item.status;
   const declined = decision === "declined";
@@ -69,13 +73,18 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
   const acceptedRef = underwriting?.accepted_terms_ref ?? null;
   const termsMoved = accepted && !termsReferenceMatches(acceptedRef, terms);
   const currentAccepted = !termsMoved && decision === "accepted";
-  const offerSent = Boolean(response) || Boolean(terms?.sentToClient);
+  const deskDecided = response?.item.response_channel === "desk";
+  // Saved terms that were frozen by a desk decision were never handed to the client.
+  const offerSent = deliveredToClient(deliveries, terms) || (Boolean(terms?.sentToClient) && !deskDecided);
+  const selectedTerms = offer.termsSelection && offer.termsSelection.ref.kind !== "merchant_offer" && offer.termsSelection.ref.term_sheet_id === terms?.id ? offer.termsSelection : null;
+  const deskTerms: DeskDecisionTerms | null = terms ? { kind: terms.kind, id: terms.id, version: terms.version, label: selectedTerms?.label ?? terms.label, description: selectedTerms?.description ?? null } : null;
+  const canDeskDecide = canUnderwrite && !saving && Boolean(deskTerms) && !declined && !currentAccepted;
   const closed = underwriting?.underwriting_status === "closed_won";
   const stips = useClosingStipulations(profileId, accepted);
   const openStips = stips.data?.open_count ?? null;
   const readyToClose = Boolean(stips.data?.ready_to_close);
   const preview = liveFinancingPreview(financing, terms);
-  const responseLabel = declined ? "Client declined" : currentAccepted ? "Accepted" : termsMoved ? "Review accepted version" : offerSent ? "Awaiting client response" : "Not delivered";
+  const responseLabel = declined ? (deskDecided ? "Declined · desk decision" : "Client declined") : currentAccepted ? (deskDecided ? "Accepted · desk decision" : "Accepted") : termsMoved ? "Review accepted version" : offerSent ? "Awaiting client response" : "Not delivered";
   const states: Record<StepKey, StepState> = {
     terms: financing?.dirty ? "warn" : terms ? "done" : "current", offer: publication?.published ? "done" : terms ? "current" : "todo",
     accepted: declined || termsMoved ? "warn" : currentAccepted ? "done" : offerSent ? "current" : "todo",
@@ -91,7 +100,7 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
     { key: "terms", title: "Client terms", summary: preview.working ? `${financing?.dirty ? "Working draft" : "Current plan"} · ${preview.pending ? "Calculating…" : preview.hasLoan ? money(preview.amount) : "No working loan"}` : terms ? `v${terms.version} · ${money(terms.amount)}${terms.ratePct != null ? ` · ${terms.ratePct}%` : ""}` : "Create the loan and preview" },
     { key: "offer", title: "Offer published", summary: publication?.label ?? "Prepare and share marketplace offer" },
     { key: "accepted", title: "Client response", summary: responseLabel },
-    { key: "close", title: "Closing", summary: closed ? "Closed / funded" : currentAccepted ? (openStips == null ? "Review closing conditions" : readyToClose ? "Ready to close" : `${openStips} conditions open`) : "After client acceptance" },
+    { key: "close", title: "Closing", summary: closed ? "Closed / funded" : currentAccepted ? (openStips == null ? "Review closing conditions" : readyToClose ? "Ready to close" : `${openStips} conditions open`) : "After the terms are accepted" },
   ] as const;
   return <div className="uw-flow">
     <div className="uw-workspace-bar"><span className="sub">One shared loan · Financials and Underwriting</span><CellChip tone={closed ? "ok" : "mut"}>{statusLabel}</CellChip></div>
@@ -130,21 +139,22 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
       <div className="uw-actions"><Btn onClick={() => setActive("accepted")}>Client delivery & response<Icon name="chevR" size={14} /></Btn></div>
     </Step>
 
-    <Step n={3} step="accepted" active={active} title="Client response" state={states.accepted} chip={responseLabel} sub="Deliver the exact terms version and record the client’s acceptance or decline.">
-      {declined ? <Callout tone="warn"><b>The client declined these terms.</b>{response?.item.responded_name ? ` ${response.item.responded_name}` : ""}{response?.item.responded_at ? ` · ${when(response.item.responded_at)}` : ""}. Edit the terms to prepare a revised offer.</Callout> : termsMoved ? <Callout tone="warn">{acceptedRef ? `The recorded acceptance answers ${acceptedRef.label} v${acceptedRef.version}.` : "A legacy accepted amount has no linked terms version."} Review the accepted version before proceeding with current terms.</Callout> : currentAccepted ? <Callout tone="ok"><b>Client accepted.</b> {terms?.label}{response?.item.responded_name ? ` · ${response.item.responded_name}` : ""}{response?.item.responded_at || underwriting?.accepted_at ? ` · ${when(response?.item.responded_at || underwriting?.accepted_at)}` : ""}.</Callout> : null}
+    <Step n={3} step="accepted" active={active} title="Client response" state={states.accepted} chip={responseLabel} sub="Deliver the exact terms version and record the decision, or decide on it yourself without sending.">
+      {declined && deskDecided ? <Callout tone="warn"><b>Declined, recorded by the desk.</b>{response?.item.responded_at ? ` ${when(response.item.responded_at)}.` : ""} {response?.item.response_statement ?? "Nothing was sent to the client with this decision."} Edit the terms to prepare a revised offer.</Callout> : declined ? <Callout tone="warn"><b>The client declined these terms.</b>{response?.item.responded_name ? ` ${response.item.responded_name}` : ""}{response?.item.responded_at ? ` · ${when(response.item.responded_at)}` : ""}. Edit the terms to prepare a revised offer.</Callout> : termsMoved ? <Callout tone="warn">{acceptedRef ? `The recorded acceptance answers ${acceptedRef.label} v${acceptedRef.version}.` : "A legacy accepted amount has no linked terms version."} Review the accepted version before proceeding with current terms.</Callout> : currentAccepted && deskDecided ? <Callout tone="ok"><b>Accepted by desk decision.</b> {terms?.label}{response?.item.responded_at || underwriting?.accepted_at ? ` · ${when(response?.item.responded_at || underwriting?.accepted_at)}` : ""}. {response?.item.response_statement ?? "Nothing was sent to the client with this decision."}</Callout> : currentAccepted ? <Callout tone="ok"><b>Client accepted.</b> {terms?.label}{response?.item.responded_name ? ` · ${response.item.responded_name}` : ""}{response?.item.responded_at || underwriting?.accepted_at ? ` · ${when(response?.item.responded_at || underwriting?.accepted_at)}` : ""}.</Callout> : null}
       <section className="uw-delivery" aria-label="Deliver terms to client"><div className="uw-terms-actions"><strong>Client delivery</strong><CellChip tone={offerSent ? "ok" : "mut"}>{offerSent ? "Available to client" : "Not delivered"}</CellChip></div>
         <div className="uw-offer-items">{[offer.termsSelection, offer.merchantSelection].filter((item): item is OfferSelection => Boolean(item)).map(item => <label className="uw-offer-item" key={item.key}><input type="checkbox" checked={offer.selectedKeys.includes(item.key)} onChange={event => offer.onSelectedKeys(event.target.checked ? [...new Set([...offer.selectedKeys, item.key])] : offer.selectedKeys.filter(key => key !== item.key))} /><span><b>{item.label}</b><small>{item.description}</small></span></label>)}</div>
         {!terms ? <p className="sub">Save a terms version in Client terms first.</p> : null}
-        <div className="uw-actions"><Btn variant="pri" disabled={!canUnderwrite || !offer.selectedKeys.length || offer.contactSuppressed || saving} onClick={offer.onCompose} title={offer.contactSuppressed ? "Direct client contact is suppressed on this file" : undefined}><Icon name="send" size={14} />{offerSent ? "Review client delivery" : "Prepare client delivery"}</Btn><button type="button" className="linklike" onClick={() => setMerchantOpen(value => !value)}>{merchantOpen ? "Hide processing offer" : "Processing offer (optional)"}</button></div>
+        <div className="uw-actions"><Btn variant="pri" disabled={!canUnderwrite || !offer.selectedKeys.length || offer.contactSuppressed || saving} onClick={offer.onCompose} title={offer.contactSuppressed ? "Direct client contact is suppressed on this file" : undefined}><Icon name="send" size={14} />{offerSent ? "Review client delivery" : "Prepare client delivery"}</Btn>{!declined && !currentAccepted ? <Btn disabled={!canDeskDecide} onClick={() => setDesk("accepted")}><Icon name="docCheck" size={14} />Decide without sending</Btn> : null}<button type="button" className="linklike" onClick={() => setMerchantOpen(value => !value)}>{merchantOpen ? "Hide processing offer" : "Processing offer (optional)"}</button></div>
+        {terms && !declined && !currentAccepted ? <p className="sub">{offer.contactSuppressed ? "Direct client contact is turned off on this file, so nothing can be sent from here. You can still decide on the saved version yourself." : "You do not have to send the terms to move on: approve the saved version yourself, or record a decision that reached you another way. Nothing goes to the client."}</p> : null}
         {merchantOpen ? <div className="uw-sub">{offer.merchantStrip}</div> : null}
       </section>
-      <OfferDeliveryHistory key={profileId} profileId={profileId} refreshKey={offer.receipt?.id} expanded responseActions canRecordResponse={canUnderwrite && !saving} onRead={setDeliveries} onResponseRecorded={onResponseRecorded} />
+      <OfferDeliveryHistory key={profileId} profileId={profileId} refreshKey={`${offer.receipt?.id ?? ""}:${deskRecorded}`} expanded responseActions canRecordResponse={canUnderwrite && !saving} onRead={setDeliveries} onResponseRecorded={onResponseRecorded} />
       <p className="sub">For an email or phone decision, record the response against the exact term sheet the client received. Send any revised terms for a new decision.</p>
       {currentAccepted && <Btn variant="pri" onClick={() => setActive("close")}>{closed ? "Review funded closing" : "Continue to closing"}</Btn>}
     </Step>
 
     <Step n={4} step="close" active={active} title="Closing" state={states.close} chip={closed ? "Closed / funded" : !currentAccepted ? "Awaiting acceptance" : readyToClose ? "Ready to close" : `${openStips ?? "—"} conditions open`} sub="Review conditions, fee collection and the funding file before recording the closing outcome.">
-      {!currentAccepted ? <Callout tone="mut">Confirm acceptance of the current terms in Client response before closing.</Callout> : null}
+      {!currentAccepted ? <Callout tone="mut">Confirm acceptance of the current terms in Client response before closing.{canDeskDecide ? <> If the client is not being asked, <button type="button" className="linklike" onClick={() => setDesk("accepted")}>decide without sending</button>.</> : null}</Callout> : null}
       <ClosingStipulationsPanel profileId={profileId} canEdit={canUnderwrite && currentAccepted} onOpenEconomics={() => setActive("accepted")} />
       {terms && <CoverageClosingPanel active={active === "close"} key={`${profileId}/${terms.id}/${terms.version}`}
         profileId={profileId} kind={terms.kind} termSheetId={terms.id} version={terms.version}
@@ -157,5 +167,7 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
         <div className="uw-actions">{loanId ? <a className="btn" href={`/loans/${loanId}`}>Open funding file</a> : <Btn onClick={onCreateFundingFile} disabled={saving || !canUnderwrite || !currentAccepted}>Create funding file</Btn>}{!closed && <Btn onClick={() => onStatusChange("closed_lost")} disabled={saving || !canUnderwrite}>Closed lost</Btn>}</div>
       </> : null}
     </Step>
+    <DeskDecisionDrawer open={desk !== null} onClose={() => setDesk(null)} profileId={profileId} terms={deskTerms} initialResponse={desk ?? "accepted"} workingChanges={Boolean(financing?.dirty)}
+      onRecorded={async () => { setDeskRecorded(count => count + 1); await onResponseRecorded?.(); }} />
   </div>;
 }

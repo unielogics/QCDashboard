@@ -146,8 +146,8 @@ function ClosingRecord(props: Props & { scope: string }) {
     {query.isError ? <Callout tone="bad"><span role="alert">{query.error.message}</span> <Btn size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh closing details</Btn></Callout> : null}
     {mutation.isError && record?.status !== "closed" ? <Callout tone="bad"><span role="alert">{mutation.error.message}</span></Callout> : null}
     {record && <>
-      {record.status === "awaiting_decision" ? <p>The client can accept or decline the delivered terms. Acceptance opens closing scheduling.</p> : null}
-      {record.status === "declined" ? <p>The client declined this term sheet. Send revised terms for a new decision.</p> : null}
+      {record.status === "awaiting_decision" ? <p>Acceptance opens closing scheduling. The client can answer the delivered terms, or you can decide on the saved version yourself without sending it.</p> : null}
+      {record.status === "declined" ? <p>This term sheet was declined. Save revised terms for a new decision.</p> : null}
       {record.status === "superseded" ? <p>A newer version replaced this term sheet. Open the current terms to continue.</p> : null}
       {(open || record.status === "closed") && record.loan_principal != null && <div>
         <h4>{record.status === "closed" ? "Funded principal" : "New loan principal"}</h4>
@@ -157,8 +157,8 @@ function ClosingRecord(props: Props & { scope: string }) {
         <ul className={styles.payoffs}>{record.payoffs.map(row => <li key={row.debt_id}><span>{row.lender}</span><strong>{money(Number(row.amount), 2)}</strong></li>)}</ul>
       </div> : open || record.status === "closed" ? <p>This coverage plan has no selected payoffs.</p> : null}
       {record.blockers.length > 0 && record.status !== "closed" ? <Callout tone="warn"><ul className={styles.blockers}>{record.blockers.map(message => <li key={message}>{message}</li>)}</ul></Callout> : null}
-      {showDecision && record.status === "awaiting_decision" ? <div><Btn size="sm" onClick={() => setShowHistory(value => !value)}>{showHistory ? "Hide delivered terms" : "Review delivery and record client response"}</Btn>
-        {showHistory ? <OfferDeliveryHistory profileId={profileId} terms={{ kind, id: termSheetId, version }} expanded responseActions canRecordResponse={writable} /> : null}</div> : null}
+      {showDecision && record.status === "awaiting_decision" ? <div><Btn size="sm" onClick={() => setShowHistory(value => !value)}>{showHistory ? "Hide delivery and decision" : "Review delivery or record the decision"}</Btn>
+        {showHistory ? <OfferDeliveryHistory profileId={profileId} terms={{ kind, id: termSheetId, version }} expanded responseActions deskDecision canRecordResponse={writable} /> : null}</div> : null}
       {record.closing_date && (!open || !canEdit) ? <p>Closing {calendarDate(record.closing_date)} · First payment {calendarDate(record.first_payment_date)}</p> : null}
       {open && canEdit ? <>
         {disabled ? <p>Finish reviewing or saving the working terms before changing the closing record.</p> : null}
