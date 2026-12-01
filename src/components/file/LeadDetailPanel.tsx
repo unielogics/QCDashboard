@@ -2129,6 +2129,7 @@ export function LeadDetailPanel({
                   onVerificationChange={setProfileVerification}
                   onProgramReadinessChange={setProgramReadiness}
                   canAddRequirements={canUnderwrite}
+                  canViewTermsDocuments={canUnderwrite}
                   onOpenFinancials={requestSharedCoverage}
                   focusRequirement={evidenceFocus}
                   canCreatePrograms={currentUser?.role === Role.SUPER_ADMIN}

@@ -1,4 +1,6 @@
 "use client";
+
+import { TermsDocumentArchive } from "@/components/file/TermsDocumentLinks";
 import { useFileWorkspace, FileWorkspaceLink } from "@/components/file/FileWorkspaceContext";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -139,6 +141,7 @@ export function ApplicationEvidenceWorkspace({
   intakeVariant,
   onOpenFinancials,
   canAddRequirements = false,
+  canViewTermsDocuments = false,
 }: {
   profileId: string;
   intakeId: string;
@@ -163,6 +166,7 @@ export function ApplicationEvidenceWorkspace({
   onOpenFinancials?: () => void;
   /** Underwriting roles may add requirements from the library. */
   canAddRequirements?: boolean;
+  canViewTermsDocuments?: boolean;
 }) {
   const fileWorkspace = useFileWorkspace();
   const apiCall = useAuthedApi();
@@ -656,6 +660,7 @@ export function ApplicationEvidenceWorkspace({
       unlockedCopyRequestingFileId={requestingUnlockedCopyFileId}
     /><ApplicationDebtPayees profileId={profileId} refreshKey={workspace.dataUpdatedAt} onChanged={refresh} /></> : null}
 
+    {tab === "files" && canViewTermsDocuments && <TermsDocumentArchive key={profileId} profileId={profileId} />}
     {tab === "files" ? <div className="evidence-workspace-files">
       <div className="supporting-document-group">
         <div><span className="lbl">General upload destination</span><b>{data.supporting_group?.name || "Supporting / Other"}</b><Sub>Optional supporting files never count as missing and do not trigger reminders or stage changes.</Sub></div>

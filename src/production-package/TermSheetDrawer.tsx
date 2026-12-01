@@ -40,8 +40,9 @@ import { hasPrincipalBudgetMismatch, isPrincipalBudgetError } from "@/lib/princi
 import { dealBudgetChanged } from "@/lib/dealBudget";
 import { Drawer } from "@/components/ds/Drawer";
 import workspaceStyles from "@/components/application/LoanScheduleReview.module.css";
-import { LoanScheduleTable } from "@/components/application/LoanScheduleTable";
-import { LoanPaymentPhases } from "@/components/application/LoanPaymentPhases";
+import { LoanScheduleReview } from "@/components/application/LoanScheduleReview";
+import { LoanCoverageImpact } from "@/components/application/LoanCoverageImpact";
+import { SavedSchedule } from "@/components/file/TermsDocumentLinks";
 import { SavedTermsDownload } from "@/components/application/SavedTermsDownload";
 import { CoverageClosingPanel } from "@/components/file/CoverageClosingPanel";
 import { Callout, KV, MoneySplit, PBtn, PChip, Picks, emptyUseOfFunds } from "./ui";
@@ -372,7 +373,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
   const collateral = useTermsCollateral(profileId);
   const dealBudget = useDealBudget(profileId);
   const queryClient = useQueryClient();
-  const [view, setView] = useState<"terms" | "collateral" | "budget">("terms");
+  const [view, setView] = useState<"terms" | "collateral" | "budget" | "schedule">("terms");
   const [expanded, setExpanded] = useState(true);
   const [collateralPending, setCollateralPending] = useState(false), [budgetPending, setBudgetPending] = useState(false);
   const supportingPending = collateralPending || budgetPending;
@@ -414,9 +415,9 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
     if (loadedProfileId !== profileId || !state || !form || JSON.stringify(form) === JSON.stringify(formFrom(state.current, state.defaults))) return;
     queryClient.setQueryData(["production-terms-draft", profileId], { form, baseVersion: draftBaseVersion });
   }, [state, form, profileId, loadedProfileId, draftBaseVersion, queryClient]);
-  const viewScroll = useRef<Record<"terms" | "collateral" | "budget", number>>({ terms: 0, collateral: 0, budget: 0 });
+  const viewScroll = useRef({ terms: 0, collateral: 0, budget: 0, schedule: 0 });
   const viewAnchor = useRef<HTMLDivElement>(null);
-  useEffect(() => { viewScroll.current = { terms: 0, collateral: 0, budget: 0 }; }, [profileId]);
+  useEffect(() => { viewScroll.current = { terms: 0, collateral: 0, budget: 0, schedule: 0 }; }, [profileId]);
   const changeView = (next: typeof view) => { const host = viewAnchor.current?.closest(".drawer-b"); if (host) viewScroll.current[view] = host.scrollTop; setView(next); };
   useEffect(() => { const host = viewAnchor.current?.closest(".drawer-b"); if (host) host.scrollTop = viewScroll.current[view]; }, [view]);
 
@@ -512,12 +513,14 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
     repaymentConfig: form.repayment_config,
     periodicPaymentOverride: form.lender_payment_override || form.repayment_structure === "fixed_payment" || form.repayment_structure === "custom" ? maybeNumber(form.periodic_payment) : null,
   }) : null, [annualRate, approved, form, paymentBasis]);
-  // The period-by-period schedule, on the same engine as the Financials tab and the client terms, for the
-  // structures it can express: amortizing over the term, interest-only months then amortizing over the rest,
-  // or interest-only to maturity. A separate amortization period (a balloon) or a lender-stated payment has
-  // no schedule to show.
+  const rateReady = Boolean(form && (form.rate_structure === "variable"
+    ? maybeNumber(form.rate_index_rate_pct) != null && maybeNumber(form.rate_margin_pct) != null
+    : maybeNumber(form.rate_pct) != null));
+  // Lender quotes and legacy independent amortization have a payment summary only.
   const schedule = useMemo(() => {
-    if (!form || form.lender_payment_override) return null;
+    if (!form || form.lender_payment_override || !rateReady) return null;
+    const cadence = periodsPerYear(form.payment_frequency, maybeNumber(form.payments_per_year));
+    if (cadence == null || toNumber(form.term_months) < 1) return null;
     const term = toNumber(form.term_months);
     const io = maybeNumber(form.interest_only_months) ?? 0;
     const amortization = maybeNumber(form.amortization_months);
@@ -526,8 +529,8 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
       : ["interest_only", "revolving_interest_only"].includes(form.repayment_structure) ? "interest_only" : null;
     if (!structure) return null;
     const engineStructure = form.repayment_structure === "simple_interest" ? "simple_interest" : structure;
-    return repaymentPreview(paymentBasis || approved, annualRate, term, { structure: engineStructure, interestOnlyMonths: usesInitialIo(form.repayment_structure, form.repayment_config) ? io : 0, periodsPerYear: periodsPerYear(form.payment_frequency, maybeNumber(form.payments_per_year)) ?? 12, repaymentConfig: form.repayment_config }).schedule;
-  }, [annualRate, approved, form, paymentBasis]);
+    return repaymentPreview(paymentBasis || approved, annualRate, term, { structure: engineStructure, interestOnlyMonths: usesInitialIo(form.repayment_structure, form.repayment_config) ? io : 0, periodsPerYear: cadence, repaymentConfig: form.repayment_config }).schedule;
+  }, [annualRate, approved, form, paymentBasis, rateReady]);
 
   const programCoverage = useMemo(() => {
     if (!form || !summary) return 0;
@@ -629,6 +632,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
       if (result.financial_plan) { queryClient.setQueryData(["financial-plan", profileId], result.financial_plan); queryClient.setQueryData(["financial-plan-applied", profileId], result.financial_plan); }
       saveAttempt.current = null;
       void queryClient.invalidateQueries({ queryKey: ["file-deal-budget", profileId] });
+      void queryClient.invalidateQueries({ queryKey: ["file-terms-documents", profileId] });
       if (activeProfile.current !== profileId) { queryClient.removeQueries({ queryKey: draftKey }); return; }
       setState(result.state);
       setForm(formFrom(result.state.current, result.state.defaults));
@@ -759,6 +763,18 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
   const manualCoverage = form?.monthly_program_coverage_basis === "manual" || form?.monthly_program_coverage_basis === "underwriting_budget";
   const manualPayment = Boolean(form && (form.lender_payment_override || form.repayment_structure === "fixed_payment" || form.repayment_structure === "custom"));
   const showAmortization = Boolean(form && ["fully_amortizing", "interest_only_then_amortizing", "balloon"].includes(form.repayment_structure));
+  const evaluation = schedule ? costPreview.data?.financial_plan_evaluation : null;
+  const basisLabel = evaluation?.candidates?.find(candidate => candidate.key === evaluation.headline_key)?.label;
+  const recordedCoverageAvailable = current && !pageDirty && !budgetDirty;
+  const coverageImpact = <LoanCoverageImpact
+    before={evaluation ? evaluation.headline_before : dscrBefore}
+    after={evaluation ? evaluation.headline_after : recordedCoverageAvailable ? recordedDscrAfter : null}
+    basis={evaluation ? basisLabel || "Financials projection" : recordedCoverageAvailable ? `Saved terms v${current.version}` : "Financials"}
+    pending={Boolean(schedule) && costPreview.pending}
+    error={Boolean(schedule) && costPreview.isError}
+    noDebtLeft={evaluation?.no_debt_left}
+    reason={evaluation?.coverage_unavailable_reason}
+  />;
   const showPaymentBasis = Boolean(form && (["interest_only", "interest_only_then_amortizing", "balloon", "revolving_interest_only"].includes(form.repayment_structure) || isRevolving));
 
   return (
@@ -772,16 +788,39 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
       />}
       <nav className={workspaceStyles.tabs} role="tablist" aria-label="Production financing workspace sections" onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-        event.preventDefault(); const views = ["terms", "collateral", "budget"] as const;
-        const next = event.key === "Home" ? views[0] : event.key === "End" ? views[2] : views[(views.indexOf(view) + (event.key === "ArrowRight" ? 1 : -1) + views.length) % views.length];
+        event.preventDefault(); const views = ["terms", "collateral", "budget", "schedule"] as const;
+        const next = event.key === "Home" ? views[0] : event.key === "End" ? views[views.length - 1] : views[(views.indexOf(view) + (event.key === "ArrowRight" ? 1 : -1) + views.length) % views.length];
         changeView(next); document.getElementById(`${viewId}-${next}-tab`)?.focus();
       }}>
-        {([['terms','Loan terms'],['collateral','Collateral'],['budget','Investment & closing costs']] as const).map(([key,label]) => <button type="button" key={key} role="tab" id={`${viewId}-${key}-tab`} aria-selected={view === key} aria-controls={`${viewId}-${key}-panel`} tabIndex={view === key ? 0 : -1} onClick={() => changeView(key)}>{label}</button>)}
+        {([['terms','Loan terms'],['collateral','Collateral'],['budget','Investment & closing costs'],['schedule','Amortization & risk']] as const).map(([key,label]) => <button type="button" key={key} role="tab" id={`${viewId}-${key}-tab`} aria-selected={view === key} aria-controls={`${viewId}-${key}-panel`} tabIndex={view === key ? 0 : -1} onClick={() => changeView(key)}>{label}</button>)}
       </nav>
       {retryableSave ? <Callout tone="warn">The save result is not confirmed. Retry the identical save to check its recorded version without creating another.<PBtn onClick={() => void save(true)} disabled={Boolean(busy) || supportingPending}>Retry this save</PBtn></Callout> : null}
       {partialNeedsReview || partialLimitExceeded ? <Callout tone="warn"><section aria-label="Independent facility draw review"><strong>Review the independently approved facility</strong><p>The approved limit remains {money(approved, 2)}. {partialNeedsReview ? "The funded draw and payment-estimate balance must agree, and automatic fee funding requires a rate-based line, HELOC or hybrid facility. Resolve the draw or repayment structure before saving." : "The total funded draw including fees exceeds that limit. Revise the client net target or explicitly review the approved limit before saving."}</p></section></Callout> : null}
       <PrincipalBudgetNotice automatic calculation={principalCalculation} currentAmount={fundedPrincipal} pending={principalPending} budgetDirty={budgetDirty} canApply={canEdit && !busy && !supportingPending && !principalUnresolved && !partialNeedsReview && !partialLimitExceeded} onApply={applyCalculatedPrincipal} onReview={reviewPrincipalBudget} fallback={principalError || principalUnresolved} />
       {versionConflict ? <Callout tone="warn">A newer terms version is available. Your working loan was preserved.<PBtn onClick={() => { queryClient.removeQueries({ queryKey: draftKey }); void load(); }}>Discard draft and load current terms</PBtn></Callout> : null}
+      <div role="tabpanel" id={`${viewId}-schedule-panel`} aria-labelledby={`${viewId}-schedule-tab`} hidden={view !== "schedule"}>
+        {view === "schedule" && (loadError ? <Callout tone="warn">{loadError} <PBtn size="sm" onClick={() => void load()}>Try again</PBtn></Callout>
+          : loadedProfileId !== profileId || !form || !summary ? <p className="pp-sub" role="status">Loading terms…</p>
+          : schedule ? <LoanScheduleReview
+            schedule={schedule}
+            cadence={form.payment_frequency === "custom" ? form.custom_payment_frequency || "Custom schedule" : frequencyLabel(form.payment_frequency)}
+            incomeMonthly={evaluation?.income_after_annual == null ? null : evaluation.income_after_annual / 12}
+            existingServiceMonthly={evaluation?.debt_service_before_new_payment_monthly}
+            incomeCurrencyComparable={evaluation?.coverage_comparison?.after.cash_surplus_annual != null}
+            earningsBasis={basisLabel || "Financials projection"}
+            coverageImpact={coverageImpact}
+          />
+          : <section className={workspaceStyles.review} aria-label="Payment terms">
+            <div className={workspaceStyles.head}><div><h3>Payment schedule</h3><p>{manualPayment ? "The lender’s stated installment does not specify how each payment splits between principal and interest." : "Review the principal, rate, term and repayment structure in Loan terms. A payment breakdown requires a supported schedule."}</p></div></div>
+            {(manualPayment || rateReady && (form.repayment_structure === "balloon" || form.repayment_structure === "interest_only_then_amortizing")) && <dl className={workspaceStyles.repaymentTotals}>
+              <div><dt>{form.payment_frequency === "custom" ? form.custom_payment_frequency || "Custom" : frequencyLabel(form.payment_frequency)} installment</dt><dd>{summary.periodic_payment == null ? "Unavailable" : money(summary.periodic_payment, 2)}</dd></div>
+              <div><dt>Monthly equivalent</dt><dd>{summary.monthly_equivalent_payment == null ? "Unavailable" : money(summary.monthly_equivalent_payment, 2)}</dd></div>
+              <div><dt>Estimated maturity principal</dt><dd>{!rateReady || summary.balloon_amount == null ? "Unavailable" : money(summary.balloon_amount, 2)}</dd></div>
+            </dl>}
+            {coverageImpact}
+            <div><PBtn size="sm" onClick={() => changeView("terms")}>Review loan terms</PBtn></div>
+          </section>)}
+      </div>
       <div role="tabpanel" id={`${viewId}-terms-panel`} aria-labelledby={`${viewId}-terms-tab`} hidden={view !== "terms"}>
       {loadError ? <div className="pp-notice t-warn"><span>{loadError}</span><PBtn size="sm" onClick={() => load()}>Try again</PBtn></div> : null}
       {loadedProfileId !== profileId || !state || !form || !summary ? (!loadError ? <p className="pp-sub">Loading…</p> : null) : (
@@ -939,9 +978,9 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
                     {(maybeNumber(form.interest_only_months) ?? 0) > 0 && summary.post_io_payment != null ? <div><span>Principal and interest after IO</span><b>{money(summary.post_io_payment, 2)}</b></div> : null}
                     <div><span>Estimated balloon / principal due</span><b>{summary.balloon_amount ? money(summary.balloon_amount, 2) : "$0.00"}</b></div>
                   </div>
-                  {schedule ? <LoanPaymentPhases schedule={schedule} /> : summary.lines.length ? <ul>{summary.lines.map((line) => <li key={line}>{line}</li>)}</ul> : <p>Complete the amount, rate, term and payment fields to calculate.</p>}
+                  {!schedule && summary.lines.length ? <ul>{summary.lines.map((line) => <li key={line}>{line}</li>)}</ul> : null}
                   {summary.assumptions.map((assumption) => <p className="pp-ts-assumption" key={assumption}>{assumption}</p>)}
-                  {schedule ? <LoanScheduleTable schedule={schedule} title="Amortization schedule" /> : null}
+                  <PBtn size="sm" onClick={() => changeView("schedule")}>Review amortization &amp; risk</PBtn>
                 </div>
 
                 <div className="pp-ts-coverage">
@@ -1014,10 +1053,12 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
         </div>
       )}
       </div>
-      <div role="tabpanel" id={`${viewId}-collateral-panel`} aria-labelledby={`${viewId}-collateral-tab`} hidden={view !== "collateral"}>
-        <FileCollateralSection inline onPending={setCollateralPending} profileId={profileId} disabled={!canEdit || Boolean(busy)} title="Collateral for these terms" />
+      <div className="terms-supporting-panel" role="tabpanel" id={`${viewId}-collateral-panel`} aria-labelledby={`${viewId}-collateral-tab`} hidden={view !== "collateral"}>
+        {view === "collateral" && <SavedSchedule profileId={profileId} termKind="production_term_sheet" sheetId={loadedProfileId === profileId ? current?.id : null} version={current?.version} kind="collateral_schedule" />}
+        <FileCollateralSection loanAmount={editorLoan?.amount || null} loanCurrency={costPreview.value?.currency} inline onPending={setCollateralPending} profileId={profileId} disabled={!canEdit || Boolean(busy)} title="Collateral for these terms" />
       </div>
-      <div role="tabpanel" id={`${viewId}-budget-panel`} aria-labelledby={`${viewId}-budget-tab`} hidden={view !== "budget"}>
+      <div className="terms-supporting-panel" role="tabpanel" id={`${viewId}-budget-panel`} aria-labelledby={`${viewId}-budget-tab`} hidden={view !== "budget"}>
+        {view === "budget" && <SavedSchedule profileId={profileId} termKind="production_term_sheet" sheetId={loadedProfileId === profileId ? current?.id : null} version={current?.version} kind="investment_closing_costs" />}
         <DealBudgetSection inline saveWithTerms financialPlan={editorPlan} onGrossAmountChange={amount => upd(independentDraw ? { payment_basis_amount: amount == null ? "" : String(amount), initial_draw_amount: amount == null ? "" : String(amount) } : { approved_amount: amount == null ? "" : String(amount) })} onApplySolvedPrincipal={applyCalculatedPrincipal} onFinancingSaved={result => { if (result.record.new_loan_amount != null) applyCalculatedPrincipal(result.record.new_loan_amount); }} onPending={setBudgetPending} profileId={profileId} disabled={!canEdit || Boolean(busy)} loan={loadedProfileId === profileId && form ? { amount: fundedPrincipal, rate_pct: annualRate, term_months: toNumber(form.term_months), structure: ["interest_only", "revolving_interest_only"].includes(form.repayment_structure) ? "interest_only" : form.repayment_structure === "simple_interest" ? "simple_interest" : "amortizing", interest_only_months: usesInitialIo(form.repayment_structure, form.repayment_config) ? maybeNumber(form.interest_only_months) : 0, repayment_config: form.repayment_config ?? (maybeNumber(form.amortization_months) != null ? { amortization_months: maybeNumber(form.amortization_months)! } : null), payments_per_year: periodsPerYear(form.payment_frequency, maybeNumber(form.payments_per_year)) } : null} />
       </div>
       {view !== "terms" && canEdit ? <div className="pp-row" style={{ paddingTop: 16 }}><PBtn variant="pri" onClick={() => void save()} busy={busy === "save"} disabled={Boolean(validationErrors.length) || supportingPending || versionConflict || principalBlocked}>Record term sheet v{nextVersion}</PBtn><span className="pp-sub">One Save records these terms, the fee budget and shared loan together.</span></div> : null}

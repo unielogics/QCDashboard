@@ -12,6 +12,10 @@ const loan = {
   listings:[{id:"1", name:"Hotel participation", ref:"HTL-12", href:"/admin/marketplace/1"}],
   executed_contracts:[{id:"doc-1", title:"Servicing agreement", scope:"loan", signed_at:"2026-10-01", download_path:"/contracts/1", download_kind:"signed_url"}],
   term_sheet:{id:"term-1", version:2, download_path:"/offers/1/document"},
+  terms_documents:["collateral_schedule", "investment_closing_costs"].map(kind => ({
+    kind, version:2, term_sheet_id:"term-1", term_kind:"application_term_sheet", filename:kind+"-v2.pdf",
+    download_path:"/servicing/loans/facility-1/terms-documents/"+kind+".pdf",
+  })),
   paid_off_debts:[{label:"Prior lender",amount_cents:200000}],
   refinance:{days_to_maturity:304, notes:[], coverage_plan_href:"/files/1/workspace?tool=coverage", debt_schedule_href:"/files/1/workspace?tool=forms&kind=debt_schedule&view=worksheet&debtId=debt-1"},
 };
@@ -118,6 +122,7 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
       return json(ledger());
     }
     if (apiPath === "/proof/receipt-1" || apiPath === "/offers/1/document") return route.fulfill({contentType:"application/pdf",body:"%PDF-1.4\n%%EOF"});
+    if (loan.terms_documents.some(doc => doc.download_path === apiPath)) return route.fulfill({contentType:"application/pdf",body:"%PDF-1.4\n%%EOF"});
     if (apiPath === "/contracts/1") return json({url:"https://files.example.test/executed.pdf"});
     if (apiPath.endsWith("/ach-agreement")) {
       expect(apiPath).toBe("/servicing/loans/facility-1/ach-agreement");
@@ -139,6 +144,18 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
   });
   return {calls,posts,get uploads(){return uploads;}};
 }
+
+test("both funded schedules download from the loan's closing version",async({page})=>{
+  const fixture = await setup(page);
+  await page.goto(origin+"/loans/servicing/facility-1");
+  for (const [index, title] of ["Collateral schedule", "Investment and closing costs"].entries()) {
+    const downloadEvent = page.waitForEvent("download");
+    await page.getByRole("button",{name:`Download ${title}, version 2, PDF`}).click();
+    const download = await downloadEvent;
+    expect(download.suggestedFilename()).toBe(loan.terms_documents[index].filename);
+    expect(fixture.calls).toContain(loan.terms_documents[index].download_path);
+  }
+});
 
 test("portfolio opens a funded loan with records and an idempotent, PDF-backed manual payment",async({page})=>{
   const f=await setup(page);

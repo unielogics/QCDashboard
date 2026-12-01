@@ -4,6 +4,15 @@ import type { DealBudgetWrite } from "../dealBudget";
 import type { FinancialPlanWrite } from "../financialCockpit";
 
 describe("combined financing save intent", () => {
+  it("recognizes date defaults on an older refreshed plan while preserving changes to maturity", () => {
+    const legacy = { new_loan_amount: 100000 } as FinancialPlanWrite;
+    const refreshed = { ...legacy, new_loan_expected_funding_date: null, new_loan_maturity_date: null, new_loan_maturity_mode: "automatic" as const };
+    const original = termsSaveIntent({}, legacy);
+    expect(termsSaveIntent({}, refreshed)).toBe(original);
+    expect(termsSaveIntent({}, { ...refreshed, new_loan_expected_funding_date: "2027-02-01" })).not.toBe(original);
+    expect(termsSaveIntent({}, { ...refreshed, new_loan_maturity_mode: "manual" })).not.toBe(original);
+  });
+
   it("ignores only revisions and known numeric wire representations", () => {
     const fields = { note: "1000", funder: "Capital 12" };
     const plan = { new_loan_amount: 107000, retire: ["loan-a"], expected_updated_at: "old", updated_at: "old", updated_by: "old", new_payment_source: "manual_terms" } as unknown as FinancialPlanWrite;

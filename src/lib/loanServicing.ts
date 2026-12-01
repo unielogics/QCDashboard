@@ -1,3 +1,4 @@
+import type { TermsDocumentRecord } from "./termsDocuments";
 import { paymentMoney } from "@/lib/payments";
 
 export const servicingPath = "/servicing/loans";
@@ -35,6 +36,7 @@ export interface ServicingDetail extends ServicedLoan {
   file: {id: string; href: string | null} | null;
   bucket: {id: string; name: string; href: string | null} | null;
   listings: {id: string; name: string; ref: string | null; href: string | null}[];
+  terms_documents?: TermsDocumentRecord[];
   executed_contracts: {id: string; title: string; signed_at: string | null; scope: "loan" | "file"; download_path: string | null; download_kind: "signed_url" | "pdf"}[];
   term_sheet: {id: string; version: number; download_path: string | null; download_kind: "pdf"} | null;
   paid_off_debts: {label: string; amount_cents: number | null}[];

@@ -53,3 +53,51 @@ test('an unchanged fee budget with Decimal money refresh still retries the exact
 
 test('a separately approved facility limit stays fixed while the actual draw funds fees',async({page})=>{const editor=await open(page,true,true);await expect(editor.getByLabel('Approved facility limit',{exact:true})).toHaveValue('200000');await financedCost(editor);await editor.getByRole('tab',{name:'Loan terms',exact:true}).click();await expect(editor.getByLabel('Net to client',{exact:true})).toHaveValue('100000');await expect(editor).toContainText('Total loan including fees: $107,000.00');await expect(editor.getByLabel('Approved facility limit',{exact:true})).toHaveValue('200000');await editor.getByRole('button',{name:'Record term sheet v1',exact:true}).click();await expect(editor).toContainText('Term sheet v1 recorded');const body=await page.evaluate(()=>(window as unknown as {saveBodies:Record<string,unknown>[]}).saveBodies[0]);expect(body).toMatchObject({approved_amount:200000,initial_draw_amount:107000,payment_basis_amount:107000,financial_plan:{new_loan_amount:107000},deal_budget:{target_net_amount:100000}})});
 test('conflicting independent draw figures require review and cannot alter the limit',async({page})=>{await page.goto('http://localhost:3412/?partial=1&ambiguous=1');await page.getByRole('button',{name:'Open dealer terms',exact:true}).click();const editor=page.getByRole('dialog',{name:'Production loan terms',exact:true});await expect(editor.getByRole('region',{name:'Independent facility draw review',exact:true})).toContainText('must agree');await expect(editor.getByLabel('Approved facility limit',{exact:true})).toHaveValue('200000');await expect(editor.getByRole('button',{name:'Record term sheet v1',exact:true})).toBeDisabled()});
+
+test("staff can price a cost from a template and retain its details in issued terms", async ({ page }, info) => {
+  const editor = await open(page);
+  await page.evaluate(() => {
+    const app = window as unknown as { fixtureApi: (url: string, options?: unknown) => Promise<Record<string, unknown>> };
+    const original = app.fixtureApi;
+    app.fixtureApi = async (url, options) => {
+      const result = await original(url, options);
+      if (url.endsWith("/deal-budget/preview")) {
+        Object.assign(result.calculation as Record<string, unknown>, { closing_costs_by_payer: { borrower: "0.00", investor: "125.25", sponsor: "0.00" } });
+      }
+      return result;
+    };
+  });
+  await editor.getByRole("tab", { name: "Investment & closing costs", exact: true }).click();
+  const disclosure = editor.locator("summary").filter({ hasText: /^Company fees and investor returns$/ });
+  await expect(disclosure.locator("..")).not.toHaveAttribute("open", "");
+  await disclosure.focus();
+  await disclosure.press("Enter");
+  await expect(editor.getByRole("heading", { name: "Company fees and loan setup", exact: true })).toBeVisible();
+  await disclosure.press("Enter");
+  await expect(disclosure.locator("..")).not.toHaveAttribute("open", "");
+  const ledger = editor.getByRole("region", { name: "Closing cost worksheet", exact: true });
+  await ledger.getByLabel("New cost template").selectOption("appraisal");
+  await ledger.getByRole("button", { name: "Add cost", exact: true }).click();
+  await expect(ledger.getByLabel("Cost 2 label", { exact: true })).toBeFocused();
+  await expect(ledger.getByLabel("Cost 2 label", { exact: true })).toHaveValue("Appraisal");
+  await ledger.getByLabel("Cost 2 payer", { exact: true }).selectOption("investor");
+  await expect(ledger.getByLabel("Cost 2 collection", { exact: true })).toHaveValue("separate");
+  await ledger.getByLabel("Cost 2 value", { exact: true }).fill("125.25");
+  await ledger.getByRole("button", { name: "Show details for cost 2" }).click();
+  await ledger.getByLabel("Cost 2 recipient", { exact: true }).fill("Synthetic appraisal firm");
+  await ledger.getByLabel("Cost 2 notes", { exact: true }).fill("Invoice reviewed");
+  await expect(ledger.getByLabel("Cost 2 calculated amount")).toHaveText("$125.25");
+  await expect(ledger.getByLabel("Total closing fees")).toHaveText("$125.25");
+  expect(await ledger.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await ledger.screenshot({ path: info.outputPath("closing-cost-worksheet.png") });
+  await ledger.getByRole("button", { name: "Remove cost 2" }).click();
+  await editor.getByText(/Removed in this draft/).click();
+  await editor.getByRole("button", { name: "Restore cost" }).click();
+  await editor.getByRole("button", { name: "Save new version", exact: true }).click();
+  await expect(editor).toContainText("Client terms v2 saved");
+  const firstSave = await page.evaluate(() => (window as unknown as { saveBodies: Array<Record<string, unknown>> }).saveBodies[0]);
+  expect(firstSave).toMatchObject({ deal_budget: { rows: [
+    { label: "Existing deducted reserve", value: 2000, reserve_release: "maturity" },
+    { label: "Appraisal", category: "closing_cost", payer: "investor", settlement: "separate", value: 125.25, recipient: "Synthetic appraisal firm", notes: "Invoice reviewed" },
+  ] } });
+});

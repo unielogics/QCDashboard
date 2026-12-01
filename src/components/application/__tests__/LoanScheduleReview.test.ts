@@ -6,8 +6,30 @@ import { coverageReview } from "@/lib/coverageReview";
 import { LoanScheduleReview } from "../LoanScheduleReview";
 import { LoanScheduleTable } from "../LoanScheduleTable";
 import { CoverageFundingGap } from "../CoverageFundingGap";
+import { LoanCoverageImpact } from "../LoanCoverageImpact";
 
 describe("full loan schedule workspace", () => {
+  it("leads with contractual totals and keeps payment detail and exposure available on demand", () => {
+    const schedule = buildSchedule(1000, 0, 10, { structure: "amortizing" })!;
+    const html = renderToStaticMarkup(createElement(LoanScheduleReview, { schedule, cadence: "Monthly" }));
+    expect(html).toContain("10 payments over 10 months");
+    expect(html).toContain("Monthly · 12 payments per year");
+    expect(html).toMatch(/Total interest<\/dt><dd>\$0\.00/);
+    expect(html).toMatch(/Total repayment<\/dt><dd>\$1,000\.00/);
+    expect(html).toContain("Payment-by-payment schedule");
+    expect(html).toContain("Repayment risk and principal recovery");
+    expect(html).not.toMatch(/<details[^>]*\bopen/);
+  });
+
+  it("keeps zero coverage distinct from missing evidence or an unavailable projection", () => {
+    const zero = renderToStaticMarkup(createElement(LoanCoverageImpact, { before: null, after: 0, basis: "2025 tax return" }));
+    expect(zero).toContain("Before financing</dt><dd>Unavailable");
+    expect(zero).toContain("0.00×");
+    expect(zero).toContain("2025 tax return");
+    const failed = renderToStaticMarkup(createElement(LoanCoverageImpact, { before: 2, after: 1.3, error: true }));
+    expect(failed).toContain("The financial projection could not be loaded");
+    expect(failed).not.toContain("1.30×");
+  });
   it("shows actual principal and interest, paid-down progress and signed risk with negative earnings", () => {
     const schedule = buildSchedule(100000, 29.99, 24, { structure: "amortizing", repaymentConfig: { amortization_months: 60 } })!;
     const html = renderToStaticMarkup(createElement(LoanScheduleReview, { schedule, incomeMonthly: -5000, existingServiceMonthly: 1000, incomeCurrencyComparable: true }));
