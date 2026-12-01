@@ -43,12 +43,12 @@ function statusTone(value: string): "ok" | "bad" | "warn" | "mut" {
   return "mut";
 }
 
-export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expanded = false, responseActions = false, canRecordResponse = true, deskDecision = false, onRead, onResponseRecorded }: {
+export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expanded = false, responseActions = false, canRecordResponse = true, deskDecision = false, onRead, onReadError, onResponseRecorded }: {
   profileId: string; refreshKey?: string; expanded?: boolean; responseActions?: boolean; canRecordResponse?: boolean;
   terms?: DeliveredTerms;
   /** Offer a decision on `terms` with nothing sent, for a screen that has no other way to record one. */
   deskDecision?: boolean;
-  onRead?: (deliveries: Delivery[]) => void; onResponseRecorded?: () => Promise<unknown> | void;
+  onRead?: (deliveries: Delivery[]) => void; onReadError?: (message: string) => void; onResponseRecorded?: () => Promise<unknown> | void;
 }) {
   const api = useAuthedApi();
   const queryClient = useQueryClient();
@@ -59,7 +59,7 @@ export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expand
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [manual, setManual] = useState<ManualTarget | null>(null);
-  const [deskOpen, setDeskOpen] = useState(false);
+  const [deskMode, setDeskMode] = useState<"client" | "internal" | null>(null);
   const [response, setResponse] = useState<"accepted" | "declined">("accepted");
   const [channel, setChannel] = useState<"email" | "phone">("email");
   const [responderName, setResponderName] = useState("");
@@ -75,6 +75,8 @@ export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expand
   const [reconciliationAttestation, setReconciliationAttestation] = useState("");
   const onReadRef = useRef(onRead);
   onReadRef.current = onRead;
+  const onErrorRef = useRef(onReadError);
+  onErrorRef.current = onReadError;
   const requestSequence = useRef(0);
 
   const load = useCallback(async () => {
@@ -88,13 +90,16 @@ export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expand
       onReadRef.current?.(result.deliveries ?? []);
     } catch (reason_) {
       if (sequence !== requestSequence.current) return;
-      setError(reason_ instanceof Error ? reason_.message : "Offer delivery history could not be loaded.");
+      const message = reason_ instanceof Error ? reason_.message : "Offer delivery history could not be loaded.";
+      setError(message); onErrorRef.current?.(message);
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
   }, [api, profileId]);
 
   useEffect(() => { const sequence = requestSequence; setDeliveries([]); setManual(null); void load(); return () => { sequence.current++; }; }, [load, refreshKey]);
+
+  useEffect(() => { setDeskMode(null); }, [profileId, terms?.id, terms?.version]);
 
   function openManual(delivery: Delivery, item: DeliveryItem, initialResponse: "accepted" | "declined" = "accepted") {
     setManual({ delivery, item });
@@ -224,16 +229,19 @@ export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expand
       <summary><span><Icon name="audit" size={14} /><b>{terms ? `Deliveries for term sheet v${terms.version}` : "Client offer delivery history"}</b><small>{loading ? "Loading…" : counts}</small></span><Icon name="chevD" size={14} /></summary>
       <div className="offer-delivery-history-body">
         {error ? <Callout tone="bad"><span role="alert">{error}</span></Callout> : null}
-        {!loading && !visible.length ? <div className="empty">{terms ? "Nothing has been sent or decided for this version. Send it from Client response in Underwriting, or decide it yourself without sending." : "No client offer packages have been sent from this file."}</div> : null}
-        {deskTerms && !loading && undecided && canRecordResponse ? <div className="uw-actions"><Btn size="sm" disabled={busy !== ""} onClick={() => setDeskOpen(true)}><Icon name="docCheck" size={14} />Decide without sending</Btn><span className="sub">Approve the saved version yourself, or record a decision that reached you another way.</span></div> : null}
+        {!loading && !visible.length ? <div className="empty">{terms ? "No delivery or decision is on file for this version. Open Client terms in Underwriting to record a decision or prepare delivery." : "No client offer packages have been sent from this file."}</div> : null}
+        {deskTerms && !loading && undecided && canRecordResponse ? <div className="uw-actions">
+          <Btn size="sm" disabled={busy !== ""} onClick={() => setDeskMode("client")}><Icon name="docCheck" size={14} />Record client decision</Btn>
+          <button type="button" className="linklike" disabled={busy !== ""} onClick={() => setDeskMode("internal")}>Internal desk approval</button>
+        </div> : null}
         {visible.map((delivery) => <article key={delivery.id} className="offer-delivery-history-card">
-          <header><div><b>{delivery.subject}</b><small>{isDeskRecord(delivery) ? `Recorded ${when(delivery.recorded_at)} · nothing was sent to the client with it` : delivery.sent_at ? `Sent ${when(delivery.sent_at)} to ${delivery.recipient_emails.join(", ")}` : "Not published to the client"}</small></div>{isDeskRecord(delivery) ? <CellChip tone="acc">Desk decision</CellChip> : <CellChip tone={statusTone(delivery.status)}>{delivery.status.replace(/_/g, " ")}</CellChip>}{delivery.status === "sending" ? <IconBtn onClick={() => void openReconciliation(delivery)} disabled={busy !== ""} aria-label="Resolve uncertain provider handoff" title="Verify delivery with Gmail or SES"><Icon name="audit" size={14} /></IconBtn> : null}</header>
+          <header><div><b>{delivery.subject}</b><small>{isDeskRecord(delivery) ? `Recorded ${when(delivery.recorded_at)} · nothing was sent to the client with it` : delivery.sent_at ? `Sent ${when(delivery.sent_at)} to ${delivery.recipient_emails.join(", ")}` : "Not published to the client"}</small></div>{isDeskRecord(delivery) ? <CellChip tone="acc">{delivery.items.some(item => item.response_basis === "desk_approval") ? "Internal desk approval" : delivery.items.some(item => item.response_basis) ? "Client decision recorded by staff" : "Desk decision"}</CellChip> : <CellChip tone={statusTone(delivery.status)}>{delivery.status.replace(/_/g, " ")}</CellChip>}{delivery.status === "sending" ? <IconBtn onClick={() => void openReconciliation(delivery)} disabled={busy !== ""} aria-label="Resolve uncertain provider handoff" title="Verify delivery with Gmail or SES"><Icon name="audit" size={14} /></IconBtn> : null}</header>
           <div>{delivery.items.map((item) => {
             const decision = item.decision_status || item.status;
             const canRecord = canRecordResponse && item.kind !== "evidence_file" && ["pending", "expired"].includes(decision) && !["sending", "failed"].includes(delivery.status);
             return <div key={item.id} className="offer-delivery-history-item">
               <span className="offer-delivery-document-icon"><Icon name={item.kind === "merchant_offer" ? "dollar" : "file"} size={15} /></span>
-              <span><b>{item.label}</b><small>{item.file_name}{item.expires_at ? ` · deadline ${when(item.expires_at)}` : ""}{item.responded_at ? ` · ${when(item.responded_at)} by ${item.responded_name || "client"}` : ""}</small>{item.response_channel === "desk" && item.response_statement ? <small className="offer-delivery-desk-note">{item.response_statement}{item.response_reason ? ` Note: ${item.response_reason}` : ""}</small> : null}</span>
+              <span><b>{item.label}</b><small>{item.file_name}{item.expires_at ? ` · deadline ${when(item.expires_at)}` : ""}{item.responded_at ? ` · ${when(item.responded_at)} by ${item.responded_name || (isDeskRecord(delivery) ? "staff" : "client")}` : ""}</small>{item.response_channel === "desk" && item.response_statement ? <small className="offer-delivery-desk-note">{item.response_statement}{item.decision_contact_name && ` Contact: ${item.decision_contact_name}.`}{item.response_reason ? ` Note: ${item.response_reason}` : ""}</small> : null}</span>
               <CellChip tone={statusTone(decision)}>{decision.replace(/_/g, " ")}</CellChip>
               <IconBtn onClick={() => void download(delivery, item)} disabled={busy !== ""} aria-label={isDeskRecord(delivery) ? `Download the frozen copy of ${item.label}` : `Download sent copy of ${item.label}`} title={isDeskRecord(delivery) ? "Download the exact copy this decision answers" : "Download exact sent copy"}><Icon name="download" size={14} /></IconBtn>
               {canRecord && responseActions ? <div className="uw-response-actions"><Btn size="sm" disabled={busy !== ""} aria-label={`Record acceptance for ${item.label}`} onClick={() => openManual(delivery, item, "accepted")}>Record acceptance</Btn><Btn size="sm" disabled={busy !== ""} aria-label={`Record decline for ${item.label}`} onClick={() => openManual(delivery, item, "declined")}>Record decline</Btn></div> : canRecord ? <IconBtn onClick={() => openManual(delivery, item)} disabled={busy !== ""} aria-label={`Record client response for ${item.label}`} title="Record email or phone response"><Icon name="pencil" size={14} /></IconBtn> : null}
@@ -243,7 +251,7 @@ export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expand
       </div>
     </details>
 
-    <DeskDecisionDrawer open={deskOpen} onClose={() => setDeskOpen(false)} profileId={profileId} terms={deskTerms} onRecorded={async () => { await load(); await onResponseRecorded?.(); }} />
+    <DeskDecisionDrawer open={deskMode !== null} mode={deskMode ?? "client"} onClose={() => setDeskMode(null)} profileId={profileId} terms={deskTerms} onRecorded={async () => { await load(); await onResponseRecorded?.(); }} />
 
     <Drawer open={Boolean(manual)} onClose={() => { if (!busy.startsWith("manual:")) setManual(null); }} closeOnBackdrop={!busy.startsWith("manual:")} width="md" title="Record client response" sub={manual ? `${manual.item.label} · exact sent version` : undefined} footer={<><Btn onClick={() => setManual(null)} disabled={busy.startsWith("manual:")}>Cancel</Btn><span className="sp" /><Btn variant="pri" onClick={() => void recordManualResponse()} disabled={!canRecordResponse || busy.startsWith("manual:") || responderName.trim().length < 2 || !receivedAt || !attested}>{busy.startsWith("manual:") ? "Recording…" : "Record response"}</Btn></>}>
       {manual ? <div className="grid g12">

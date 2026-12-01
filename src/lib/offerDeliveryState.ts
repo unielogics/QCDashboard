@@ -14,6 +14,8 @@ export type OfferDeliveryItem = {
   responded_name?: string | null;
   expires_at?: string | null;
   /** How the decision reached the file: "desk" when the desk decided with nothing sent. Desk reads only. */
+  decision_contact_name?: string | null;
+  response_basis?: "desk_approval" | "client_outside_system" | "relayed_by_partner" | "signed_paperwork" | null;
   response_channel?: string | null;
   response_statement?: string | null;
   response_reason?: string | null;

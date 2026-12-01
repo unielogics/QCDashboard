@@ -41,7 +41,7 @@ export function ClosingStipulationsPanel({ profileId, canEdit, onOpenEconomics }
     <div className="grid g10 closing-stipulations" aria-label="Stipulations to close">
       {!block.accepted ? (
         <Callout tone="mut">
-          <b>Stipulations open once the terms are accepted.</b> Use {onOpenEconomics ? <button type="button" className="linklike" onClick={onOpenEconomics}>Client response</button> : "Client response"} to record the decision, with or without a delivery.
+          <b>Stipulations open once the terms are accepted.</b> Use {onOpenEconomics ? <button type="button" className="linklike" onClick={onOpenEconomics}>Client terms</button> : "Client terms"} to record the decision, with or without a delivery.
         </Callout>
       ) : (
         <div className="closing-stipulations-head">

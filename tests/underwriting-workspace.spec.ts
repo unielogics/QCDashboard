@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
@@ -37,7 +37,7 @@ test.beforeAll(async () => {
       if (!options.method) {
         window.closingReads=(window.closingReads || 0)+1;
         const version = window.currentTermsVersion;
-        if (version !== 2) return {...closing,term_sheet_version:version,status:'awaiting_decision',blockers:['Send this new version for a decision.']};
+        if (version !== 2) return {...closing,term_sheet_version:version,status:'awaiting_decision',blockers:['This terms version needs its own decision.']};
         return {...closing,funding_blockers:window.blockFunding ? ['Resolve the open closing stipulation.'] : [],status:['scheduled','closed'].includes(closing.status) ? closing.status : sent.items[0].status === 'pending' ? 'awaiting_decision' : sent.items[0].status};
       }
       const body=JSON.parse(options.body);
@@ -59,6 +59,12 @@ test.beforeEach(async ({ page }) => {
   await page.goto("http://underwriting.test/");
 });
 
+async function openDeliveryHistory(page: Page) {
+  await page.getByRole("tab", { name: /^Client terms/ }).click();
+  const details = page.locator("details").filter({ has: page.locator("summary", { hasText: "Client delivery and history" }) }).first();
+  if (await details.getAttribute("open") === null) await details.locator("summary").first().click();
+}
+
 test("shows one focused step, shares the full editor entry point and retains hidden closing edits", async ({ page }, info) => {
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   await expect(page.getByRole("tabpanel")).toHaveCount(1);
@@ -74,14 +80,17 @@ test("shows one focused step, shares the full editor entry point and retains hid
   await page.getByRole("tab", { name: /^Closing/ }).press("Home");
   await expect(page.getByRole("tab", { name: /^Client terms/ })).toBeFocused();
   await page.getByRole("tab", { name: /^Client terms/ }).press("ArrowRight");
-  await expect(page.getByRole("tab", { name: /^Offer published/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /^Closing/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: /^Closing/ }).press("ArrowRight");
+  await expect(page.getByRole("tab", { name: /^Marketplace/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tablist", { name: "Underwriting steps" }).getByRole("tab")).toHaveCount(3);
   expect(errors).toEqual([]);
 });
 
 test("client delivery does not mark the marketplace offer published", async ({ page }) => {
-  const publication = page.getByRole("tab", { name: /^Offer published/ });
+  const publication = page.getByRole("tab", { name: /^Marketplace/ });
   await expect(publication).not.toHaveClass(/done/);
-  await page.getByRole("tab", { name: /^Client response/ }).click();
+  await openDeliveryHistory(page);
   await expect(page.getByRole("tabpanel")).toContainText("Available to client");
   await page.getByRole("button", { name: "Publish fixture offer" }).click();
   await expect(publication).toHaveClass(/done/);
@@ -91,14 +100,14 @@ test("client delivery does not mark the marketplace offer published", async ({ p
 
 test("an old loan delivery or merchant receipt does not mark new client terms delivered", async ({ page }) => {
   await page.getByRole("button", { name: "New terms version" }).click();
-  await page.getByRole("tab", { name: /^Client response/ }).click();
+  await openDeliveryHistory(page);
   await expect(page.getByRole("tabpanel")).toContainText("Not delivered");
   await expect(page.getByRole("tabpanel")).not.toContainText("Available to client");
   await expect(page.getByRole("button", { name: "Prepare client delivery", exact: true })).toBeEnabled();
 });
 
 for (const response of ["accepted", "declined"] as const) test(`records a ${response} client response against its exact sent version`, async ({ page }, info) => {
-  await page.getByRole("tab", { name: /^Client response/ }).click();
+  await openDeliveryHistory(page);
   await page.getByRole("button", { name: response === "accepted" ? "Record acceptance for Financing terms" : "Record decline for Financing terms", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Record client response", exact: true });
   await expect(dialog.getByLabel("Response", { exact: true })).toHaveValue(response);
@@ -118,17 +127,17 @@ for (const response of ["accepted", "declined"] as const) test(`records a ${resp
   else await expect(page.getByRole("tabpanel")).toContainText("Confirm acceptance of the current terms");
   if (response === "accepted") {
     await page.getByRole("button", { name: "New terms version" }).click();
-    await page.getByRole("tab", { name: /^Client response/ }).click();
+    await openDeliveryHistory(page);
     await expect(page.getByRole("tabpanel")).toContainText("recorded acceptance answers Synthetic terms v2");
     await page.getByRole("tab", { name: /^Closing/ }).click();
-    await expect(page.getByRole("region", { name: "Coverage plan and closing" })).toContainText("Send this new version for a decision.");
+    await expect(page.getByRole("region", { name: "Coverage plan and closing" })).toContainText("This terms version needs its own decision.");
     await expect(page.getByRole("button", { name: "Record funding and activate loan" })).toHaveCount(0);
   }
 });
 
 test("failed response keeps the entered response available for retry", async ({ page }) => {
   await page.evaluate(() => { (window as unknown as { failResponse: boolean }).failResponse = true; });
-  await page.getByRole("tab", { name: /^Client response/ }).click();
+  await openDeliveryHistory(page);
   await page.getByRole("button", { name: "Record decline for Financing terms", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Record client response", exact: true });
   await dialog.getByLabel("Responder", { exact: true }).fill("Synthetic Client");
@@ -141,7 +150,7 @@ test("failed response keeps the entered response available for retry", async ({ 
 });
 
 test("schedules accepted terms, confirms posted payoffs and opens the new servicing loan", async ({ page }) => {
-  await page.getByRole("tab", { name: /^Client response/ }).click();
+  await openDeliveryHistory(page);
   await page.getByRole("button", { name: "Record acceptance for Financing terms" }).click();
   const dialog = page.getByRole("dialog", { name: "Record client response" });
   await dialog.getByLabel("Responder", { exact: true }).fill("Sample Client");

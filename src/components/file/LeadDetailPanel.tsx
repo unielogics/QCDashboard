@@ -31,6 +31,7 @@ import { LeadProgramFitPanel } from "@/components/admin/LeadProgramFitPanel";
 import { LeadDscrPanel } from "@/components/admin/LeadDscrPanel";
 import { FundingRequestControl } from "@/components/application/FundingRequestControl";
 import type { TermsOnFile } from "@/components/file/UnderwritingFlow";
+import { FinancialTermsHandoff } from "@/components/file/financials/FinancialTermsHandoff";
 import { FinancingProposalSummary } from "@/components/file/FinancingProposalSummary";
 import type { WorkingFinancing } from "@/lib/workingFinancing";
 import type { CoverageNoticeValue } from "@/components/file/financials/CoverageNotice";
@@ -723,7 +724,8 @@ export function LeadDetailPanel({
   const [productionTermSheetOpen, setProductionTermSheetOpen] = useState(false);
   // The current term sheet on the profile (dealer files only) for the
   // Underwriting strip. Recorded through the drawer, read here.
-  const [termSheet, setTermSheet] = useState<ApplicationTermSheetState | null>(null);
+  const [dealerTermsRead, setDealerTermsRead] = useState<{ profileId: string; intakeId: string; value: ApplicationTermSheetState | null; error: boolean } | null>(null);
+  const dealerTermsRequest = useRef(0);
   const [communicationChannel, setCommunicationChannel] = useState<"updates" | "underwriter" | "client" | "email" | "partner" | "internal">(initialCommunicationChannel);
   function navigateCommunication(channel: typeof communicationChannel) {
     setPrototypeView("communications");
@@ -777,12 +779,15 @@ export function LeadDetailPanel({
   // read from `underwriting`, which only fills once the Underwriting tab has
   // been visited and its state has loaded.
   const [profileId, setProfileId] = useState<string | null>(null);
+  const dealerTermsForFile = dealerTermsRead && dealerTermsRead.profileId === profileId && dealerTermsRead.intakeId === detail?.intake.id ? dealerTermsRead : null;
+  const termSheet = dealerTermsForFile?.value ?? null;
   const [applicationOpen, setApplicationOpen] = useState(false);
   const [applicationNotice, setApplicationNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [applicationLinkBusy, setApplicationLinkBusy] = useState(false);
   const requestApplicationLink = useApplicationLink();
   const [workingFinancing, setWorkingFinancing] = useState<WorkingFinancing | null>(null);
   const [financingRefreshRevision, setFinancingRefreshRevision] = useState(0);
+  const [requestedUnderwritingStep, setRequestedUnderwritingStep] = useState<{ profileId: string; step: "terms" | "close" } | null>(null);
   const [marketplacePublication, setMarketplacePublication] = useState<MarketplacePublicationState | null>(null);
   const [financingTermsRequest, setFinancingTermsRequest] = useState<{ profileId: string; sequence: number } | null>(null);
   const [financingCoverageRequest, setFinancingCoverageRequest] = useState<{ profileId: string; sequence: number } | null>(null);
@@ -1120,16 +1125,17 @@ export function LeadDetailPanel({
   // 404 (not a dealer file / no package visibility) simply means "none".
   const loadTermSheet = useCallback(async (profileId: string | null | undefined, authToken?: string | null) => {
     const intakeId = detail?.intake.id;
-    if (!profileId || !isDealerFile || !canUnderwrite) {
-      setTermSheet(null);
+    const request = ++dealerTermsRequest.current;
+    if (!profileId || !intakeId || !isDealerFile || !canUnderwrite) {
+      setDealerTermsRead(null);
       return;
     }
     try {
       const token = authToken ?? (await getToken());
       const next = await api<ApplicationTermSheetState>(`/production-packages/term-sheets/${profileId}`, { authToken: token ?? undefined });
-      if (activeIntake.current === intakeId) setTermSheet(next);
-    } catch {
-      if (activeIntake.current === intakeId) setTermSheet(null);
+      if (activeIntake.current === intakeId && request === dealerTermsRequest.current) setDealerTermsRead({ profileId, intakeId, value: next, error: false });
+    } catch (error) {
+      if (activeIntake.current === intakeId && request === dealerTermsRequest.current) setDealerTermsRead({ profileId, intakeId, value: null, error: !(error instanceof ApiError && error.status === 404) });
     }
   }, [canUnderwrite, detail?.intake.id, getToken, isDealerFile]);
 
@@ -2214,7 +2220,14 @@ export function LeadDetailPanel({
                     onOpenPackage={openPackageWorkspace}
                     packageRequest={packageRequest}
                     onCoverageNotice={setCoverageNotice}
-                    onOpenUnderwriting={() => setPrototypeView("underwriting")}
+                    onOpenUnderwriting={() => { setRequestedUnderwritingStep({ profileId, step: "terms" }); setPrototypeView("underwriting"); }}
+                    closingSummary={prototypeView === "financials" && <FinancialTermsHandoff
+                      profileId={profileId} intakeId={detail.intake.id} terms={termsOnFile}
+                      termsLoading={isDealerFile ? !dealerTermsForFile : clientTermsQuery.isLoading} termsError={isDealerFile ? Boolean(dealerTermsForFile?.error) : clientTermsQuery.isError}
+                      onRetryTerms={() => { if (isDealerFile) void loadTermSheet(profileId); else void clientTermsQuery.refetch(); }}
+                      dirty={Boolean(currentFinancing?.dirty)}
+                      onOpenStep={step => { setRequestedUnderwritingStep({ profileId, step }); setPrototypeView("underwriting"); }}
+                    />}
                   />
                 ) : <div className="empty">{underwritingLoading ? "Resolving the application profile..." : "The application profile could not be resolved."}</div>}
                 </div>
@@ -2237,18 +2250,20 @@ export function LeadDetailPanel({
                 <div className="grid g12">
                 <Panel
                   title="Underwriting"
-                  sub="One workspace for client terms, marketplace publication, client response and closing."
-                  actions={<Row>{underwriting?.loan_id ? <Link href={`/loans/${underwriting.loan_id}`} className="btn">Open funding file</Link> : <Btn onClick={() => changeUnderwritingStatus("in_underwriting")} disabled={underwritingSaving}>Create funding file</Btn>}</Row>}
+                  sub="Set client terms, record the client’s decision, and manage closing."
+                  actions={underwriting?.loan_id ? <Link href={`/loans/${underwriting.loan_id}`} className="btn">Open underwriting file</Link> : undefined}
                 >
                   {underwritingLoading || !underwriting?.profile_id ? <div className="empty">Loading underwriting…</div> : (
                     <UnderwritingFlow
                       key={underwriting.profile_id}
                       profileId={underwriting.profile_id}
+                      initialStep={requestedUnderwritingStep?.profileId === underwriting.profile_id ? requestedUnderwritingStep.step : undefined}
                       terms={termsOnFile}
-                      termsLoading={!isDealerFile && clientTermsQuery.isLoading}
+                      termsLoading={isDealerFile ? !dealerTermsForFile : clientTermsQuery.isLoading}
                       financing={currentFinancing}
                       requestedAmount={detail.intake.requested_loan_amount}
                       onCoveragePlan={requestSharedCoverage}
+                      onOpenFinancials={() => setPrototypeView("financials")}
                       coverageNotice={coverageNotice?.profileId === underwriting.profile_id ? coverageNotice : null}
                       onOpenEarningsPlan={() => setPrototypeView("financials")}
                       programSelection={programReadiness ? <FundingProgramSetup
@@ -2312,7 +2327,6 @@ export function LeadDetailPanel({
                         contactSuppressed: Boolean(detail.intake.client_contact_suppressed),
                       }}
                       loanId={underwriting?.loan_id ?? null}
-                      onCreateFundingFile={() => changeUnderwritingStatus("in_underwriting")}
                       canUnderwrite={canUnderwrite}
                     />
                   )}
