@@ -59,12 +59,27 @@ export function suggestionWords(suggestion: BalanceDateSuggestion): string {
     : `${schedule(suggestion.file_name)} states this balance and was uploaded on ${day}.`;
 }
 
+/**
+ * The day the loan started, when the schedule gives one that can be right. A start date that has not come yet
+ * is a slip on the schedule; holding a balance to it would make every day wrong for that loan.
+ */
+export function startBound(row: Pick<BalanceDateRow, "originated_on">, today: string): string | null {
+  const started = row.originated_on ? row.originated_on.slice(0, 10) : null;
+  return started && started <= today ? started : null;
+}
+
+/** A start date after today: worth saying, because the schedule itself needs correcting. */
+export function startsInFuture(row: Pick<BalanceDateRow, "originated_on">, today: string): boolean {
+  return Boolean(row.originated_on && row.originated_on.slice(0, 10) > today);
+}
+
 /** Why a typed day cannot be right, or null. The same rules the API enforces. */
 export function dateProblem(row: Pick<BalanceDateRow, "originated_on">, value: string, bounds: Pick<BalanceDates, "today" | "earliest">): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !dayLabel(value)) return "Enter a date.";
   if (value > bounds.today) return "A balance cannot be from a day that has not come yet.";
   if (value < bounds.earliest) return "That is more than ten years back. Check the year.";
-  if (row.originated_on && value < row.originated_on.slice(0, 10)) return `The loan started on ${dayLabel(row.originated_on)}; its balance cannot be from before that.`;
+  const started = startBound(row, bounds.today);
+  if (started && value < started) return `The loan started on ${dayLabel(started)}; its balance cannot be from before that.`;
   return null;
 }
 
@@ -75,9 +90,14 @@ export function changedDates(rows: BalanceDateRow[], draft: BalanceDateDraft): A
     .map((row) => ({ row_id: row.id, balance_as_of: draft[row.id] }));
 }
 
-/** Every row set to one day: "these balances are all from the October statement". */
-export function allOn(rows: BalanceDateRow[], day: string): BalanceDateDraft {
-  return Object.fromEntries(rows.map((row) => [row.id, day]));
+/**
+ * Every loan the day can apply to, set to it: "these balances are all from the October statement". A loan that
+ * started after that day keeps what it had (in the draft or on file) and is counted in `skipped`.
+ */
+export function allOn(rows: BalanceDateRow[], day: string, bounds: Pick<BalanceDates, "today" | "earliest">, draft: BalanceDateDraft = {}): { draft: BalanceDateDraft; skipped: BalanceDateRow[] } {
+  const skipped = rows.filter((row) => dateProblem(row, day, bounds) != null);
+  const left = new Set(skipped.map((row) => row.id));
+  return { draft: { ...draft, ...Object.fromEntries(rows.filter((row) => !left.has(row.id)).map((row) => [row.id, day])) }, skipped };
 }
 
 /** Every suggestion taken at once. Rows with nothing suggested keep what the draft says. */

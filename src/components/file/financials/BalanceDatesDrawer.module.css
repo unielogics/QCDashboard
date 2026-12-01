@@ -7,6 +7,8 @@
 .table td input { width: auto; min-width: 150px; }
 .problem { color: var(--danger, #b42318); font-size: 12px; line-height: 1.4; }
 .suggestion { color: var(--ink2, #353e4a); font-size: 12px; line-height: 1.45; }
+.leftAlone { flex: 1 0 100%; color: var(--warn, #a15c07); font-size: 12px; line-height: 1.45; }
+.caution { color: var(--warn, #a15c07); font-size: 12px; line-height: 1.4; }
 .footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; width: 100%; }
 .footer > span { margin-right: auto; }
 @media (max-width: 640px) {

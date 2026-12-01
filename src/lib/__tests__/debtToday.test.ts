@@ -99,6 +99,9 @@ describe("where a balance stands today", () => {
     expect(statedOnlyReason(today({ status: "needs_date", balance: null }))).toBe("No date for this balance");
     expect(statedOnlyReason(today({ status: "needs_payment", balance: null }))).toBe("Needs a payment to carry forward");
     expect(statedOnlyReason(today({ status: "needs_rate", balance: null }))).toBe("Needs an interest rate to carry forward");
+    // The schedule says the loan has not started, so no payment is counted.
+    expect(statedOnlyReason(today({ status: "not_started", balance: null, paid_pct: null }))).toBe("Start date has not come yet: check it");
+    expect(todayLine(today({ status: "not_started", balance: null, paid_pct: null }))).toBeNull();
     expect(statedOnlyReason(today({ status: "interest_only" }))).toBe("Payment covers interest only");
     expect(statedOnlyReason(today())).toBeNull();
     expect(statedOnlyReason(null)).toBeNull();
@@ -129,6 +132,9 @@ describe("how much is repaid", () => {
     expect(repaidLabel(today({ paid_pct: null }))).toBe("—");
     expect(repaidLabel(null)).toBe("—");
     expect(repaidBasis(today({ paid_pct: null }))).toBe("Needs the original amount to say how much is repaid.");
+    // A loan the schedule says has not started: the original amount is not what is missing.
+    expect(repaidLabel(today({ status: "not_started", balance: null, paid_pct: null }))).toBe("—");
+    expect(repaidBasis(today({ status: "not_started", balance: null, paid_pct: null }))).toBe("The schedule's start date has not come yet, so nothing is counted as repaid.");
   });
 
   it("marks an advance past halfway and a debt that is gone", () => {

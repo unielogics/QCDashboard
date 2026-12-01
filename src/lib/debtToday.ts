@@ -44,6 +44,7 @@ export function statedOnlyReason(today: DebtToday | null | undefined): string | 
     case "needs_date": return "No date for this balance";
     case "needs_payment": return "Needs a payment to carry forward";
     case "needs_rate": return "Needs an interest rate to carry forward";
+    case "not_started": return "Start date has not come yet: check it";
     case "interest_only": return "Payment covers interest only";
     default: return null;
   }
@@ -71,6 +72,7 @@ export function repaidLabel(today: DebtToday | null | undefined): string {
 
 /** What the share is measured against, for a tooltip. */
 export function repaidBasis(today: DebtToday | null | undefined): string {
+  if (today?.status === "not_started") return "The schedule's start date has not come yet, so nothing is counted as repaid.";
   if (!today || today.paid_pct == null) return "Needs the original amount to say how much is repaid.";
   const whole = today.paid_pct_basis === "payback" ? "the total payback (amount funded × factor)" : today.kind === "advance" ? "the amount funded (no factor on file, so this understates it)" : "the original amount";
   const doubt = today.paid_pct_doubtful ? " The balance does not match the payments since origination, so this share is not confirmed." : "";

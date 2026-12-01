@@ -17,7 +17,7 @@ import { Btn, Input, Loading, StatusLine, WarnLine } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
 import { errorMessage } from "@/components/marketplace/shared";
 import { useAuthedApi } from "@/hooks/useApi";
-import { allOn, changedDates, dateProblem, sourceWords, suggestionWords, withSuggestions, type BalanceDateDraft, type BalanceDates } from "@/lib/balanceDates";
+import { allOn, changedDates, dateProblem, sourceWords, startBound, startsInFuture, suggestionWords, withSuggestions, type BalanceDateDraft, type BalanceDates } from "@/lib/balanceDates";
 import { dayLabel } from "@/lib/debtToday";
 import { money, type FinancialCockpit } from "@/lib/financialCockpit";
 import styles from "./BalanceDatesDrawer.module.css";
@@ -41,6 +41,8 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
   });
   const [draft, setDraft] = useState<BalanceDateDraft>({});
   const [everyLoan, setEveryLoan] = useState("");
+  /** The loans (by row id) "apply to every loan" left alone because they started after the day. */
+  const [leftAlone, setLeftAlone] = useState<string[]>([]);
   const save = useMutation({
     mutationFn: (body: { dates: Array<{ row_id: string; balance_as_of: string }> }) => api<FinancialCockpit>(path, { method: "PUT", body: JSON.stringify(body) }),
     onSuccess: async (cockpit) => {
@@ -52,7 +54,7 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
     },
   });
   // A drawer opened again starts from what is on file, not from days typed and abandoned.
-  useEffect(() => { if (open) { setDraft({}); setEveryLoan(""); save.reset(); } // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens
+  useEffect(() => { if (open) { setDraft({}); setEveryLoan(""); setLeftAlone([]); save.reset(); } // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens
   }, [open, profileId]);
 
   const data = dates.data;
@@ -64,6 +66,7 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
   const blocked = Object.values(problems).some(Boolean);
   const suggested = rows.filter((row) => row.suggestion && valueOf(row.id, row.balance_as_of) !== row.suggestion.day.slice(0, 10));
   const everyLoanProblem = everyLoan && bounds ? dateProblem({ originated_on: null }, everyLoan, bounds) : null;
+  const left = rows.filter((row) => leftAlone.includes(row.id)).map((row) => row.lender);
 
   return (
     <Drawer
@@ -96,10 +99,11 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
         <>
           <div className={styles.everyLoan}>
             <label htmlFor="balance-date-every-loan">Every balance is from</label>
-            <Input id="balance-date-every-loan" type="date" min={bounds?.earliest} max={bounds?.today} value={everyLoan} onChange={(event) => setEveryLoan(event.target.value)} />
-            <Btn size="sm" disabled={!everyLoan || Boolean(everyLoanProblem)} onClick={() => setDraft(allOn(rows, everyLoan))}>Apply to every loan</Btn>
+            <Input id="balance-date-every-loan" type="date" min={bounds?.earliest} max={bounds?.today} value={everyLoan} onChange={(event) => { setEveryLoan(event.target.value); setLeftAlone([]); }} />
+            <Btn size="sm" disabled={!everyLoan || Boolean(everyLoanProblem) || !bounds} onClick={() => { if (!bounds) return; const applied = allOn(rows, everyLoan, bounds, draft); setDraft(applied.draft); setLeftAlone(applied.skipped.map((row) => row.id)); }}>Apply to every loan</Btn>
             {suggested.length > 1 ? <Btn size="sm" onClick={() => setDraft((current) => withSuggestions(rows, current))}>Use the uploaded schedule&apos;s dates ({suggested.length})</Btn> : null}
             {everyLoanProblem ? <span className={styles.problem}>{everyLoanProblem}</span> : null}
+            {left.length ? <span className={styles.leftAlone} role="status">{left.join(", ")} started after that day, so {left.length === 1 ? "its date was" : "their dates were"} left as {left.length === 1 ? "it was" : "they were"}.</span> : null}
           </div>
           <div className="tbl-wrap">
             <table className={`tbl ${styles.table}`} aria-label="The day each balance is from">
@@ -123,6 +127,7 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
                         <strong>{row.lender}</strong>
                         {row.debt_type_label ? <small className="sub">{row.debt_type_label}</small> : null}
                         {row.originated_on ? <small className="sub">Started {dayLabel(row.originated_on)}</small> : null}
+                        {bounds && startsInFuture(row, bounds.today) ? <small className={styles.caution}>That start date has not come yet. Correct it on the debt schedule.</small> : null}
                       </td>
                       <td className="r num">{money(row.balance)}</td>
                       <td>
@@ -130,10 +135,10 @@ export function BalanceDatesDrawer({ open, profileId, onClose, onSaved }: {
                           type="date"
                           aria-label={`The day the ${row.lender} balance is from`}
                           aria-invalid={problem ? true : undefined}
-                          min={row.originated_on ? row.originated_on.slice(0, 10) : bounds?.earliest}
+                          min={(bounds && startBound(row, bounds.today)) || bounds?.earliest}
                           max={bounds?.today}
                           value={value}
-                          onChange={(event) => setDraft((current) => ({ ...current, [row.id]: event.target.value }))}
+                          onChange={(event) => { setDraft((current) => ({ ...current, [row.id]: event.target.value })); setLeftAlone((current) => current.filter((id) => id !== row.id)); }}
                         />
                         {problem ? <small className={styles.problem} role="alert">{problem}</small> : null}
                       </td>

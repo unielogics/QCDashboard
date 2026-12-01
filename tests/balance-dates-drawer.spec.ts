@@ -115,9 +115,16 @@ test("every loan can be put on one day, and a day before a loan started is caugh
   const errors = await open(page);
   await page.getByLabel("Every balance is from", { exact: true }).fill("2026-10-31");
   await drawer(page).getByRole("button", { name: "Apply to every loan", exact: true }).click();
-  for (const lender of ["Sample Funding", "Example Capital", "Example Bank"]) await expect(day(page, lender)).toHaveValue("2026-10-31");
-  // Example Capital started on Nov 10: its balance cannot be from October.
+  for (const lender of ["Sample Funding", "Example Bank"]) await expect(day(page, lender)).toHaveValue("2026-10-31");
+  // Example Capital started on Nov 10, so its balance cannot be from October: it is left as it was, and the drawer says so.
+  await expect(day(page, "Example Capital")).toHaveValue("2026-11-20");
+  await expect(drawer(page).getByText("Example Capital started after that day, so its date was left as it was.")).toBeVisible();
+  await expect(drawer(page)).toContainText("2 days changed.");
+  await expect(save(page)).toBeEnabled();
+  // Typed by hand, the same day is caught on the row itself, and the note about leaving it alone is no longer true.
+  await day(page, "Example Capital").fill("2026-10-31");
   await expect(row(page, "Example Capital").getByRole("alert")).toHaveText("The loan started on Nov 10, 2026; its balance cannot be from before that.");
+  await expect(drawer(page).getByText("left as it was")).toHaveCount(0);
   await expect(save(page)).toBeDisabled();
   await shot(page, "balance-dates-problem", info.project.name);
   await day(page, "Example Capital").fill("2026-11-12");
@@ -183,5 +190,24 @@ test("a schedule with no balances says so", async ({ page }) => {
   const errors = await open(page, "?empty");
   await expect(drawer(page)).toContainText("No loan on the debt schedule has a balance yet.");
   await expect(save(page)).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test("a start date that has not come yet is pointed out and does not block the balance's day", async ({ page }) => {
+  const errors = await open(page);
+  // The schedule says this loan starts tomorrow, which cannot be right.
+  await page.evaluate(() => { const data = (window as unknown as { __dates: { rows: Array<{ id: string; originated_on: string | null }> } }).__dates; data.rows.find((item) => item.id === "row-c")!.originated_on = "2026-12-02"; });
+  await drawer(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Open balance dates", exact: true }).click();
+  await expect(row(page, "Example Bank")).toContainText("That start date has not come yet. Correct it on the debt schedule.");
+  await day(page, "Example Bank").fill("2026-05-01");
+  await expect(row(page, "Example Bank").getByRole("alert")).toHaveCount(0);
+  await expect(save(page)).toBeEnabled();
+  // One day for every loan reaches this one too: nothing is left alone on account of that start date.
+  await page.getByLabel("Every balance is from", { exact: true }).fill("2026-11-25");
+  await drawer(page).getByRole("button", { name: "Apply to every loan", exact: true }).click();
+  for (const lender of ["Sample Funding", "Example Capital", "Example Bank"]) await expect(day(page, lender)).toHaveValue("2026-11-25");
+  await expect(drawer(page).getByText("left as")).toHaveCount(0);
+  await expect(save(page)).toBeEnabled();
   expect(errors).toEqual([]);
 });

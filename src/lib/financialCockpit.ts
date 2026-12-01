@@ -205,7 +205,7 @@ export type DebtToday = {
   as_of: string | null;
   days: number | null;
   kind: "advance" | "amortizing" | "revolving";
-  status: "estimated" | "interest_only" | "revolving" | "delinquent" | "needs_date" | "needs_payment" | "needs_rate" | "no_balance";
+  status: "estimated" | "interest_only" | "revolving" | "delinquent" | "needs_date" | "needs_payment" | "needs_rate" | "no_balance" | "not_started";
   stated_balance: number | null;
   balance: number | null;
   payments: number | null;

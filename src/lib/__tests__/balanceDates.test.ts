@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allOn, changedDates, dateProblem, sourceWords, suggestionWords, withSuggestions, type BalanceDateRow } from "@/lib/balanceDates";
+import { allOn, changedDates, dateProblem, sourceWords, startBound, startsInFuture, suggestionWords, withSuggestions, type BalanceDateRow } from "@/lib/balanceDates";
 
 // The words and checks of the drawer where the desk says which day a balance is from. Every name is made up.
 
@@ -43,6 +43,16 @@ describe("a day that cannot be right", () => {
     expect(dateProblem(row(), "", bounds)).toBe("Enter a date.");
     expect(dateProblem(row(), "2026-02-31", bounds)).toBe("Enter a date.");
   });
+
+  it("does not hold a balance to a start date that has not come yet", () => {
+    // A slip on the schedule: the loan cannot have started tomorrow.
+    const slip = row({ originated_on: "2026-12-02" });
+    expect(startsInFuture(slip, bounds.today)).toBe(true);
+    expect(startBound(slip, bounds.today)).toBeNull();
+    expect(dateProblem(slip, "2026-10-31", bounds)).toBeNull();
+    expect(startsInFuture(row(), bounds.today)).toBe(false);
+    expect(startBound(row(), bounds.today)).toBe("2026-03-02");
+  });
 });
 
 describe("what is sent", () => {
@@ -58,9 +68,17 @@ describe("what is sent", () => {
   });
 
   it("can put every loan on one day", () => {
-    const draft = allOn(rows, "2026-10-31");
-    expect(Object.keys(draft)).toEqual(["row-a", "row-b", "row-c"]);
-    expect(changedDates(rows, draft)).toHaveLength(3);
+    const applied = allOn(rows, "2026-10-31", bounds);
+    expect(Object.keys(applied.draft)).toEqual(["row-a", "row-b", "row-c"]);
+    expect(applied.skipped).toEqual([]);
+    expect(changedDates(rows, applied.draft)).toHaveLength(3);
+  });
+
+  it("leaves a loan that started after that day as it was, and says which", () => {
+    const later = [rows[0], { ...rows[1], originated_on: "2026-11-10" }, rows[2]];
+    const applied = allOn(later, "2026-10-31", bounds, { "row-b": "2026-11-12" });
+    expect(applied.draft).toEqual({ "row-a": "2026-10-31", "row-b": "2026-11-12", "row-c": "2026-10-31" });
+    expect(applied.skipped.map((skipped) => skipped.lender)).toEqual(["Example Capital"]);
   });
 
   it("can take every upload's date at once and leave the rest as typed", () => {

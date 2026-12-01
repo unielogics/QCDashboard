@@ -41,6 +41,8 @@ test.beforeAll(async () => {
       loan('row:c','Example Bank',{category:'term_loan',is_mca:false,monthly:4151.67,balance:120000,payoff:120000,original_amount:200000,cadence:'monthly',today:today({kind:'amortizing',as_of:'2026-06-01',days:183,stated_balance:120000,balance:99800,paid_since:20200,paid_pct:50.1,paid_pct_basis:'original',payoff_on:'2029-02-01',payment:4151.67,frequency:'monthly',note:'Past its maturity date: what is left may be due in full.',matured:true})}),
       loan('row:d','Sample Credit Union',{category:'line_of_credit',is_mca:false,monthly:1200,balance:40000,payoff:40000,original_amount:null,cadence:'monthly',today:today({kind:'revolving',status:'revolving',balance:null,stated_balance:40000,paid_since:null,paid_pct:null,paid_pct_basis:null,payoff_on:null,note:'A revolving balance moves with use, so it is shown as stated.'})}),
     ];
+    // The schedule says this advance starts tomorrow, so no payment is counted and no share is claimed.
+    if(query.has('notstarted'))obligations[1]=loan('row:b','Example Capital',{monthly:8400,balance:90000,payoff:90000,cadence:'weekly',originated_on:'2026-12-02',today:today({status:'not_started',stated_balance:90000,balance:null,payments:null,paid_since:null,paid_since_pct:null,paid_pct:null,paid_pct_basis:null,payoff_on:null,months_left:null,payment:1940,frequency:'weekly',note:'The start date on the schedule has not come yet, so no payment is counted. Check that date.'})});
     const empty={retire:[],exclude:[],add_backs:[],overrides:null,terms_ref:null,note:null,new_loan_amount:null,new_loan_rate_pct:null,new_loan_term_months:null,new_loan_interest_only:false,new_loan_structure:null,new_loan_interest_only_months:null,new_loan_repayment_config:null,new_loan_payments_per_year:null,new_payment_monthly:null,new_payment_source:null,updated_at:'2026-11-30T12:00:00Z'};
     // A recorded refinance: the client terms pay off both advances, and the plan carries what is left of the old debt service.
     const refinance={...empty,retire:['row:a','row:b'],new_loan_amount:150000,new_loan_rate_pct:12,new_loan_term_months:36,new_loan_structure:'amortizing',new_payment_source:'recorded_terms',
@@ -318,5 +320,22 @@ test("the day each balance is from is corrected from the card", async ({ page })
   await drawer.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(card(page)).toContainText("No plan yet");
+  expect(errors).toEqual([]);
+});
+
+test("a loan whose start date has not come yet is shown as stated and says so", async ({ page }, info) => {
+  const errors = await open(page, "?notstarted");
+  const loan = row(page, "Example Capital");
+  await expect(loan).toContainText("$90,000");
+  await expect(loan).toContainText("Start date has not come yet: check it");
+  // Nothing is carried forward for it, and no share repaid is claimed.
+  await expect(loan).not.toContainText("today");
+  await expect(loan.getByRole("cell").last()).toHaveText("—");
+  await expect(loan.getByRole("cell").last()).toHaveAttribute("title", "The schedule's start date has not come yet, so nothing is counted as repaid.");
+  await shot(page, "coverage-plan-card-not-started", info.project.name);
+  // It can still be ticked: the plan pays off the balance the schedule states.
+  await page.getByLabel("Pay off Example Capital", { exact: true }).check();
+  await expect(result(page)).toContainText("Payoff total$90,000");
+  await expect(result(page)).not.toContainText("about $");
   expect(errors).toEqual([]);
 });

@@ -181,7 +181,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                           {quoted ? <> <span className={cx(styles.loanSub, styles.oneLine)}>payoff {money(row.payoff)}</span></> : null}
                           {stated ? <> <span className={cx(styles.loanSub, styles.oneLine)}>{stated}</span></> : null}
                           {moved ? <> <span className={cx(styles.loanSub, styles.oneLine, today?.paid_off && styles.tone_ok)}>{moved}</span></> : null}
-                          {reason ? <> <span className={styles.loanSub}>{reason}</span></> : null}
+                          {reason ? <> <span className={cx(styles.loanSub, today?.status === "not_started" && styles.tone_warn)}>{reason}</span></> : null}
                         </td>
                         <td className={cx(styles.end, tone && styles[`tone_${tone}`])} title={repaidBasis(today)}>
                           {repaidLabel(today)}
