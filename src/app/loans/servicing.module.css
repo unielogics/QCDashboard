@@ -28,3 +28,8 @@
 .inlineFields {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px;}
 @media (max-width: 840px) {.layout {grid-template-columns: minmax(0,1fr);} .filters input {flex: 1 1 220px;} .metrics {grid-template-columns: repeat(2,minmax(0,1fr));}}
 @media (max-width: 460px) {.inlineFields {grid-template-columns: 1fr;} .filters input {flex-basis: 100%;} .tabs {gap: 9px;} .metrics :global(.kpi) {min-width: 0;}}
+
+.agreementChecks {display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 8px;}
+.agreementChecks legend {padding: 0 4px; font-size: 13px; font-weight: 650; color: var(--ink);}
+.agreementChecks label {display: flex; align-items: flex-start; gap: 8px; color: var(--ink2);}
+.agreementChecks input {flex: none; margin-top: 3px;}

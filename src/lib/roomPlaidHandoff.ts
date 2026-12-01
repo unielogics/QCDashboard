@@ -22,6 +22,7 @@ export const ROOM_KIND_KEY = "qc.room.plaid.kind";
 export const ROOM_MODE_KEY = "qc.room.plaid.mode";
 export const ROOM_ITEM_KEY = "qc.room.plaid.item";
 export const ROOM_PRIMARY_KEY = "qc.room.plaid.primary";
+export const ROOM_PAYMENT_PLAN_KEY = "qc.room.plaid.payment_plan";
 export const ROOM_PAYMENT_PURPOSE_KEY = "qc.room.plaid.payment_purpose";
 export const ROOM_PAYMENT_OWNER_KEY = "qc.room.plaid.payment_owner";
 export const ROOM_PAYMENT_EXCHANGE_KEY = "qc.room.plaid.payment_exchange_required";
@@ -78,6 +79,7 @@ export function stashPaymentRoomHandoff(
     purpose: "fee" | "private_schedule";
     ownerType: "business" | "consumer";
     businessAccountAttested: true;
+    privatePlanId?: string;
     exchangeRequired?: boolean;
     transferId?: string;
   },
@@ -88,6 +90,8 @@ export function stashPaymentRoomHandoff(
   sessionStorage.setItem(ROOM_PASSCODE_KEY, args.passcode);
   sessionStorage.setItem(ROOM_RETURN_KEY, args.returnTo);
   sessionStorage.setItem(ROOM_PAYMENT_PURPOSE_KEY, args.purpose);
+  if (args.privatePlanId && args.purpose === "private_schedule") sessionStorage.setItem(ROOM_PAYMENT_PLAN_KEY,args.privatePlanId);
+  else sessionStorage.removeItem(ROOM_PAYMENT_PLAN_KEY);
   sessionStorage.setItem(ROOM_PAYMENT_OWNER_KEY, args.ownerType);
   sessionStorage.setItem(ROOM_PAYMENT_BUSINESS_ATTESTATION_KEY, String(args.businessAccountAttested));
   sessionStorage.setItem(ROOM_PAYMENT_EXCHANGE_KEY, String(args.exchangeRequired !== false));
@@ -128,6 +132,7 @@ export function readPlaidHandoff() {
       itemId,
       isPrimaryOperating,
       paymentPurpose,
+      paymentPlanId: sessionStorage.getItem(ROOM_PAYMENT_PLAN_KEY),
       paymentOwnerType,
       paymentExchangeRequired,
       paymentTransferId,
@@ -146,7 +151,7 @@ export function readRoomHandoff() {
 
 /** Clear the handoff, including the passcode. Call on every terminal outcome. */
 export function clearRoomHandoff() {
-  [ROOM_KIND_KEY, ROOM_LINK_TOKEN_KEY, ROOM_TOKEN_KEY, ROOM_PASSCODE_KEY, ROOM_RETURN_KEY, ROOM_MODE_KEY, ROOM_ITEM_KEY, ROOM_PRIMARY_KEY, ROOM_PAYMENT_PURPOSE_KEY, ROOM_PAYMENT_OWNER_KEY, ROOM_PAYMENT_EXCHANGE_KEY, ROOM_PAYMENT_TRANSFER_KEY, ROOM_PAYMENT_BUSINESS_ATTESTATION_KEY].forEach((k) =>
+  [ROOM_KIND_KEY, ROOM_LINK_TOKEN_KEY, ROOM_TOKEN_KEY, ROOM_PASSCODE_KEY, ROOM_RETURN_KEY, ROOM_MODE_KEY, ROOM_ITEM_KEY, ROOM_PRIMARY_KEY, ROOM_PAYMENT_PLAN_KEY, ROOM_PAYMENT_PURPOSE_KEY, ROOM_PAYMENT_OWNER_KEY, ROOM_PAYMENT_EXCHANGE_KEY, ROOM_PAYMENT_TRANSFER_KEY, ROOM_PAYMENT_BUSINESS_ATTESTATION_KEY].forEach((k) =>
     sessionStorage.removeItem(k),
   );
 }

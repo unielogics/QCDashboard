@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlaidLink, type PlaidLinkOnSuccessMetadata } from "react-plaid-link";
 import { Icon } from "@/components/design-system/Icon";
 import { apiBase } from "@/lib/api";
@@ -165,6 +165,7 @@ type ClientPaymentState = {
     returned_at?: string | null;
     repair_needed?: boolean;
   } | null;
+  private_plan_options?: Array<{id:string;facility_id:string | null;version:number;status:string;creditor_name:string;first_due_date:string | null;total_amount_cents:number}>;
   private_plan?: {
     id: string;
     status: string;
@@ -177,6 +178,9 @@ type ClientPaymentState = {
     production_term_sheet_id?: string | null;
     production_term_sheet_version?: number | null;
     schedule_sha256?: string | null;
+    authorization_text?: string | null;
+    agreement_source?: "production_package" | "filed_contract";
+    filed_agreement?: {facility_id:string;contract_id:string;version:number;sha256:string;executed_on:string;term_sheet_id:string;term_sheet_version:number} | null;
     next_due_date?: string | null;
     mandate?: {
       id: string;
@@ -232,10 +236,16 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
   const [linkOwnerType, setLinkOwnerType] = useState<"business" | "consumer">("business");
   const [linkExchangeRequired, setLinkExchangeRequired] = useState(true);
   const [linkTransferId, setLinkTransferId] = useState<string | null>(null);
+  const [linkPlanId, setLinkPlanId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
+  const [schedulePayer, setSchedulePayer] = useState("");
+  const [requestedPlanId, setRequestedPlanId] = useState("");
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const planRequest = useRef({sequence:0});
+  const displayedSchedule = useRef("");
   const [businessAccountAttested, setBusinessAccountAttested] = useState(false);
 
   const post = useCallback(async <T,>(path: string, body: Record<string, unknown>): Promise<T> => {
@@ -256,19 +266,50 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
     return response.json() as Promise<T>;
   }, [basePath, passcode]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (chosen?: string) => {
+    const requested = chosen ?? new URLSearchParams(window.location.search).get("private_plan_id") ?? "";
+    const sequence = ++planRequest.current.sequence;
+    setRequestedPlanId(requested);
+    setScheduleLoading(true);
     setError(null);
     try {
-      const next = await post<ClientPaymentState>("/state", {});
+      const next = await post<ClientPaymentState>("/state", requested ? {private_plan_id:requested} : {});
+      if (sequence !== planRequest.current.sequence) return;
+      if (requested && next.private_plan?.id !== requested) throw new Error("The selected loan schedule is unavailable.");
+      const identity = [next.private_plan?.id,next.private_plan?.schedule_sha256,next.private_plan?.filed_agreement?.sha256,next.private_plan?.authorization_text].join("/");
+      if (identity !== displayedSchedule.current) {
+        displayedSchedule.current = identity;
+        setSchedulePayer(""); setScheduleConfirmed(false);
+      }
       setState(next);
       if (next.mandate?.payer_name) setPayerName(next.mandate.payer_name);
       if (next.funding_source?.business_account_attested) setBusinessAccountAttested(true);
     } catch (reason) {
+      if (sequence !== planRequest.current.sequence) return;
+      setState(old => old ? {...old,private_plan:null} : old);
       setError(reason instanceof Error ? reason.message : "Payment status is unavailable.");
+    } finally {
+      if (sequence === planRequest.current.sequence) setScheduleLoading(false);
     }
   }, [post]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    setState(null);
+    setSchedulePayer("");
+    setScheduleConfirmed(false);
+    displayedSchedule.current = "";
+    const requests = planRequest.current;
+    void refresh();
+    return () => { requests.sequence++; };
+  }, [refresh]);
+
+  function chooseSchedule(id:string) {
+    setScheduleConfirmed(false); setSchedulePayer("");
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("private_plan_id",id); else url.searchParams.delete("private_plan_id");
+    window.history.replaceState(window.history.state,"",url);
+    void refresh(id);
+  }
 
   const exchange = useCallback(async (publicToken: string | null, metadata: PlaidLinkOnSuccessMetadata) => {
     setBusy("connecting"); setError(null);
@@ -279,7 +320,7 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
         }
         const accountId = metadata.accounts[0]?.id;
         if (!publicToken || !accountId) throw new Error("Choose one eligible bank account in Plaid Link.");
-        await post("/exchange", { public_token: publicToken, plaid_account_id: accountId, owner_type: linkOwnerType, purpose: linkPurpose, business_account_attested: true });
+        await post("/exchange", { public_token: publicToken, plaid_account_id: accountId, owner_type: linkOwnerType, purpose: linkPurpose, private_plan_id:linkPurpose === "private_schedule" ? linkPlanId ?? undefined : undefined, business_account_attested: true });
       } else {
         if (!linkTransferId) throw new Error("The transfer repair session is incomplete. Please start again from this payment request.");
         const repaired = await post<ClientPaymentState>("/repair-complete", { transfer_id: linkTransferId });
@@ -292,7 +333,7 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
       clearRoomHandoff();
       setError(reason instanceof Error ? reason.message : "The payment account could not be connected.");
     } finally { setBusy(null); }
-  }, [linkExchangeRequired, linkOwnerType, linkPurpose, linkTransferId, post, refresh]);
+  }, [linkExchangeRequired, linkOwnerType, linkPurpose, linkTransferId, linkPlanId, post, refresh]);
 
   const { open: openPlaid, ready: plaidReady } = usePlaidLink({
     token: linkToken,
@@ -343,7 +384,15 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
     )),
     [state?.obligation?.lines],
   );
-  const schedule = state?.private_plan;
+  const schedule = !scheduleLoading && (!requestedPlanId || requestedPlanId === state?.private_plan?.id) ? state?.private_plan : null;
+  const filedAgreement = schedule?.agreement_source === "filed_contract" ? schedule.filed_agreement : null;
+  const scheduleOption = state?.private_plan_options?.find(item => item.id === schedule?.id);
+  const validAgreement = schedule?.agreement_source !== "filed_contract" || Boolean(
+    filedAgreement?.facility_id && filedAgreement.facility_id === scheduleOption?.facility_id &&
+    /^[a-f0-9]{64}$/i.test(filedAgreement.sha256) && /^[a-f0-9]{64}$/i.test(schedule.schedule_sha256 || ""),
+  );
+  const canSignSchedule = Boolean(schedule && ["draft", "paused"].includes(schedule.status) && validAgreement && (schedule.agreement_source !== "filed_contract" || schedule.authorization_text?.trim()));
+  const scheduleAccountReady = Boolean(businessCcdAccount && state?.funding_source?.status === "verified" && state.funding_source.business_account_attested);
   const privatePaymentsEnabled = Boolean(
     state?.payments_enabled
     && state?.private_funding_payments_enabled
@@ -366,7 +415,12 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
     setBusy("link"); setError(null);
     try {
       const effectiveOwnerType = "business" as const;
-      const result = await post<{ link_token: string; repair_mode?: boolean; exchange_required?: boolean; transfer_id?: string | null }>("/link-token", { owner_type: effectiveOwnerType, purpose, business_account_attested: true });
+      const planId = purpose === "private_schedule" ? schedule?.id : undefined;
+      if (purpose === "private_schedule" && !planId) throw new Error("Select the loan schedule to connect.");
+      const result = await post<{ link_token: string; repair_mode?: boolean; exchange_required?: boolean; transfer_id?: string | null }>("/link-token", { owner_type: effectiveOwnerType, purpose, private_plan_id:planId, business_account_attested: true });
+      const returnUrl = new URL(window.location.href);
+      if (planId) returnUrl.searchParams.set("private_plan_id",planId);
+      setLinkPlanId(planId ?? null);
       setLinkPurpose(purpose);
       setLinkOwnerType(effectiveOwnerType);
       setLinkExchangeRequired(result.exchange_required !== false);
@@ -375,7 +429,8 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
         linkToken: result.link_token,
         token,
         passcode,
-        returnTo: window.location.href,
+        returnTo: returnUrl.href,
+        privatePlanId:planId,
         purpose,
         ownerType: effectiveOwnerType,
         businessAccountAttested: true,
@@ -390,12 +445,13 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
   }
 
   async function authorizeSchedule() {
-    if (!privatePaymentsEnabled || !schedule || !state?.funding_source || !businessCcdAccount || !payerName.trim() || !scheduleConfirmed) return;
+    if (!privatePaymentsEnabled || !schedule || !state?.funding_source || !scheduleAccountReady || !schedulePayer.trim() || !scheduleConfirmed || !canSignSchedule) return;
     setBusy("schedule-authorize"); setError(null);
     try {
       await post(`/private-plans/${schedule.id}/authorize`, {
         funding_source_id: state.funding_source.id,
-        typed_name: payerName.trim(),
+        typed_name: schedulePayer.trim(),
+        schedule_sha256:schedule.schedule_sha256 || undefined,
         consent: true,
       });
       setScheduleConfirmed(false);
@@ -473,21 +529,24 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
     } finally { setBusy(null); }
   }
 
-  async function downloadFeeAgreement() {
-    if (!feeAgreementRequestId) return;
+  async function downloadAgreement(kind: "fee" | "schedule") {
+    const path = kind === "schedule"
+      ? (schedule && filedAgreement && validAgreement ? `/private-plans/${encodeURIComponent(schedule.id)}/agreement` : null)
+      : (feeAgreementRequestId ? clientFeeAgreementCertificatePath(feeAgreementRequestId) : null);
+    if (!path) return;
     setBusy("fee-agreement-certificate"); setError(null);
     try {
-      const response = await fetch(`${basePath}${clientFeeAgreementCertificatePath(feeAgreementRequestId)}`, {
+      const response = await fetch(`${basePath}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passcode }),
       });
-      if (!response.ok) throw new Error("The executed fee agreement is not available yet.");
+      if (!response.ok) throw new Error("The executed agreement is not available yet.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = "QC-Deal-Specific-Success-Fee-Agreement.pdf";
+      anchor.download = kind === "schedule" ? "QC-Signed-Loan-Agreement.pdf" : "QC-Deal-Specific-Success-Fee-Agreement.pdf";
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (reason) {
@@ -512,16 +571,21 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
 
   if (!state && !error) return <section className="application-room-section"><p>Loading payment status…</p></section>;
 
+  const hasSchedules = Boolean(schedule || state?.private_plan_options?.length);
+  const hasFees = Boolean(state?.obligation || state?.fee_agreement);
   return <section className="application-room-section client-payments">
     <div className="application-room-section-head">
-      <div><span className="application-room-eyebrow">Secure payments</span><h2>Fee agreement and one-time ACH</h2><p>{state?.business_name ? <>This request is for <b>{state.business_name}</b>. </> : null}The Success Fee Agreement and bank authorization are separate steps. Signing the agreement alone never authorizes a debit.</p></div>
+      <div><span className="application-room-eyebrow">Secure payments</span><h2>{hasSchedules ? hasFees ? "Agreements and payments" : "Loan payments" : "Fee agreement and one-time ACH"}</h2>
+        <p>{state?.business_name ? <>This request is for <b>{state.business_name}</b>. </> : null}
+          {hasSchedules ? "Review the agreement, payment dates and amounts for the loan you select. Each schedule requires its own bank authorization." : "The Success Fee Agreement and bank authorization are separate steps. Signing the agreement alone never authorizes a debit."}</p>
+      </div>
       <button className="application-room-secondary" onClick={() => void refresh()} disabled={Boolean(busy)}><Icon name="refresh" size={14} />Refresh</button>
     </div>
 
     {error ? <div className="application-room-alert bad" role="alert" aria-live="assertive">{error}</div> : null}
     {state && (state.legal_approval_required || state.ach_authorization_enabled === false) ? <div className="application-room-alert bad" role="status"><div><b>New ACH authorization is not enabled.</b><p>Qualified Commercial must complete its legal/counsel approval and capability configuration before this room can accept a new authorization. You may still review or revoke previously executed proof. This message is operational information, not legal advice.</p></div></div> : null}
     {state && (state.obligation || state.private_plan) && !state.funding_source?.business_account_attested ? <label className="client-payment-confirm client-business-account-attestation"><input type="checkbox" checked={businessAccountAttested} onChange={(event) => setBusinessAccountAttested(event.target.checked)} /><span><b>Business account confirmation</b><br />I confirm the account I connect is owned by this business and is a business checking or savings account. I am authorized to connect it for business CCD ACH payments.</span></label> : null}
-    {paymentStages.empty ? <div className="application-room-empty"><b>No fee-payment request is waiting.</b><p>Your application and document room remain available.</p></div> : null}
+    {paymentStages.empty && !state?.private_plan_options?.length && !schedule ? <div className="application-room-empty"><b>No fee-payment request is waiting.</b><p>Your application and document room remain available.</p></div> : null}
     {state?.fee_agreement ?
       <section className="client-fee-agreement" aria-labelledby="client-fee-agreement-title">
         <div className="client-payment-stage-heading"><span>1</span><div><h3 id="client-fee-agreement-title">Success Fee Agreement</h3><p>Review and sign the deal-specific fee agreement before connecting a payment account.</p></div></div>
@@ -536,14 +600,14 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
             ? <button className="application-room-primary" type="button" onClick={() => onOpenFeeAgreement(feeAgreementRequestId)}>Review and sign fee agreement</button>
             : <a className="application-room-primary" href={feeAgreementFallbackUrl}>Review and sign fee agreement</a>
           : null}
-          {state.fee_agreement.status === "signed" ? <div className="application-room-alert good"><div><b>Executed fee agreement verified.</b><p>This signed version is bound to the fee obligation. A change to deal economics requires a replacement agreement and ACH authorization.</p></div><button className="application-room-secondary" type="button" onClick={() => void downloadFeeAgreement()} disabled={Boolean(busy)}>{busy === "fee-agreement-certificate" ? "Preparing download…" : "Download agreement"}</button></div> : null}
+          {state.fee_agreement.status === "signed" ? <div className="application-room-alert good"><div><b>Executed fee agreement verified.</b><p>This signed version is bound to the fee obligation. A change to deal economics requires a replacement agreement and ACH authorization.</p></div><button className="application-room-secondary" type="button" onClick={() => void downloadAgreement("fee")} disabled={Boolean(busy)}>{busy === "fee-agreement-certificate" ? "Preparing download…" : "Download agreement"}</button></div> : null}
           {state.fee_agreement.artifact ? <ClientProtectedRecord label={state.fee_agreement.artifact.name || "Executed Success Fee Agreement"} protectedUntil={state.fee_agreement.artifact.protected_until} legalHold={state.fee_agreement.artifact.legal_hold} /> : null}
         </>
       </section>
 
-    : state?.available ? <section className="client-fee-agreement" aria-labelledby="client-fee-agreement-title"><div className="client-payment-stage-heading"><span>1</span><div><h3 id="client-fee-agreement-title">Success Fee Agreement</h3><p>Review and sign the deal-specific fee agreement before connecting a payment account.</p></div></div><div className="application-room-alert bad"><div><b>The Success Fee Agreement is not ready.</b><p>No bank connection or ACH authorization can be completed until QC prepares the agreement and both parties execute it.</p></div></div></section> : null}
+    : state?.available && (!hasSchedules || hasFees) ? <section className="client-fee-agreement" aria-labelledby="client-fee-agreement-title"><div className="client-payment-stage-heading"><span>1</span><div><h3 id="client-fee-agreement-title">Success Fee Agreement</h3><p>Review and sign the deal-specific fee agreement before connecting a payment account.</p></div></div><div className="application-room-alert bad"><div><b>The Success Fee Agreement is not ready.</b><p>QC can request the one-time fee authorization after it prepares this agreement and both parties sign.</p></div></div></section> : null}
 
-    {paymentStages.waitingForObligation && state?.fee_agreement ? <div className="application-room-alert" role="status"><div><b>{state.fee_agreement.status === "signed" ? "Agreement complete — exact ACH terms are being prepared." : "The ACH step opens after the fee agreement is complete."}</b><p>{state.fee_agreement.status === "signed" ? "QC is preparing the exact fee obligation, date, and submission window. There is no bank connection or debit authorization to complete yet." : "Review and sign the agreement above first. No bank account is connected and no debit can occur at this stage."} Actual funding must still be verified and authorized QC staff must release any debit.</p></div></div> : null}
+    {paymentStages.waitingForObligation && state?.fee_agreement ? <div className="application-room-alert" role="status"><div><b>{state.fee_agreement.status === "signed" ? "Agreement complete — exact ACH terms are being prepared." : "The ACH step opens after the fee agreement is complete."}</b><p>{state.fee_agreement.status === "signed" ? "QC is preparing the exact fee obligation, date, and submission window. The one-time fee authorization will appear when these details are ready." : "Review and sign the agreement above first. No bank account is connected and no debit can occur at this stage."} Actual funding must still be verified and authorized QC staff must release any debit.</p></div></div> : null}
 
     {state?.obligation ? <>
 
@@ -593,6 +657,13 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
       </div> : null}
     </> : null}
 
+    {Boolean(state?.private_plan_options?.length) && <label className="application-room-field"><span>Loan payment schedule</span>
+      <select disabled={Boolean(busy)} value={requestedPlanId || state?.private_plan?.id || ""} onChange={event=>chooseSchedule(event.target.value)}>
+        {!state?.private_plan && !requestedPlanId && <option value="">Choose a loan</option>}
+        {state?.private_plan_options?.map(item=><option key={item.id} value={item.id}>{item.creditor_name} · {money(item.total_amount_cents)} · {dateLabel(item.first_due_date)} · v{item.version} · {(item.facility_id || item.id).slice(-8)}</option>)}
+      </select></label>}
+    {scheduleLoading && <p role="status">Loading payment schedule.</p>}
+    {!scheduleLoading && requestedPlanId && !schedule && <button type="button" className="application-room-secondary" onClick={()=>chooseSchedule("")}>View available schedules</button>}
     {schedule ? <section className="client-private-plan">
       <div><span className="application-room-eyebrow">Private funding</span><h3>Scheduled payments</h3><p>Fixed payments under the private-funding agreement. Variable revenue debits and automatic failed-payment retries are not included.</p></div>
       {!privatePaymentsEnabled ? <div className="application-room-alert"><b>Scheduled-payment processing is currently paused.</b><p>You can review the schedule and revoke an existing future-payment authorization. Connecting a bank, signing a new authorization, repairing a bank connection, and new provider handoffs remain unavailable until QC enables this payment workflow.</p></div> : null}
@@ -603,23 +674,26 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
         {schedule.payee_name ? <div><div><b>Payment recipient</b></div><span>{schedule.payee_name}</span></div> : null}
         {schedule.settlement_destination_ref ? <div><div><b>Settlement destination</b></div><span>{schedule.settlement_destination_ref}</span></div> : null}
         {schedule.agreement_reference ? <div><div><b>Executed agreement</b></div><span>{schedule.agreement_reference}</span></div> : null}
+        {filedAgreement && <div><div><b>Signed loan agreement</b><small>Executed {dateLabel(filedAgreement.executed_on)} · Version {filedAgreement.version}</small></div>
+          <button type="button" className="application-room-secondary" disabled={Boolean(busy)} onClick={()=>void downloadAgreement("schedule")}>Download signed agreement</button></div>}
         {schedule.production_term_sheet_version ? <div><div><b>Production term sheet</b></div><span>Version {schedule.production_term_sheet_version}</span></div> : null}
       </div>
       <div className="client-payment-lines client-private-schedule-lines">
-        <div className="client-private-schedule-heading"><b>Complete authorized schedule</b><small>{upcoming.length} future payment{upcoming.length === 1 ? "" : "s"}</small></div>
+        <div className="client-private-schedule-heading"><b>Installment schedule</b><small>{upcoming.length} future payment{upcoming.length === 1 ? "" : "s"}</small></div>
         {upcoming.map((row) => <div key={row.id}><div><b>Payment {row.sequence}</b><small>{dateLabel(row.due_date)}</small></div><span>{money(row.amount_cents)}</span></div>)}
       </div>
       {scheduleNeedsBankRepair ? <div className="application-room-alert bad" role="alert"><div><b>A scheduled payment needs bank verification.</b><p>No automatic retry has started. Complete the secure Plaid repair to update the affected transfer.</p></div><button className="application-room-primary" type="button" onClick={() => void startConnection("private_schedule")} disabled={!privatePaymentsEnabled || !businessAccountAttested || Boolean(busy)}>{busy === "link" ? "Opening secure repair…" : "Repair bank verification"}</button></div> : null}
       {scheduleHasActionRequired ? <div className="application-room-alert bad" role="alert"><div><b>A scheduled payment needs staff review.</b><p>This is not a bank-repair request, so no new Plaid connection or automatic retry will start. Refresh after QC resolves the funding, authority, term, or servicing issue.</p></div><button className="application-room-secondary" type="button" onClick={() => void refresh()} disabled={Boolean(busy)}>{busy ? "Refreshing…" : "Refresh status"}</button></div> : null}
-      {!businessCcdAccount && !scheduleMandateActive ? <div className="client-payment-action-card">
+      {(!validAgreement || (filedAgreement && !schedule.authorization_text?.trim())) && <p role="alert">The agreement and payment schedule could not be verified. Refresh or contact your advisor before signing.</p>}
+      {canSignSchedule && !scheduleAccountReady && !scheduleMandateActive ? <div className="client-payment-action-card">
         <div><h3>1. Connect a business payment account</h3><p>Fixed private-funding schedules require a dedicated business checking account and CCD authorization.</p></div>
         <button className="application-room-primary" onClick={() => void startConnection("private_schedule")} disabled={!privatePaymentsEnabled || !businessAccountAttested || Boolean(busy)}>{busy === "link" ? "Starting secure connection…" : "Connect business bank"}</button>
       </div> : null}
-      {businessCcdAccount && !scheduleMandateActive ? <div className="client-payment-action-card">
-        <div><h3>2. Authorize this fixed schedule</h3><p>I authorize only the dated installments shown above, totaling <b>{money(schedule.total_amount_cents)}</b>{schedule.creditor_name ? <> for <b>{schedule.creditor_name}</b></> : null}. There are no percentage-of-revenue debits, automatic late fees, or automatic retries.</p>{schedule.agreement_reference ? <p>Executed agreement reference: <b>{schedule.agreement_reference}</b></p> : null}</div>
-        <label className="application-room-field"><span>Type the authorized payer&apos;s full legal name</span><input value={payerName} onChange={(event) => setPayerName(event.target.value)} autoComplete="name" /></label>
+      {canSignSchedule && scheduleAccountReady && !scheduleMandateActive ? <div className="client-payment-action-card">
+        <div><h3>2. Authorize this fixed schedule</h3>{schedule.authorization_text?.trim() ? <p style={{whiteSpace:"pre-wrap"}}>{schedule.authorization_text}</p> : <p>I authorize only the dated installments shown above, totaling <b>{money(schedule.total_amount_cents)}</b>{schedule.creditor_name ? <> for <b>{schedule.creditor_name}</b></> : null}. There are no percentage-of-revenue debits, automatic late fees, or automatic retries.</p>}{schedule.agreement_reference ? <p>Executed agreement reference: <b>{schedule.agreement_reference}</b></p> : null}</div>
+        <label className="application-room-field"><span>Type the authorized payer&apos;s full legal name</span><input value={schedulePayer} onChange={(event) => setSchedulePayer(event.target.value)} autoComplete="name" /></label>
         <label className="client-payment-confirm"><input type="checkbox" checked={scheduleConfirmed} onChange={(event) => setScheduleConfirmed(event.target.checked)} /><span>I reviewed the fixed schedule, connected business account, and future-payment revocation terms.</span></label>
-        <button className="application-room-primary" onClick={() => void authorizeSchedule()} disabled={!privatePaymentsEnabled || !payerName.trim() || !scheduleConfirmed || Boolean(busy)}>{busy === "schedule-authorize" ? "Recording authorization…" : `Authorize fixed schedule up to ${money(schedule.total_amount_cents)}`}</button>
+        <button className="application-room-primary" onClick={() => void authorizeSchedule()} disabled={!privatePaymentsEnabled || !validAgreement || !schedulePayer.trim() || !scheduleConfirmed || Boolean(busy)}>{busy === "schedule-authorize" ? "Recording authorization…" : `Authorize fixed schedule up to ${money(schedule.total_amount_cents)}`}</button>
       </div> : null}
       {scheduleMandateActive && schedule.mandate ? <div className="application-room-alert good"><div><b>Standing CCD authorization recorded.</b><p>{schedule.mandate.payer_name} authorized the exact fixed schedule on {dateLabel(schedule.mandate.signed_at)}. QC staff must still activate it after verifying funding and authority.</p></div>{schedule.mandate.certificate_available ? <button className="application-room-secondary" onClick={() => void downloadCertificate(schedule.mandate?.id)} disabled={Boolean(busy)}>Download schedule certificate</button> : null}</div> : null}
       {schedule.can_revoke_future_authorization ? <button className="application-room-secondary danger" onClick={() => void revokeFutureSchedule()} disabled={Boolean(busy)}>Revoke future scheduled-payment authorization</button> : null}

@@ -8,6 +8,7 @@ import { useAuthedApi } from "@/hooks/useApi";
 import { usePaymentCommand, usePaymentSummary } from "@/hooks/usePayments";
 import { useProductionCall } from "@/lib/productionTrainingCall";
 import { resolvePackage } from "@/production-package/client";
+import { FiledAgreementAch } from "./FiledAgreementAch";
 import { servicingPath, type ServicingDetail, type ServicingPayments } from "@/lib/loanServicing";
 import styles from "@/app/loans/servicing.module.css";
 
@@ -86,6 +87,9 @@ export function LoanAch({loan, data, refresh, onLinked, onShowSchedule}: {loan:S
   const command = usePaymentCommand(loan.profile_id);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  if (data.next_action === "review_filed_agreement" || data.next_action === "manage_filed_plan") {
+    return <FiledAgreementAch key={loan.id} loan={loan} planId={data.plan_id} refresh={refresh} onShowSchedule={onShowSchedule} />;
+  }
   if (!sheetId && data.agreements?.some((item) => item.eligible)) return <AgreementSelection loanId={loan.id} data={data} onLinked={onLinked} />;
   if (!usable) return <div className={styles.stack}>
     <Callout tone="mut"><b>Plaid ACH unavailable for this loan.</b> {data.reason}</Callout>

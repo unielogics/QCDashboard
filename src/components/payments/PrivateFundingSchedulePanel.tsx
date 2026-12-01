@@ -69,12 +69,14 @@ type Command = (
 export function PrivateFundingSchedulePanel({
   profileId,
   servicedTermSheet,
+  filedFacilityId,
   summary,
   busy,
   onCommand,
 }: {
   profileId: string;
   servicedTermSheet?: {id: string; version: number};
+  filedFacilityId?: string;
   summary: PaymentSummary;
   busy: boolean;
   onCommand: Command;
@@ -87,24 +89,15 @@ export function PrivateFundingSchedulePanel({
   const [authorityId, setAuthorityId] = useState("");
   const [reason, setReason] = useState("");
   const [showAuthority, setShowAuthority] = useState(false);
-  const [authority, setAuthority] = useState({
-    agreement_reference: "",
-    agreement_sha256: "",
-    creditor_name: "",
-    payee_name: "",
-    settlement_destination_ref: "",
-    effective_from: "",
-    effective_to: "",
-  });
   const [confirmAction, setConfirmAction] = useState<"activate" | "pause" | "cancel" | null>(null);
 
   const preview = useQuery({
-    queryKey: ["payments", "private-plan-preview", profileId, ...(servicedTermSheet ? [servicedTermSheet.id] : [])],
+    queryKey: ["payments", "private-plan-preview", profileId, ...(filedFacilityId ? ["filed", filedFacilityId] : servicedTermSheet ? [servicedTermSheet.id] : [])],
     queryFn: () => {
       const query = servicedTermSheet ? "?production_term_sheet_id=" + encodeURIComponent(servicedTermSheet.id) : "";
       return call<PrivateSchedulePreview>(`/application-profiles/${profileId}/payments/private-plan-preview` + query);
     },
-    enabled: Boolean(summary.private_funding_eligible || plan),
+    enabled: !filedFacilityId && Boolean(summary.private_funding_eligible || plan),
     staleTime: 30_000,
   });
   const selectedAuthority = authorities.find((item) => item.id === authorityId) ?? null;
@@ -135,7 +128,7 @@ export function PrivateFundingSchedulePanel({
   }
 
   const canManage = summary.permissions.can_manage_private_schedule;
-  const previewReady = Boolean(preview.data?.eligible && preview.data.production_term_sheet_id);
+  const previewReady = !filedFacilityId && Boolean(preview.data?.eligible && preview.data.production_term_sheet_id);
   const canCreate = canManage && previewReady && agreementReference.trim().length > 0;
   const blockers = plan?.activation_blockers ?? [];
   const expectedVersion = plan?.record_version ?? 1;
@@ -171,26 +164,15 @@ export function PrivateFundingSchedulePanel({
     if (ok) setConfirmAction(null);
   }
 
-  async function createAuthority() {
-    const ok = await onCommand(
-      `/application-profiles/${profileId}/payments/servicing-authorities`,
-      "create-servicing-authority",
-      profileId,
-      { ...authority, effective_to: authority.effective_to || null },
-      "Servicing authority recorded and available for schedule preparation.",
-    );
-    if (ok) setShowAuthority(false);
-  }
-
   return (
-    <Panel title={servicedTermSheet ? "Plaid ACH schedule" : "Private funding schedule"} sub={servicedTermSheet ? "Executed agreement v" + servicedTermSheet.version : "Secondary fixed-payment workflow"}>
-      <Callout tone="acc"><b>Term-sheet controlled.</b> Amounts, cadence, payment count, and dates come from the {servicedTermSheet ? "linked agreement" : "current Production Term Sheet"}.</Callout>
+    <Panel title={servicedTermSheet || filedFacilityId ? "Plaid ACH schedule" : "Private funding schedule"} sub={filedFacilityId ? "Filed loan agreement" : servicedTermSheet ? "Executed agreement v" + servicedTermSheet.version : "Secondary fixed-payment workflow"}>
+      <Callout tone="acc">{filedFacilityId ? "Staff verified the fixed installments against the executed PDF filed for this loan." : <><b>Term-sheet controlled.</b> Amounts, cadence, payment count, and dates come from the {servicedTermSheet ? "linked agreement" : "current Production Term Sheet"}.</>}</Callout>
 
       {preview.isLoading ? <Loading>Reading the current Production Term Sheet…</Loading> : null}
       {preview.isError ? <Callout tone="bad">The exact schedule could not be derived. No draft was created. Refresh after the Production Term Sheet is saved.</Callout> : null}
       {preview.data && !preview.data.eligible ? <Callout tone="warn"><b>Schedule is not ready.</b> {preview.data.blockers.join(" · ") || "The current funding source is not an eligible private funder."}</Callout> : null}
 
-      {preview.data?.eligible ? (
+      {previewReady && preview.data ? (
         <div className="payment-term-preview">
           <div><span>Funding party</span><strong>{preview.data.funding_party_name || preview.data.creditor_name || "—"}</strong><small>{humanize(preview.data.funder_type || "private funding")}</small></div>
           <div><span>Fixed schedule total</span><strong>{paymentMoney((preview.data.total_amount_cents ?? 0) / 100)}</strong><small>From Production Term Sheet v{preview.data.production_term_sheet_version}</small></div>
@@ -202,7 +184,7 @@ export function PrivateFundingSchedulePanel({
       {plan ? (
         <section className="payment-private-current">
           <div className="payment-private-plan-header">
-            <div><span className="lbl">Current schedule</span><h4>{plan.creditor_name}</h4><p>{paymentMoney(plan.total_amount)} · {plan.installment_count} fixed payments · Term Sheet v{plan.production_term_sheet_version ?? "—"}</p></div>
+            <div><span className="lbl">Current schedule</span><h4>{plan.creditor_name}</h4><p>{paymentMoney(plan.total_amount)} · {plan.installment_count} fixed payments{!filedFacilityId && <> · Term Sheet v{plan.production_term_sheet_version ?? "-"}</>}</p></div>
             <CellChip tone={statusTone(plan.status)}>{humanize(plan.status)}</CellChip>
           </div>
           <div className="payment-private-plan">
@@ -226,7 +208,7 @@ export function PrivateFundingSchedulePanel({
 
       {installments.length ? <InstallmentTable rows={installments} /> : null}
 
-      {canManage && preview.data?.eligible ? (
+      {canManage && previewReady ? (
         <section className="payment-schedule-builder">
           <div className="payment-private-plan-header"><div><span className="lbl">{plan ? "Replacement version" : "Prepare schedule"}</span><h4>{plan ? "Create from current terms" : "Confirm the immutable sources"}</h4></div></div>
           <div className="payment-funding-form">
@@ -239,22 +221,8 @@ export function PrivateFundingSchedulePanel({
         </section>
       ) : null}
 
-      {showAuthority && rich.permissions.can_manage_servicing_authority ? (
-        <section className="payment-authority-form">
-          <h4>External-funder servicing authority</h4>
-          <p>This record proves QC is authorized to collect and identifies exactly where funds settle.</p>
-          <div className="payment-funding-form">
-            <Field label="Creditor"><Input value={authority.creditor_name} onChange={(event) => setAuthority({ ...authority, creditor_name: event.target.value })} /></Field>
-            <Field label="Payee"><Input value={authority.payee_name} onChange={(event) => setAuthority({ ...authority, payee_name: event.target.value })} /></Field>
-            <Field label="Settlement destination reference"><Input value={authority.settlement_destination_ref} onChange={(event) => setAuthority({ ...authority, settlement_destination_ref: event.target.value })} /></Field>
-            <Field label="Executed authority agreement"><Input value={authority.agreement_reference} onChange={(event) => setAuthority({ ...authority, agreement_reference: event.target.value })} /></Field>
-            <Field label="Agreement SHA-256"><Input value={authority.agreement_sha256} onChange={(event) => setAuthority({ ...authority, agreement_sha256: event.target.value.trim() })} spellCheck={false} /></Field>
-            <Field label="Effective from"><Input type="date" value={authority.effective_from} onChange={(event) => setAuthority({ ...authority, effective_from: event.target.value })} /></Field>
-            <Field label="Effective through"><Input type="date" value={authority.effective_to} onChange={(event) => setAuthority({ ...authority, effective_to: event.target.value })} /></Field>
-          </div>
-          <Btn variant="pri" disabled={busy || !authority.creditor_name.trim() || !authority.payee_name.trim() || !authority.settlement_destination_ref.trim() || !authority.agreement_reference.trim() || !/^[0-9a-fA-F]{64}$/.test(authority.agreement_sha256) || !authority.effective_from} onClick={() => void createAuthority()}>Save servicing authority</Btn>
-        </section>
-      ) : null}
+      {showAuthority && rich.permissions.can_manage_servicing_authority && <ServicingAuthorityEditor profileId={profileId} busy={busy}
+        onCommand={onCommand} onSaved={() => setShowAuthority(false)} />}
 
       <ConfirmDialog
         open={confirmAction === "activate"}
@@ -285,6 +253,45 @@ export function PrivateFundingSchedulePanel({
       />
     </Panel>
   );
+}
+
+export function ServicingAuthorityEditor({profileId, busy, onCommand, onSaved, creditorName = ""}: {
+  profileId: string; busy: boolean; onCommand: Command; onSaved: () => void; creditorName?: string;
+}) {
+  const [authority, setAuthority] = useState({
+    agreement_reference: "",
+    agreement_sha256: "",
+    creditor_name: creditorName,
+    payee_name: "",
+    settlement_destination_ref: "",
+    effective_from: "",
+    effective_to: "",
+  });
+  async function createAuthority() {
+    const ok = await onCommand(
+      `/application-profiles/${profileId}/payments/servicing-authorities`,
+      "create-servicing-authority",
+      profileId,
+      { ...authority, effective_to: authority.effective_to || null },
+      "Servicing authority recorded and available for schedule preparation.",
+    );
+    if (ok) onSaved();
+  }
+
+  return <section className="payment-authority-form">
+          <h4>External-funder servicing authority</h4>
+          <p>This record proves QC is authorized to collect and identifies exactly where funds settle.</p>
+          <div className="payment-funding-form">
+            <Field label="Creditor"><Input aria-label="Creditor" value={authority.creditor_name} onChange={(event) => setAuthority({ ...authority, creditor_name: event.target.value })} /></Field>
+            <Field label="Payee"><Input aria-label="Payee" value={authority.payee_name} onChange={(event) => setAuthority({ ...authority, payee_name: event.target.value })} /></Field>
+            <Field label="Settlement destination reference"><Input aria-label="Settlement destination reference" value={authority.settlement_destination_ref} onChange={(event) => setAuthority({ ...authority, settlement_destination_ref: event.target.value })} /></Field>
+            <Field label="Executed authority agreement"><Input aria-label="Executed authority agreement" value={authority.agreement_reference} onChange={(event) => setAuthority({ ...authority, agreement_reference: event.target.value })} /></Field>
+            <Field label="Agreement SHA-256"><Input aria-label="Agreement SHA-256" value={authority.agreement_sha256} onChange={(event) => setAuthority({ ...authority, agreement_sha256: event.target.value.trim() })} spellCheck={false} /></Field>
+            <Field label="Effective from"><Input aria-label="Effective from" type="date" value={authority.effective_from} onChange={(event) => setAuthority({ ...authority, effective_from: event.target.value })} /></Field>
+            <Field label="Effective through"><Input aria-label="Effective through" type="date" value={authority.effective_to} onChange={(event) => setAuthority({ ...authority, effective_to: event.target.value })} /></Field>
+          </div>
+          <Btn variant="pri" disabled={busy || !authority.creditor_name.trim() || !authority.payee_name.trim() || !authority.settlement_destination_ref.trim() || !authority.agreement_reference.trim() || !/^[0-9a-fA-F]{64}$/.test(authority.agreement_sha256) || !authority.effective_from} onClick={() => void createAuthority()}>Save servicing authority</Btn>
+        </section>;
 }
 
 function InstallmentTable({ rows }: { rows: Array<PreviewInstallment | PlanInstallment> }) {
