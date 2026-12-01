@@ -10,6 +10,7 @@ import {
   useNotificationFeed,
   useNotifications,
 } from "@/hooks/useApi";
+import { alertPath } from "@/lib/alertLinks";
 import type { Notification, NotificationGroup } from "@/lib/types";
 import styles from "./NotificationCenter.module.css";
 
@@ -66,8 +67,9 @@ export function NotificationCenter() {
   }
 
   function openNotification(item: Notification) {
-    const link = item.deep_link;
-    if (!link?.startsWith("/") || link.startsWith("//")) {
+    // A path, or this app's own full address (a file's timeline writes those).
+    const link = alertPath(item.deep_link, window.location.origin);
+    if (!link) {
       setError("This alert has no available destination. Refresh and try again.");
       return;
     }
