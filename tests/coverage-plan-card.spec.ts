@@ -120,8 +120,9 @@ test("the card lists the loans with where each balance stands today", async ({ p
   await expect(row(page, "Sample Credit Union")).toContainText("Revolving: moves with use");
   await expect(row(page, "Sample Credit Union")).not.toContainText("today");
 
-  await expect(card(page)).toContainText("After the payments since, they stand at about $229,500 today, $80,500 lower.");
-  await expect(card(page)).toContainText("Sample Funding is about 80% of the payback repaid.");
+  await expect(card(page)).toContainText("Balances are as stated (the oldest on Jun 1, 2026). After the payments since, they stand at about $229,500 today, $80,500 lower.");
+  // What stands out is said once, on its own loan (the share repaid, in green), not again in the note.
+  await expect(card(page)).not.toContainText("of the payback repaid");
 
   // Nothing is ticked: nothing stops, coverage is today's.
   await expect(card(page)).toContainText("No plan yet");

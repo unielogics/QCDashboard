@@ -106,7 +106,6 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
   const coverageAfter = coverage.pending ? "Needs review" : waiting ?? (coverage.noDebtAfter ? "No debt left" : multiple(coverage.after));
   const shortfall = props.shortfall ?? null;
   const since = dayLabel(props.outlook?.as_of_earliest);
-  const signals = props.outlook?.signals ?? [];
 
   return (
     <section className={cx(styles.card, styles.coverage)} aria-label="Coverage plan">
@@ -193,7 +192,6 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                 {props.outlook.paid_since >= 1
                   ? `Balances are as stated${since ? ` (the oldest on ${since})` : ""}. After the payments since, they stand at about ${money(props.outlook.estimated_total)} today, ${money(props.outlook.paid_since)} lower.`
                   : "Balances are as stated. No payment has come due since."}
-                {signals.length ? ` ${props.outlook.headline}` : ""}
               </p>
             ) : null}
           </div>
