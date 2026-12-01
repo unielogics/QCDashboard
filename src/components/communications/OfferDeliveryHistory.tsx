@@ -9,7 +9,7 @@ import { apiBase } from "@/lib/api";
 import { useConsoleAuth, visualQaUser } from "@/lib/consoleAuth";
 import { useActiveProfile } from "@/store/role";
 import { useQueryClient } from "@tanstack/react-query";
-import type { OfferDelivery as Delivery, OfferDeliveryItem as DeliveryItem } from "@/lib/offerDeliveryState";
+import { matchesDeliveredTerms, type DeliveredTerms, type OfferDelivery as Delivery, type OfferDeliveryItem as DeliveryItem } from "@/lib/offerDeliveryState";
 
 type ManualTarget = { delivery: Delivery; item: DeliveryItem };
 
@@ -42,8 +42,9 @@ function statusTone(value: string): "ok" | "bad" | "warn" | "mut" {
   return "mut";
 }
 
-export function OfferDeliveryHistory({ profileId, refreshKey = "", expanded = false, responseActions = false, canRecordResponse = true, onRead, onResponseRecorded }: {
+export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expanded = false, responseActions = false, canRecordResponse = true, onRead, onResponseRecorded }: {
   profileId: string; refreshKey?: string; expanded?: boolean; responseActions?: boolean; canRecordResponse?: boolean;
+  terms?: DeliveredTerms;
   onRead?: (deliveries: Delivery[]) => void; onResponseRecorded?: () => Promise<unknown> | void;
 }) {
   const api = useAuthedApi();
@@ -147,7 +148,7 @@ export function OfferDeliveryHistory({ profileId, refreshKey = "", expanded = fa
       });
       setManual(null);
       await load();
-      await Promise.allSettled(["application-underwriting", "closing-stipulations", "application-profile", "application-client-terms"].map(key => queryClient.invalidateQueries({ queryKey: [key, profileId] })));
+      await Promise.allSettled(["coverage-closing", "application-underwriting", "closing-stipulations", "application-profile", "application-client-terms"].map(key => queryClient.invalidateQueries({ queryKey: [key, profileId] })));
       try { await onResponseRecorded?.(); } catch { setError("The response was recorded. Refresh the file to update its summary."); }
     } catch (reason_) {
       setError(reason_ instanceof Error ? reason_.message : "The client response could not be recorded.");
@@ -205,13 +206,17 @@ export function OfferDeliveryHistory({ profileId, refreshKey = "", expanded = fa
     }
   }
 
+  const visible = terms ? deliveries.flatMap(delivery => {
+    const items = delivery.items.filter(item => matchesDeliveredTerms(item, terms));
+    return items.length ? [{ ...delivery, items }] : [];
+  }) : deliveries;
   return <>
     <details className="offer-delivery-history" open={expanded || undefined}>
-      <summary><span><Icon name="audit" size={14} /><b>Client offer delivery history</b><small>{loading ? "Loading…" : `${deliveries.length} package${deliveries.length === 1 ? "" : "s"}`}</small></span><Icon name="chevD" size={14} /></summary>
+      <summary><span><Icon name="audit" size={14} /><b>{terms ? `Deliveries for term sheet v${terms.version}` : "Client offer delivery history"}</b><small>{loading ? "Loading…" : `${visible.length} package${visible.length === 1 ? "" : "s"}`}</small></span><Icon name="chevD" size={14} /></summary>
       <div className="offer-delivery-history-body">
         {error ? <Callout tone="bad"><span role="alert">{error}</span></Callout> : null}
-        {!loading && !deliveries.length ? <div className="empty">No client offer packages have been sent from this file.</div> : null}
-        {deliveries.map((delivery) => <article key={delivery.id} className="offer-delivery-history-card">
+        {!loading && !visible.length ? <div className="empty">{terms ? "Send this version from Client response in Underwriting to record the client's decision." : "No client offer packages have been sent from this file."}</div> : null}
+        {visible.map((delivery) => <article key={delivery.id} className="offer-delivery-history-card">
           <header><div><b>{delivery.subject}</b><small>{delivery.sent_at ? `Sent ${when(delivery.sent_at)} to ${delivery.recipient_emails.join(", ")}` : "Not published to the client"}</small></div><CellChip tone={statusTone(delivery.status)}>{delivery.status.replace(/_/g, " ")}</CellChip>{delivery.status === "sending" ? <IconBtn onClick={() => void openReconciliation(delivery)} disabled={busy !== ""} aria-label="Resolve uncertain provider handoff" title="Verify delivery with Gmail or SES"><Icon name="audit" size={14} /></IconBtn> : null}</header>
           <div>{delivery.items.map((item) => {
             const decision = item.decision_status || item.status;

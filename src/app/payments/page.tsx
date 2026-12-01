@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { fileHref } from "@/lib/fileRoutes";
 import Link from "next/link";
-import { Btn, CellChip, Empty, Input, Loading, PageHeader, Select } from "@/components/ds";
+import { Btn, BtnLink, CellChip, Empty, Input, Loading, PageHeader, Select } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { usePaymentsQueue } from "@/hooks/usePayments";
 import { paymentMoney, type PaymentPlanKind, type PaymentsQueueFilters, type PaymentsQueueItem } from "@/lib/payments";
@@ -83,7 +83,7 @@ export default function PaymentsPage() {
         eyebrow="Money operations"
         title="Payments"
         lede="Origination-fee ACH first; privately funded fixed schedules are kept separate."
-        actions={<Btn onClick={() => result.refetch()} disabled={result.isFetching}><Icon name="refresh" size={14} />{result.isFetching ? "Refreshing…" : "Refresh"}</Btn>}
+        actions={<><BtnLink href="/loans">Loans</BtnLink><Btn onClick={() => result.refetch()} disabled={result.isFetching}><Icon name="refresh" size={14} />{result.isFetching ? "Refreshing…" : "Refresh"}</Btn></>}
       />
 
       {result.data ? <OperationsMetrics totals={result.data.totals} /> : null}

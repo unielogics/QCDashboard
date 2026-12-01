@@ -12,7 +12,7 @@ test.beforeAll(async () => {
   const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
   const directory = await mkdtemp(path.join(os.tmpdir(), "qc-live-underwriting-"));
   const mocks: Record<string, string> = {
-    "@/hooks/useApi": `const call=(...args)=>window.fixtureApi(...args);export const useAuthedApi=()=>call;export const useClosingStipulations=()=>({data:{open_count:0,ready_to_close:true}});`,
+    "@/hooks/useApi": `const call=(...args)=>window.fixtureApi(...args);export const useCurrentUser=()=>({authScope:'session:qa',data:{id:'qa',role:'loan_exec'}});export const useAuthedApi=()=>call;export const useClosingStipulations=()=>({data:{open_count:0,ready_to_close:true}});`,
     "@/lib/consoleAuth": `export const useConsoleAuth=()=>({isSignedIn:false,getToken:async()=>null});export const visualQaUser=()=>null;`,
     "@/store/role": `export const useActiveProfile=()=>({email:'qa@example.test'});`,
     "@/components/file/ClosingStipulationsPanel": `import{useState}from'react';export function ClosingStipulationsPanel(){const[text,setText]=useState('');return <label>Closing note<input aria-label='Closing note' value={text} onChange={e=>setText(e.target.value)}/></label>}`,
@@ -52,6 +52,11 @@ test("a cleared or partial draft cannot resurrect saved loan fields",async({page
 test("pending current fees mask old preview results on both sides",async({page})=>{
  await page.getByRole('button',{name:'Change working loan',exact:true}).click();const preview=page.getByRole('button',{name:'Working financing preview',exact:true}),left=page.getByRole('region',{name:'Shared financing proposal',exact:true});await expect(preview).toContainText('$150,000');await page.getByRole('button',{name:'Calculate current fees',exact:true}).click();await expect(preview).toContainText('Calculating');await expect(preview).not.toContainText('$150,000');await expect(preview).not.toContainText('1.41x');await expect(left).not.toContainText('$150,000');await expect(left).not.toContainText('1.41x');await expect(left).toContainText('Calculating')
 });
-test("offline acceptance continues to reference immutable saved v3, never the working draft",async({page})=>{
- await page.getByRole('button',{name:'Load working loan',exact:true}).click();await page.getByRole('tab',{name:/^Client response/}).click();await page.getByText('Offline acceptance and closing date',{exact:true}).click();await page.getByRole('button',{name:'Use $200,567 from current terms',exact:true}).click();await expect(page.getByLabel('Accepted amount',{exact:true})).toHaveValue('200567');await page.getByLabel('The client confirmed acceptance of the current terms version v3.',{exact:true}).check();await page.getByRole('button',{name:'Record offline acceptance',exact:true}).click();const writes=await page.evaluate(()=>(window as unknown as {writes:unknown[]}).writes);expect(writes).toEqual([{patch:{accepted_amount:200567,estimated_close_date:null,accepted_terms_ref:{kind:'application_term_sheet',id:'terms-v3',version:3,amount:200567,rate_pct:15,term_months:36,label:'Saved private loan'}}}])
+test("a working draft cannot record an acceptance without a delivered term sheet", async ({ page }) => {
+  await page.getByRole("button", { name: "Load working loan", exact: true }).click();
+  await page.getByRole("tab", { name: /^Client response/ }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("record the response against the exact term sheet");
+  await expect(page.getByRole("button", { name: "Record offline acceptance" })).toHaveCount(0);
+  const writes = await page.evaluate(() => (window as unknown as { writes: unknown[] }).writes);
+  expect(writes).toEqual([]);
 });

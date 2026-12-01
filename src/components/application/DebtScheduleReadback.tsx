@@ -2,7 +2,7 @@
 import { FileWorkspaceLink, useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 
 import { Btn, CellChip } from "@/components/ds";
-import { meaningfulFinancialDebts, financialDebtReviewSummary, financialDebtTotals, type FinancialDebtRow, type FinancialWorkspaceSnapshot } from "@/lib/financialWorkspaceApi";
+import { isPaidOffDebtAlias, meaningfulFinancialDebts, financialDebtReviewSummary, financialDebtTotals, type FinancialDebtRow, type FinancialWorkspaceSnapshot } from "@/lib/financialWorkspaceApi";
 import { parseMoney } from "@/components/sheet/money";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { hasPendingDebtIntakeReview } from "@/lib/financialDebtIntake";
@@ -26,7 +26,9 @@ export function DebtScheduleReadback({ workspace, onEdit, onFiles, onHistory }: 
   const fileWorkspace = useFileWorkspace();
   const summary = financialDebtReviewSummary(workspace);
   const rows = meaningfulFinancialDebts(workspace.body);
-  const excluded = ((workspace.body.debts as FinancialDebtRow[] | undefined) ?? []).filter((row) => row.status === "dismissed" || row.status === "duplicate" || row.duplicate_of_id);
+  const allRows = (workspace.body.debts as FinancialDebtRow[] | undefined) ?? [];
+  const paidOff = allRows.filter((row) => row.status === "paid_off");
+  const excluded = allRows.filter((row) => row.status === "dismissed" || row.status === "duplicate" || row.duplicate_of_id);
   const totals = financialDebtTotals(workspace.body);
   const published = workspace.versions.find((version) => version.id === (workspace.accepted_version_id ?? workspace.current_version_id));
   const aiDraft = hasPendingDebtIntakeReview(workspace);
@@ -73,6 +75,16 @@ export function DebtScheduleReadback({ workspace, onEdit, onFiles, onHistory }: 
       </div>
       {summary.publishedComplete && published ? <p className={styles.note}>Last completed version: v{published.version_number}{published.created_at ? ` · ${new Date(published.created_at).toLocaleString()}` : ""}. {summary.publishedRows} saved {summary.publishedRows === 1 ? "obligation" : "obligations"}.</p> : null}
     </> : workspace.body.no_debt === true ? <p className={styles.note}>The working schedule explicitly declares no outstanding business debt.</p> : null}
-    {excluded.length ? <details className={styles.excluded}><summary>{excluded.length} excluded {excluded.length === 1 ? "row" : "rows"} · kept for history</summary><ul>{excluded.map((row) => <li key={row.id}><span>{String(row.lender || "Unnamed obligation")} · {row.duplicate_of_id ? "Duplicate" : "Removed"}</span>{fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" debtId={row.id} className={styles.link}>Review or restore</FileWorkspaceLink> : <button type="button" className={styles.link} onClick={() => onEdit(row.id)}>Review or restore</button>}</li>)}</ul></details> : null}
+    {paidOff.length ? <details className={styles.excluded}>
+      <summary>{paidOff.length} {paidOff.length === 1 ? "obligation" : "obligations"} paid at closing</summary>
+      <ul>{paidOff.map((row) => <li key={row.id}>
+        <span>{String(row.lender || "Unnamed obligation")}</span>
+        {row.evidence_links?.length ? fileWorkspace
+          ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="pdf" debtId={row.id} className={styles.link}>View documents</FileWorkspaceLink>
+          : <button type="button" className={styles.link} onClick={() => onFiles(row.id)}>View documents</button>
+          : null}
+      </li>)}</ul>
+    </details> : null}
+    {excluded.length ? <details className={styles.excluded}><summary>{excluded.length} excluded {excluded.length === 1 ? "row" : "rows"} · kept for history</summary><ul>{excluded.map((row) => <li key={row.id}><span>{String(row.lender || "Unnamed obligation")} · {isPaidOffDebtAlias(row, allRows) ? "Duplicate of an obligation paid at closing" : row.duplicate_of_id ? "Duplicate" : "Removed"}</span>{isPaidOffDebtAlias(row, allRows) ? null : fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" debtId={row.id} className={styles.link}>Review or restore</FileWorkspaceLink> : <button type="button" className={styles.link} onClick={() => onEdit(row.id)}>Review or restore</button>}</li>)}</ul></details> : null}
   </section>;
 }

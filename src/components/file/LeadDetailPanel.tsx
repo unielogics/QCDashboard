@@ -1040,6 +1040,7 @@ export function LeadDetailPanel({
       coverageAfter: t.calculation?.dscr_after ?? null, recordedAt: t.updated_at ?? null, sentToClient: t.status === "issued",
     };
   }, [isDealerFile, termSheet, clientTermsOnFile]);
+  const closingFromTerms = Boolean(termsOnFile || underwriting?.accepted_terms_ref);
   const productionTermSelection = useMemo<OfferSelection | null>(() => {
     const current = termSheet?.current;
     if (!current || current.status !== "current") return null;
@@ -1344,10 +1345,9 @@ export function LeadDetailPanel({
       underwriting_status: underwritingDraft.underwriting_status,
       target_dscr: numberOrNull(underwritingDraft.target_dscr),
       reviewer_notes: underwritingDraft.reviewer_notes.trim() || null,
-      accepted_amount: numberOrNull(underwritingDraft.accepted_amount),
-      estimated_close_date: underwritingDraft.estimated_close_date || null,
-      funded_amount: numberOrNull(underwritingDraft.funded_amount),
     };
+    const fundedAmount = numberOrNull(underwritingDraft.funded_amount);
+    if (!closingFromTerms && fundedAmount !== (underwriting?.funded_amount ?? null)) patch.funded_amount = fundedAmount;
     if (patch.underwriting_status === "approved" && underwriting?.underwriting_status !== "approved") {
       openApproval(patch);
       return;
@@ -2280,11 +2280,8 @@ export function LeadDetailPanel({
                       </div>}
                       underwriting={underwriting}
                       statusLabel={underwritingStatusLabel(underwriting?.underwriting_status ?? underwritingDraft.underwriting_status)}
-                      draft={underwritingDraft}
-                      onDraftChange={(patch) => setUnderwritingDraft((current) => ({ ...current, ...patch }))}
                       saving={underwritingSaving}
                       error={underwritingError}
-                      onRecordAcceptance={(patch) => { void saveUnderwritingPatch(patch); }}
                       onStatusChange={changeUnderwritingStatus}
                       onResponseRecorded={() => refreshUnderwritingInPlace(true)}
                       onEditFees={() => setPrototypeView("financials")}
@@ -2345,14 +2342,14 @@ export function LeadDetailPanel({
                         <div className="fldgrid two">
                           <Field label="Lifecycle status">
                             <Select aria-label="Lifecycle status" value={underwritingDraft.underwriting_status} onChange={(event) => setUnderwritingDraft({ ...underwritingDraft, underwriting_status: event.target.value as UnderwritingLifecycleStatus })}>
-                              {PIPELINE_LIFECYCLE.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                              {PIPELINE_LIFECYCLE.map((item) => <option key={item.key} value={item.key} disabled={item.key === "closed_won" && closingFromTerms}>{item.label}</option>)}
                             </Select>
                           </Field>
                           <Field label="Policy target DSCR">
                             <Input aria-label="Policy target DSCR" inputMode="decimal" value={underwritingDraft.target_dscr} onChange={(event) => setUnderwritingDraft({ ...underwritingDraft, target_dscr: event.target.value })} placeholder="1.25" />
                           </Field>
-                          <Field label="Funded amount" hint="Record the actual gross amount once the file is funded.">
-                            <Input aria-label="Funded amount" type="number" inputMode="decimal" min="0" step="0.01" value={underwritingDraft.funded_amount} onChange={(event) => setUnderwritingDraft({ ...underwritingDraft, funded_amount: event.target.value })} placeholder="0.00" />
+                          <Field label="Funded amount" hint={closingFromTerms ? "Recorded from the funded term sheet at closing." : "Record the actual gross amount once the file is funded."}>
+                            <Input aria-label="Funded amount" readOnly={closingFromTerms} type="number" inputMode="decimal" min="0" step="0.01" value={underwritingDraft.funded_amount} onChange={(event) => setUnderwritingDraft({ ...underwritingDraft, funded_amount: event.target.value })} placeholder="0.00" />
                           </Field>
                         </div>
                         <Field label="Reviewer notes" hint="Internal only — these notes never appear on the client PDF.">
@@ -2362,7 +2359,9 @@ export function LeadDetailPanel({
                       <div className="underwriting-close-actions">
                         <Btn onClick={() => changeUnderwritingStatus("term_sheet_provided")} disabled={underwritingSaving}>Term sheet provided</Btn>
                         <Btn onClick={() => changeUnderwritingStatus("approved")} disabled={underwritingSaving}>Approved</Btn>
-                        <Btn onClick={() => changeUnderwritingStatus("closed_won")} disabled={underwritingSaving}>Closed / funded</Btn>
+                        {closingFromTerms
+                          ? fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="terms">Review term sheet and closing</FileWorkspaceLink> : <Btn onClick={requestSharedTerms} disabled={underwritingSaving}>Review term sheet and closing</Btn>
+                          : <Btn onClick={() => changeUnderwritingStatus("closed_won")} disabled={underwritingSaving}>Closed / funded</Btn>}
                         <Btn onClick={() => changeUnderwritingStatus("closed_lost")} disabled={underwritingSaving}>Closed lost</Btn>
                         <Btn className="danger" onClick={() => changeUnderwritingStatus("denied")} disabled={underwritingSaving}>Denied</Btn>
                       </div>

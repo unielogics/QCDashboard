@@ -69,7 +69,7 @@ test.beforeAll(async () => {
   script = await readFile(path.join(directory, "app.js"));
   moduleCss = await readFile(path.join(directory, "app.css"));
   // The app's own global styles: Tailwind over globals.css, then the console additions, in layout order.
-  execFileSync(path.join(root, "node_modules/.bin/tailwindcss"), ["-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  execFileSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   globalCss = await readFile(path.join(directory, "globals.css"));
   extrasCss = await readFile(path.join(root, "src/app/app-extras.css"));
 });
@@ -213,14 +213,13 @@ test("on the file page the tools open in their own tabs and the reviews open in 
   for (const [name, href] of [
     ["Open earnings plan", "/files/intake-1/workspace?tool=operating-plan"],
     ["Programs and use of funds", "/files/intake-1/workspace?tool=use-of-funds"],
+    ["Review term sheet and closing", "/files/intake-1/workspace?tool=terms"],
     ["Review and publish offer", "/files/intake-1/workspace?tool=marketplace"],
   ]) {
     await expect(tool(name)).toHaveAttribute("href", href);
     await expect(tool(name)).toHaveAttribute("target", "_blank");
   }
 
-  await page.getByRole("button", { name: "Open loan terms", exact: true }).click();
-  expect(await page.evaluate(() => (window as unknown as { __events: string[] }).__events)).toEqual(["underwriting"]);
   await page.getByRole("button", { name: "Balance risk", exact: true }).click();
   await expect.poll(coverage).toMatchObject({ reviewRequest: 1, reviewTab: "risk" });
   await page.getByRole("button", { name: "Account movement", exact: true }).click();

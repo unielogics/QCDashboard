@@ -98,6 +98,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
           { label: "Dashboard", href: "/", icon: "home", match: "exact" },
           { label: "Pipeline", href: "/pipeline", icon: "layers" },
           { label: "Clients", href: "/clients", icon: "clients" },
+          { label: "Loans", href: "/loans", icon: "vault" },
           { label: "Payments", href: "/payments", icon: "dollar" },
         ],
       },
@@ -106,6 +107,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
         label: "Files and documents",
         items: [
           { label: "Files", href: "/admin/ai-underwriter-leads", icon: "spark" },
+          { label: "Working capital reviews", href: "/admin/working-capital", icon: "building" },
           { label: "Documents", href: "/admin/buckets", icon: "lock" },
           { label: "Foreclosure rescues", href: "/foreclosure-rescues", icon: "bolt" },
           { label: "Prequalifications", href: "/admin/prequal-requests", icon: "docCheck" },
@@ -167,6 +169,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
           { label: "Dashboard", href: "/", icon: "home", match: "exact" },
           { label: "Pipeline", href: "/pipeline", icon: "layers" },
           { label: "Clients", href: "/clients", icon: "clients" },
+          { label: "Loans", href: "/loans", icon: "vault" },
           { label: "Payments", href: "/payments", icon: "dollar" },
         ],
       },
@@ -175,6 +178,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
         label: "Files",
         items: [
           { label: "Files", href: "/admin/ai-underwriter-leads", icon: "spark" },
+          { label: "Working capital reviews", href: "/admin/working-capital", icon: "building" },
           { label: "Foreclosure rescues", href: "/foreclosure-rescues", icon: "bolt" },
           { label: "Prequalifications", href: "/admin/prequal-requests", icon: "docCheck" },
         ],

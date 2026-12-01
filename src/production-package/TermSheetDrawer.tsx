@@ -43,6 +43,7 @@ import workspaceStyles from "@/components/application/LoanScheduleReview.module.
 import { LoanScheduleTable } from "@/components/application/LoanScheduleTable";
 import { LoanPaymentPhases } from "@/components/application/LoanPaymentPhases";
 import { SavedTermsDownload } from "@/components/application/SavedTermsDownload";
+import { CoverageClosingPanel } from "@/components/file/CoverageClosingPanel";
 import { Callout, KV, MoneySplit, PBtn, PChip, Picks, emptyUseOfFunds } from "./ui";
 import type {
   DebtServiceTreatment,
@@ -764,6 +765,11 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
     <FinancialEditorSurface inline={inline} open={open} fullscreen={expanded} headerActions={inline ? undefined : <PBtn size="sm" onClick={() => setExpanded(value => !value)}>{expanded ? "Restore" : "Expand"}</PBtn>} onClose={() => { if (!busy && !supportingPending) onClose(); }} title={current ? `Term sheet · v${current.version}` : "Record the term sheet"} width="xl" bodyClass="pp-root" closeOnBackdrop={false} ariaLabel="Production loan terms">
       <div ref={viewAnchor} />
       <SavedTermsDownload profileId={profileId} kind="production_term_sheet" version={loadedProfileId === profileId ? current?.version : 0} disabled={Boolean(busy) || supportingPending} onDealerTermsRefreshed={setState} />
+      {view === "terms" && current && <CoverageClosingPanel
+        key={`${profileId}/${current.id}/${current.version}`} profileId={profileId}
+        kind="production_term_sheet" termSheetId={current.id} version={current.version} canEdit={canEdit}
+        disabled={pageDirty || budgetDirty || versionConflict || Boolean(busy) || supportingPending}
+      />}
       <nav className={workspaceStyles.tabs} role="tablist" aria-label="Production financing workspace sections" onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault(); const views = ["terms", "collateral", "budget"] as const;

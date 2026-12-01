@@ -14,6 +14,8 @@ import { FundingProgramScopeEditor } from "./FundingProgramScopeEditor";
 import { FundingProgramEffectSummary } from "./FundingProgramEffectSummary";
 import { FundingProgramLogicWarnings } from "./FundingProgramLogicWarnings";
 import { FundingProgramCreateDrawer } from "./FundingProgramCreateDrawer";
+import { FundingProgramImportDrawer } from "./FundingProgramImportDrawer";
+import { WorkingCapitalProgramGuide } from "./WorkingCapitalProgramGuide";
 import { nextDisplayOrder, type FundingProgramDraftInput } from "./fundingProgramCreateModel";
 import { programLogicWarnings, type ProgramLogicAction } from "./fundingProgramConsistencyModel";
 import { fundingProgramStatusBadges, programSaveEffect, summarizeProgramEffects } from "./fundingProgramSummaryModel";
@@ -84,6 +86,7 @@ export function FundingProgramsSection() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [suggestedBaseline, setSuggestedBaseline] = useState<FundingProgramBaseline | null>(null);
   const [validationAction, setValidationAction] = useState<ProgramValidationAction | null>(null);
@@ -314,6 +317,17 @@ export function FundingProgramsSection() {
     try { setRows(await call<FundingProgramCatalogItem[]>(`/admin/funding-programs/${item.program_key}/retire`, { method: "POST", body: JSON.stringify({ retired, reason: reason.trim(), confirmed: true }) })); setSuccess(retired ? `${item.name} retired.` : `${item.name} restored.`); }
     catch (cause) { setError(message(cause)); } finally { setBusy(""); }
   }
+  async function openImported(key: string) {
+    const next = await call<FundingProgramCatalogItem[]>("/admin/funding-programs");
+    const saved = next.find((item) => item.program_key === key);
+    if (!saved || saved.status !== "active" || !saved.published_version) {
+      throw new Error("Publication was recorded, but the active program isn’t visible in the catalog yet. Open the saved program to check again.");
+    }
+    setRows(next); setQuery(""); setVertical("all");
+    hydratedKey.current = "";
+    setSelectedKey(key);
+    setImportOpen(false);
+  }
   async function createProgram(draft: FundingProgramDraftInput) {
     if (busy) return;
     setBusy("create"); setCreateError(null); setError(null); setSuccess("");
@@ -354,7 +368,7 @@ export function FundingProgramsSection() {
   const actionGuidance = `${programSaveEffect("save", selected?.status === "retired")} Choose Save & enable to publish changed criteria. A review note is optional.`;
   const sectionClass = (section: ProgramValidationIssue["section"]) => visibleIssues.some((issue) => issue.section === section) ? styles.sectionInvalid : undefined;
   return <ProgramValidationContext.Provider value={visibleIssues}><div ref={editorRef} className={cx("funding-program-settings", styles.root)}>
-    <header><div><h2>Funding programs</h2><p>Choose a program, set its eligibility checks, and define the documents your team needs. <a href="/admin/arf">ARF channel permissions and source import</a></p></div><div className={styles.headerActions}><CellChip tone="acc">{rows.filter((item) => item.status === "active").length} active</CellChip><Btn variant="pri" disabled={Boolean(busy)} onClick={() => { setCreateError(null); setCreateOpen(true); }}>New program</Btn></div></header>
+    <header><div><h2>Funding programs</h2><p>Choose a program, set its eligibility checks, and define the documents your team needs. <a href="/admin/arf">ARF channel permissions and source import</a></p></div><div className={styles.headerActions}><CellChip tone="acc">{rows.filter((item) => item.status === "active").length} active</CellChip><Btn disabled={Boolean(busy) || dirty || saveUncertain} title={dirty ? "Save or discard your edits before importing another program" : undefined} onClick={() => setImportOpen(true)}>Import program configuration</Btn><Btn variant="pri" disabled={Boolean(busy)} onClick={() => { setCreateError(null); setCreateOpen(true); }}>New program</Btn></div></header>
     {error ? <Callout tone="bad">{error}</Callout> : null}
     {saveUncertain ? <Btn disabled={Boolean(busy)} onClick={() => void verifySavedState()}>{busy === "verify" ? "Verifying…" : "Verify saved state"}</Btn> : null}
     {success ? <><div role="status"><Callout tone="ok">{success}</Callout></div>{!dirty && !saveUncertain && !error && selected && savedVersion ? <FundingProgramEffectSummary title={`Saved criteria v${savedVersion.version} · ${savedVersion.status === "published" ? selected.status === "retired" ? "published, program retired" : "published" : "draft, not live"}`} effects={summarizeProgramEffects(selected.scopes, JSON.stringify(savedVersion.rules), JSON.stringify(savedVersion.requirements))} note={savedVersion.status === "draft" ? `This saved draft has not replaced ${selected.published_version?.rules.fit ? `published v${selected.published_version.version}` : "the live criteria"}. Program details and availability are saved separately and may already affect the active catalog.` : selected.status === "retired" ? "This version is saved, but the program is retired from new selections." : "These are the saved rules and document instructions used for new program selections."} /> : null}</> : null}
@@ -365,6 +379,7 @@ export function FundingProgramsSection() {
       <fieldset className="funding-program-editor" disabled={Boolean(busy) || saveUncertain} aria-label="Edit funding program">{selected && catalog ? <>
         <div className={styles.workspaceActions}><div><div className={summaryStyles.badges}>{fundingProgramStatusBadges(selected, dirty).map((badge) => <CellChip key={badge.label} tone={badge.tone}>{badge.label}</CellChip>)}</div><p>{dirty ? "Save changes keeps changed criteria in draft. Save & enable makes them live." : savedVersion?.status === "draft" ? "Review the saved draft, then enable when ready." : "Changes to published criteria are saved in a new version."}</p></div><div className={styles.actionRow}><Btn onClick={() => void saveProgram(false)}>{busy === "save" ? "Saving…" : "Save changes"}</Btn><Btn variant="pri" onClick={() => void saveProgram(true)}>{busy === "enable" ? "Enabling…" : "Save & enable"}</Btn></div></div>
         <FundingProgramEffectSummary title="What these settings do" effects={effectSummary} note={actionGuidance} />
+        {selected.program_key === "quidity_working_capital" ? <WorkingCapitalProgramGuide publication={[selected.status, selected.published_version?.playbook_id, selected.published_commercial_terms?.id, selected.updated_at].join("/")} /> : null}
         <FundingProgramLogicWarnings warnings={logicWarnings} onSelect={selectLogicAction} />
         <section className={sectionClass("details")}><div className="funding-program-section-head"><div><span className="lbl">1 · Program details</span><h3>{selected.name}</h3><SectionAttention section="details" onSelect={focusIssue} /></div><CellChip tone={selected.status === "active" ? "ok" : "mut"}>{selected.status === "active" ? "Catalog active" : "Retired"}</CellChip></div>
           <div className={styles.status}><Icon name="spark" size={18} /><div><strong>{selected.status === "retired" ? "Retired from new selections" : publishedHasFit ? `Published v${selected.published_version?.version} · eligibility checks in use` : "Criteria are not live yet"}</strong><p>{selected.status === "retired" ? "Existing selections remain available in file history. Save & enable restores this program with the criteria shown." : publishedHasFit ? "Program matching applies the published eligibility checks. Document instructions guide AI review. Existing files retain their selected version." : "Review eligibility checks and each document’s instructions below, then choose Save & enable. Saving alone keeps a draft; it does not make new criteria live."}</p></div></div>
@@ -393,6 +408,7 @@ export function FundingProgramsSection() {
         </section>
       </> : <div className="empty">{rows.length ? "Select a funding program to get started." : "No funding programs yet. Choose New program to add the first one."}</div>}</fieldset>
     </div>
+    {importOpen && <FundingProgramImportDrawer call={call} onClose={() => setImportOpen(false)} onOpen={openImported} />}
     <FundingProgramCreateDrawer
       open={createOpen}
       busy={busy === "create"}
