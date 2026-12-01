@@ -72,7 +72,6 @@ import { FinancialKpiCard } from "./FinancialKpiCard";
 import { FinancialMetricReviewWorkspace } from "./FinancialMetricReviewWorkspace";
 import { metricEntries, type FinancialKpiKey } from "@/lib/financialKpiReview";
 import type { FinancialPlanWrite } from "@/lib/financialCockpit";
-import financialReviewStyles from "./FinancialReview.module.css";
 import metricStyles from "./FinancialMetricReview.module.css";
 import layoutStyles from "./FileFinancialLayout.module.css";
 import { ChartCard, ColumnChart, HBarList, LineChart, Meter, SERIES, Sparkline, type ChartBand, type ChartTable } from "./CockpitCharts";
@@ -165,6 +164,17 @@ function Empty({ children, action }: { children: ReactNode; action?: ReactNode }
 // Bank statements
 // ---------------------------------------------------------------------------
 
+/** "6 statement months", in words that also read right for one month and for none. */
+function statementMonthsLabel(months: number | null | undefined): string {
+  if (!months) return "No statement analyzed yet";
+  return `${months} statement month${months === 1 ? "" : "s"}`;
+}
+
+/** A month in a table's first column: short, as on the chart beside it, with the full name behind it. */
+function monthCell(month: CockpitMonth): ReactNode {
+  return <abbr title={month.label} style={{ textDecoration: "none" }}>{monthShort(month.month)}</abbr>;
+}
+
 function monthBands(months: CockpitMonth[]): ChartBand[] {
   return months.map((m) => ({ key: m.month, label: m.label, short: monthShort(m.month), muted: !m.accepted }));
 }
@@ -194,17 +204,17 @@ function BankCards({ cockpit, months, summary, accountLabel, onOpenEvidence }: {
   const flowTable: ChartTable = {
     caption: "Deposits and withdrawals by month",
     cols: ["Month", "Deposits", "Deposits (#)", "Withdrawals", "Net", "Outflow ratio", "Accepted"],
-    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [m.label, money(m.deposits), count(m.deposit_count), money(m.withdrawals), money(m.net), ratioPct(m.outflow_ratio), yesNo(m.accepted)] })),
+    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), money(m.deposits), count(m.deposit_count), money(m.withdrawals), money(m.net), ratioPct(m.outflow_ratio), yesNo(m.accepted)] })),
   };
   const balanceTable: ChartTable = {
     caption: "Balances by month",
     cols: ["Month", "Beginning", "Average", "Ending", "Lowest", "NSF", "Negative days"],
-    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [m.label, money(m.beginning_balance), money(m.average_balance), money(m.ending_balance), money(m.low_balance), count(m.nsf), count(m.negative_days)] })),
+    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), money(m.beginning_balance), money(m.average_balance), money(m.ending_balance), money(m.low_balance), count(m.nsf), count(m.negative_days)] })),
   };
   const netTable: ChartTable = {
     caption: "Net cash flow by month",
     cols: ["Month", "Deposits", "Withdrawals", "Net"],
-    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [m.label, money(m.deposits), money(m.withdrawals), money(m.net)] })),
+    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), money(m.deposits), money(m.withdrawals), money(m.net)] })),
   };
   return (
     <>
@@ -701,19 +711,21 @@ export function FinancialCockpit(props: Props) {
       <details className={overviewStyles.fold}>
         <summary>Statement detail<span>Every tax line, the profit-and-loss ladder, the balance sheet and the bank months</span></summary>
         <div className={overviewStyles.foldBody}>
-          <div className={layoutStyles.evidenceColumns}>
-            <div>
+          {/* Two bands of equal cards: what the returns and statements say, then what the bank
+              months show. Every row is filled; no card is left beside an empty column. */}
+          <div className={layoutStyles.statementDetail}>
+            <div className={layoutStyles.statementRow}>
               <TaxCard cockpit={cockpit} onOpenEvidence={props.onOpenEvidence} />
-            </div>
-            <div>
               <ProfitAndLossCard cockpit={cockpit} onRequest={props.canUnderwrite ? () => requestFinancialStatement("profit_and_loss") : undefined} />
               <BalanceSheetCard cockpit={cockpit} onRequest={props.canUnderwrite ? () => requestFinancialStatement("balance_sheet") : undefined} />
             </div>
-            <div>
-              <details className={`fc-card ${financialReviewStyles.mainDetails} ${layoutStyles.bankDetails}`} open>
-                <summary>Bank trends and cash flow<span>{summary.months} statement months</span></summary>
-                <div className={layoutStyles.bankCards}><BankCards cockpit={cockpit} months={selection.months} summary={selection.summary} accountLabel={selection.label} onOpenEvidence={props.onOpenEvidence} /></div>
-              </details>
+            {/* A heading, not a named region: the overview's own card already carries this name. */}
+            <div className={layoutStyles.bankBand}>
+              <div className={layoutStyles.bandHead}>
+                <h4>Bank trends and cash flow</h4>
+                <span>{statementMonthsLabel(selection.summary.months)}</span>
+              </div>
+              <div className={layoutStyles.bankCards}><BankCards cockpit={cockpit} months={selection.months} summary={selection.summary} accountLabel={selection.label} onOpenEvidence={props.onOpenEvidence} /></div>
             </div>
           </div>
         </div>
