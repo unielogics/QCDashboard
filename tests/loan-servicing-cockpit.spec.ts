@@ -16,6 +16,7 @@ const loan = {
   refinance:{days_to_maturity:304, notes:[], coverage_plan_href:"/files/1/workspace?tool=coverage", debt_schedule_href:"/files/1/workspace?tool=forms&kind=debt_schedule&view=worksheet&debtId=debt-1"},
 };
 const installment = {id:"i-1",sequence:1,due_date:"2026-11-01",amount_cents:110000,remaining_cents:110000,paid_cents:0,status:"overdue",days_past_due:30,can_record_manual:true};
+const contractHash = "a".repeat(64), scheduleHash = "b".repeat(64);
 const today = "2026-12-01";
 let bundle: string, css: string;
 test.beforeAll(async () => {
@@ -25,10 +26,13 @@ test.beforeAll(async () => {
   const result = await esbuild.build({stdin:{resolveDir:root,loader:"tsx",contents:[
     "import React from 'react'; import {createRoot} from 'react-dom/client'; import {QueryClient,QueryClientProvider} from '@tanstack/react-query';",
     "import Portfolio from '@/app/loans/page'; import Detail from '@/app/loans/servicing/[id]/page'; import '@/app/globals.css'; import '@/app/app-extras.css';",
-    "const qc=new QueryClient({defaultOptions:{queries:{retry:false}}}); createRoot(document.getElementById('app')).render(<QueryClientProvider client={qc}>{location.pathname==='/loans'?<Portfolio/>:<Detail params={{id:'facility-1'}}/>}</QueryClientProvider>);",
+    "import {ClientPaymentsPanel} from '@/components/client/ClientPaymentsPanel';",
+    "const qc=new QueryClient({defaultOptions:{queries:{retry:false}}}); createRoot(document.getElementById('app')).render(<QueryClientProvider client={qc}>{location.pathname==='/room-payments'?<ClientPaymentsPanel token='test-room' passcode='sample-pass' defaultPayerName='Avery Carter'/>:location.pathname==='/loans'?<Portfolio/>:<Detail params={{id:'facility-1'}}/>}</QueryClientProvider>);",
   ].join("\n")},write:false,outdir:"bundle",bundle:true,format:"iife",platform:"browser",jsx:"automatic",
     alias:{"@":path.join(root,"src")},external:["/images/*","/fonts/*","/icons/*"],define:{"process.env.NODE_ENV":'"production"', "process.env.NEXT_PUBLIC_API_URL":JSON.stringify(origin)},
     plugins:[{name:"signed-test-session",setup(build: {onResolve:Function; onLoad:Function}) {
+      build.onResolve({filter:/^react-plaid-link$/},()=>({path:"plaid",namespace:"qa-plaid"}));
+      build.onLoad({filter:/.*/,namespace:"qa-plaid"},()=>({contents:"export const usePlaidLink=()=>({ready:false,open:()=>{}});"}));
       build.onResolve({filter:/^next\/navigation$/},()=>({path:"navigation",namespace:"qa-router"}));
       build.onLoad({filter:/.*/,namespace:"qa-router"},()=>({contents:"export const useRouter=()=>({push:path=>history.pushState(null,'',path)});"}));
       build.onResolve({filter:/^(@\/hooks\/useApi|next\/link)$/},(a:{path:string})=>({path:a.path,namespace:"session"}));
@@ -41,12 +45,12 @@ test.beforeAll(async () => {
   css = result.outputFiles.find((f:{path:string})=>f.path.endsWith(".css")).text;
 });
 
-async function setup(page:Page, scenario: "normal" | "newer-term" | "client-terms" | "file-bucket" | "dealer-agreement" | "manual-only" = "normal") {
+async function setup(page:Page, scenario: "normal" | "newer-term" | "client-terms" | "file-bucket" | "dealer-agreement" | "manual-only" | "filed-ach" = "normal") {
   const calls: string[] = [];
   const posts: Record<string,unknown>[] = [];
   const receipt = {id:"receipt-1",installment_id:"i-1",method:"manual",amount_cents:10000,status:"posted",date:today,reference:"CK-194",proof_path:"/proof/receipt-1"};
   const agreementId = scenario === "client-terms" ? "agreement-on-file" : loan.term_sheet_id;
-  const needsAgreement = scenario === "dealer-agreement" || scenario === "manual-only";
+  const needsAgreement = scenario === "dealer-agreement" || scenario === "manual-only" || scenario === "filed-ach";
   let linked = scenario !== "client-terms" && !needsAgreement;
   let plan: Record<string, unknown> | null = null;
   const filed = [...loan.executed_contracts];
@@ -68,9 +72,26 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
       as_of:today,summary:{scheduled_cents:110000,paid_cents:credited?10000:0,remaining_scheduled_cents:credited?100000:110000,past_due_cents:110000,past_due_count:1,next_due_date:installment.due_date,next_due_cents:110000},
       installments:[{...installment,paid_cents:credited?10000:0,remaining_cents:credited?100000:110000}],
       history:credited?[receipt]:[],ach:{eligible:linked,plan_id:plan?.id || null,status:plan?.status || "not_configured",production_term_sheet_id:linked ? agreementId : null, production_term_sheet_version:linked ? 2 : null,
-        next_action:scenario === "dealer-agreement" ? "prepare_dealer_agreement" : scenario === "manual-only" ? "record_manual_payment" : null,
+        next_action:scenario === "filed-ach" ? (plan ? "manage_filed_plan" : "review_filed_agreement") : scenario === "dealer-agreement" ? "prepare_dealer_agreement" : scenario === "manual-only" ? "record_manual_payment" : null,
         agreements:linked || scenario === "manual-only" ? [] : [{production_term_sheet_id:agreementId,version:2,creditor_name:"Test funder",agreement_reference:"Executed agreement 481",eligible:!needsAgreement}]},
     });
+    if (scenario === "filed-ach" && apiPath.endsWith("/filed-ach-preview")) return json({
+      eligible:true,blockers:[],borrower_name:"Pilot Hotel",creditor_name:"Fixture Capital",funder_type:"private_funder",external_creditor:true,
+      contracts:[{id:"filed-1",title:"Executed financing agreement",executed_on:"2026-10-01",sha256:contractHash}],
+      authorities:[{id:"authority-1",payee_name:"Fixture Servicing",settlement_destination_ref:"Approved destination"}],
+      installments:[{sequence:1,due_date:"2027-01-01",amount_cents:110000}],schedule_sha256:scheduleHash,plan_id:plan?.id || null,plan_status:plan?.status || null,
+    });
+    if (scenario === "filed-ach" && apiPath.endsWith("/payments/summary")) {
+      expect(url.searchParams.get("servicing_facility_id")).toBe(loan.id);
+      return json({private_funding_eligible:true,private_plan:plan,servicing_authorities:[],permissions:{can_manage_private_schedule:true}});
+    }
+    if (apiPath.endsWith("/filed-contracts/filed-1/document")) return route.fulfill({contentType:"application/pdf",body:"%PDF-1.4\n%%EOF"});
+    if (apiPath.endsWith("/filed-ach-plan")) {
+      expect(scenario).toBe("filed-ach");
+      posts.push(route.request().postDataJSON());
+      plan={id:"plan-for-facility",status:"draft",record_version:1,servicing_facility_id:loan.id,filed_contract_id:"filed-1",creditor_name:"Fixture Capital",total_amount:1100,installment_count:1,installments:[],activation_blockers:["Awaiting borrower authorization"]};
+      return json({plan_id:plan.id,status:plan.status,record_version:1});
+    }
     if (apiPath === "/production-packages/resolve") {
       expect(scenario).toBe("dealer-agreement");
       expect(route.request().postDataJSON()).toEqual({profile_id:loan.profile_id});
@@ -223,4 +244,77 @@ test("a partner cannot load the portfolio or servicing data",async({page})=>{
     await expect(page.getByText("Loan servicing is available to underwriting staff.")).toBeVisible();
   }
   expect(calls).toEqual([]);
+});
+
+
+test("filed private funding requires staff verification of this PDF, authority and schedule before requesting the borrower mandate", async ({page}) => {
+  const f = await setup(page,"filed-ach");
+  await page.goto(origin+"/loans/servicing/facility-1");
+  await page.getByRole("button",{name:"Plaid ACH",exact:true}).click();
+  await expect(page.getByText("Review the filed agreement",{exact:true})).toBeVisible();
+  await page.getByLabel("Filed executed agreement").selectOption("filed-1");
+  const pdf=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Get Executed financing agreement PDF"}).click();
+  expect((await pdf).suggestedFilename()).toBe("Executed financing agreement.pdf");
+  await page.getByLabel("Collection authority").selectOption("authority-1");
+  const verify=page.getByRole("group",{name:"Verify the signed agreement"});
+  const submit=verify.getByRole("button",{name:"Create draft ACH schedule"});
+  await expect(submit).toBeDisabled();
+  for(const box of await verify.getByRole("checkbox").all()) await box.check();
+  await submit.click();
+  await expect(page.getByRole("button",{name:"Review activation"})).toBeDisabled();
+  await page.getByRole("button",{name:"Send authorization request"}).click();
+  expect(f.posts).toHaveLength(1);
+  expect(f.posts[0]).toMatchObject({contract_id:"filed-1",expected_contract_sha256:contractHash,expected_schedule_sha256:scheduleHash,
+    borrower_name:"Pilot Hotel",creditor_name:"Fixture Capital",funder_type:"private_funder",servicing_authority_id:"authority-1",attest_parties:true,attest_fixed_schedule:true,attest_private_funding:true});
+  expect(f.calls.some(path=>path.endsWith("/private-plan-preview") || path.endsWith("/activate"))).toBe(false);
+});
+
+
+test("the room binds the signed mandate, PDF and OAuth selection to one facility", async ({page}) => {
+  const writes: Record<string,unknown>[] = [];
+  let connected = true;
+  const options = ["A","B"].map((suffix,index)=>({id:"plan-"+suffix,facility_id:"loan-"+suffix,version:index+1,status:"draft",
+    creditor_name:"Creditor "+suffix,first_due_date:"2027-01-15",total_amount_cents:(index+1)*25000}));
+  await page.route("**/*",async route=>{
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/room-payments") return route.fulfill({contentType:"text/html",body:'<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/script.js"></script></body></html>'});
+    if (path === "/script.js") return route.fulfill({contentType:"text/javascript",body:bundle});
+    if (path === "/style.css") return route.fulfill({contentType:"text/css",body:css});
+    if (!path.startsWith("/api/v1/application-profiles/public/room/test-room/payments/")) return route.abort();
+    const body=route.request().postDataJSON();
+    expect(body.passcode).toBe("sample-pass");
+    if (path.endsWith("/state")) {
+      const plan=options.find(item=>item.id === body.private_plan_id) || options[0];
+      const sha=plan===options[0]?contractHash:scheduleHash;
+      return route.fulfill({json:{available:true,payments_enabled:true,private_funding_payments_enabled:true,ach_authorization_enabled:true,
+        business_name:"Pilot Hotel",private_plan_options:options,funding_source:connected ? {id:"bank-1",status:"verified",owner_type:"business",ach_class:"CCD",account_mask:"1234",business_account_attested:true} : null,
+        private_plan:{...plan,authorization_text:"Synthetic mandate wording for "+plan.id,cadence:"monthly",schedule_sha256:sha,agreement_source:"filed_contract",filed_agreement:{facility_id:plan.facility_id,contract_id:"contract-"+plan.id,version:1,sha256:sha,executed_on:"2026-10-01",term_sheet_id:"term-"+plan.id,term_sheet_version:1},
+          installments:[{id:"i-1",sequence:1,due_date:"2027-01-15",amount_cents:plan.total_amount_cents,status:"scheduled"}]}}});
+    }
+    if (path.endsWith("/plan-B/agreement")) return route.fulfill({contentType:"application/pdf",body:"%PDF-1.4\n%%EOF"});
+    writes.push({path,...body});
+    if (path.endsWith("/link-token")) return route.fulfill({json:{link_token:"fixture-test-token",exchange_required:true}});
+    if (path.endsWith("/plan-B/authorize")) return route.fulfill({json:{}});
+    throw new Error("Unexpected borrower write");
+  });
+  await page.goto(origin+"/room-payments");
+  const selector=page.getByLabel("Loan payment schedule"), name=page.getByLabel("Type the authorized payer's full legal name");
+  const acknowledge=page.getByLabel(/I reviewed the fixed schedule/);
+  await expect(page.getByRole("heading",{name:"Loan payments",exact:true})).toBeVisible();
+  await expect(page.getByText("The Success Fee Agreement is not ready.")).toHaveCount(0);
+  await name.fill("Avery Carter");await acknowledge.check();
+  await selector.selectOption("plan-B");
+  await expect(name).toHaveValue("");await expect(acknowledge).not.toBeChecked();
+  await expect(page.getByText("Synthetic mandate wording for plan-B",{exact:true})).toBeVisible();
+  const download=page.waitForEvent("download");await page.getByRole("button",{name:"Download signed agreement"}).click();
+  expect((await download).suggestedFilename()).toBe("QC-Signed-Loan-Agreement.pdf");
+  await name.fill("Avery Carter");await acknowledge.check();await page.getByRole("button",{name:/Authorize fixed schedule/}).click();
+  await expect.poll(()=>writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({path:expect.stringContaining("/plan-B/authorize"),schedule_sha256:scheduleHash,typed_name:"Avery Carter",consent:true,funding_source_id:"bank-1"});
+  connected=false;await page.reload();await expect(selector).toHaveValue("plan-B");
+  await page.getByLabel(/I confirm the account I connect/).check();await page.getByRole("button",{name:"Connect business bank"}).click();
+  await expect.poll(()=>writes.length).toBe(2);expect(writes[1]).toMatchObject({private_plan_id:"plan-B",purpose:"private_schedule"});
+  await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem("qc.room.plaid.payment_plan"))).toBe("plan-B");
+  expect(await page.evaluate(()=>new URL(sessionStorage.getItem("qc.room.plaid.return")!).searchParams.get("private_plan_id"))).toBe("plan-B");
 });

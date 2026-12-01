@@ -23,12 +23,12 @@ export function paymentSummaryKey(profileId: string | null | undefined) {
   return ["payments", "summary", profileId ?? ""] as const;
 }
 
-export function usePaymentSummary(profileId: string | null | undefined, enabled = true, productionTermSheetId?: string | null) {
+export function usePaymentSummary(profileId: string | null | undefined, enabled = true, productionTermSheetId?: string | null, servicingFacilityId?: string) {
   const call = useAuthedApi();
   return useQuery({
-    queryKey: productionTermSheetId ? [...paymentSummaryKey(profileId), productionTermSheetId] : paymentSummaryKey(profileId),
+    queryKey: servicingFacilityId ? [...paymentSummaryKey(profileId), "servicing-facility", servicingFacilityId] : productionTermSheetId ? [...paymentSummaryKey(profileId), productionTermSheetId] : paymentSummaryKey(profileId),
     queryFn: async () => {
-      const query = productionTermSheetId ? "?production_term_sheet_id=" + encodeURIComponent(productionTermSheetId) : "";
+      const query = servicingFacilityId ? "?servicing_facility_id=" + encodeURIComponent(servicingFacilityId) : productionTermSheetId ? "?production_term_sheet_id=" + encodeURIComponent(productionTermSheetId) : "";
       const response = await call<PaymentSummaryWire | PaymentSummary>(paymentPaths.summary(profileId!) + query);
       return "economics" in response ? normalizePaymentSummary(response as PaymentSummaryWire) : response as PaymentSummary;
     },

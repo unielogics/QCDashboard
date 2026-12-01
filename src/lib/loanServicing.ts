@@ -58,7 +58,7 @@ export interface ServicingPayments {
   installments: ServicingInstallment[]; history: ServicingPayment[];
   ach: {plan_id: string | null; status: string | null; eligible: boolean; reason: string | null; production_term_sheet_id: string | null;
     production_term_sheet_version: number | null;
-    next_action?: "prepare_dealer_agreement" | "record_manual_payment" | null;
+    next_action?: "prepare_dealer_agreement" | "record_manual_payment" | "review_filed_agreement" | "manage_filed_plan" | null;
     agreements?: {production_term_sheet_id:string; version:number; creditor_name:string | null; agreement_reference:string; eligible:boolean; reason:string | null}[]};
 }
 
