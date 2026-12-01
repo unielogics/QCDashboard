@@ -49,6 +49,8 @@ test.beforeAll(async () => {
     stdin: { resolveDir: root, loader: "tsx", contents: `import React from 'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{FinancialCockpit}from'@/components/file/cockpit/FinancialCockpit';import{FileWorkspaceProvider}from'@/components/file/FileWorkspaceContext';import{initialize}from'@/hooks/useApi';import{harborCockpit,harborPlanSummary,emptyCockpit}from'@/lib/__tests__/fixtures/financialsOverviewFixture';
       const empty=location.search.includes('empty');
       const cockpit=empty?emptyCockpit():harborCockpit();
+      // A file with tax returns and bank months but no statements yet: two cards of the detail are empty beside a full one.
+      if(location.search.includes('nostatements')){cockpit.profit_and_loss=null;cockpit.balance_sheet=null}
       window.__planSummary=empty?{has_plan:false,expense_count:0,action_count:0,reviewed_action_count:0,missing_count:0,cost_mix:[],evaluation:null}:harborPlanSummary();
       window.__events=[];
       initialize(cockpit);
@@ -183,6 +185,147 @@ test("the Financials tab opens on the six metrics and the card grid", async ({ p
   await expect(page.getByRole("heading", { name: "Financial cockpit", exact: true })).toHaveCount(1);
   await page.screenshot({ path: info.outputPath(`financials-overview-${width}.png`), fullPage: true });
   info.annotations.push({ type: "container", description: `${layout.container}px wide at a ${width}px viewport` });
+  expect(errors).toEqual([]);
+});
+
+/** The statement detail group, opened. */
+async function openStatementDetail(page: Page) {
+  const fold = page.locator('details:has(> summary:has-text("Statement detail"))');
+  await fold.locator("> summary").click();
+  await expect(fold.getByRole("heading", { name: "Bank trends and cash flow", exact: true })).toBeVisible();
+  return fold;
+}
+
+/** Where each card of the statement detail sits, and how much of the group the cards fill. */
+async function statementDetail(page: Page, opened?: Awaited<ReturnType<typeof openStatementDetail>>) {
+  const fold = opened ?? await openStatementDetail(page);
+  const layout = await fold.evaluate((element) => {
+    const body = element.querySelector(":scope > div")!;
+    const area = body.getBoundingClientRect();
+    const style = getComputedStyle(body);
+    const inner = { width: area.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), height: area.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) };
+    const cards = [...body.querySelectorAll("section.fc-card")].map((card) => {
+      const box = card.getBoundingClientRect();
+      const empty = card.querySelector(":scope > .fc-empty")?.getBoundingClientRect();
+      const figures = card.querySelector(".fc-stat-list");
+      const head = card.querySelector(":scope > .fc-card-h")!.getBoundingClientRect();
+      const toggle = card.querySelector(".fc-toggle")?.getBoundingClientRect();
+      return {
+        title: card.querySelector("h4")?.textContent ?? "",
+        top: Math.round(box.top - area.top), width: Math.round(box.width), height: Math.round(box.height),
+        // How far the "nothing yet" box stops short of the bottom of its card.
+        emptyGap: empty ? Math.round(box.bottom - empty.bottom) : null,
+        // Columns that hold a figure: a grid that fits as many as it can reports its unused ones as 0px.
+        figureColumns: figures ? getComputedStyle(figures).gridTemplateColumns.split(" ").filter((track) => parseFloat(track) > 0).length : null,
+        // Where the Chart / Table switch sits in the card's heading: from the top, and from the right edge.
+        toggle: toggle ? { fromTop: Math.round(toggle.top - head.top), fromRight: Math.round(head.right - toggle.right) } : null,
+      };
+    });
+    const covered = cards.reduce((sum, card) => sum + card.width * card.height, 0);
+    return { width: Math.round(inner.width), cards, filled: Math.round((covered / (inner.width * inner.height)) * 100) };
+  });
+  const rows: Array<typeof layout.cards> = [];
+  for (const card of layout.cards) {
+    const row = rows.find((cards) => Math.abs(cards[0].top - card.top) <= 1);
+    if (row) row.push(card); else rows.push([card]);
+  }
+  return { fold, ...layout, rows, titles: rows.map((cards) => cards.map((card) => card.title)) };
+}
+
+/** Every row is as wide as the group and its cards are the same height: nothing sits beside an empty space. */
+function expectFullRows(detail: Awaited<ReturnType<typeof statementDetail>>) {
+  for (const row of detail.rows) {
+    const heights = row.map((card) => card.height);
+    expect(Math.max(...heights) - Math.min(...heights), `cards on the row of ${row[0].title}`).toBeLessThanOrEqual(1);
+    const across = row.reduce((sum, card) => sum + card.width, 0) + (row.length - 1) * 14;
+    expect(Math.abs(across - detail.width), `width of the row of ${row[0].title}`).toBeLessThanOrEqual(3);
+  }
+  expect(detail.filled).toBeGreaterThanOrEqual(85);
+  // Every chart card carries its Chart / Table switch in the same place: the top right of its heading.
+  for (const card of detail.cards) if (card.toggle) expect(card.toggle, `the switch on ${card.title}`).toEqual({ fromTop: 0, fromRight: 0 });
+}
+
+test("statement detail is two bands of equal cards with no empty side", async ({ page }, info) => {
+  const errors = await open(page);
+  const width = page.viewportSize()!.width;
+  const detail = await statementDetail(page);
+  await expect(detail.fold).toContainText("6 statement months");
+  expectFullRows(detail);
+  if (width >= 1280) {
+    // About 980px of room: two cards across. The balance sheet has its row to itself and sets its figures in columns.
+    expect(detail.titles).toEqual([["Tax returns", "Profit and loss"], ["Balance sheet"], ["Deposits and withdrawals", "Balances"], ["Net cash flow", "Statement patterns"]]);
+    // Its six figures fit on one line; the patterns, in half the width, stay a list.
+    expect(detail.rows[1][0].figureColumns).toBe(6);
+    expect(detail.rows[3][1].figureColumns).toBe(1);
+  } else {
+    expect(detail.titles).toEqual([["Tax returns"], ["Profit and loss"], ["Balance sheet"], ["Deposits and withdrawals"], ["Balances"], ["Net cash flow"], ["Statement patterns"]]);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await detail.fold.screenshot({ path: info.outputPath(`statement-detail-${width}.png`) });
+  expect(errors).toEqual([]);
+});
+
+test("on a wide screen statement detail goes three across and the patterns take the last row", async ({ page }, info) => {
+  test.skip(page.viewportSize()!.width < 1000, "a phone has no wide screen");
+  // A full-width desktop window: the group is about 1,490px wide and each card about 480px.
+  await page.setViewportSize({ width: 1825, height: 1000 });
+  const errors = await open(page);
+  const detail = await statementDetail(page);
+  expectFullRows(detail);
+  expect(detail.titles).toEqual([["Tax returns", "Profit and loss", "Balance sheet"], ["Deposits and withdrawals", "Balances", "Net cash flow"], ["Statement patterns"]]);
+  expect(Math.abs(detail.rows[1][0].width - 480)).toBeLessThanOrEqual(12);
+  // In a row of three the balance sheet lists its figures in one column; the patterns, alone on their row, all on one line.
+  expect(detail.rows[0][2].figureColumns).toBe(1);
+  expect(detail.rows[2][0].figureColumns).toBe(7);
+  await detail.fold.screenshot({ path: info.outputPath("statement-detail-1825.png") });
+
+  // A chart switched to its table keeps the row whole: the three cards stay one height, every month is one
+  // line, and all seven columns fit the card. (Narrower than this, the table scrolls inside its own card.)
+  const deposits = detail.fold.locator("section.fc-card", { has: page.getByRole("heading", { name: "Deposits and withdrawals", exact: true }) });
+  await deposits.getByRole("tab", { name: "Table", exact: true }).click();
+  const table = deposits.getByRole("table", { name: "Deposits and withdrawals by month" });
+  await expect(table).toBeVisible();
+  expectFullRows(await statementDetail(page, detail.fold));
+  const tableFit = await table.evaluate((element) => {
+    const card = element.closest("section.fc-card")!;
+    const rows = [...element.querySelectorAll("tbody tr")].map((row) => Math.round(row.getBoundingClientRect().height));
+    return { rowHeights: [...new Set(rows)].length, cardSpill: card.scrollWidth - card.clientWidth, tableSpill: element.parentElement!.scrollWidth - element.parentElement!.clientWidth, wrapScrolls: getComputedStyle(element.parentElement!).overflowX, firstMonth: element.querySelector("tbody td")?.textContent };
+  });
+  info.annotations.push({ type: "table", description: JSON.stringify(tableFit) });
+  expect(tableFit.firstMonth).toBe("May '26");
+  expect(tableFit.rowHeights).toBe(1);
+  expect(tableFit.cardSpill).toBeLessThanOrEqual(1);
+  expect(tableFit.tableSpill).toBeLessThanOrEqual(1);
+  expect(["auto", "scroll"]).toContain(tableFit.wrapScrolls);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await detail.fold.screenshot({ path: info.outputPath("statement-detail-table-1825.png") });
+  expect(errors).toEqual([]);
+});
+
+test("a card of the detail with nothing to show fills its place beside a full one", async ({ page }, info) => {
+  test.skip(page.viewportSize()!.width < 1000, "phone widths stack every card");
+  await page.setViewportSize({ width: 1825, height: 1000 });
+  const errors = await open(page, "?nostatements");
+  const detail = await statementDetail(page);
+  expectFullRows(detail);
+  const [tax, profit, balance] = detail.rows[0];
+  expect([tax.title, profit.title, balance.title]).toEqual(["Tax returns", "Profit and loss", "Balance sheet"]);
+  // The tax card has its chart; the two empty ones are as tall, and their dashed box reaches the bottom of the card.
+  expect(tax.height).toBeGreaterThan(200);
+  for (const card of [profit, balance]) expect(card.emptyGap).toBeLessThanOrEqual(20);
+  await detail.fold.screenshot({ path: info.outputPath("statement-detail-no-statements-1825.png") });
+  expect(errors).toEqual([]);
+});
+
+test("a file with nothing analyzed keeps the detail in full rows too", async ({ page }, info) => {
+  const errors = await open(page, "?empty");
+  const detail = await statementDetail(page);
+  await expect(detail.fold).toContainText("No statement analyzed yet");
+  expectFullRows(detail);
+  expect(detail.cards.map((card) => card.title)).toEqual(["Tax returns", "Profit and loss", "Balance sheet", "Bank statements"]);
+  // The one bank card takes the whole row whatever the width.
+  expect(Math.abs(detail.cards[3].width - detail.width)).toBeLessThanOrEqual(3);
+  await detail.fold.screenshot({ path: info.outputPath(`statement-detail-empty-${page.viewportSize()!.width}.png`) });
   expect(errors).toEqual([]);
 });
 
