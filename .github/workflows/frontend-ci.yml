@@ -250,6 +250,7 @@ jobs:
           src/lib/__tests__/fileOpening.test.ts
           src/components/shell/NotificationCenter.tsx
           tests/files-desk.spec.ts
+          src/hooks/useHoldInView.ts
           src/components/file/financials/CoverageNotice.tsx
           src/components/file/financials/FinancialsOverview.tsx
           src/lib/financialsOverview.ts

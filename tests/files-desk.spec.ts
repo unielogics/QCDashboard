@@ -356,13 +356,37 @@ test("the desk lists the files whose debts have paid down", async ({ page }, inf
   expect(errors).toEqual([]);
 });
 
-test("a notice about several files lands on the list of paydowns", async ({ page }) => {
+test("a notice about several files lands on the list of paydowns and stays there", async ({ page }) => {
   // The notice's link is the desk's address with the panel's own anchor.
   const errors = await open(page, "?view=desk#debt-paydowns");
   const panel = page.locator("#debt-paydowns");
+  const settle = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const grow = (height: number) => page.evaluate((px) => {
+    // The desk above the panel is still loading: everything under it moves down.
+    const spacer = document.getElementById("late") ?? document.getElementById("scroller")!.insertBefore(Object.assign(document.createElement("div"), { id: "late" }), document.getElementById("root"));
+    spacer.style.height = `${px}px`;
+    document.body.append(document.createElement("i"));
+  }, height);
   await expect(panel).toContainText("Harbor Auto Detail LLC");
   await expect(panel).toBeInViewport();
+  await grow(2400);
+  await settle();
+  await expect(panel).toBeInViewport();
+  // A key press (or a wheel, a click, a touch) hands the page back: the person goes to the top,
+  // the desk keeps changing, and nothing pulls the page back to the panel.
+  await page.keyboard.press("Shift");
+  await page.evaluate(() => { for (const scroller of [document.scrollingElement, document.getElementById("scroller")]) if (scroller) scroller.scrollTop = 0; });
+  await grow(2500);
+  await settle();
+  await expect(panel).not.toBeInViewport();
   expect(errors).toEqual([]);
+});
+
+test("the desk opened without the anchor is left where it is", async ({ page }) => {
+  await open(page, "?view=desk");
+  const panel = page.locator("#debt-paydowns");
+  await expect(panel).toContainText("Harbor Auto Detail LLC");
+  expect(await page.evaluate(() => (document.scrollingElement?.scrollTop ?? 0) + (document.getElementById("scroller")?.scrollTop ?? 0))).toBe(0);
 });
 
 test("a desk with nothing on it says so plainly", async ({ page }, info) => {

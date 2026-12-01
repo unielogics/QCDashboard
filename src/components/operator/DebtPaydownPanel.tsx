@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, CellChip, Empty, Loading, Panel, WarnLine, type ChipTone } from "@/components/ds";
 import { useAuthedApi } from "@/hooks/useApi";
+import { useHoldInView } from "@/hooks/useHoldInView";
 import { dayLabel } from "@/lib/debtToday";
 import { money, type DebtOutlookSignal } from "@/lib/financialCockpit";
 import { fileHref } from "@/lib/fileRoutes";
@@ -102,11 +103,12 @@ export function DebtPaydownPanel({ id }: { id?: string }) {
   const files = list.data?.files ?? [];
   const shown = all ? files : files.slice(0, SHOWN);
   const limits = list.data?.thresholds;
-  // A notice about several files at once leads here by the panel's own anchor. On a fresh
-  // page the browser looks for the anchor before the desk has drawn, so bring it into view once it has.
-  useEffect(() => {
-    if (id && window.location.hash === `#${id}`) document.getElementById(id)?.scrollIntoView({ block: "start" });
-  }, [id]);
+  // A notice about several files at once leads here by the panel's own anchor. The browser
+  // looks for the anchor before the desk has drawn, and the desk above this panel keeps growing
+  // as it loads, so the panel is held in view until the page settles or the person takes over.
+  const [linked, setLinked] = useState(false);
+  useEffect(() => { setLinked(Boolean(id) && window.location.hash === `#${id}`); }, [id]);
+  useHoldInView(id, linked);
 
   return (
     <Panel

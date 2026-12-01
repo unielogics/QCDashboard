@@ -275,9 +275,10 @@ test("the package link holds the package section in view until the person takes 
   await page.evaluate(() => { document.body.style.paddingTop = "1800px"; document.body.append(document.createElement("i")); });
   await settle();
   await expect(section).toBeInViewport();
-  // A key press (or a wheel, a click, a touch) hands the page back: nothing moves it after that.
+  // A key press (or a wheel, a click, a touch) hands the page back: the person goes to the top,
+  // the page keeps changing, and nothing pulls it back to the section.
   await page.keyboard.press("Shift");
-  await page.evaluate(() => { document.body.style.paddingTop = "5000px"; document.body.append(document.createElement("i")); });
+  await page.evaluate(() => { window.scrollTo(0, 0); document.body.append(document.createElement("i")); });
   await settle();
   await expect(section).not.toBeInViewport();
   expect(f.errors).toEqual([]);

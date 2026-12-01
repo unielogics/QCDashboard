@@ -10,6 +10,7 @@ import { LeadDetailPanel } from "@/components/file/LeadDetailPanel";
 import { useLeadFile } from "@/components/file/useLeadFile";
 import type { LinkLead } from "@/components/file/leadFile";
 import { useClient, useCurrentUser, useProposedActionItems } from "@/hooks/useApi";
+import { useHoldInView } from "@/hooks/useHoldInView";
 import { AiSuggestionsPanel } from "@/components/operator/AiSuggestionsPanel";
 import { Role } from "@/lib/enums.generated";
 import { SECTION_DEFINITIONS, parseFileSection } from "@/lib/fileRoutes";
@@ -58,24 +59,9 @@ export default function FilePage() {
     if (!meLoading && me && !isDesk) router.replace("/");
   }, [isDesk, meLoading, me, router]);
 
-  useEffect(() => {
-    if (!packageWorkspace || !isDesk) return;
-    // The package section sits under cards that are still filling in when it first appears, and
-    // every card that grows pushes it further down. So the page keeps the section in view while
-    // the tab settles, and lets go the moment the person scrolls, types, clicks or touches the
-    // page, or after fifteen seconds.
-    let stopped = false, frame = 0;
-    const hold = () => { frame = 0; if (!stopped) document.getElementById("package-readiness")?.scrollIntoView({ block: "start" }); };
-    const schedule = () => { if (!stopped && !frame) frame = window.requestAnimationFrame(hold); };
-    const observer = new MutationObserver(schedule);
-    const stop = () => { stopped = true; observer.disconnect(); if (frame) window.cancelAnimationFrame(frame); frame = 0; };
-    observer.observe(document.body, { childList: true, subtree: true });
-    schedule();
-    const timer = window.setTimeout(stop, 15000);
-    const inputs = ["wheel", "keydown", "pointerdown", "touchstart"] as const;
-    for (const name of inputs) window.addEventListener(name, stop, { once: true, passive: true });
-    return () => { stop(); window.clearTimeout(timer); for (const name of inputs) window.removeEventListener(name, stop); };
-  }, [packageWorkspace, isDesk, leadId]);
+  // The package section sits under cards that are still filling in when it first appears, so
+  // the page keeps it in view while the tab settles and lets go once the person takes over.
+  useHoldInView("package-readiness", packageWorkspace && isDesk, leadId);
 
   if (meLoading || !me || !isDesk || !leadId) return null;
 
