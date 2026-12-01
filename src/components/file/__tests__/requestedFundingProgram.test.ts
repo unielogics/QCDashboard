@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RequestedFundingProgramDetails, type IntakeProgramReview } from "../RequestedFundingProgram";
 
+import { requestedProgramLabel } from "@/lib/requestedProgramLabel";
+
 const review: IntakeProgramReview = {
   intake_id: "fixture",
   requested_funding_program: {
@@ -39,5 +41,24 @@ describe("the funding request saved at intake", () => {
     expect(html).not.toContain("View current program");
     expect(html).not.toContain("Amount outside published range");
     expect(html).not.toContain("Reported industry codes");
+  });
+  it("displays both programs on the same request, flags only the affected offer, and keeps the shared amount once", () => {
+    const primary = review.requested_funding_program;
+    const additional = { ...primary, program_key: "second_program", name: "Second program", maximum_amount: 500000, amount_status: "within_published_range" as const };
+    const html = renderToStaticMarkup(createElement(RequestedFundingProgramDetails, {
+      review: { ...review, requested_funding_programs: [primary, additional] }, canOpenCatalog: true,
+    }));
+    expect(html).toContain("Requested programs (2)");
+    expect(html).toContain("Test program · Second program");
+    expect(html.match(/Requested at intake/g)).toHaveLength(1);
+    expect(html.match(/Amount outside published range/g)).toHaveLength(1);
+    expect(html).toContain("program=second_program");
+    expect(html).toContain("$500,000");
+  });
+
+  it("uses the same selection order across staff and partner file lists and reads legacy records", () => {
+    expect(requestedProgramLabel({ requested_program_names: ["EZ", "Fast"], requested_program_name: "EZ" })).toBe("EZ · Fast");
+    expect(requestedProgramLabel({ requested_program_names: [], requested_program_name: "EZ" })).toBe("EZ");
+    expect(requestedProgramLabel({})).toBe("");
   });
 });

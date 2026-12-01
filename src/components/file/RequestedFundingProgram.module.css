@@ -14,3 +14,7 @@
 .body dt, .footer { color: var(--muted); }
 .body dd { margin: 3px 0 0; font-weight: 600; }
 .footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+
+.program { padding-block: 10px 2px; border-top: 1px solid var(--line); }
+.program + .program { margin-top: 12px; }
+.program h3 { display: inline; margin: 0; font: inherit; font-weight: 650; }

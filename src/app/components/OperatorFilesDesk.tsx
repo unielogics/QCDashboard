@@ -1,5 +1,7 @@
 "use client";
 
+import { requestedProgramLabel } from "@/lib/requestedProgramLabel";
+
 // The desk's home: every AI intake file, and what is happening on them.
 //
 // The page this replaces led with the files and then spent most of its length
@@ -310,7 +312,7 @@ function MotionRow({ row, clientName, unread, unreadLoading, unreadUnavailable }
         {/* A floor for the name: on a narrow screen the table scrolls rather than stacking it a word a line. */}
         <div style={{ minWidth: 170 }}>
           <Link href={fileHref(row.id)} className="linky" style={{ fontWeight: 800 }}>{title}</Link>
-          <span className="sub subline">{row.requested_program_name || variantLabel(row.variant)}</span>
+          <span className="sub subline">{requestedProgramLabel(row) || variantLabel(row.variant)}</span>
         </div>
       </Td>
       <Td>
