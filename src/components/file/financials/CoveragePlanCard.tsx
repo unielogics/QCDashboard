@@ -44,6 +44,11 @@ export type CoveragePlanCardProps = {
    * The cash freed is the difference between the two, whatever the plan does to get there.
    */
   service: { before: number | null; after: number | null };
+  /**
+   * Set when recorded refinance terms fix how much of today's debt payments is left after the payoff. The
+   * payments then follow that figure, not the ticks, and the card says so when the two are out of step.
+   */
+  fixed?: { monthly: number; label: string | null } | null;
   outlook?: DebtOutlook | null;
   /** Where the debt schedule itself stands (rows, requested, no debt). */
   scheduleTag?: CoveragePlanTag | null;
@@ -84,7 +89,13 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
   const allAdvancesPicked = advances.length > 0 && advances.every((id) => retire.includes(id));
   const picked = totals.selectedCount;
   const blocked = totals.needsReview || totals.monthlyUnknown > 0;
-  const stops = totals.needsReview ? null : totals.monthlyRemoved;
+  const fixed = props.fixed ?? null;
+  // What the ticked loans pay today, and what stops under the plan. They are the same unless recorded terms
+  // fix the payments left after the payoff: then that figure decides, whatever is ticked.
+  const ticked = totals.needsReview ? null : totals.monthlyRemoved;
+  const stops = fixed && service.before != null ? Math.round((service.before - fixed.monthly) * 100) / 100 : ticked;
+  const outOfStep = fixed != null && ticked != null && stops != null && Math.abs(ticked - stops) >= 1;
+  const terms = fixed?.label || "the recorded terms";
   const added = props.newLoanSet ? totals.monthlyAdded : null;
   const waiting = props.waiting ? (props.waiting === "unavailable" ? "Not available" : "Calculating…") : null;
   const planService = coverage.pending || waiting ? null : service.after;
@@ -205,7 +216,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
               <span>{freed != null && freed < 0 ? "more to pay each month" : !props.newLoanSet && picked ? "cash freed each month, before the new loan's payment" : "cash freed each month"}</span>
             </div>
             <div className={styles.resultRows}>
-              <div><span>Payments that stop</span><b>{totals.needsReview ? "Needs review" : perMonth(stops, "−")}</b></div>
+              <div><span>Payments that stop</span><b>{totals.needsReview ? "Needs review" : perMonth(stops, "−")}{fixed && !totals.needsReview ? <small>set by {terms}</small> : null}</b></div>
               <div><span>New loan payment</span><b>{!props.newLoanSet ? "Not set yet" : waiting ?? perMonth(totals.monthlyAdded, "+")}</b></div>
               {other != null && Math.abs(other) >= 1 ? <div><span>Other monthly changes in the plan</span><b>{perMonth(other, other > 0 ? "+" : "−")}</b></div> : null}
               <div>
@@ -232,6 +243,11 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
               <div className={styles.today}><span>Today</span><span><i style={{ width: `${share(service.before)}%` }} /></span><span>{service.before == null ? "—" : money(service.before)}</span></div>
               <div className={styles.planned}><span>Plan</span><span><i style={{ width: `${share(planService)}%` }} /></span><span>{planService == null ? "—" : money(planService)}</span></div>
             </div>
+            {outOfStep ? (
+              <p className={cx(styles.note, styles.tone_warn)}>
+                The ticked loans pay {money(ticked)} a month today, but {terms} keep {money(fixed?.monthly)} a month of the old payments, which stops {money(stops)}. Change the remaining debt service in the loan terms to match the ticks.
+              </p>
+            ) : null}
             {totals.monthlyUnknown > 0 ? <p className={styles.note}>{totals.monthlyUnknown} ticked {totals.monthlyUnknown === 1 ? "loan has" : "loans have"} no monthly payment on file, so the cash freed cannot be worked out yet.</p> : null}
             {!props.newLoanSet && picked ? <p className={styles.note}>Set the new loan in the coverage plan to see what is left after its payment.</p> : null}
           </div>

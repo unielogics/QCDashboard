@@ -937,6 +937,8 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}</>;
   const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
   const scheduleCard = entry ? debtSchedule(cockpit) : null;
+  // Recorded refinance terms say how much of today's debt service is left after the payoff; the plan follows that figure.
+  const retainedByTerms = entry ? recordedRetainedAnnual(plan) : null;
   return <>
     {entry && scheduleCard ? <CoveragePlanCard
       obligations={obligations} retire={plan.retire} canEdit={requestedCanEdit} dirty={dirty} busy={save.isPending || termsPending || setupBudgetSaving}
@@ -944,7 +946,9 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       waiting={!(requestedCanEdit || canRecordTerms) ? null : budgetPreview.isError || budgetPreview.budget.isError ? "unavailable" : budgetPreview.pending || budgetPreview.budget.isPending ? "calculating" : null}
       coverage={{ before: headline?.value ?? null, after: local.headlineAfter, noDebtBefore: noDebt || currentAnnualService === 0, noDebtAfter: noDebtServiceAfter, pending: unresolvedPayoffs }}
       shortfall={fundingReview.hasNonpositiveEarnings ? { before: fundingReview.before.cashShortfallAnnual, after: fundingReview.after.cashShortfallAnnual } : null}
-      service={{ before: serviceOriginal ?? local.serviceBefore, after: local.serviceAfterRegular ?? local.serviceAfter }} outlook={cockpit.debt.outlook} scheduleTag={obligations.length ? null : scheduleCard.tag}
+      service={{ before: serviceOriginal ?? local.serviceBefore, after: local.serviceAfterRegular ?? local.serviceAfter }}
+      fixed={retainedByTerms != null ? { monthly: Math.round((retainedByTerms / 12) * 100) / 100, label: (plan.overrides?.debt_service_note ?? "").replace(/^Refinance per /, "").trim() || null } : null}
+      outlook={cockpit.debt.outlook} scheduleTag={obligations.length ? null : scheduleCard.tag}
       error={error} saved={saved && !dirty ? saved : null}
       blocker={unresolvedPayoffs ? "Earlier payoff selections need a review in the full plan before this can be saved." : dirty && repaymentIssue ? repaymentIssue : null}
       open={linked ? <FileWorkspaceLink tool="coverage" className="btn sm pri">Open coverage plan</FileWorkspaceLink> : <Btn size="sm" variant="pri" onClick={() => { setReviewTab("plan"); setReviewOpen(true); }}>Open coverage plan</Btn>}

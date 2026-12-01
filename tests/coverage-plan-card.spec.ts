@@ -273,7 +273,7 @@ test("a recorded refinance is measured against the file's own debt payments", as
   // today's $24,252 less the payments once the plan is in place, never the new payment read as money owed.
   await expect(card(page)).toContainText("Plan saved");
   await expect(result(page)).toContainText("2 loans paid off by the new loan");
-  await expect(result(page)).toContainText("Payments that stop−$18,900 / mo");
+  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by client terms v1");
   await expect(result(page)).toContainText("New loan payment+$4,982 / mo");
   await expect(result(page)).toContainText("$13,918cash freed each month");
   await expect(result(page)).not.toContainText("more to pay each month");
@@ -281,6 +281,17 @@ test("a recorded refinance is measured against the file's own debt payments", as
   const bars = page.getByLabel("Debt payments a month, today and with the plan");
   await expect(bars).toContainText("Today$24,252");
   await expect(bars).toContainText("Plan$10,334");
+  await expect(result(page)).not.toContainText("Change the remaining debt service");
+
+  // The recorded terms decide what is left of the old payments. A tick they do not cover changes the payoff
+  // total and nothing else, and the card says the two are out of step instead of showing an unexplained line.
+  await page.getByLabel("Pay off Example Bank", { exact: true }).check();
+  await expect(result(page)).toContainText("3 loans paid off by the new loan");
+  await expect(result(page)).toContainText("Payoff total$270,000");
+  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by client terms v1");
+  await expect(result(page)).toContainText("$13,918cash freed each month");
+  await expect(result(page)).toContainText("The ticked loans pay $23,052 a month today, but client terms v1 keep $5,352 a month of the old payments, which stops $18,900. Change the remaining debt service in the loan terms to match the ticks.");
+  await expect(result(page)).not.toContainText("Other monthly changes in the plan");
   await shot(page, "coverage-plan-card-refinance", info.project.name);
   expect(errors).toEqual([]);
 });
