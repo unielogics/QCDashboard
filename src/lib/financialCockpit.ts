@@ -194,8 +194,61 @@ export type CockpitExpenseLine = {
   ratio_to_revenue: number | null;
 };
 
+/**
+ * A balance carried forward from the day it was stated to today by the payments
+ * since (the backend's services/debt_paydown.py). `balance` is the estimate, or
+ * null when there is none; `status` and `note` say why. The stated balance is
+ * never replaced by it.
+ */
+export type DebtToday = {
+  on: string;
+  as_of: string | null;
+  days: number | null;
+  kind: "advance" | "amortizing" | "revolving";
+  status: "estimated" | "interest_only" | "revolving" | "delinquent" | "needs_date" | "needs_payment" | "needs_rate" | "no_balance";
+  stated_balance: number | null;
+  balance: number | null;
+  payments: number | null;
+  payment: number | null;
+  frequency: string | null;
+  paid_since: number | null;
+  paid_since_pct: number | null;
+  /** Share of the whole debt repaid by today: of the payback for an advance with a factor, else of the amount first borrowed. */
+  paid_pct: number | null;
+  paid_pct_basis: "payback" | "original" | null;
+  payoff_on: string | null;
+  months_left: number | null;
+  paid_off: boolean;
+  matured: boolean;
+  origination: { expected_balance: number; gap: number; reading: "consistent" | "behind" | "ahead"; note: string | null } | null;
+  note: string | null;
+};
+
+export type DebtOutlookSignal = { key: "paid_off" | "advance_halfway" | "payoff_soon" | "balance_down"; debt_id: string | null; lender: string | null; label: string };
+
+/** Every debt on the file carried forward and added up, with what stands out. */
+export type DebtOutlook = {
+  on: string;
+  status: "ready" | "soon" | "watch" | "unknown";
+  debts: number;
+  tracked: number;
+  as_of_earliest: string | null;
+  as_of_latest: string | null;
+  stated_total: number;
+  estimated_total: number;
+  paid_since: number;
+  paid_since_pct: number | null;
+  monthly_stated: number;
+  monthly_freed: number;
+  signals: DebtOutlookSignal[];
+  headline: string;
+};
+
 export type CockpitDebtRow = {
   id: string;
+  /** The day the balance was stated; `today` carries it forward from there. */
+  balance_as_of?: string | null;
+  today?: DebtToday | null;
   original_amount?: number | null;
   paid_down_pct?: number | null;
   lender: string;
@@ -416,6 +469,8 @@ export type AdvanceIn = {
 
 export type Obligation = {
   id: string;
+  balance_as_of?: string | null;
+  today?: DebtToday | null;
   original_amount?: number | null;
   originated_on?: string | null;
   paid_down_pct?: number | null;
@@ -890,6 +945,7 @@ export type FinancialCockpit = {
     reconciliation: CockpitReconciliation;
     obligations: Obligation[];
     schedule: CockpitDebtSchedule;
+    outlook?: DebtOutlook | null;
   };
   plan: { record: FinancialPlanRecord; evaluation: PlanEvaluation; levers: PlanLever[]; unresolved_previous_selections?: Array<string | { id?: string; key?: string; lender?: string; reason?: string }>; modifications?: PlanModification[]; impact?: PlanImpact; terms_link?: PlanTermsLink | null; schedule?: Record<string, unknown> | null; schedule_rows?: Array<{ period: number; phase: string; payment: number; interest: number; principal: number; balance: number; balloon?: number; exposure_pct?: number; recovered_pct?: number }>; risk?: PlanRisk | null; economics?: PlanEconomics | null };
   /** The terms the package and the listing speak of (recorded term sheet, else the plan's loan) with the schedule and the principal at risk. */

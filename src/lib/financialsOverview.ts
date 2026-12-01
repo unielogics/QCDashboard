@@ -424,50 +424,12 @@ export function planCard(cockpit: FinancialCockpit, summary: PlanSummary | null 
 }
 
 // ---------------------------------------------------------------------------
-// Debt service coverage and the plan · Debt schedule
+// Debt schedule
+//
+// The loans themselves are drawn by the coverage plan card (the tab's first
+// card), which also works out what the plan does to them. This says where
+// the schedule stands when there is nothing to list yet.
 // ---------------------------------------------------------------------------
-
-export type CoverageModel = {
-  today: { value: string; sub: string };
-  plan: { value: string; sub: string };
-  released: { value: string; sub: string; tone: OverviewTone };
-  bars: { today: string; todayShare: number; plan: string | null; planShare: number };
-  coverage: { before: string; after: string | null };
-  hasTerms: boolean;
-  /** Why coverage cannot be worked out, or the coverage in words. */
-  note: string;
-};
-
-export function coverageCard(cockpit: FinancialCockpit): CoverageModel {
-  const debt = cockpit.baseline?.debt_service ?? {};
-  const service = cockpit.debt?.service;
-  const todayMonthly = finite(debt.current_monthly) ? debt.current_monthly : service?.monthly ?? null;
-  const todayAnnual = finite(debt.current_annual) ? debt.current_annual : service?.annual ?? null;
-  const obligations = debt.obligations ?? (cockpit.debt?.obligations ?? []).filter((row) => row.in_debt_service).length;
-  const hasTerms = finite(debt.with_terms_monthly) || finite(debt.with_terms_annual);
-  const remaining = hasTerms && debt.retired != null ? Math.max(0, obligations - debt.retired) + 1 : null;
-  const released = finite(debt.released_monthly) ? debt.released_monthly : null;
-  const scale = Math.max(todayAnnual ?? 0, debt.with_terms_annual ?? 0) || 1;
-  const noDebt = Boolean(cockpit.dscr?.no_debt);
-  const reason = cockpit.plan?.evaluation?.coverage_unavailable_reason ?? null;
-  const before = currentMetrics(cockpit).dscr;
-  const after = hasTerms ? cockpit.baseline?.metrics?.with_terms?.dscr : null;
-  const words = finite(before) ? `Coverage ${times(before)} today${finite(after) ? `, ${times(after)} with the saved terms` : ""}; annual debt service on the bars.` : "Annual debt service on the bars.";
-  return {
-    today: { value: usd(todayMonthly), sub: noDebt ? "No debt on the business" : obligations ? `/ month · ${plural(obligations, "obligation")}` : "No obligations on file" },
-    plan: { value: hasTerms ? usd(debt.with_terms_monthly) : DASH, sub: hasTerms ? `/ month${remaining != null ? ` · ${plural(remaining, "loan")}` : ""}` : "No loan terms saved" },
-    released: { value: released == null ? DASH : usd(released), sub: released == null ? "Set the loan terms" : released < 0 ? "/ month more" : "/ month", tone: released == null ? "mut" : released > 0 ? "ok" : released < 0 ? "bad" : "mut" },
-    bars: {
-      today: usd(todayAnnual),
-      todayShare: todayAnnual ? Math.max(2, Math.round((todayAnnual / scale) * 100)) : 0,
-      plan: hasTerms ? usd(debt.with_terms_annual) : null,
-      planShare: finite(debt.with_terms_annual) ? Math.max(debt.with_terms_annual > 0 ? 2 : 0, Math.round((debt.with_terms_annual / scale) * 100)) : 0,
-    },
-    coverage: { before: times(before), after: hasTerms ? times(after) : null },
-    hasTerms,
-    note: reason || words,
-  };
-}
 
 export type DebtScheduleModel = {
   tag: OverviewTag;

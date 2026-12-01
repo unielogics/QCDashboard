@@ -70,6 +70,12 @@ window.__fx={
     {id:'send:6',channel:'email',direction:'outbound',occurred_at:at(60*24*150),counterpart:'dana@harborautodetail.example',subject:'An update on your MCA refinance request',snippet:null,status:'sent',detail:'',context:'file_updates',actor_name:null,delivered_at:null,opened_at:null,can_open:false,intake_id:'e',file_title:'Harbor Auto Detail LLC'},
   ]},
   decided:[],
+  // The weekly reading of every debt schedule: one file that stands out, and a closed one with a debt about to finish.
+  paydowns:{computed_at:'2026-11-29T08:40:00Z',ready:quiet?0:1,soon:quiet?0:1,thresholds:{advance_paid_pct:50,balance_down_pct:20,payoff_soon_days:60},files:quiet?[]:[
+    {profile_id:'profile-a',intake_id:'a',business_name:'Harbor Auto Detail LLC',full_name:'Dana Ruiz',variant:'main_street_v1',workspace_state:'active',workspace_state_reason:null,status:'ready',ready_since:'2026-11-22',computed_on:'2026-11-29',debts:3,tracked:3,as_of_earliest:'2026-09-01',stated_total:310000,estimated_total:229500,paid_since:80500,monthly_stated:24251.67,monthly_freed:10500,headline:'Northline Capital should be paid off by now: $10,500 a month of payments should have stopped. Balances are down about $80,500 (26%) since Sep 1, 2026.',signals:[]},
+    {profile_id:'profile-e',intake_id:'e',business_name:'Sunrise Equipment Rental',full_name:'Omar Haddad',variant:'mca_refi_v1',workspace_state:'closed',workspace_state_reason:'denied',status:'soon',ready_since:null,computed_on:'2026-11-29',debts:1,tracked:1,as_of_earliest:'2026-10-15',stated_total:42000,estimated_total:36400,paid_since:5600,monthly_stated:4200,monthly_freed:0,headline:'Kestrel Funding finishes around Jan 12, 2027.',signals:[]},
+  ]},
+  refreshed:0,
 };`;
 
 test.beforeAll(async () => {
@@ -106,7 +112,7 @@ test.beforeAll(async () => {
       let version=0;const listeners=new Set();const bump=()=>{version+=1;listeners.forEach(fn=>fn())};
       const queuePages=new Map();
       const useVersion=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>version);
-      const call=async(path)=>{if(String(path).startsWith('/admin/ai-underwriter-leads?'))return {items:window.__fx.leads,total:window.__fx.summary.active,limit:10,offset:0};throw new Error('Unexpected API request '+path)};
+      const call=async(path)=>{if(String(path).startsWith('/admin/ai-underwriter-leads?'))return {items:window.__fx.leads,total:window.__fx.summary.active,limit:10,offset:0};if(String(path)==='/operator-files/debt-paydowns')return window.__fx.paydowns;if(String(path)==='/operator-files/debt-paydowns/refresh'){window.__fx.refreshed+=1;return {...window.__fx.paydowns,computed_at:'2026-12-01T15:00:00Z'}};throw new Error('Unexpected API request '+path)};
       ${hookNames.map((name) => `export const ${name}=${standIns[name] ?? "()=>({})"};`).join("\n")}`,
     "next/link": "export default function Link({href,children,prefetch,...props}){return <a href={href} {...props}>{children}</a>}",
     "next/navigation": "const router={push:url=>{window.__navigated=url},replace:url=>{window.__navigated=url}};export const useRouter=()=>router;export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>'/';export const useParams=()=>({});",
@@ -304,6 +310,38 @@ test("a file with no client says so until the repair reaches it", async ({ page 
   await shot(page, "desk-unlinked", info.project.name);
 });
 
+test("the desk lists the files whose debts have paid down", async ({ page }, info) => {
+  const errors = await open(page, "?view=desk");
+  const panel = page.locator("#debt-paydowns");
+  await expect(panel).toContainText("Paydowns worth another look");
+  await expect(panel).toContainText("Worked out once a week from each file's debt schedule. Last on Nov 29.");
+  const rows = panel.locator(".paydown-row");
+  await expect(rows).toHaveCount(2);
+
+  // The file that stands out comes first, with what stands out and where its balances are today.
+  await expect(rows.nth(0).getByRole("link", { name: "Harbor Auto Detail LLC", exact: true })).toHaveAttribute("href", "/files/a");
+  await expect(rows.nth(0)).toContainText("Worth another look");
+  await expect(rows.nth(0)).toContainText("Northline Capital should be paid off by now");
+  await expect(rows.nth(0)).toContainText("Stated $310,000 (from Sep 1, 2026) · about $229,500 today · $10,500 a month should have stopped · standing out since Nov 22, 2026");
+  const plan = rows.nth(0).getByRole("link", { name: "Coverage plan", exact: true });
+  await expect(plan).toHaveAttribute("href", "/files/a/workspace?tool=coverage");
+  await expect(plan).toHaveAttribute("target", "_blank");
+
+  // A closed file is listed too, and says it is closed.
+  await expect(rows.nth(1)).toContainText("Sunrise Equipment Rental");
+  await expect(rows.nth(1)).toContainText("A debt is about to finish");
+  await expect(rows.nth(1)).toContainText("Closed file");
+  await expect(rows.nth(1)).not.toContainText("standing out since");
+
+  await panel.getByRole("button", { name: "Update now", exact: true }).click();
+  await expect(panel).toContainText("Last on Dec 1.");
+  expect(await page.evaluate(() => (window as unknown as { __fx: { refreshed: number } }).__fx.refreshed)).toBe(1);
+  await expectNoSpill(page);
+  await panel.scrollIntoViewIfNeeded();
+  await shot(page, "desk-paydowns", info.project.name);
+  expect(errors).toEqual([]);
+});
+
 test("a desk with nothing on it says so plainly", async ({ page }, info) => {
   const errors = await open(page, "?view=desk&quiet");
   await expect(page.getByText("0 files in flight · 0 need attention · 0 new this week")).toBeVisible();
@@ -313,6 +351,9 @@ test("a desk with nothing on it says so plainly", async ({ page }, info) => {
   // The empty queue says how suggestions leave it without a decision.
   await expect(page.locator("#ai-suggestions")).toContainText("A file that is lost, denied or archived takes its suggestions with it, and one left unanswered for 90 days closes on its own.");
   await expect(page.getByText("Nothing is scheduled today.")).toBeVisible();
+  // No file's debts stand out: the panel says what would put one here.
+  await expect(page.locator("#debt-paydowns")).toContainText("No file stands out yet");
+  await expect(page.locator("#debt-paydowns")).toContainText("an advance is 50% repaid, a debt should be paid off by now or finishes within 60 days, or its balances are down 20% since they were stated");
   await expectNoSpill(page);
   await shot(page, "desk-quiet", info.project.name);
   expect(errors).toEqual([]);

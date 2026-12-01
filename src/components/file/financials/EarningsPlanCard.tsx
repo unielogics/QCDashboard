@@ -3,7 +3,8 @@
 // The operating expenses and earnings plan as the file page shows it: a
 // thumbnail of the plan document, the headline before and after, what each
 // group of changes does, and the largest costs. Editing stays in the shared
-// financial workspace; this card only opens it.
+// financial workspace; this card only opens it. The coverage plan above it is
+// the tab's one primary action, so this card's button is a plain one.
 
 import { useState } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
@@ -92,9 +93,9 @@ export function EarningsPlanCard({ cockpit, summary, profileId, businessName, ca
             ) : null}
             {hasPdf ? <Btn size="sm" onClick={openPdf}>Latest plan PDF</Btn> : null}
             {linked ? (
-              <FileWorkspaceLink tool="operating-plan" className="btn sm pri">Open earnings plan</FileWorkspaceLink>
+              <FileWorkspaceLink tool="operating-plan" className="btn sm">Open earnings plan</FileWorkspaceLink>
             ) : (
-              <Btn size="sm" variant="pri" onClick={openPlan}><Icon name="pencil" size={14} aria-hidden="true" />Open earnings plan</Btn>
+              <Btn size="sm" onClick={openPlan}><Icon name="pencil" size={14} aria-hidden="true" />Open earnings plan</Btn>
             )}
           </div>
         </div>

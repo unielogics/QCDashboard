@@ -26,6 +26,7 @@ import { FileCommunicationCounts } from "@/components/communications/FileCommuni
 import { lastActivityAt, sinceLabel } from "@/components/client/ClientFilesAndMessages";
 import { intakeStatusPresentation, variantLabel, type LeadPage, type LeadRow } from "@/components/file/leadFile";
 import { AiSuggestionsPanel } from "@/components/operator/AiSuggestionsPanel";
+import { DebtPaydownPanel } from "@/components/operator/DebtPaydownPanel";
 import { CapitalReadinessOverview } from "@/components/operator/CapitalReadinessOverview";
 import { DeskAttentionQueue } from "@/components/operator/DeskAttentionQueue";
 import { PipelineEconomicsStrip } from "@/components/operator/PipelineEconomicsStrip";
@@ -215,6 +216,7 @@ export function OperatorFilesDesk({
       <div className={`${styles.columns} mt`}>
         <div className={styles.column}>
           <div id="desk-attention"><DeskAttentionQueue /></div>
+          <DebtPaydownPanel id="debt-paydowns" />
           <AiSuggestionsPanel id="ai-suggestions" />
         </div>
         <div className={styles.column}>

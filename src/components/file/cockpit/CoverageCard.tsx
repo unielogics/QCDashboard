@@ -66,6 +66,10 @@ import {
 import { ChartCard, ColumnChart, LineChart, Meter, SERIES, type ChartTable } from "./CockpitCharts";
 import { useFileWorkspace, FileWorkspaceLink } from "@/components/file/FileWorkspaceContext";
 import { ClientTermsDrawer, ClientTermsStrip } from "./ClientTermsStrip";
+import { CoveragePlanCard } from "@/components/file/financials/CoveragePlanCard";
+import { debtSchedule } from "@/lib/financialsOverview";
+import { estimatedPayoffToday } from "@/lib/debtToday";
+import overviewStyles from "@/components/file/financials/FinancialsOverview.module.css";
 import { EbitdaRefinanceComparison } from "./EbitdaRefinanceComparison";
 import { RevenueTrendPanel } from "./RevenueTrendPanel";
 import { CoverageEbitdaMetric } from "./CoverageEbitdaMetric";
@@ -146,7 +150,7 @@ function Stat({ label, children }: { label: ReactNode; children: ReactNode }) {
   );
 }
 
-export function CoverageCard({ workspaceTool, cockpit, months, summary, accountLabel, accountKey, businessName, canEdit: requestedCanEdit, canReviewDebt = requestedCanEdit, canCorrectMetrics = false, profileId, canRecordTerms, onRecordTerms, onEconomicsSaved, termsKind = "client", onOpenEvidence, onRefresh, onPreviewSource, onRequestStatement, onWorkingPlanChange, programSelection, setupBudgetSaving = false, reviewRequest = 0, reviewTab: requestedReviewTab = "plan", showSummary = true, termsRequest = 0, initialFinancialAction, onReviewClose, onMarketplaceSaveControlsChange }: { workspaceTool?: import("@/lib/fileWorkspace").FileWorkspaceTool; cockpit: Cockpit; months: CockpitMonth[]; summary: CockpitBankSummary; accountLabel: string; accountKey?: string; businessName?: string; canEdit: boolean; canReviewDebt?: boolean; canCorrectMetrics?: boolean; profileId: string; canRecordTerms: boolean; onRecordTerms: () => void; onEconomicsSaved?: () => void; termsKind?: "production" | "client"; onOpenEvidence?: () => void; onRefresh?: () => Promise<unknown> | void; onPreviewSource?: (fileId: string, page?: number) => void; onRequestStatement?: (kind: "profit_and_loss" | "balance_sheet") => void; onWorkingPlanChange?: (value: WorkingFinancing) => void; programSelection?: ReactNode; setupBudgetSaving?: boolean; reviewRequest?: number; /** Which tab a review request opens on. */ reviewTab?: FinancialReviewTab; /** False keeps the editors and drawers mounted without the summary card (the Financials grid draws its own). */ showSummary?: boolean; termsRequest?: number; initialFinancialAction?: MarketplaceFinancialAction | null; onReviewClose?: () => void; onMarketplaceSaveControlsChange?: (controls: MarketplacePlanControls | null) => void }) {
+export function CoverageCard({ workspaceTool, cockpit, months, summary, accountLabel, accountKey, businessName, canEdit: requestedCanEdit, canReviewDebt = requestedCanEdit, canCorrectMetrics = false, profileId, canRecordTerms, onRecordTerms, onEconomicsSaved, termsKind = "client", onOpenEvidence, onRefresh, onPreviewSource, onRequestStatement, onWorkingPlanChange, programSelection, setupBudgetSaving = false, reviewRequest = 0, reviewTab: requestedReviewTab = "plan", showSummary = true, entry = false, entryActions, entryEmpty, termsRequest = 0, initialFinancialAction, onReviewClose, onMarketplaceSaveControlsChange }: { workspaceTool?: import("@/lib/fileWorkspace").FileWorkspaceTool; cockpit: Cockpit; months: CockpitMonth[]; summary: CockpitBankSummary; accountLabel: string; accountKey?: string; businessName?: string; canEdit: boolean; canReviewDebt?: boolean; canCorrectMetrics?: boolean; profileId: string; canRecordTerms: boolean; onRecordTerms: () => void; onEconomicsSaved?: () => void; termsKind?: "production" | "client"; onOpenEvidence?: () => void; onRefresh?: () => Promise<unknown> | void; onPreviewSource?: (fileId: string, page?: number) => void; onRequestStatement?: (kind: "profit_and_loss" | "balance_sheet") => void; onWorkingPlanChange?: (value: WorkingFinancing) => void; programSelection?: ReactNode; setupBudgetSaving?: boolean; reviewRequest?: number; /** Which tab a review request opens on. */ reviewTab?: FinancialReviewTab; /** False keeps the editors and drawers mounted without the summary card (the Financials grid draws its own). */ showSummary?: boolean; /** Draw the coverage plan card here: the loans with their payoff ticks and what the plan does (the Financials tab's first card). */ entry?: boolean; /** Actions beside the card's way into the full plan. */ entryActions?: ReactNode; /** What the desk can do while the file has no loans. */ entryEmpty?: ReactNode; termsRequest?: number; initialFinancialAction?: MarketplaceFinancialAction | null; onReviewClose?: () => void; onMarketplaceSaveControlsChange?: (controls: MarketplacePlanControls | null) => void }) {
   const fileWorkspace = useFileWorkspace();
   const save = useSaveFinancialPlan(profileId);
   const [termsPending, setTermsPending] = useState(false);
@@ -329,6 +333,10 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     setSaved(null);
     setPlan((p) => ({ ...p, retire: p.retire.includes(id) ? p.retire.filter((x) => x !== id) : [...p.retire, id] }));
   };
+  const setRetire = (ids: string[]) => {
+    setSaved(null);
+    setPlan((p) => ({ ...p, retire: ids }));
+  };
   const toggleExclude = (id: string) => {
     setSaved(null);
     setPlan((p) => ({ ...p, exclude: p.exclude.includes(id) ? p.exclude.filter((x) => x !== id) : [...p.exclude, id] }));
@@ -469,6 +477,11 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     setLoanDraftTouched(true);
     setPlan({ ...EMPTY_PLAN, expected_updated_at: plan.expected_updated_at ?? null });
     setPaymentText("");
+  };
+  // Back to what is saved, for the Financials tab's card: its ticks are the only thing edited there.
+  const resetPlan = () => {
+    setSaved(null); setError(null);
+    setPlan(savedRecord); setPaymentText(numberValue(savedRecord.new_payment_monthly));
   };
   const pendingTermsEdits = Boolean(clientTermsDraft?.editedInEditor && JSON.stringify(clientTermsDraft.draft) !== clientTermsDraft.savedFingerprint);
   useEffect(() => { if (!fileWorkspace?.pageMode) return; const warn = (event: BeforeUnloadEvent) => { if (pendingTermsEdits) { event.preventDefault(); event.returnValue = ""; } }; window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [fileWorkspace?.pageMode, pendingTermsEdits]);
@@ -628,7 +641,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
                 </tbody>
               </table>
             </div>
-            <RefinanceSelectionSummary totals={selectionTotals} interestOnlyMonths={local.schedule?.interest_only_months ?? 0} hasRepayment={local.schedule?.payment_after != null} coverageEquivalent={Boolean(local.schedule?.repayment_config) || (local.schedule?.periods_per_year != null && local.schedule.periods_per_year !== 12)} />
+            <RefinanceSelectionSummary totals={selectionTotals} payoffToday={estimatedPayoffToday(obligations, plan.retire)} interestOnlyMonths={local.schedule?.interest_only_months ?? 0} hasRepayment={local.schedule?.payment_after != null} coverageEquivalent={Boolean(local.schedule?.repayment_config) || (local.schedule?.periods_per_year != null && local.schedule.periods_per_year !== 12)} />
             </div>
           ) : (
             <div className="fc-empty fc-empty-actions">
@@ -922,7 +935,24 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const planActions = canEdit ? <><Btn size="sm" onClick={clearPlan} disabled={!dirty && !plan.retire.length && !plan.exclude.length && !plan.new_payment_monthly && !plan.new_loan_amount}>Clear plan</Btn><Btn size="sm" variant="pri" disabled={!dirty && !legacySelectionsReviewed || save.isPending || unresolvedPayoffs || !!repaymentIssue} onClick={() => void submit()}>{save.isPending ? "Saving…" : "Save plan"}</Btn></> : null;
   const planReview = <>{programSelection}{unresolvedPayoffs ? <StatusLine tone="warn">Earlier payoff selections are not confirmed schedule obligations. Review their statement evidence before using this scenario. <Btn size="sm" disabled={!canEdit} onClick={() => { setPlan((current) => ({ ...current, retire: current.retire.filter((id) => obligations.some((obligation) => obligation.id === id)) })); setLegacySelectionsReviewed(true); }}>Remove unconfirmed payoff selections</Btn></StatusLine> : null}{planContent}</>;
   if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}</>;
+  const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
+  const scheduleCard = entry ? debtSchedule(cockpit) : null;
   return <>
+    {entry && scheduleCard ? <CoveragePlanCard
+      obligations={obligations} retire={plan.retire} canEdit={requestedCanEdit} dirty={dirty} busy={save.isPending || termsPending || setupBudgetSaving}
+      hasPlan={savedModifications.length > 0 || Boolean(cockpit.plan.evaluation.active)} totals={selectionTotals} newLoanSet={plan.new_payment_monthly != null || Boolean(plan.new_loan_amount) || termsAdopted}
+      waiting={!(requestedCanEdit || canRecordTerms) ? null : budgetPreview.isError || budgetPreview.budget.isError ? "unavailable" : budgetPreview.pending || budgetPreview.budget.isPending ? "calculating" : null}
+      coverage={{ before: headline?.value ?? null, after: local.headlineAfter, noDebtBefore: noDebt || currentAnnualService === 0, noDebtAfter: noDebtServiceAfter, pending: unresolvedPayoffs }}
+      service={{ before: local.serviceBefore, after: local.serviceAfter }} outlook={cockpit.debt.outlook} scheduleTag={obligations.length ? null : scheduleCard.tag}
+      error={error} saved={saved && !dirty ? saved : null}
+      blocker={unresolvedPayoffs ? "Earlier payoff selections need a review in the full plan before this can be saved." : dirty && repaymentIssue ? repaymentIssue : null}
+      open={linked ? <FileWorkspaceLink tool="coverage" className="btn sm pri">Open coverage plan</FileWorkspaceLink> : <Btn size="sm" variant="pri" onClick={() => { setReviewTab("plan"); setReviewOpen(true); }}>Open coverage plan</Btn>}
+      actions={entryActions}
+      scheduleLink={canReviewDebt ? linked ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" className={overviewStyles.link}>Edit debt schedule</FileWorkspaceLink> : <button type="button" className={overviewStyles.link} onClick={() => openDebt({ view: "form" })}>Edit debt schedule</button> : null}
+      empty={entryEmpty} emptyText={scheduleCard.empty}
+      unsavedHint={linked ? "Not saved yet. The full plan opens from what is saved, so save these ticks first." : null}
+      onToggle={toggleRetire} onPick={setRetire} onSave={() => void submit()} onReset={resetPlan}
+    /> : null}
     {showSummary ? <section className={`fc-card ${styles.summaryCard}`} aria-label="Debt coverage and financial review">
       <div className={styles.summaryHead}><div><h4>Debt coverage and financial review</h4><p className={styles.note}>Saved financial figures, the working debt schedule, and observed statement payments stay distinct.</p></div><div className={styles.summaryActions}>
         {fileWorkspace && !fileWorkspace.pageMode ? <><FileWorkspaceLink tool="coverage" className="btn btn-sm pri">Advanced review</FileWorkspaceLink><FileWorkspaceLink tool="use-of-funds">Programs and use of funds</FileWorkspaceLink></> : <Btn variant="pri" size="sm" onClick={() => setReviewOpen(true)}>Advanced review</Btn>}

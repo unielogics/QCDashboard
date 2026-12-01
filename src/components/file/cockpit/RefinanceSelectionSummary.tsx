@@ -6,8 +6,10 @@ function signed(value: number | null): string {
   return value == null ? "Not available" : (value < 0 ? "−" : value > 0 ? "+" : "") + money(Math.abs(value));
 }
 
-export function RefinanceSelectionSummary({ totals, coverageEquivalent = false, interestOnlyMonths = 0, hasRepayment = false }: {
+export function RefinanceSelectionSummary({ totals, coverageEquivalent = false, interestOnlyMonths = 0, hasRepayment = false, payoffToday = null }: {
   totals: ReturnType<typeof refinanceSelectionTotals>;
+  /** Where the ticked balances most likely stand today, when payments since they were stated have moved them. */
+  payoffToday?: number | null;
   coverageEquivalent?: boolean;
   interestOnlyMonths?: number;
   hasRepayment?: boolean;
@@ -17,7 +19,7 @@ export function RefinanceSelectionSummary({ totals, coverageEquivalent = false, 
   return <section className={styles.selectionSummary} aria-label="Selected loan and monthly payment totals">
     <div className={styles.selectionSummaryHead}>
       <span><strong>{totals.selectedCount} {totals.selectedCount === 1 ? "loan" : "loans"} selected</strong><small>Payoff total{totals.payoffUnknown ? " · known amounts" : ""}</small></span>
-      <div className={styles.selectionPayoff}><strong className="num">{totals.needsReview ? "Needs review" : totals.payoffTotal == null ? "Unknown" : money(totals.payoffTotal)}</strong>{totals.payoffUnknown > 0 ? <small>{totals.payoffUnknown} payoff {totals.payoffUnknown === 1 ? "amount" : "amounts"} unknown</small> : null}</div>
+      <div className={styles.selectionPayoff}><strong className="num">{totals.needsReview ? "Needs review" : totals.payoffTotal == null ? "Unknown" : money(totals.payoffTotal)}</strong>{payoffToday != null && totals.payoffTotal != null && !totals.needsReview && Math.abs(payoffToday - totals.payoffTotal) >= 1 ? <small>about {money(payoffToday)} today, after the payments since the balances were stated</small> : null}{totals.payoffUnknown > 0 ? <small>{totals.payoffUnknown} payoff {totals.payoffUnknown === 1 ? "amount" : "amounts"} unknown</small> : null}</div>
     </div>
     <div className={styles.selectionMetrics}>
       <div><span>Monthly payments removed</span><strong className="num">{totals.needsReview ? "Needs review" : totals.monthlyRemoved == null ? "Unknown" : (totals.monthlyRemoved > 0 ? "−" : "") + money(totals.monthlyRemoved)}{totals.monthlyUnknown > 0 && totals.monthlyRemoved != null ? <small> known</small> : null}</strong></div>

@@ -4,7 +4,6 @@ import {
   accountMovement,
   balanceSheet,
   bankTrends,
-  coverageCard,
   coverageNotice,
   currentMetrics,
   debtSchedule,
@@ -246,20 +245,7 @@ describe("the earnings plan card, for a plan saved from the four-step Earnings P
   });
 });
 
-describe("coverage and the debt schedule", () => {
-  it("compares today's obligations with the saved terms", () => {
-    const card = coverageCard(harborCockpit());
-    expect(card.today).toEqual({ value: "$64,800", sub: "/ month · 5 obligations" });
-    expect(card.plan).toEqual({ value: "$14,800", sub: "/ month · 1 loan" });
-    expect(card.released).toEqual({ value: "$50,000", sub: "/ month", tone: "ok" });
-    expect(card.bars).toEqual({ today: "$777,600", todayShare: 100, plan: "$177,600", planShare: 23 });
-    expect(card.coverage).toEqual({ before: "−0.03x", after: "−0.13x" });
-    expect(card.note).toBe("Coverage −0.03x today, −0.13x with the saved terms; annual debt service on the bars.");
-    const blocked = harborCockpit();
-    blocked.plan.evaluation.coverage_unavailable_reason = "The new payment is not set.";
-    expect(coverageCard(blocked).note).toBe("The new payment is not set.");
-  });
-
+describe("the debt schedule", () => {
   it("lists the schedule and what the plan pays off", () => {
     const card = debtSchedule(harborCockpit());
     expect(card.tag.label).toBe("5 rows · all paid off by plan");
@@ -278,7 +264,6 @@ describe("coverage and the debt schedule", () => {
     const cockpit = harborCockpit();
     cockpit.debt.schedule = { ...cockpit.debt.schedule, status: "voided", voided: { reason: "Owner confirmed", by: "Desk", by_user_id: null, at: null } };
     expect(debtSchedule(cockpit)).toMatchObject({ table: null, tag: { label: "No debt · declared by the desk", tone: "ok" }, empty: "No debt on the business: Owner confirmed" });
-    expect(coverageCard(emptyCockpit())).toMatchObject({ today: { value: "—", sub: "No obligations on file" }, plan: { value: "—", sub: "No loan terms saved" }, hasTerms: false, note: "Annual debt service on the bars." });
   });
 });
 
@@ -418,7 +403,6 @@ describe("a file with nothing analyzed", () => {
     expect(() => {
       metricStrip(cockpit, null);
       planCard(cockpit, undefined);
-      coverageCard(cockpit);
       debtSchedule(cockpit);
       taxReturns(cockpit);
       profitAndLoss(cockpit);

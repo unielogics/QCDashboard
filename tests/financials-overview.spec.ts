@@ -8,7 +8,9 @@ import path from "node:path";
 // The Financials tab as the File design draws it, in a real browser: the real
 // cockpit and overview with the app's own stylesheets, fed the fictional file
 // the design shows. The editors the cards open are probes; every request is
-// intercepted, so no application records are read or changed.
+// intercepted, so no application records are read or changed. The coverage
+// plan card (the tab's first card) is drawn by the coverage component, which
+// is a probe here: tests/coverage-plan-card.spec.ts runs the real one.
 let script: Buffer;
 let moduleCss: Buffer;
 let globalCss: Buffer;
@@ -37,7 +39,7 @@ test.beforeAll(async () => {
     "@/hooks/useCapitalPartners": "export const useCpSourceLookup=()=>({data:null});",
     "@/components/application/ApplicationProgramReadiness": "export const ApplicationProgramReadiness=()=>null;",
     "@/components/buckets/BucketFileReviewPanel": "export const BucketFileReviewPanel=()=>null;",
-    "./CoverageCard": probe("CoverageCard", "useEffect(()=>{window.__coverage={reviewRequest:props.reviewRequest,reviewTab:props.reviewTab,showSummary:props.showSummary,termsRequest:props.termsRequest}});return null;"),
+    "./CoverageCard": probe("CoverageCard", "useEffect(()=>{window.__coverage={reviewRequest:props.reviewRequest,reviewTab:props.reviewTab,showSummary:props.showSummary,entry:props.entry,termsRequest:props.termsRequest}});return props.entry?<section aria-label='Coverage plan'><h2>Coverage plan</h2>{props.entryActions}{props.entryEmpty}</section>:null;"),
     "./OfferPanel": "export function OfferPanel(props){return <section id='fc-marketplace' ref={props.innerRef}>Offer panel probe</section>}",
     "./FinancialMetricReviewWorkspace": "export function FinancialMetricReviewWorkspace(props){return props.open?<section role='dialog' aria-label={'Metric review: '+props.metricKey}><button type='button' onClick={props.onClose}>Close review</button></section>:null}",
     "./DebtScheduleControls": debtControls,
@@ -101,9 +103,10 @@ const firstRow = (page: Page, label: string) => page.getByRole("region", { name:
   return tops.filter((top) => top === tops[0]).length;
 });
 
+// The coverage plan leads: the loans, which of them the new loan pays off, and what that frees.
 const CARDS = [
+  "Coverage plan",
   "Operating expenses and earnings plan",
-  "Debt service coverage and the plan", "Debt schedule and debt service",
   "Tax returns", "Profit and loss", "Balance sheet",
   "DSCR and earnings potential", "Revenue trend and outlook", "Net profit and EBITDA sources",
   "Expenses we can track", "Overdrafts and negative balances", "Movement between accounts",
@@ -133,7 +136,8 @@ test("the Financials tab opens on the six metrics and the card grid", async ({ p
   await expect(plan).toContainText("$39,103 / year");
   await expect(plan.getByRole("table", { name: "Changes in the plan" }).getByRole("row")).toHaveCount(7);
   await expect(plan).toContainText("Client terms v3 · payments $64,800 → $14,800 / month");
-  await expect(page.getByRole("region", { name: "Debt schedule and debt service", exact: true })).toContainText("5 rows · all paid off by plan");
+  // The earnings plan is still there, with a plain button: the coverage plan is the tab's one primary action.
+  await expect(plan.getByRole("link", { name: "Open earnings plan", exact: true })).not.toHaveClass(/pri/);
   await expect(page.getByRole("region", { name: "Net profit and EBITDA sources", exact: true })).toContainText("IRS 2025 selected");
   await expect(page.getByRole("region", { name: "Program criteria and use of funds", exact: true })).toContainText("≥ 1.25x · not met");
 
@@ -158,7 +162,6 @@ test("the Financials tab opens on the six metrics and the card grid", async ({ p
     const tops = await strip.locator("[data-metric]").evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);
     expect(layout.scrolling).toEqual([]);
-    expect(await firstRow(page, "Debt service coverage and the plan")).toBe(2);
     expect(await firstRow(page, "Tax returns")).toBe(3);
     expect(await firstRow(page, "DSCR and earnings potential")).toBe(3);
     expect(await firstRow(page, "Expenses we can track")).toBe(3);
@@ -166,7 +169,6 @@ test("the Financials tab opens on the six metrics and the card grid", async ({ p
     expect(await firstRow(page, "Bank trends and cash flow")).toBe(2);
   } else {
     expect(await firstRow(page, "Tax returns")).toBe(1);
-    expect(await firstRow(page, "Debt service coverage and the plan")).toBe(1);
   }
 
   // Underwriting is handed the same coverage, as one sentence.
@@ -204,14 +206,12 @@ test("between the two layouts a row of three keeps no half-empty line", async ({
 test("on the file page the tools open in their own tabs and the reviews open in place", async ({ page }) => {
   const errors = await open(page);
   const coverage = () => page.evaluate(() => (window as unknown as { __coverage: Record<string, unknown> }).__coverage);
-  // The coverage card stays mounted for its drawers, without its own summary.
-  expect(await coverage()).toMatchObject({ showSummary: false, reviewRequest: 0 });
+  // The coverage component draws the coverage plan card and holds the drawers, without its older summary.
+  expect(await coverage()).toMatchObject({ showSummary: false, entry: true, reviewRequest: 0 });
 
   const tool = (name: string) => page.getByRole("link", { name, exact: true });
   for (const [name, href] of [
     ["Open earnings plan", "/files/intake-1/workspace?tool=operating-plan"],
-    ["Advanced review", "/files/intake-1/workspace?tool=coverage"],
-    ["Edit debt schedule", "/files/intake-1/workspace?tool=forms&kind=debt_schedule&view=form"],
     ["Programs and use of funds", "/files/intake-1/workspace?tool=use-of-funds"],
     ["Review and publish offer", "/files/intake-1/workspace?tool=marketplace"],
   ]) {
@@ -255,14 +255,9 @@ test("without the file page around it the cockpit opens its editors in place", a
   await expect(page.locator("#financials-package")).toHaveAttribute("open", "");
   await expect(page.getByText("Offer panel probe", { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Advanced review", exact: true }).click();
-  await expect.poll(coverage).toMatchObject({ reviewRequest: 1, reviewTab: "plan" });
   await page.getByRole("button", { name: "Programs and use of funds", exact: true }).click();
-  await expect.poll(coverage).toMatchObject({ reviewRequest: 2, reviewTab: "plan" });
+  await expect.poll(coverage).toMatchObject({ reviewRequest: 1, reviewTab: "plan" });
 
-  await page.getByRole("button", { name: "Edit debt schedule", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Financial workspace: debt_schedule" })).toBeVisible();
-  await page.getByRole("button", { name: "Close workspace", exact: true }).click();
   await page.getByRole("button", { name: "Open earnings plan", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Financial workspace: operating_plan" })).toBeVisible();
   await page.getByRole("button", { name: "Close workspace", exact: true }).click();
@@ -283,7 +278,7 @@ test("a file with nothing analyzed asks for what is missing instead of going bla
   await expect(page.getByRole("button", { name: "Request tax returns", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Request profit and loss", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Request balance sheet", exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Debt schedule and debt service", exact: true }).getByRole("button", { name: "Enter the schedule", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Coverage plan", exact: true }).getByRole("button", { name: "Enter the schedule", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Program criteria and use of funds", exact: true })).toContainText("No program chosen");
   await expect(page.getByRole("button", { name: "Prepare investor package", exact: true })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

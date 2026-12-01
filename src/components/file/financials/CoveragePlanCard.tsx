@@ -1,0 +1,240 @@
+"use client";
+
+// The coverage plan as the Financials tab opens on it: the loans on the debt
+// schedule with a tick for each one the new loan pays off, and what those
+// ticks do to the monthly payments, the payoff total and the coverage. The
+// full plan (the new loan's terms, add-backs, overrides, the schedule) opens
+// from the button.
+//
+// This card owns no state and works nothing out. The coverage card holds the
+// plan and evaluates it; this draws what it is handed and reports the clicks.
+
+import type { ReactNode } from "react";
+import { Btn, cx } from "@/components/ds";
+import { dayLabel, estimatedPayoffToday, finishLabel, repaidBasis, repaidLabel, repaidTone, standsOut, statedOnlyReason, statedShort, todayLine } from "@/lib/debtToday";
+import { debtTypeLabel } from "@/lib/debtTypes";
+import { money, multiple, type DebtOutlook, type Obligation } from "@/lib/financialCockpit";
+import type { RefinanceSelectionTotals } from "@/lib/refinanceSelectionTotals";
+import styles from "./FinancialsOverview.module.css";
+
+export type CoveragePlanTag = { label: string; tone: "ok" | "warn" | "bad" | "mut" | "acc" | "outline" };
+
+export type CoveragePlanCardProps = {
+  obligations: Obligation[];
+  /** The ids ticked for payoff, saved or not. */
+  retire: string[];
+  canEdit: boolean;
+  dirty: boolean;
+  busy: boolean;
+  /** A plan is saved on the file. */
+  hasPlan: boolean;
+  totals: RefinanceSelectionTotals;
+  /** The plan carries a new loan or a typed payment. Without one the cash freed is the payments that stop. */
+  newLoanSet: boolean;
+  /** The figures that depend on the new loan are being worked out, or could not be. What the ticks alone decide is shown at once. */
+  waiting?: "calculating" | "unavailable" | null;
+  coverage: { before: number | null; after: number | null; noDebtBefore: boolean; noDebtAfter: boolean; pending: boolean };
+  /** Debt payments a month, today and with the plan. */
+  service: { before: number | null; after: number | null };
+  outlook?: DebtOutlook | null;
+  /** Where the debt schedule itself stands (rows, requested, no debt). */
+  scheduleTag?: CoveragePlanTag | null;
+  error?: string | null;
+  saved?: string | null;
+  /** Why the plan cannot be saved as it stands. */
+  blocker?: string | null;
+  /** The way into the full plan, drawn as the card's primary action. */
+  open: ReactNode;
+  /** Other actions beside it (the loan terms). */
+  actions?: ReactNode;
+  /** The way to edit the debt schedule the loans come from. */
+  scheduleLink?: ReactNode;
+  /** What the desk can do while no loan is on file. */
+  empty?: ReactNode;
+  emptyText?: string | null;
+  /** Said beside the buttons while ticks are unsaved. */
+  unsavedHint?: string | null;
+  onToggle: (id: string) => void;
+  onPick: (ids: string[]) => void;
+  onSave: () => void;
+  /** Put the ticks back to what is saved. */
+  onReset: () => void;
+};
+
+const perMonth = (value: number | null | undefined, sign: "" | "+" | "−" = "") =>
+  value == null || !Number.isFinite(value) ? "—" : `${value === 0 ? "" : sign}${money(Math.abs(value))} / mo`;
+
+function typeOf(row: Obligation): string {
+  const type = row.is_mca ? "Advance" : debtTypeLabel(row.category) || "Type not stated";
+  return row.cadence && row.cadence !== "monthly" ? `${type} · paid ${row.cadence}` : type;
+}
+
+export function CoveragePlanCard(props: CoveragePlanCardProps) {
+  const { obligations, retire, totals, coverage, service, canEdit, dirty, busy } = props;
+  const editable = canEdit && !busy;
+  const advances = obligations.filter((row) => row.is_mca).map((row) => row.id);
+  const allAdvancesPicked = advances.length > 0 && advances.every((id) => retire.includes(id));
+  const picked = totals.selectedCount;
+  const blocked = totals.needsReview || totals.monthlyUnknown > 0;
+  const stops = totals.needsReview ? null : totals.monthlyRemoved;
+  const waiting = props.waiting ? (props.waiting === "unavailable" ? "Not available" : "Calculating…") : null;
+  // Cash freed is what stops less what starts. With no new payment set it is the payments that stop, which the
+  // ticks alone decide; with one, it waits for the evaluation that prices the new loan.
+  const freed = blocked ? null : !props.newLoanSet ? stops : waiting ? undefined : totals.netMonthly == null ? null : -totals.netMonthly;
+  const payoffToday = estimatedPayoffToday(obligations, retire);
+  const tag: CoveragePlanTag = dirty
+    ? { label: "Unsaved changes", tone: "warn" }
+    : props.hasPlan
+      ? { label: "Plan saved", tone: "ok" }
+      : { label: "No plan yet", tone: "mut" };
+  const scale = Math.max(service.before ?? 0, service.after ?? 0) || 1;
+  const share = (value: number | null) => (value == null || value <= 0 ? 0 : Math.max(2, Math.round((value / scale) * 100)));
+  const coverageBefore = coverage.noDebtBefore ? "No debt" : multiple(coverage.before);
+  const coverageAfter = coverage.pending ? "Needs review" : waiting ?? (coverage.noDebtAfter ? "No debt left" : multiple(coverage.after));
+  const planService = coverage.pending || waiting ? null : service.after;
+  const since = dayLabel(props.outlook?.as_of_earliest);
+  const signals = props.outlook?.signals ?? [];
+
+  return (
+    <section className={cx(styles.card, styles.coverage)} aria-label="Coverage plan">
+      <div className={styles.planHead}>
+        <div>
+          <h2>Coverage plan</h2>
+          <p>Tick the loans the new loan pays off. The payments that stop, the payoff total and the coverage follow your ticks.</p>
+        </div>
+        <div className={styles.cardActions}>
+          {props.scheduleTag ? <span className={cx(styles.tag, styles[`tag_${props.scheduleTag.tone}`])}>{props.scheduleTag.label}</span> : null}
+          <span className={cx(styles.tag, styles[`tag_${tag.tone}`])}>{tag.label}</span>
+          {props.actions}
+          {props.open}
+        </div>
+      </div>
+
+      {obligations.length ? (
+        <div className={styles.coverageBody}>
+          <div className={styles.coverageLoans}>
+            <div className={styles.tableWrap} style={{ marginTop: 0 }}>
+              <table className={cx(styles.table, styles.pick)} aria-label="Loans on the debt schedule">
+                <thead>
+                  <tr>
+                    <th scope="col" className={styles.pickBox}><span className="sr-only">Pay off</span></th>
+                    <th scope="col">Loan</th>
+                    <th scope="col" className={styles.end}>Per month</th>
+                    <th scope="col" className={styles.end}>Balance</th>
+                    <th scope="col" className={styles.end}>Repaid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {obligations.map((row) => {
+                    const on = retire.includes(row.id);
+                    const today = row.today ?? null;
+                    const quoted = row.payoff != null && row.balance != null && Math.abs(row.payoff - row.balance) >= 1;
+                    const stated = statedShort(today);
+                    const moved = todayLine(today);
+                    const reason = moved ? null : statedOnlyReason(today);
+                    const flag = standsOut(today);
+                    const finish = finishLabel(today);
+                    const tone = repaidTone(today);
+                    return (
+                      <tr key={row.id} className={cx(on && styles.on, !row.in_debt_service && styles.muted)}>
+                        <td className={styles.pickBox}>
+                          <input type="checkbox" checked={on} disabled={!editable} aria-label={`Pay off ${row.lender}`} onChange={() => props.onToggle(row.id)} />
+                        </td>
+                        <td>
+                          {row.lender}{" "}
+                          <span className={styles.loanSub}>
+                            {typeOf(row)}
+                            {row.in_debt_service ? "" : " · not in debt service"}
+                            {row.payoff_requires_review ? " · payoff needs review" : ""}
+                          </span>
+                          {flag ? <> <span className={cx(styles.loanSub, today?.paid_off ? styles.tone_ok : styles.tone_warn)}>{flag}</span></> : null}
+                        </td>
+                        <td className={styles.end}>{row.monthly == null ? "—" : money(row.monthly)}</td>
+                        <td className={styles.end}>
+                          {row.balance == null ? "Unknown" : money(row.balance)}
+                          {/* Each on its own line; the spaces keep them apart for a reader that ignores the layout. */}
+                          {quoted ? <> <span className={cx(styles.loanSub, styles.oneLine)}>payoff {money(row.payoff)}</span></> : null}
+                          {stated ? <> <span className={cx(styles.loanSub, styles.oneLine)}>{stated}</span></> : null}
+                          {moved ? <> <span className={cx(styles.loanSub, styles.oneLine, today?.paid_off && styles.tone_ok)}>{moved}</span></> : null}
+                          {reason ? <> <span className={styles.loanSub}>{reason}</span></> : null}
+                        </td>
+                        <td className={cx(styles.end, tone && styles[`tone_${tone}`])} title={repaidBasis(today)}>
+                          {repaidLabel(today)}
+                          {finish ? <> <span className={cx(styles.loanSub, styles.oneLine)}>{finish}</span></> : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className={styles.coverageFoot}>
+              {editable && advances.length > 1 && !allAdvancesPicked ? (
+                <button type="button" className={styles.link} onClick={() => props.onPick([...new Set([...retire, ...advances])])}>Tick every advance</button>
+              ) : null}
+              {editable && picked > 0 ? <button type="button" className={styles.link} onClick={() => props.onPick([])}>Untick all</button> : null}
+              {props.scheduleLink}
+            </div>
+            {props.outlook && props.outlook.tracked > 0 ? (
+              <p className={styles.note} style={{ margin: 0 }}>
+                {props.outlook.paid_since >= 1
+                  ? `Balances are as stated${since ? ` (the oldest on ${since})` : ""}. After the payments since, they stand at about ${money(props.outlook.estimated_total)} today, ${money(props.outlook.paid_since)} lower.`
+                  : "Balances are as stated. No payment has come due since."}
+                {signals.length ? ` ${props.outlook.headline}` : ""}
+              </p>
+            ) : null}
+          </div>
+
+          <div className={cx(styles.result, styles.num)} aria-label="What the plan does" role="group">
+            <div className={styles.resultHead}>
+              <span>{picked ? `${picked} ${picked === 1 ? "loan" : "loans"} paid off by the new loan` : "No loan ticked yet"}</span>
+              <strong className={cx(styles.freed, freed != null && freed > 0 ? styles.tone_ok : freed != null && freed < 0 ? styles.tone_bad : freed === undefined ? styles.tone_mut : undefined)}>
+                {freed === undefined ? waiting : freed == null ? (picked ? "Needs details" : money(0)) : `${freed < 0 ? "−" : ""}${money(Math.abs(freed))}`}
+              </strong>
+              <span>{freed != null && freed < 0 ? "more to pay each month" : !props.newLoanSet && picked ? "cash freed each month, before the new loan's payment" : "cash freed each month"}</span>
+            </div>
+            <div className={styles.resultRows}>
+              <div><span>Payments that stop</span><b>{totals.needsReview ? "Needs review" : perMonth(stops, "−")}</b></div>
+              <div><span>New loan payment</span><b>{!props.newLoanSet ? "Not set yet" : waiting ?? perMonth(totals.monthlyAdded, "+")}</b></div>
+              <div>
+                <span>Payoff total</span>
+                <b>
+                  {totals.needsReview ? "Needs review" : totals.payoffTotal == null ? "Unknown" : money(totals.payoffTotal)}
+                  {payoffToday != null && totals.payoffTotal != null && Math.abs(payoffToday - totals.payoffTotal) >= 1 ? <small>about {money(payoffToday)} today</small> : null}
+                  {totals.payoffUnknown > 0 ? <small>{totals.payoffUnknown} payoff {totals.payoffUnknown === 1 ? "amount" : "amounts"} unknown</small> : null}
+                </b>
+              </div>
+              <div><span>Coverage (DSCR)</span><b>{coverageBefore} → {coverageAfter}</b></div>
+            </div>
+            <div className={styles.pairBars} aria-label="Debt payments a month, today and with the plan">
+              <div className={styles.today}><span>Today</span><span><i style={{ width: `${share(service.before)}%` }} /></span><span>{service.before == null ? "—" : money(service.before)}</span></div>
+              <div className={styles.planned}><span>Plan</span><span><i style={{ width: `${share(planService)}%` }} /></span><span>{planService == null ? "—" : money(planService)}</span></div>
+            </div>
+            {totals.monthlyUnknown > 0 ? <p className={styles.note}>{totals.monthlyUnknown} ticked {totals.monthlyUnknown === 1 ? "loan has" : "loans have"} no monthly payment on file, so the cash freed cannot be worked out yet.</p> : null}
+            {!props.newLoanSet && picked ? <p className={styles.note}>Set the new loan in the coverage plan to see what is left after its payment.</p> : null}
+          </div>
+        </div>
+      ) : (
+        <div className={styles.empty} style={{ marginTop: 0 }}>
+          <span>{props.emptyText || "No loans on the debt schedule yet. Enter it, ask the borrower for it, or record that the business carries no debt."}</span>
+          {props.empty}
+        </div>
+      )}
+
+      {props.error ? <p className={cx(styles.note, styles.tone_bad)} style={{ margin: 0 }} role="alert">{props.error}</p> : null}
+      {obligations.length && canEdit ? (
+        <div className={styles.coverageFoot}>
+          <Btn size="sm" variant={dirty ? "pri" : "default"} disabled={!dirty || busy || Boolean(props.blocker)} onClick={props.onSave}>{busy ? "Saving…" : "Save plan"}</Btn>
+          {dirty ? <Btn size="sm" disabled={busy} onClick={props.onReset}>Discard changes</Btn> : null}
+          <p className={styles.note} role="status">
+            {props.blocker
+              ? props.blocker
+              : dirty
+                ? props.unsavedHint || "Not saved yet. Saving makes the debt service, the offer and the package read this plan."
+                : props.saved || "The new loan, add-backs and overrides are set in the full plan."}
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
+}

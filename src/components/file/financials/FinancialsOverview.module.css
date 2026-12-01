@@ -113,6 +113,38 @@ button.stripCell:focus-visible { outline: 2px solid var(--accent); outline-offse
 .funding p { margin: 4px 0 0; line-height: 1.5; }
 .funding > div { min-width: 0; }
 
+/* ---------- coverage plan: the tab's first card ---------- */
+.coverage { padding: 20px; gap: 16px; border-color: var(--ov-a300); }
+/* The words give way before the buttons do, so the way into the plan stays at the top right. */
+.coverage .planHead { flex-wrap: nowrap; }
+.coverage .planHead > div:first-child { flex: 1 1 auto; min-width: 0; }
+.coverage .planHead .cardActions { flex: none; justify-content: flex-end; }
+.coverageBody { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(250px, 1fr); gap: 16px 28px; align-items: start; }
+.coverageLoans { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.pick .pickBox { width: 26px; padding-right: 0; }
+.pick .pickBox input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.pick .pickBox input:disabled { cursor: default; }
+.pick td:nth-child(2) { font-weight: 500; }
+.pick tr.on td { background: color-mix(in srgb, var(--accent, #1b4b9e) 6%, transparent); }
+.pick tr.muted td:nth-child(2) { font-weight: 400; }
+.loanSub { display: block; margin-top: 1px; font-size: 12px; line-height: 1.35; font-weight: 400; color: var(--muted); white-space: normal; }
+.loanSub.tone_ok { color: var(--ok, #0f7b4f); }
+.loanSub.tone_warn { color: var(--warn, #a15c07); }
+.loanSub.oneLine { white-space: nowrap; }
+.result { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; background: var(--sunken2, #f8fafc); border: 1px solid var(--line, rgba(15, 23, 32, 0.09)); border-radius: 10px; }
+.result .pairBars { margin-top: 0; }
+.result .note { margin: 0; }
+.resultHead { display: grid; gap: 2px; }
+.resultHead > span { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.freed { font-family: var(--fh); font-size: 28px; line-height: 1.15; font-weight: 650; letter-spacing: -0.02em; }
+.resultRows { display: grid; font-size: 13px; }
+.resultRows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line, rgba(15, 23, 32, 0.09)); }
+.resultRows > div > span { color: var(--ink2, #353e4a); min-width: 0; }
+.resultRows > div > b { font-weight: 600; text-align: right; white-space: nowrap; }
+.resultRows > div > b > small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.coverageFoot { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.coverageFoot .note { margin: 0; flex: 1 1 240px; }
+
 /* ---------- rows of cards ---------- */
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: stretch; }
 .three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; align-items: stretch; }
@@ -197,8 +229,26 @@ button.stripCell:focus-visible { outline: 2px solid var(--accent); outline-offse
   .stripValue { font-size: 20px; }
   .planStats > div > strong { font-size: 18px; }
 }
+@container financials-overview (max-width: 860px) {
+  .coverageBody { grid-template-columns: minmax(0, 1fr); }
+  .coverage .planHead { flex-wrap: wrap; }
+  .coverage .planHead .cardActions { flex: 0 1 auto; justify-content: flex-start; }
+}
+/* On a phone the four figures share one narrow line, so the small lines under them may wrap. */
+@container financials-overview (max-width: 560px) {
+  .loanSub.oneLine { white-space: normal; }
+  .pick .end { white-space: normal; }
+  .pick th, .pick td { padding-left: 4px; padding-right: 4px; }
+}
+/* The same on a narrow screen, wherever the card is drawn. */
+@media (max-width: 760px) {
+  .coverageBody { grid-template-columns: minmax(0, 1fr); }
+  .coverage .planHead { flex-wrap: wrap; }
+  .coverage .planHead .cardActions { flex: 0 1 auto; justify-content: flex-start; }
+}
 @container financials-overview (max-width: 700px) {
-  .plan { padding: 16px; }
+  .plan, .coverage { padding: 16px; }
+  .freed { font-size: 24px; }
   .thumb { display: none; }
   .planStats > div > strong, .stats3 > strong { font-size: 18px; }
   .stats3 { column-gap: 8px; }

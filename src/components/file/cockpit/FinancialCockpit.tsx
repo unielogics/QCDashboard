@@ -575,7 +575,12 @@ export function FinancialCockpit(props: Props) {
       {statementRequest?.profileId === props.profileId ? <RequestFilesDialog key={props.profileId} open={statementRequest.open} profileId={props.profileId}
         prefill={financialStatementRequest(statementRequest.kind, props.businessName)} prefillKey={statementRequest.key}
         onClose={() => setStatementRequest((current) => current ? { ...current, open: false } : null)} onRequested={refreshFileRequests} /> : null}</>;
-  const coverageView = (<CoverageCard workspaceTool={props.workspaceTool} key={props.profileId} businessName={props.businessName} cockpit={cockpit} months={selection.months} summary={selection.summary} accountLabel={selection.label} accountKey={resolvedAccountChoice} canEdit={props.canUnderwrite || props.canRecordTerms || props.canPublish} canReviewDebt={props.canUnderwrite} canCorrectMetrics={props.canUnderwrite} profileId={props.profileId} canRecordTerms={props.canRecordTerms} onRecordTerms={props.onRecordTerms} onEconomicsSaved={props.onEconomicsSaved} termsKind={props.termsKind} onOpenEvidence={props.onOpenEvidence} onRefresh={refreshFinancialFacts} onPreviewSource={openSourcePreview} onRequestStatement={props.canUnderwrite ? requestFinancialStatement : undefined} onWorkingPlanChange={workingPlanChanged} reviewRequest={planReviewRequest} reviewTab={reviewTabWanted} showSummary={false} termsRequest={termsOpenRequest}
+  const openTerms = props.termsKind !== "production" && props.onOpenUnderwriting ? props.onOpenUnderwriting : structureLoan;
+  // On the tab itself the coverage view draws the coverage plan card (the first thing under the metrics) as well as
+  // holding the drawers; in a workspace tab it is the whole plan.
+  const coverageView = (<CoverageCard workspaceTool={props.workspaceTool} key={props.profileId}
+          entry={!props.workspaceTool} entryActions={<Btn size="sm" onClick={openTerms}>Open loan terms</Btn>}
+          entryEmpty={cockpit.debt?.schedule ? <DebtScheduleControls cockpit={cockpit} profileId={profileId} canEdit={props.canUnderwrite} onOpenEvidence={props.onOpenEvidence} compact /> : undefined} businessName={props.businessName} cockpit={cockpit} months={selection.months} summary={selection.summary} accountLabel={selection.label} accountKey={resolvedAccountChoice} canEdit={props.canUnderwrite || props.canRecordTerms || props.canPublish} canReviewDebt={props.canUnderwrite} canCorrectMetrics={props.canUnderwrite} profileId={props.profileId} canRecordTerms={props.canRecordTerms} onRecordTerms={props.onRecordTerms} onEconomicsSaved={props.onEconomicsSaved} termsKind={props.termsKind} onOpenEvidence={props.onOpenEvidence} onRefresh={refreshFinancialFacts} onPreviewSource={openSourcePreview} onRequestStatement={props.canUnderwrite ? requestFinancialStatement : undefined} onWorkingPlanChange={workingPlanChanged} reviewRequest={planReviewRequest} reviewTab={reviewTabWanted} showSummary={false} termsRequest={termsOpenRequest}
           onMarketplaceSaveControlsChange={marketplaceControlsChanged}
           setupBudgetSaving={budgetSaving}
           initialFinancialAction={props.initialFinancialAction}
@@ -609,7 +614,6 @@ export function FinancialCockpit(props: Props) {
           onReviewClose={() => { if (returnToMetric.current) { returnToMetric.current = false; setMetricReview((current) => current ? { ...current, open: true } : null); } }} />);
   if (props.workspaceTool) return <div className="fin-cockpit">{coverageView}{props.workspaceTool === "marketplace" ? <OfferPanel cockpit={cockpit} props={{ ...props, onStructureLoan: structureLoan }} workingFinancing={workingPlan} planSaveControls={marketplacePlanControls} innerRef={marketplaceRef} /> : null}{auxiliaryContent}</div>;
   const openReview = (tab: OverviewReviewTab) => { setReviewTabWanted(tab); setPlanReviewRequest((value) => value + 1); };
-  const openTerms = props.termsKind !== "production" && props.onOpenUnderwriting ? props.onOpenUnderwriting : structureLoan;
   const packageStatus = !props.packageState.generated ? "Not generated yet" : props.packageState.inSync ? "Saved package is current" : "Saved package needs a refresh";
   return (
     <div className={cx("fin-cockpit", layoutStyles.layout)}>
@@ -660,13 +664,10 @@ export function FinancialCockpit(props: Props) {
         summary={selection.summary}
         accountLabel={cockpit.bank.accounts.length > 1 ? selection.label : null}
         canUnderwrite={props.canUnderwrite}
-        unsavedScenario={workingPlan?.profileId === props.profileId && workingPlan.dirty}
-        debtControls={cockpit.debt?.schedule ? <DebtScheduleControls cockpit={cockpit} profileId={profileId} canEdit={props.canUnderwrite} onOpenEvidence={props.onOpenEvidence} compact /> : undefined}
+        coveragePlan={coverageView}
         programReadiness={props.programReadiness}
         packageState={props.packageState}
-        onOpenTerms={openTerms}
         onOpenReview={openReview}
-        onOpenDebtSchedule={() => setMetricDebtOpen(true)}
         onOpenMetric={openMetricReview}
         onOpenEvidence={props.onOpenEvidence}
         onRequestStatement={props.canUnderwrite ? requestFinancialStatement : undefined}
@@ -727,7 +728,6 @@ export function FinancialCockpit(props: Props) {
         </div>
       </details>
 
-      {coverageView}
       {auxiliaryContent}
     </div>
   );

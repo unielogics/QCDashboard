@@ -1,10 +1,10 @@
 "use client";
 
-// The Financials tab, drawn as the File design: six metrics before and after,
-// the earnings plan, then rows of read-only cards. Every figure is worked out
-// in src/lib/financialsOverview.ts from the cockpit; the cards only print it
-// and open the editors that already exist (loan terms, the coverage review,
-// the debt schedule, programs, the package).
+// The Financials tab: six metrics before and after, the coverage plan (the
+// loans on the debt schedule, which of them the new loan pays off and what
+// that frees), the earnings plan, then rows of read-only cards. Every figure
+// on those cards is worked out in src/lib/financialsOverview.ts from the
+// cockpit; the cards only print it and open the editors that already exist.
 
 import { useEffect, type ReactNode } from "react";
 import { Btn, cx } from "@/components/ds";
@@ -16,9 +16,7 @@ import {
   accountMovement,
   balanceSheet,
   bankTrends,
-  coverageCard,
   coverageNotice,
-  debtSchedule,
   earningsPotential,
   earningsSources,
   metricStrip,
@@ -51,15 +49,11 @@ export type FinancialsOverviewProps = {
   summary: CockpitBankSummary;
   accountLabel?: string | null;
   canUnderwrite: boolean;
-  /** The coverage scenario holds changes that are not saved yet. */
-  unsavedScenario?: boolean;
-  /** What the desk can do while the file has no debt schedule (enter it, ask for it, record no debt). */
-  debtControls?: ReactNode;
+  /** The coverage plan card, drawn first under the metrics. It comes from the coverage view, which holds the plan. */
+  coveragePlan?: ReactNode;
   programReadiness: ApplicationProgramReadiness | null;
   packageState: OverviewPackageState;
-  onOpenTerms: () => void;
   onOpenReview: (tab: OverviewReviewTab) => void;
-  onOpenDebtSchedule: () => void;
   onOpenMetric: (key: "ebitda" | "noi" | "dscr") => void;
   onOpenEvidence: () => void;
   onRequestStatement?: (kind: FinancialStatementRequestKind) => void;
@@ -157,8 +151,6 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
   useEffect(() => {
     onCoverageNotice?.(noticeText && noticeTone ? { text: noticeText, tone: noticeTone } : null);
   }, [noticeText, noticeTone, onCoverageNotice]);
-  const coverage = coverageCard(cockpit);
-  const debt = debtSchedule(cockpit);
   const tax = taxReturns(cockpit);
   const statement = profitAndLoss(cockpit);
   const sheet = balanceSheet(cockpit);
@@ -201,44 +193,9 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
         })}
       </section>
 
+      {props.coveragePlan}
+
       <EarningsPlanCard cockpit={cockpit} summary={plan} profileId={props.profileId} businessName={props.businessName} canEdit={canUnderwrite} onRefresh={props.onRefresh} onRequested={props.onRequested} />
-
-      <div className={styles.two}>
-        <Card
-          title="Debt service coverage and the plan"
-          sub="The new loan against today's obligations."
-          top
-          actions={
-            <>
-              {props.unsavedScenario ? <Tag tag={{ label: "Unsaved scenario", tone: "warn" }} /> : null}
-              <Btn size="sm" onClick={props.onOpenTerms}>Open loan terms</Btn>
-            </>
-          }
-        >
-          <div className={cx(styles.stats3, styles.num)}>
-            <span>Today</span><strong>{coverage.today.value}</strong><span>{coverage.today.sub}</span>
-            <span>With the plan</span><strong>{coverage.plan.value}</strong><span>{coverage.plan.sub}</span>
-            <span>Cash released</span><strong className={toneClass(coverage.released.tone)}>{coverage.released.value}</strong><span>{coverage.released.sub}</span>
-          </div>
-          <div className={cx(styles.pairBars, styles.num)} aria-label="Annual debt service, today and with the plan">
-            <div className={styles.today}><span>Today</span><span><i style={{ width: `${coverage.bars.todayShare}%` }} /></span><span>{coverage.bars.today}</span></div>
-            <div className={styles.planned}><span>Plan</span><span><i style={{ width: `${coverage.bars.planShare}%` }} /></span><span>{coverage.bars.plan ?? "—"}</span></div>
-          </div>
-          <Foot note={coverage.note}>
-            {linked ? <FileWorkspaceLink tool="coverage" className={styles.link}>Advanced review</FileWorkspaceLink> : <Btn size="sm" onClick={() => props.onOpenReview("plan")}>Advanced review</Btn>}
-          </Foot>
-        </Card>
-
-        <Card title="Debt schedule and debt service" sub="Rows a person entered or confirmed win." top tag={debt.tag}>
-          {debt.table ? <DataTable table={debt.table} numeric={2} wrap={[1]} label="Debt schedule" /> : null}
-          {debt.empty ? <Empty action={props.debtControls}>{debt.empty}</Empty> : null}
-          {debt.table ? (
-            <Foot note={debt.more ? `${debt.more} more ${debt.more === 1 ? "row" : "rows"} on the schedule.` : null}>
-              {canUnderwrite ? linked ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" className={styles.link}>Edit debt schedule</FileWorkspaceLink> : <button type="button" className={styles.link} onClick={props.onOpenDebtSchedule}>Edit debt schedule</button> : null}
-            </Foot>
-          ) : null}
-        </Card>
-      </div>
 
       <div className={styles.three}>
         <Card title="Tax returns" tag={tax.tag}>

@@ -7912,3 +7912,12 @@ textarea.vm-in { min-height: 88px; resize: vertical; line-height: 1.45; }
   .fp-room .fp-submit { flex: 1 1 auto; justify-content: center; }
   .fp-room .fp-card > .fp-submit { justify-self: stretch; }
 }
+
+/* Desk home: files whose debts have paid down (components/operator/DebtPaydownPanel.tsx). */
+.paydown-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 10px 0; min-width: 0; }
+.paydown-row + .paydown-row { border-top: 1px solid var(--line); }
+.paydown-row-main { display: grid; gap: 3px; min-width: 0; font-size: 13px; line-height: 1.45; }
+.paydown-row > .btn { flex: none; }
+@media (max-width: 520px) {
+  .paydown-row { flex-direction: column; }
+}
