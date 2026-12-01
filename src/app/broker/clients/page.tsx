@@ -1,5 +1,7 @@
 "use client";
 
+import { requestedProgramLabel } from "@/lib/requestedProgramLabel";
+
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,6 +16,7 @@ type ReferralFile = {
   business_name?: string | null;
   email: string;
   phone?: string | null;
+  requested_program_names?: string[] | null;
   requested_program_name?: string | null;
   variant: string;
   archived_at?: string | null;
@@ -60,7 +63,7 @@ export default function ReferralClientsPage() {
       <h2>{rows[0].business_name || rows[0].full_name}</h2>
       <p className="sub">{rows[0].full_name} · {rows[0].email}{rows[0].phone ? ` · ${rows[0].phone}` : ""}</p>
       <div className="grid g8">{rows.map((file) => <div key={file.id} className="row">
-        <span className="grow">{file.requested_program_name || "Funding file"}</span>
+        <span className="grow">{requestedProgramLabel(file) || "Funding file"}</span>
         {file.archived_at ? <span className="sub">Archived</span> : <Link className="btn" href={`/broker/ai-underwriter-leads?lead=${file.id}`}>Open file</Link>}
       </div>)}</div>
     </Card>)}

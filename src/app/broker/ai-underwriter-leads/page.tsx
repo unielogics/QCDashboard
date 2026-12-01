@@ -1,5 +1,7 @@
 "use client";
 
+import { requestedProgramLabel } from "@/lib/requestedProgramLabel";
+
 import { asksBusinessProfile, emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem, type NewBusinessProfile } from "@/lib/businessProfile";
 import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress, propertyAddressProblem } from "@/lib/subjectProperty";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
@@ -60,6 +62,7 @@ type LeadRow = {
   id: string;
   // The server returns all intake variants owned by the current partner.
   variant?: string;
+  requested_program_names?: string[] | null;
   requested_program_name?: string | null;
   bucket_id: string;
   bucket_name: string;
@@ -560,7 +563,7 @@ export default function BrokerAIUnderwriterLeadsPage() {
                         // context.
                         style={{ position: "relative", display: "grid", gap: 6 }}
                       >
-                        <span className="sub">{row.requested_program_name || ({ dealer_gatekeeper_v1: "Auto dealer", real_estate_dscr_v1: "Real estate", main_street_v1: "Operating business", mca_refi_v1: "MCA refinance", commercial_foreclosure_bailout_v1: "Foreclosure rescue" } as Record<string, string>)[row.variant || ""] || "Referral file"}</span>
+                        <span className="sub">{requestedProgramLabel(row) || ({ dealer_gatekeeper_v1: "Auto dealer", real_estate_dscr_v1: "Real estate", main_street_v1: "Operating business", mca_refi_v1: "MCA refinance", commercial_foreclosure_bailout_v1: "Foreclosure rescue" } as Record<string, string>)[row.variant || ""] || "Referral file"}</span>
                         {/* Left status stripe. Data-derived colour; it overlays
                             `.kcard`'s own left padding so no padding is
                             declared twice. */}
