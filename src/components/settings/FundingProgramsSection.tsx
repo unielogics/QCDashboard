@@ -105,7 +105,15 @@ export function FundingProgramsSection() {
 
   const load = useCallback(async () => {
     setBusy("load"); setError(null);
-    try { const next = await call<FundingProgramCatalogItem[]>("/admin/funding-programs"); setRows(next); setSelectedKey((current) => current || next[0]?.program_key || ""); }
+    try {
+      const next = await call<FundingProgramCatalogItem[]>("/admin/funding-programs");
+      const requested = new URLSearchParams(window.location.search).get("program");
+      setRows(next);
+      if (requested && !next.some((item) => item.program_key === requested)) {
+        setError("The requested program is unavailable in the current catalog.");
+      }
+      setSelectedKey((current) => current || requested || next[0]?.program_key || "");
+    }
     catch (cause) { setError(message(cause)); }
     finally { setBusy(""); }
   }, [call]);

@@ -550,6 +550,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                       <button type="button" className="linky" disabled={manuallyArchived} onClick={(event) => { event.stopPropagation(); void openLead(row.id); }}>{row.business_name || row.full_name}</button>
                       <div className="sub num">{unified?.ref || row.id.slice(0, 8)}</div>
                       <CellChip tone={unified ? verticalTone(unified.vertical) : "acc"}>{unified?.vertical_label || variantLabel(row.variant)}</CellChip>
+                      {row.requested_program_name && <div className="sub">Requested: {row.requested_program_name}</div>}
                       {row.business_name ? <div className="sub">Owner: {row.full_name}</div> : null}
                       {manuallyArchived ? <CellChip tone="mut">Archived{row.archived_at ? ` ${new Date(row.archived_at).toLocaleDateString()}` : ""}</CellChip> : null}
                     </td>

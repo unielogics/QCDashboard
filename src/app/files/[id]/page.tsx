@@ -17,6 +17,7 @@ import { SECTION_DEFINITIONS, parseFileSection } from "@/lib/fileRoutes";
 import { parseMarketplaceFinancialAction } from "@/lib/marketplaceIssues";
 import { needsFullFileAnalysis } from "@/lib/fileOpening";
 import { FileWorkspaceProvider } from "@/components/file/FileWorkspaceContext";
+import { RequestedFundingProgram } from "@/components/file/RequestedFundingProgram";
 
 const LIST_HREF = "/admin/ai-underwriter-leads";
 
@@ -85,6 +86,9 @@ export default function FilePage() {
       </div>
       {notice ? <WarnLine>{notice}</WarnLine> : null}
       {suggestionsOpen && bucketId ? <AiSuggestionsPanel bucketId={bucketId} /> : null}
+      {file.detail?.intake.id === leadId && file.detail.application_source?.campaign === "small_business_loans" && (
+        <RequestedFundingProgram intakeId={leadId} actorId={me.id} canOpenCatalog={canGovern} />
+      )}
       <LeadDetailPanel
         key={`${leadId}:${section}:${packageWorkspace}`}
         detail={file.detail}

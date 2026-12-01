@@ -1,0 +1,16 @@
+.request {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.request summary { padding: 10px 14px; cursor: pointer; line-height: 1.6; }
+.request summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: inherit; }
+.label { color: var(--muted); margin-inline: 4px 6px; }
+.flag { margin-inline-start: 8px; font-weight: 600; color: var(--warn); }
+.body { padding: 0 14px 12px; }
+.body dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 12px; margin: 0; padding-block: 10px; }
+.body dt, .footer { color: var(--muted); }
+.body dd { margin: 3px 0 0; font-weight: 600; }
+.footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }

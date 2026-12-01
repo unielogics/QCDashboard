@@ -1,0 +1,43 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { RequestedFundingProgramDetails, type IntakeProgramReview } from "../RequestedFundingProgram";
+
+const review: IntakeProgramReview = {
+  intake_id: "fixture",
+  requested_funding_program: {
+    name: "Test program", program_key: "test_program", requested_amount: 325000,
+    minimum_amount: 50000, maximum_amount: 250000, terms_version: 1,
+    minimum_term_months: 24, maximum_term_months: 24, amount_status: "outside_published_range",
+  },
+  small_business_loan_facts: { sic_code: "8021", naics_code: "621210", industry_description: "Dental practice" },
+};
+
+describe("the funding request saved at intake", () => {
+  it("distinguishes the requested amount from the program limits and shows the staff catalog link", () => {
+    const html = renderToStaticMarkup(createElement(RequestedFundingProgramDetails, { review, canOpenCatalog: true }));
+    expect(html).toContain("$325,000");
+    expect(html).toContain("$50,000 – $250,000");
+    expect(html).toContain("24 months");
+    expect(html).toContain("Amount outside published range");
+    expect(html).toContain("SIC 8021 · NAICS 621210");
+    expect(html).toContain("/settings?section=funding_programs&amp;program=test_program");
+  });
+
+  it("shows an upper limit without inventing a floor and keeps the catalog link staff-role scoped", () => {
+    const updated: IntakeProgramReview = {
+      ...review,
+      requested_funding_program: {
+        ...review.requested_funding_program, minimum_amount: null, maximum_amount: 3000000,
+        minimum_term_months: 24, maximum_term_months: 60, amount_status: "within_published_range",
+      },
+      small_business_loan_facts: {},
+    };
+    const html = renderToStaticMarkup(createElement(RequestedFundingProgramDetails, { review: updated, canOpenCatalog: false }));
+    expect(html).toContain("Up to $3,000,000");
+    expect(html).toContain("24 – 60 months");
+    expect(html).not.toContain("View current program");
+    expect(html).not.toContain("Amount outside published range");
+    expect(html).not.toContain("Reported industry codes");
+  });
+});
