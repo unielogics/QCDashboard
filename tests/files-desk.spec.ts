@@ -32,6 +32,8 @@ const activity=[
   event('e1','document.received','documents','Bank statement received: October operating account',6,leads[0],{actor_label:'Dana Ruiz'}),
   event('e2','message.sent','messages','Dana Ruiz sent a message',18,leads[0]),
   event('e3','status.changed','status','Moved to In underwriting',95,leads[1],{actor_label:'Franco',visibility:'desk'}),
+  // Written by the weekly reading of the debt schedules the day a file begins to stand out.
+  event('e7','debt.paydowns_stand_out','status','Debts have paid down enough for another look',60*3,leads[1],{actor_label:'Qualified Commercial',visibility:'desk',body:'Northline Capital should be paid off by now.'}),
   event('e4','document.requested','documents','Asked for the 2025 business tax return',60*4,leads[1],{actor_label:'Franco'}),
   event('e5','offer.sent','messages','Term sheet sent to the client',60*26,leads[2],{client_name:'Marcus Hale'}),
   event('e6','review.completed','status','AI review completed',60*30,leads[2],{client_name:'Marcus Hale',visibility:'desk'}),
@@ -71,9 +73,9 @@ window.__fx={
   ]},
   decided:[],
   // The weekly reading of every debt schedule: one file that stands out, and a closed one with a debt about to finish.
-  paydowns:{computed_at:'2026-11-29T08:40:00Z',ready:quiet?0:1,soon:quiet?0:1,thresholds:{advance_paid_pct:50,balance_down_pct:20,payoff_soon_days:60},files:quiet?[]:[
-    {profile_id:'profile-a',intake_id:'a',business_name:'Harbor Auto Detail LLC',full_name:'Dana Ruiz',variant:'main_street_v1',workspace_state:'active',workspace_state_reason:null,status:'ready',ready_since:'2026-11-22',computed_on:'2026-11-29',debts:3,tracked:3,as_of_earliest:'2026-09-01',stated_total:310000,estimated_total:229500,paid_since:80500,monthly_stated:24251.67,monthly_freed:10500,headline:'Northline Capital should be paid off by now: $10,500 a month of payments should have stopped. Balances are down about $80,500 (26%) since Sep 1, 2026.',signals:[]},
-    {profile_id:'profile-e',intake_id:'e',business_name:'Sunrise Equipment Rental',full_name:'Omar Haddad',variant:'mca_refi_v1',workspace_state:'closed',workspace_state_reason:'denied',status:'soon',ready_since:null,computed_on:'2026-11-29',debts:1,tracked:1,as_of_earliest:'2026-10-15',stated_total:42000,estimated_total:36400,paid_since:5600,monthly_stated:4200,monthly_freed:0,headline:'Kestrel Funding finishes around Jan 12, 2027.',signals:[]},
+  paydowns:{computed_at:'2026-11-29T08:40:00Z',ready:quiet?0:1,soon:quiet?0:1,new:quiet?0:1,thresholds:{advance_paid_pct:50,balance_down_pct:20,payoff_soon_days:60},files:quiet?[]:[
+    {profile_id:'profile-a',intake_id:'a',business_name:'Harbor Auto Detail LLC',full_name:'Dana Ruiz',variant:'main_street_v1',workspace_state:'active',workspace_state_reason:null,status:'ready',ready_since:'2026-11-22',is_new:true,computed_on:'2026-11-29',debts:3,tracked:3,as_of_earliest:'2026-09-01',stated_total:310000,estimated_total:229500,paid_since:80500,monthly_stated:24251.67,monthly_freed:10500,headline:'Northline Capital should be paid off by now: $10,500 a month of payments should have stopped. Balances are down about $80,500 (26%) since Sep 1, 2026.',signals:[]},
+    {profile_id:'profile-e',intake_id:'e',business_name:'Sunrise Equipment Rental',full_name:'Omar Haddad',variant:'mca_refi_v1',workspace_state:'closed',workspace_state_reason:'denied',status:'soon',ready_since:null,is_new:false,computed_on:'2026-11-29',debts:1,tracked:1,as_of_earliest:'2026-10-15',stated_total:42000,estimated_total:36400,paid_since:5600,monthly_stated:4200,monthly_freed:0,headline:'Kestrel Funding finishes around Jan 12, 2027.',signals:[]},
   ]},
   refreshed:0,
 };`;
@@ -247,6 +249,15 @@ test("the desk's home is the intake files and what happened on them", async ({ p
   await feed.getByRole("button", { name: "Messages" }).click();
   await expect(feed).toContainText("Dana Ruiz sent a message");
   await expect(feed).not.toContainText("Bank statement received");
+  // A file whose debts have paid down says so under Status, and opens on its Financials tab.
+  await feed.getByRole("button", { name: "Status" }).click();
+  await expect(feed).toContainText("Debts have paid down enough for another look");
+  await expect(feed).toContainText("Qualified Commercial");
+  const paydownLine = feed.locator("div").filter({ has: page.getByText("Debts have paid down enough for another look", { exact: true }) }).last();
+  await expect(paydownLine.getByRole("link", { name: "Northside Bakery & Catering Company of Greater Las Vegas" })).toHaveAttribute("href", "/files/b?section=financials");
+  // Any other status line still opens the file's timeline, the same file's included.
+  await expect(feed.getByRole("link", { name: "Northside Bakery & Catering Company of Greater Las Vegas" }).first()).toHaveAttribute("href", "/files/b?section=timeline");
+  await expect(feed.getByRole("link", { name: "Hale Holdings LLC" })).toHaveAttribute("href", "/files/c?section=timeline");
   await feed.getByRole("button", { name: "All", exact: true }).click();
   await expect(feed.getByRole("button", { name: "Show more" })).toBeVisible();
   await feed.getByRole("button", { name: "Show more" }).click();
@@ -314,13 +325,15 @@ test("the desk lists the files whose debts have paid down", async ({ page }, inf
   const errors = await open(page, "?view=desk");
   const panel = page.locator("#debt-paydowns");
   await expect(panel).toContainText("Paydowns worth another look");
-  await expect(panel).toContainText("Worked out once a week from each file's debt schedule. Last on Nov 29.");
+  await expect(panel).toContainText("Worked out once a week from each file's debt schedule. Last on Nov 29. 1 new this week.");
   const rows = panel.locator(".paydown-row");
   await expect(rows).toHaveCount(2);
 
   // The file that stands out comes first, with what stands out and where its balances are today.
   await expect(rows.nth(0).getByRole("link", { name: "Harbor Auto Detail LLC", exact: true })).toHaveAttribute("href", "/files/a");
   await expect(rows.nth(0)).toContainText("Worth another look");
+  // It began to stand out within the last week: the notice the desk got was about this file.
+  await expect(rows.nth(0)).toContainText("New this week");
   await expect(rows.nth(0)).toContainText("Northline Capital should be paid off by now");
   await expect(rows.nth(0)).toContainText("Stated $310,000 (from Sep 1, 2026) · about $229,500 today · $10,500 a month should have stopped · standing out since Nov 22, 2026");
   const plan = rows.nth(0).getByRole("link", { name: "Coverage plan", exact: true });
@@ -332,6 +345,7 @@ test("the desk lists the files whose debts have paid down", async ({ page }, inf
   await expect(rows.nth(1)).toContainText("A debt is about to finish");
   await expect(rows.nth(1)).toContainText("Closed file");
   await expect(rows.nth(1)).not.toContainText("standing out since");
+  await expect(rows.nth(1)).not.toContainText("New this week");
 
   await panel.getByRole("button", { name: "Update now", exact: true }).click();
   await expect(panel).toContainText("Last on Dec 1.");
@@ -339,6 +353,15 @@ test("the desk lists the files whose debts have paid down", async ({ page }, inf
   await expectNoSpill(page);
   await panel.scrollIntoViewIfNeeded();
   await shot(page, "desk-paydowns", info.project.name);
+  expect(errors).toEqual([]);
+});
+
+test("a notice about several files lands on the list of paydowns", async ({ page }) => {
+  // The notice's link is the desk's address with the panel's own anchor.
+  const errors = await open(page, "?view=desk#debt-paydowns");
+  const panel = page.locator("#debt-paydowns");
+  await expect(panel).toContainText("Harbor Auto Detail LLC");
+  await expect(panel).toBeInViewport();
   expect(errors).toEqual([]);
 });
 

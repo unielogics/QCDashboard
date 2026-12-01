@@ -46,7 +46,7 @@ import {
 } from "@/hooks/useApi";
 import { MARKETING_URL } from "@/lib/appUrl";
 import { Role } from "@/lib/enums.generated";
-import { fileHref } from "@/lib/fileRoutes";
+import { activitySection, fileHref } from "@/lib/fileRoutes";
 import { resolveIntakeWorkspaceState } from "@/lib/intakeWorkspace";
 import type { CalendarEvent } from "@/lib/types";
 import { PIPELINE_LIFECYCLE } from "@/lib/unifiedOperator";
@@ -390,11 +390,11 @@ function FileActivityPanel() {
       ) : null}
       {items.map((item) => (
         <div key={item.id} className={styles.event}>
-          <span className={styles.eventIcon}><Icon name={ACTIVITY_ICON[item.group] ?? "spark"} size={13} /></span>
+          <span className={styles.eventIcon}><Icon name={item.kind.startsWith("debt.") ? "trend" : ACTIVITY_ICON[item.group] ?? "spark"} size={13} /></span>
           <div className={styles.eventBody}>
             <b>{item.title}</b>
             <span className="sub">
-              <Link href={fileHref(item.intake_id, item.group === "messages" ? "communications" : item.group === "documents" ? "documents" : "timeline")} className="linky">{item.file_title}</Link>
+              <Link href={fileHref(item.intake_id, activitySection(item))} className="linky">{item.file_title}</Link>
               {item.client_id && item.client_name && item.client_name !== item.file_title ? (
                 <> · <Link href={`/clients/${item.client_id}`} className="linky">{item.client_name}</Link></>
               ) : null}

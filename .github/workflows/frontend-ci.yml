@@ -100,6 +100,9 @@ jobs:
           src/lib/__tests__/typedAddress.test.ts
           src/lib/__tests__/debtToday.test.ts
           src/lib/__tests__/balanceDates.test.ts
+          src/lib/__tests__/alertLinks.test.ts
+          src/lib/__tests__/fileRoutes.test.ts
+          src/lib/__tests__/fileOpening.test.ts
 
       - name: Check TypeScript
         run: pnpm exec tsc --noEmit --pretty false
@@ -240,6 +243,13 @@ jobs:
           src/lib/balanceDates.ts
           src/lib/__tests__/balanceDates.test.ts
           tests/balance-dates-drawer.spec.ts
+          src/lib/alertLinks.ts
+          src/lib/__tests__/alertLinks.test.ts
+          src/lib/fileRoutes.ts
+          src/lib/__tests__/fileRoutes.test.ts
+          src/lib/__tests__/fileOpening.test.ts
+          src/components/shell/NotificationCenter.tsx
+          tests/files-desk.spec.ts
           src/components/file/financials/CoverageNotice.tsx
           src/components/file/financials/FinancialsOverview.tsx
           src/lib/financialsOverview.ts

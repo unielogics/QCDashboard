@@ -17,7 +17,8 @@ export type FileEventKind =
   | "review.completed"
   | "offer.sent"
   | "offer.answered"
-  | "forms.packet_sent";
+  | "forms.packet_sent"
+  | "debt.paydowns_stand_out";
 
 export type FileEventVisibility = "client" | "team" | "desk";
 
@@ -88,6 +89,7 @@ const EVENT_ICONS: Record<FileEventKind, string> = {
   "offer.sent": "dollar",
   "offer.answered": "check",
   "forms.packet_sent": "link",
+  "debt.paydowns_stand_out": "trend",
 };
 
 const EVENT_LABELS: Record<FileEventKind, string> = {
@@ -101,6 +103,7 @@ const EVENT_LABELS: Record<FileEventKind, string> = {
   "offer.sent": "Offer sent",
   "offer.answered": "Offer answered",
   "forms.packet_sent": "Forms packet sent",
+  "debt.paydowns_stand_out": "Debts paid down",
 };
 
 export function fileEventIcon(kind: string): string {

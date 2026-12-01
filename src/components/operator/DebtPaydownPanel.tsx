@@ -12,9 +12,13 @@
 //
 // The figures are estimates from the schedule's own payments. Nothing on a
 // file is changed by this list; "Update now" only repeats the arithmetic.
+//
+// The day a file begins to stand out the desk gets a notice and the file gets
+// a line on its timeline. For a week after, the file is marked new here and
+// comes first, so the notice and the list say the same thing.
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, CellChip, Empty, Loading, Panel, WarnLine, type ChipTone } from "@/components/ds";
 import { useAuthedApi } from "@/hooks/useApi";
@@ -33,6 +37,8 @@ export type DebtPaydownFile = {
   workspace_state_reason: string | null;
   status: "ready" | "soon" | "watch" | "unknown";
   ready_since: string | null;
+  /** Began to stand out within the last week. The backend decides, and lists these first. */
+  is_new?: boolean;
   computed_on: string | null;
   debts: number;
   tracked: number;
@@ -50,6 +56,8 @@ export type DebtPaydownList = {
   computed_at: string | null;
   ready: number;
   soon: number;
+  /** How many of the files began to stand out within the last week. */
+  new?: number;
   thresholds: { advance_paid_pct: number; balance_down_pct: number; payoff_soon_days: number };
   files: DebtPaydownFile[];
 };
@@ -69,10 +77,11 @@ export function totalsLine(file: Pick<DebtPaydownFile, "stated_total" | "estimat
   return file.estimated_total == null || Math.abs(file.stated_total - file.estimated_total) < 1 ? stated : `${stated} · about ${money(file.estimated_total)} today`;
 }
 
-export function updatedLine(list: Pick<DebtPaydownList, "computed_at"> | undefined): string {
+export function updatedLine(list: Pick<DebtPaydownList, "computed_at" | "new"> | undefined): string {
   const at = list?.computed_at ? new Date(list.computed_at) : null;
-  if (!at || Number.isNaN(at.getTime())) return "Worked out once a week from each file's debt schedule.";
-  return `Worked out once a week from each file's debt schedule. Last on ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}.`;
+  const fresh = list?.new ? ` ${list.new} new this week.` : "";
+  if (!at || Number.isNaN(at.getTime())) return `Worked out once a week from each file's debt schedule.${fresh}`;
+  return `Worked out once a week from each file's debt schedule. Last on ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}.${fresh}`;
 }
 
 export function DebtPaydownPanel({ id }: { id?: string }) {
@@ -93,6 +102,11 @@ export function DebtPaydownPanel({ id }: { id?: string }) {
   const files = list.data?.files ?? [];
   const shown = all ? files : files.slice(0, SHOWN);
   const limits = list.data?.thresholds;
+  // A notice about several files at once leads here by the panel's own anchor. On a fresh
+  // page the browser looks for the anchor before the desk has drawn, so bring it into view once it has.
+  useEffect(() => {
+    if (id && window.location.hash === `#${id}`) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [id]);
 
   return (
     <Panel
@@ -124,6 +138,7 @@ export function DebtPaydownPanel({ id }: { id?: string }) {
               <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <Link href={fileHref(file.intake_id)} className="linky" style={{ fontWeight: 800 }}>{name}</Link>
                 <CellChip tone={chip.tone}>{chip.label}</CellChip>
+                {file.is_new ? <CellChip tone="acc">New this week</CellChip> : null}
                 {file.workspace_state === "closed" ? <CellChip tone="mut">Closed file</CellChip> : null}
               </div>
               {file.headline ? <span>{file.headline}</span> : null}
