@@ -1,56 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Btn, Callout, CellChip, IconBtn, Input } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { OfferDeliveryHistory } from "@/components/communications/OfferDeliveryHistory";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
+import { closingStatusLabel, coverageClosingPath, requireSameTerms, useCoverageClosing, type ClosingTerms, type CoverageClosing } from "@/hooks/useCoverageClosing";
 import { money } from "@/lib/financialCockpit";
 import { calendarDate, servicingHref } from "@/lib/loanServicing";
 import { Role } from "@/lib/enums.generated";
-import { useFileWorkspace } from "./FileWorkspaceContext";
+import { FileWorkspaceLink, useFileWorkspace } from "./FileWorkspaceContext";
 import styles from "./CoverageClosingPanel.module.css";
 
-type TermsKind = "application_term_sheet" | "production_term_sheet";
-type ClosingStatus = "awaiting_decision" | "accepted" | "declined" | "scheduled" | "closed" | "superseded";
-type Closing = {
-  profile_id: string;
-  kind: TermsKind;
-  term_sheet_id: string;
-  term_sheet_version: number;
-  status: ClosingStatus;
-  revision: number;
-  as_of: string;
-  accepted_on: string | null;
-  closing_date: string | null;
-  first_payment_date: string | null;
-  contracted_first_payment_date?: string | null;
-  creditor_name: string | null;
-  loan_principal: string | null;
-  servicing_loan_id: string | null;
-  payoffs: { debt_id: string; lender: string; amount: string | number }[];
-  blockers: string[];
-  funding_blockers: string[];
-};
-type Identity = { profileId: string; kind: TermsKind; termSheetId: string; version: number };
-type Props = Identity & { canEdit: boolean; disabled?: boolean; showDecision?: boolean; active?: boolean; onSaved?: () => Promise<unknown> | void };
+type Props = ClosingTerms & { canEdit: boolean; disabled?: boolean; showDecision?: boolean; active?: boolean; onSaved?: () => Promise<unknown> | void };
 type Write = { action: "schedule"; closing_date: string; first_payment_date: string }
   | { action: "close"; confirm_funding: true; reference: string; creditor_name: string };
-const statusLabels: Record<ClosingStatus, string> = {
-  awaiting_decision: "Awaiting client response", accepted: "Accepted", declined: "Declined",
-  scheduled: "Closing scheduled", closed: "Funded", superseded: "Superseded",
-};
-
-function requireSameTerms(data: Closing, ref: Identity) {
-  if (data?.profile_id !== ref.profileId || data.kind !== ref.kind || data.term_sheet_id !== ref.termSheetId || data.term_sheet_version !== ref.version) {
-    throw new Error("The saved terms version changed. Reopen the current term sheet.");
-  }
-  return data;
-}
 
 function ClosingActions({ record, write, disabled }: {
-  record: Closing; write: (body: Write) => void; disabled: boolean;
+  record: CoverageClosing; write: (body: Write) => void; disabled: boolean;
 }) {
   const [closingDate, setClosingDate] = useState(record.closing_date ?? "");
   const [firstPayment, setFirstPayment] = useState(record.contracted_first_payment_date ?? record.first_payment_date ?? "");
@@ -94,25 +62,22 @@ export function CoverageClosingPanel(props: Props) {
   const staff = useCurrentUser();
   const role = staff.data?.role;
   if (!staff.authScope || (role !== Role.SUPER_ADMIN && role !== Role.LOAN_EXEC)) return null;
-  return <ClosingRecord key={staff.authScope} {...props} scope={staff.authScope} />;
+  return <ClosingRecord key={staff.authScope} {...props} />;
 }
 
-function ClosingRecord(props: Props & { scope: string }) {
+function ClosingRecord(props: Props) {
   const { profileId, kind, termSheetId, version, canEdit, disabled, showDecision = true } = props;
   const api = useAuthedApi();
   const client = useQueryClient();
   const workspace = useFileWorkspace();
-  const key = ["coverage-closing", profileId, kind, termSheetId, version, props.scope];
-  const path = `/application-profiles/${encodeURIComponent(profileId)}/coverage-closing`;
+  const query = useCoverageClosing(props, props.active !== false);
+  const key = query.queryKey;
+  const path = coverageClosingPath(profileId);
   const [showHistory, setShowHistory] = useState(false);
-  const query = useQuery({
-    queryKey: key, retry: false, enabled: props.active !== false,
-    queryFn: async ({ signal }) => requireSameTerms(await api<Closing>(path + "?" + new URLSearchParams({ kind, term_sheet_id: termSheetId }), { signal }), props),
-  });
   const mutation = useMutation({
     mutationFn: async ({ revision, input }: { revision: number; input: Write }) => {
       const { action, ...data } = input;
-      return requireSameTerms(await api<Closing>(path + "/" + action, {
+      return requireSameTerms(await api<CoverageClosing>(path + "/" + action, {
         method: action === "schedule" ? "PUT" : "POST",
         body: JSON.stringify({ kind, term_sheet_id: termSheetId, expected_revision: revision, ...data }),
       }), props);
@@ -139,14 +104,14 @@ function ClosingRecord(props: Props & { scope: string }) {
   };
   return <section className={styles.panel} aria-label="Coverage plan and closing">
     <header className={styles.heading}><div><span className="lbl">Term sheet v{version}</span><h3>Coverage plan and closing</h3></div>
-      {record && <div className={styles.status}><CellChip tone={record.status === "closed" || open ? "ok" : record.status === "declined" ? "bad" : "mut"}>{statusLabels[record.status]}</CellChip>
+      {record && <div className={styles.status}><CellChip tone={record.status === "closed" || open ? "ok" : record.status === "declined" ? "bad" : "mut"}>{closingStatusLabel[record.status]}</CellChip>
         <IconBtn type="button" aria-label="Refresh closing status" disabled={query.isFetching || mutation.isPending} onClick={() => void query.refetch()}><Icon name="refresh" size={15} /></IconBtn></div>}
     </header>
     {query.isLoading ? <p role="status">Loading closing details…</p> : null}
     {query.isError ? <Callout tone="bad"><span role="alert">{query.error.message}</span> <Btn size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh closing details</Btn></Callout> : null}
     {mutation.isError && record?.status !== "closed" ? <Callout tone="bad"><span role="alert">{mutation.error.message}</span></Callout> : null}
     {record && <>
-      {record.status === "awaiting_decision" ? <p>Acceptance opens closing scheduling. The client can answer the delivered terms, or you can decide on the saved version yourself without sending it.</p> : null}
+      {record.status === "awaiting_decision" ? <p>Record the client’s decision on this saved version to open closing. You can also deliver the terms for the client to respond directly.</p> : null}
       {record.status === "declined" ? <p>This term sheet was declined. Save revised terms for a new decision.</p> : null}
       {record.status === "superseded" ? <p>A newer version replaced this term sheet. Open the current terms to continue.</p> : null}
       {(open || record.status === "closed") && record.loan_principal != null && <div>
@@ -165,7 +130,10 @@ function ClosingRecord(props: Props & { scope: string }) {
         <ClosingActions key={`${termSheetId}-${record.status}-${record.revision}`} record={record} write={write} disabled={locked} />
       </> : null}
       {record.status === "closed" && <div><p>The business debt schedule now includes the funded loan.</p>
-        {record.servicing_loan_id && <a className="btn pri" href={servicingHref(record.servicing_loan_id)}>Open active loan</a>}</div>}
+        <div className={styles.links}>
+          {record.servicing_loan_id && <a className="btn pri" href={servicingHref(record.servicing_loan_id)}>Open active loan and payments</a>}
+          {workspace && <FileWorkspaceLink tool="forms" kind="debt_schedule" view="worksheet" debtId={record.debt_id ?? undefined}>{record.debt_id ? "View funded debt entry" : "View debt schedule"}</FileWorkspaceLink>}
+        </div></div>}
     </>}
   </section>;
 }

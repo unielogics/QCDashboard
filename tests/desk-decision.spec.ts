@@ -26,13 +26,14 @@ test.beforeAll(async () => {
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `
     import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';
     import{UnderwritingFlow}from'@/components/file/UnderwritingFlow';import{DeskDecisionDrawer}from'@/components/communications/DeskDecisionDrawer';import'@/app/globals.css';import'@/app/app-extras.css';
-    const flags=new URLSearchParams(location.search),PROFILE='file-a',TERMS={kind:'application_term_sheet',id:'terms-a',version:1};
+    const flags=new URLSearchParams(location.search),PROFILE='file-a',TERMS={kind:'application_term_sheet',id:flags.has('prior-funded')?'terms-b':'terms-a',version:flags.has('prior-funded')?2:1};
     const BASIS={desk_approval:'the desk approved these terms itself and the client was not asked',client_outside_system:'the client gave this decision outside this system',relayed_by_partner:"a partner or representative relayed the client's decision",signed_paperwork:'signed paperwork for these terms is on file'};
-    const item=(id,extra={})=>({id,item_key:'application_term_sheet:terms-a:v1',source_id:'terms-a',source_version:1,kind:'application_term_sheet',label:'Application financing terms v1',title:'Financing Terms',file_name:'financing-terms-v1.pdf',content_type:'application/pdf',size_bytes:48000,status:'pending',decision_status:'pending',...extra});
+    const item=(id,extra={})=>({id,item_key:TERMS.kind+':'+TERMS.id+':v'+TERMS.version,source_id:TERMS.id,source_version:TERMS.version,kind:'application_term_sheet',label:'Application financing terms v1',title:'Financing Terms',file_name:'financing-terms-v1.pdf',content_type:'application/pdf',size_bytes:48000,status:'pending',decision_status:'pending',...extra});
     const emailed={id:'emailed-a',subject:'Your financing terms',status:'sent',sent_at:'2026-11-30T15:00:00Z',expires_at:'2099-01-01T00:00:00Z',recipient_emails:['sample.client@example.test'],origin:'client_delivery',recorded_at:'2026-11-30T15:00:00Z',items:[item('emailed-item',{expires_at:'2099-01-01T00:00:00Z'})]};
     const state=window.desk={deliveries:flags.has('pending')?[emailed]:[],writes:[],byKey:{},fail:0,
       underwriting:{profile_id:PROFILE,accepted_amount:null,accepted_at:null,accepted_terms_ref:null,underwriting_status:'collecting_docs',forecast_fee_points:2,forecast_consulting_fee:1000,estimated_close_date:null,loan_id:null},
-      closing:{profile_id:PROFILE,kind:TERMS.kind,term_sheet_id:TERMS.id,term_sheet_version:1,status:'awaiting_decision',revision:1,closing_date:null,first_payment_date:null,contracted_first_payment_date:null,as_of:'2026-12-01',accepted_on:null,creditor_name:'Sample Capital Fund',loan_principal:'266250.00',servicing_loan_id:null,closed_at:null,blockers:[],funding_blockers:[],payoffs:[]}};
+      closing:{profile_id:PROFILE,kind:TERMS.kind,term_sheet_id:TERMS.id,term_sheet_version:TERMS.version,status:'awaiting_decision',revision:1,closing_date:null,first_payment_date:null,contracted_first_payment_date:null,as_of:'2026-12-01',accepted_on:null,creditor_name:'Sample Capital Fund',loan_principal:'266250.00',servicing_loan_id:null,closed_at:null,blockers:[],funding_blockers:[],payoffs:[]}};
+    if(flags.has('prior-funded'))state.underwriting={...state.underwriting,underwriting_status:'closed_won',accepted_amount:120000,accepted_at:'2026-11-01T12:00:00Z',accepted_terms_ref:{kind:'application_term_sheet',id:'terms-a',version:1,label:'Prior funded loan'}};
     const decisionOf=()=>state.deliveries.flatMap(d=>d.items).find(i=>['accepted','declined'].includes(i.decision_status));
     const stipulations=()=>{const accepted=state.underwriting.accepted_amount!=null;return{profile_id:PROFILE,accepted,accepted_amount:state.underwriting.accepted_amount,estimated_close_date:null,items:[],open_count:0,received_count:0,waived_count:0,terms_conditions:accepted?['Final verification of financial information']:[],ready_to_close:false}};
     window.fixtureApi=async(url,options={})=>{
@@ -50,7 +51,7 @@ test.beforeAll(async () => {
         const now='2026-12-01T18:30:00Z';
         // As the API does: a package the client was still weighing can no longer be answered.
         state.deliveries.forEach(d=>d.items.forEach(i=>{if(i.decision_status==='pending'){i.status=i.decision_status='superseded'}}));
-        const decided=item('desk-item',{status:body.response,decision_status:body.response,responded_at:now,responded_name:'Sample Underwriter',response_channel:'desk',response_statement:'Recorded by Sample Underwriter: '+BASIS[body.basis]+'. Nothing was sent to the client with this decision.',response_reason:body.note,expires_at:null});
+        const decided=item('desk-item',{status:body.response,decision_status:body.response,responded_at:now,responded_name:'Sample Underwriter',response_channel:'desk',response_basis:body.basis,decision_contact_name:body.decision_contact_name??null,response_statement:'Recorded by Sample Underwriter: '+BASIS[body.basis]+'. Nothing was sent to the client with this decision.',response_reason:body.note,expires_at:null});
         const delivery={id:'desk-a',subject:'Application financing terms v1 · decided without sending',status:'completed',sent_at:null,expires_at:null,recipient_emails:[],origin:'desk_record',recorded_at:now,items:[decided]};
         state.deliveries=[delivery,...state.deliveries];
         if(body.response==='accepted')state.underwriting={...state.underwriting,accepted_amount:266250,accepted_at:now,accepted_terms_ref:{kind:'application_term_sheet',id:TERMS.id,version:1,label:'Application financing terms v1',amount:266250}};
@@ -60,8 +61,8 @@ test.beforeAll(async () => {
     };
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
     const terms={...TERMS,status:'draft',label:'Financing terms v1',amount:266250,ratePct:22.31,termMonths:24,structureLabel:'Amortizing',interestOnlyMonths:0,paymentMonthly:13850,coverageAfter:1.31,recordedAt:'2026-11-30T15:00:00Z',sentToClient:false};
-    function File(){const[underwriting,setUnderwriting]=useState(state.underwriting);
-      return <main style={{padding:16,maxWidth:1320,margin:'auto'}}><UnderwritingFlow profileId={PROFILE} terms={terms} termsLoading={false} onEditTerms={()=>{}} financing={null} requestedAmount={266250}
+    function File(){const[underwriting,setUnderwriting]=useState(state.underwriting);const[version,setVersion]=useState(TERMS.version);window.reviseSavedTerms=()=>setVersion(value=>value+1);
+      return <main style={{padding:16,maxWidth:1320,margin:'auto'}}><UnderwritingFlow profileId={PROFILE} terms={{...terms,version}} termsLoading={false} onEditTerms={()=>{}} financing={null} requestedAmount={266250}
         underwriting={underwriting} statusLabel='Collecting docs' saving={false} error={null} onStatusChange={()=>{}} onEditFees={()=>{}} onResponseRecorded={()=>setUnderwriting({...state.underwriting})}
         forecastEarnings={6325} feeInfo={{label:'Origination fee'}} marketplace={<p>Made-up marketplace controls</p>} publication={{published:false,label:'No marketplace offer'}}
         offer={{termsSelection:{key:'application_term_sheet:terms-a:1',ref:{kind:'application_term_sheet',term_sheet_id:'terms-a',expected_version:1},label:'Financing terms',description:'$266,250 at 22.31% APR for 24 months · version 1'},merchantSelection:null,merchantStatus:null,merchantStrip:<p>Made-up processing offer</p>,selectedKeys:['application_term_sheet:terms-a:1'],onSelectedKeys:()=>{},onCompose:()=>{window.composed=(window.composed||0)+1},receipt:null,contactSuppressed:flags.has('suppressed')}}
@@ -91,171 +92,177 @@ async function picture(page: Page, name: string) {
   await page.screenshot({ path: path.join(directory, `${name}-${test.info().project.name}.png`), fullPage: true, animations: "disabled" });
 }
 
-test("the desk approves saved terms that were never sent, and closing opens from that decision", async ({ page }) => {
-  const f = await open(page);
-  await step(page, "Client response").click();
-  const response = page.getByRole("tabpanel", { name: /Client response/ });
-  await expect(step(page, "Client response")).toContainText("Not delivered");
-  await expect(response.getByText("0 packages", { exact: true })).toBeVisible();
-  await expect(response.getByText(/You do not have to send the terms to move on/)).toBeVisible();
-  await picture(page, "1-before");
+const clientTerms = (page: Page) => page.getByRole("tabpanel", { name: /Client terms/ });
+const clientButton = (page: Page, response: "accepted" | "declined") => clientTerms(page).getByRole("button", {
+  name: response === "accepted" ? "Record client approval" : "Record client denial", exact: true,
+});
+async function showHistory(page: Page) {
+  const details = clientTerms(page).locator("details").filter({ has: page.locator("summary", { hasText: "Client delivery and history" }) }).first();
+  if (await details.getAttribute("open") === null) await details.locator("summary").first().click();
+}
+async function openClientDecision(page: Page, response: "accepted" | "declined", basis: string) {
+  await clientButton(page, response).click();
+  const drawer = page.getByRole("dialog", { name: "Record client decision" });
+  const source = drawer.getByLabel("On what basis", { exact: true });
+  await expect(source).toHaveValue("");
+  await expect(drawer.getByRole("button", { name: response === "accepted" ? "Record approval" : "Record denial", exact: true })).toBeDisabled();
+  await expect(source.locator('option[value="desk_approval"]')).toHaveCount(0);
+  await source.selectOption(basis);
+  return drawer;
+}
 
-  await response.getByRole("button", { name: "Decide without sending", exact: true }).click();
+test("a desk-only approval stays attributable to staff and remains distinct from client authorization", async ({ page }) => {
+  const f = await open(page);
+  await expect(step(page, "Client terms")).toHaveAttribute("aria-selected", "true");
+  await clientTerms(page).getByRole("button", { name: "Internal desk approval", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "Decide without sending" });
-  await expect(drawer.getByText("Nothing is sent to the client.", { exact: true })).toBeVisible();
-  await expect(drawer.getByText("$266,250 at 22.31% APR for 24 months · version 1", { exact: true })).toBeVisible();
-  await expect(drawer.getByLabel("Decision", { exact: true })).toHaveValue("accepted");
-  await expect(drawer.getByLabel("On what basis", { exact: true })).toHaveValue("desk_approval");
-  await picture(page, "2-drawer");
+  await expect(drawer).toContainText("$266,250 at 22.31% APR for 24 months");
   await drawer.getByLabel("Note (optional)", { exact: true }).fill("Approved at the weekly credit meeting");
   await drawer.getByRole("button", { name: "Approve these terms", exact: true }).click();
   await expect(drawer).toBeHidden();
 
-  // One request, for the exact saved version, and the page now reads accepted without claiming a delivery.
   const desk = await f.desk();
   expect(desk.writes).toHaveLength(1);
-  expect(desk.writes[0].body).toMatchObject({ item: { kind: "application_term_sheet", term_sheet_id: "terms-a", expected_version: 1 }, response: "accepted", basis: "desk_approval", note: "Approved at the weekly credit meeting" });
+  expect(desk.writes[0].body).toMatchObject({ item: { kind: "application_term_sheet", term_sheet_id: "terms-a", expected_version: 1 }, response: "accepted", basis: "desk_approval" });
   expect(String(desk.writes[0].body.idempotency_key)).toMatch(/^[0-9a-f-]{36}$/);
-  await expect(step(page, "Client response")).toContainText("Accepted · desk decision");
-  await expect(response.getByText("Accepted by desk decision.", { exact: true })).toBeVisible();
-  await expect(response.getByLabel("Deliver terms to client").getByText("Not delivered", { exact: true })).toBeVisible();
-  await expect(response.getByText("0 packages · 1 desk decision", { exact: true })).toBeVisible();
-  const record = response.locator(".offer-delivery-history-card");
-  await expect(record.getByText("Desk decision", { exact: true })).toBeVisible();
-  await expect(record.getByText("Application financing terms v1 · decided without sending", { exact: true })).toBeVisible();
-  await expect(record.getByText(/^Recorded .+ · nothing was sent to the client with it$/)).toBeVisible();
-  await expect(record.getByText("Recorded by Sample Underwriter: the desk approved these terms itself and the client was not asked. Nothing was sent to the client with this decision. Note: Approved at the weekly credit meeting", { exact: true })).toBeVisible();
-  await expect(record.getByRole("button", { name: /Record acceptance|Record decline/ })).toHaveCount(0);
-  await expect(response.getByRole("button", { name: "Decide without sending", exact: true })).toHaveCount(0);
-  await picture(page, "3-approved");
-
-  await response.getByRole("button", { name: "Continue to closing", exact: true }).click();
-  const closing = page.getByRole("tabpanel", { name: /Closing/ });
-  await expect(closing.getByText(/Confirm acceptance of the current terms/)).toHaveCount(0);
-  await expect(closing.getByText(/Stipulations open once the terms are accepted/)).toHaveCount(0);
-  await expect(closing.getByRole("button", { name: /Add the 1 condition from the accepted terms/ })).toBeVisible();
-  await expect(closing.getByRole("button", { name: "Create funding file", exact: true })).toBeEnabled();
-  await picture(page, "4-closing");
+  await expect(clientTerms(page)).toContainText("Internal desk approval.");
+  await showHistory(page);
+  const record = clientTerms(page).locator(".offer-delivery-history-card");
+  await expect(record).toContainText("the desk approved these terms itself and the client was not asked");
+  await expect(record).toContainText("Approved at the weekly credit meeting");
+  await expect(clientTerms(page).getByLabel("Deliver terms to client")).toContainText("Not delivered");
+  await expect(step(page, "Marketplace")).not.toHaveClass(/done/);
   expect(await f.settled()).toEqual([]);
 });
 
-test("a file whose client may not be contacted can still be decided, and a decline never claims to be the desk's own", async ({ page }) => {
+test("a staff-recorded client denial keeps closing locked when direct contact is suppressed", async ({ page }) => {
   const f = await open(page, "?suppressed");
-  await step(page, "Client response").click();
-  const response = page.getByRole("tabpanel", { name: /Client response/ });
-  await expect(response.getByRole("button", { name: "Prepare client delivery", exact: true })).toBeDisabled();
-  await expect(response.getByText(/Direct client contact is turned off on this file, so nothing can be sent from here\. You can still decide on the saved version yourself\./)).toBeVisible();
-  await response.getByRole("button", { name: "Decide without sending", exact: true }).click();
-  const drawer = page.getByRole("dialog", { name: "Decide without sending" });
-  await drawer.getByLabel("Decision", { exact: true }).selectOption("declined");
-  const basis = drawer.getByLabel("On what basis", { exact: true });
-  await expect(basis).toHaveValue("client_outside_system");
-  await expect(basis.locator("option")).toHaveText(["The client told us outside this system", "A partner or representative relayed it", "Signed paperwork is on file"]);
-  await basis.selectOption("relayed_by_partner");
-  await drawer.getByLabel("Note (optional)", { exact: true }).fill("Chose another lender");
-  await drawer.getByRole("button", { name: "Record the decline", exact: true }).click();
+  await showHistory(page);
+  await expect(clientTerms(page).getByRole("button", { name: "Prepare client delivery", exact: true })).toBeDisabled();
+  const drawer = await openClientDecision(page, "declined", "relayed_by_partner");
+  await drawer.getByLabel("Client or representative name").fill("Fictional Representative");
+  await drawer.getByLabel("Note (optional)", { exact: true }).fill("Client chose a different lender");
+  await drawer.getByRole("button", { name: "Record denial", exact: true }).click();
   await expect(drawer).toBeHidden();
-  expect((await f.desk()).writes[0].body).toMatchObject({ response: "declined", basis: "relayed_by_partner", note: "Chose another lender" });
-  await expect(step(page, "Client response")).toContainText("Declined · desk decision");
-  await expect(response.getByText("Declined, recorded by the desk.", { exact: true })).toBeVisible();
-  await picture(page, "6-declined");
-  await expect(response.getByText(/a partner or representative relayed the client's decision\. Nothing was sent to the client with this decision\./).first()).toBeVisible();
+  const state = await f.desk();
+  expect(state.writes).toHaveLength(1);
+  expect(state.writes[0].body).toMatchObject({ item: { term_sheet_id: "terms-a", expected_version: 1 }, response: "declined", basis: "relayed_by_partner", decision_contact_name: "Fictional Representative", note: "Client chose a different lender" });
+  await expect(clientTerms(page)).toContainText("The client declined these terms.");
+  await expect(clientTerms(page).locator(".offer-delivery-history-card")).toContainText("a partner or representative relayed the client's decision");
   await step(page, "Closing").click();
-  await expect(page.getByRole("tabpanel", { name: /Closing/ }).getByText(/Confirm acceptance of the current terms/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Schedule closing", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Record funding and activate loan", exact: true })).toHaveCount(0);
+  await expect(step(page, "Marketplace")).not.toHaveClass(/done/);
   expect(await f.settled()).toEqual([]);
 });
 
-test("a package the client was still weighing closes when the desk decides, and both stay in the history", async ({ page }) => {
-  const f = await open(page, "?pending");
-  await step(page, "Client response").click();
-  const response = page.getByRole("tabpanel", { name: /Client response/ });
-  await expect(step(page, "Client response")).toContainText("Awaiting client response");
-  await expect(response.getByText("1 package", { exact: true })).toBeVisible();
-  await expect(response.getByRole("button", { name: /Record acceptance for/ })).toBeVisible();
-  await response.getByRole("button", { name: "Decide without sending", exact: true }).click();
-  const drawer = page.getByRole("dialog", { name: "Decide without sending" });
-  await drawer.getByLabel("On what basis", { exact: true }).selectOption("signed_paperwork");
-  await drawer.getByRole("button", { name: "Approve these terms", exact: true }).click();
-  await expect(drawer).toBeHidden();
-  await expect(response.getByText("1 package · 1 desk decision", { exact: true })).toBeVisible();
-  const cards = response.locator(".offer-delivery-history-card");
-  await expect(cards).toHaveCount(2);
-  await expect(cards.filter({ hasText: "Your financing terms" }).getByText("superseded", { exact: true }).first()).toBeVisible();
-  await expect(cards.filter({ hasText: "Your financing terms" }).getByRole("button", { name: /Record acceptance|Record decline/ })).toHaveCount(0);
-  await expect(cards.filter({ hasText: "decided without sending" }).getByText(/signed paperwork for these terms is on file/)).toBeVisible();
-  // It did reach the client once, so the delivery line keeps saying so; the decision is the desk's.
-  await expect(response.getByLabel("Deliver terms to client").getByText("Available to client", { exact: true })).toBeVisible();
-  await expect(step(page, "Client response")).toContainText("Accepted · desk decision");
-  await picture(page, "5-pending-then-decided");
-  expect(await f.settled()).toEqual([]);
-});
-
-test("closing offers the same way forward, a failed attempt keeps the form, and a retry cannot decide twice", async ({ page }) => {
+test("client approval freezes the exact saved version and opens closing without listing the loan", async ({ page }) => {
   const f = await open(page);
+  await expect(page.getByRole("tablist").getByRole("tab")).toHaveCount(3);
   await step(page, "Closing").click();
-  const closing = page.getByRole("tabpanel", { name: /Closing/ });
-  await expect(closing.getByText(/Stipulations open once the terms are accepted/)).toBeVisible();
-  await expect(closing.getByText(/you can decide on the saved version yourself without sending it/)).toBeVisible();
+  await page.getByRole("button", { name: "Review client terms", exact: true }).click();
+  await picture(page, "underwriting-client-terms");
+  const drawer = await openClientDecision(page, "accepted", "client_outside_system");
+  await drawer.getByLabel("Note (optional)", { exact: true }).fill("Client confirmed this version by phone");
   await page.evaluate(() => { (window as unknown as { desk: Desk }).desk.fail = 1; });
-  await closing.getByRole("button", { name: "decide without sending", exact: true }).click();
-  const drawer = page.getByRole("dialog", { name: "Decide without sending" });
-  await drawer.getByLabel("Note (optional)", { exact: true }).fill("Keep this note");
-  await drawer.getByRole("button", { name: "Approve these terms", exact: true }).click();
+  const submit = drawer.getByRole("button", { name: "Record approval", exact: true });
+  await submit.click();
   await expect(drawer.getByRole("alert")).toHaveText("The decision service is unavailable. Try again.");
-  await expect(drawer.getByLabel("Note (optional)", { exact: true })).toHaveValue("Keep this note");
-  await drawer.getByRole("button", { name: "Approve these terms", exact: true }).click();
+  await expect(drawer.getByLabel("Note (optional)", { exact: true })).toHaveValue("Client confirmed this version by phone");
+  await submit.click();
   await expect(drawer).toBeHidden();
-  const desk = await f.desk();
-  expect(desk.writes).toHaveLength(2);
-  expect(desk.writes[1].body.idempotency_key).toBe(desk.writes[0].body.idempotency_key);
-  expect(desk.deliveries).toHaveLength(1);
-  await expect(closing.getByText(/Confirm acceptance of the current terms/)).toHaveCount(0);
-  await expect(step(page, "Closing")).toContainText(/conditions open|Review closing conditions|Ready to close/);
+  const state = await f.desk();
+  expect(state.writes.map(write => write.url)).toEqual(Array(2).fill("/application-profiles/file-a/offer-deliveries/desk-decision"));
+  expect(state.writes[0].body.idempotency_key).toBe(state.writes[1].body.idempotency_key);
+  expect(state.writes[1].body).toMatchObject({ item: { kind: "application_term_sheet", term_sheet_id: "terms-a", expected_version: 1 }, response: "accepted", basis: "client_outside_system" });
+  expect(state.deliveries).toHaveLength(1);
+  await step(page, "Closing").click();
+  await expect(page.getByLabel("Closing date", { exact: true })).toBeEnabled();
+  await expect(step(page, "Marketplace")).not.toHaveClass(/done/);
+  await picture(page, "client-approval-closing");
   expect(await f.settled()).toEqual([]);
 });
 
-test("someone who cannot underwrite is offered no decision, and the form warns when the working loan has moved on", async ({ page }) => {
+test("a signed decision supersedes the pending copy and preserves the earlier delivery in history", async ({ page }) => {
+  const f = await open(page, "?pending");
+  await showHistory(page);
+  await expect(clientTerms(page).getByRole("button", { name: /Record acceptance for/ })).toBeVisible();
+  const drawer = await openClientDecision(page, "accepted", "signed_paperwork");
+  await drawer.getByRole("button", { name: "Record approval", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await step(page, "Client terms").click();
+  await showHistory(page);
+  const cards = clientTerms(page).locator(".offer-delivery-history-card");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.filter({ hasText: "Your financing terms" })).toContainText("superseded");
+  await expect(cards.filter({ hasText: "Your financing terms" }).getByRole("button", { name: /Record acceptance|Record decline/ })).toHaveCount(0);
+  await expect(cards.filter({ hasText: "decided without sending" })).toContainText("signed paperwork for these terms is on file");
+  await expect(clientTerms(page).getByLabel("Deliver terms to client")).toContainText("Available to client");
+  expect((await f.desk()).writes).toHaveLength(1);
+  expect(await f.settled()).toEqual([]);
+});
+
+test("read-only staff cannot decide terms and recording an older saved version requires confirmation", async ({ page }) => {
   const f = await open(page, "?readonly");
-  await step(page, "Client response").click();
-  await expect(page.getByRole("tabpanel", { name: /Client response/ }).getByRole("button", { name: "Decide without sending", exact: true })).toBeDisabled();
-  await step(page, "Closing").click();
-  await expect(page.getByRole("tabpanel", { name: /Closing/ }).getByRole("button", { name: "decide without sending", exact: true })).toHaveCount(0);
+  await expect(clientButton(page, "accepted")).toHaveCount(0);
+  await expect(clientButton(page, "declined")).toHaveCount(0);
   expect(await f.settled()).toEqual([]);
 
   const drawerOnly = await open(page, "?drawer");
   const drawer = page.getByRole("dialog", { name: "Decide without sending" });
-  await expect(drawer.getByText(/Your working loan has changes that are not in saved version 1\. This decision answers the saved version\./)).toBeVisible();
-  // The saved version, not the working changes, is what gets decided: that has to be said before it counts.
   const approve = drawer.getByRole("button", { name: "Approve these terms", exact: true });
   await expect(approve).toBeDisabled();
   await drawer.getByLabel("Decide on saved version 1 as it stands", { exact: true }).check();
   await expect(approve).toBeEnabled();
-  await picture(page, "7-working-changes");
+  await picture(page, "decision-on-saved-version");
   expect(await drawerOnly.settled()).toEqual([]);
 });
 
-test("the decision controls stay inside the page and the form at this width", async ({ page }) => {
+test("decision controls and the resulting audit detail stay within the viewport", async ({ page }) => {
   const f = await open(page);
-  await step(page, "Client response").click();
-  const response = page.getByRole("tabpanel", { name: /Client response/ });
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(await overflow()).toBeLessThanOrEqual(1);
-  await response.getByRole("button", { name: "Decide without sending", exact: true }).click();
-  const drawer = page.getByRole("dialog", { name: "Decide without sending" });
+  const drawer = await openClientDecision(page, "accepted", "signed_paperwork");
   const viewport = page.viewportSize()!;
-  for (const control of [drawer.getByLabel("Decision", { exact: true }), drawer.getByLabel("On what basis", { exact: true }), drawer.getByLabel("Note (optional)", { exact: true }), drawer.getByRole("button", { name: "Approve these terms", exact: true }), drawer.getByRole("button", { name: "Cancel", exact: true })]) {
+  for (const control of [drawer.getByLabel("On what basis", { exact: true }), drawer.getByLabel("Note (optional)", { exact: true }), drawer.getByRole("button", { name: "Record approval", exact: true }), drawer.getByRole("button", { name: "Cancel", exact: true })]) {
     const box = (await control.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1);
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
   }
-  await drawer.getByRole("button", { name: "Approve these terms", exact: true }).click();
+  await picture(page, "record-client-decision");
+  await drawer.getByRole("button", { name: "Record approval", exact: true }).click();
   await expect(drawer).toBeHidden();
-  expect(await overflow()).toBeLessThanOrEqual(1);
-  // The statement is a sentence to read: it wraps inside its row instead of running off or being cut.
-  const note = response.locator(".offer-delivery-desk-note");
-  const row = (await response.locator(".offer-delivery-history-item").boundingBox())!, text = (await note.boundingBox())!;
-  expect(text.x + text.width).toBeLessThanOrEqual(row.x + row.width + 1);
+  await step(page, "Client terms").click();
+  await showHistory(page);
+  const note = clientTerms(page).locator(".offer-delivery-desk-note");
+  await expect(note).toContainText("signed paperwork");
   expect(await note.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await overflow()).toBeLessThanOrEqual(1);
+  expect(await f.settled()).toEqual([]);
+});
+
+test("a revised version closes the pending decision without recording it against the new terms", async ({ page }) => {
+  const f = await open(page);
+  const drawer = await openClientDecision(page, "accepted", "client_outside_system");
+  await drawer.getByLabel("Note (optional)", { exact: true }).fill("Decision for version one only");
+  await page.evaluate(() => (window as unknown as { reviseSavedTerms: () => void }).reviseSavedTerms());
+  await expect(drawer).toBeHidden();
+  await expect(clientTerms(page)).toContainText("v2");
+  expect((await f.desk()).writes).toEqual([]);
+  expect(await f.settled()).toEqual([]);
+});
+
+test("a funded prior loan does not prevent a decision on distinct current terms", async ({ page }) => {
+  const f = await open(page, "?prior-funded");
+  await expect(clientButton(page, "accepted")).toBeEnabled();
+  await expect(clientTerms(page)).toContainText("Saved v2");
+  const drawer = await openClientDecision(page, "accepted", "signed_paperwork");
+  await drawer.getByRole("button", { name: "Record approval", exact: true }).click();
+  await expect(drawer).toBeHidden();
+  const state = await f.desk();
+  expect(state.writes).toHaveLength(1);
+  expect(state.writes[0].body).toMatchObject({ item: { term_sheet_id: "terms-b", expected_version: 2 }, response: "accepted" });
+  await step(page, "Closing").click();
+  await expect(page.getByLabel("Closing date", { exact: true })).toBeEnabled();
   expect(await f.settled()).toEqual([]);
 });

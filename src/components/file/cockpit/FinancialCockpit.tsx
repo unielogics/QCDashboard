@@ -105,6 +105,7 @@ type Props = {
   onOpenPackage: () => void;
   /** Go to the Underwriting tab, where the client terms are the first step. */
   onOpenUnderwriting?: () => void;
+  closingSummary?: ReactNode;
   /** Bumped by the file page to unfold the package workspace and bring it into view. */
   packageRequest?: number;
   /** Coverage after the terms, in one sentence, for the Underwriting tab (the same figures as the strip here). */
@@ -674,7 +675,7 @@ export function FinancialCockpit(props: Props) {
         summary={selection.summary}
         accountLabel={cockpit.bank.accounts.length > 1 ? selection.label : null}
         canUnderwrite={props.canUnderwrite}
-        coveragePlan={coverageView}
+        coveragePlan={<>{coverageView}{props.closingSummary}</>}
         programReadiness={props.programReadiness}
         packageState={props.packageState}
         onOpenReview={openReview}
