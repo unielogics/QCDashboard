@@ -50,6 +50,7 @@ export function productionTermLabel(value: unknown, labels: Record<string, strin
 export type LeadRow = {
   id: string;
   variant: string;
+  requested_program_name?: string | null;
   mca_refinance_policy?: McaRefinancePolicy | null;
   intake_state?: Record<string, unknown> | null;
   client_id?: string | null;

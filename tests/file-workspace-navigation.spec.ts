@@ -134,6 +134,30 @@ async function popup(page: Page, linkName: string) { const ready = page.waitForE
 // Cases below exercise actual page/context/editor trees; only auth/services and
 // the unrelated intake-detail adapter are synthetic. No replacement editor buttons.
 
+test("the file opens the selected small business program and its intake terms", async ({ page }) => {
+  const desk = await fixture(page);
+  await expect(page.getByRole("link", { name: "All files" })).toBeVisible();
+  expect(desk.requests.some((request) => request.path.startsWith("/admin/small-business-loans/"))).toBe(false);
+  await page.route(`**/api/v1/admin/ai-underwriter-leads/${INTAKE}*`, (route) => route.fulfill({
+    json: { ...workspaceDetail(PROFILE), application_source: { campaign: "small_business_loans", recorded: true } },
+  }));
+  await page.route(`**/api/v1/admin/small-business-loans/reviews/${INTAKE}`, (route) => route.fulfill({ json: {
+    intake_id: INTAKE,
+    requested_funding_program: { program_key: "example_term", name: "Example Term Loan", requested_amount: 70000,
+      minimum_amount: 25000, maximum_amount: 65000, minimum_term_months: 12, maximum_term_months: 36,
+      amount_status: "outside_published_range", terms_version: 1 },
+    small_business_loan_facts: { sic_code: "8021", naics_code: "621210", industry_description: "Example dental practice" },
+  } }));
+  await page.reload();
+  const summary = page.locator("summary").filter({ hasText: "Example Term Loan" });
+  await expect(summary).toContainText("Amount outside published range");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("$70,000", { exact: true })).toBeVisible();
+  await expect(page.getByText("SIC 8021 · NAICS 621210", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View current program" })).toHaveAttribute("href", "/settings?section=funding_programs&program=example_term");
+});
+
 test("internal notes stay available in every standalone file workspace and preserve a collapsed draft", async ({ page }, info) => {
   const f = await fixture(page, { notesLayout: true });
   for (const tool of ["forms", "operating-plan", "coverage", "terms", "use-of-funds", "marketplace"]) {
