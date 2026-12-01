@@ -14,6 +14,7 @@ export class ApiError extends Error {
 }
 
 export interface ApiOptions extends RequestInit {
+  responseType?: "json" | "blob";
   devUser?: string;
   authToken?: string;
   /** Waits between transparent retries of an idempotent request; tests pass zeros. */
@@ -53,7 +54,7 @@ async function fetchWithRetry(url: string, init: RequestInit, delays: number[]):
 }
 
 export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
-  const { devUser, authToken, headers, cache, retryDelaysMs, ...rest } = opts;
+  const { devUser, authToken, headers, cache, retryDelaysMs, responseType, ...rest } = opts;
   // Sanitize X-Dev-User: HTTP header values can't contain `[]`/`()` or other
   // separators. If a stored user.email or display string ever leaks through
   // with markdown-link formatting like `[a@b.com](mailto:a@b.com)`, extract
@@ -98,6 +99,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
     throw error;
   }
   if (res.status === 204) return undefined as T;
+  if (responseType === "blob") return (await res.blob()) as T;
   return (await res.json()) as T;
 }
 

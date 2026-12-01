@@ -1,8 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { FundingProgramScope } from "@/lib/fundingPrograms";
+import { selectableFitFields } from "../fundingProgramEditorModel";
 import { applySharedIndustryExclusions, baselineNoteGroups, baselineReferenceFromRules, DOCUMENT_REVIEW_PRESETS, EVIDENCE_TEMPLATES, FIT_FIELDS, industryPrefixes, jsonEquivalent, newCustomDocumentReviewCheck, newRequirement, readDocumentReviewChecks, readSimpleFit, setRequirementCompletionMode, sharedIndustryExclusions, validateEditorContent, withDocumentReviewChecks, writeSimpleFit } from "../fundingProgramEditorModel";
 
 describe("funding program guided editor", () => {
+  it("edits the verified Working Capital thresholds without losing underwriting checks or changing another program's options", () => {
+    const fit = [
+      { field: "quidity_annual_revenue", op: "gte", value: 456789 },
+      { field: "quidity_monthly_revenue", op: "gte", value: 34567 },
+      { field: "quidity_years_in_business", op: "gte", value: 6 },
+      { field: "quidity_average_daily_balance", op: "gte", value: 5432 },
+      { field: "quidity_credit_score", op: "gte", value: 712 },
+      { field: "quidity_working_capital_fit", op: "eq", value: true },
+    ];
+    const rules = { fit: { all: fit }, priority: 2 };
+    const draft = readSimpleFit(rules);
+    expect(draft).toEqual({ mode: "all", conditions: fit });
+    expect(writeSimpleFit(rules, draft!)).toEqual(rules);
+    const edited = draft!.conditions.map((row) => row.field === "quidity_credit_score" ? { ...row, value: 700 } : row);
+    expect(writeSimpleFit(rules, { mode: "all", conditions: edited })).toEqual({ fit: { all: edited }, priority: 2 });
+    expect(selectableFitFields("quidity_working_capital").map((field) => field.key)).toEqual(expect.arrayContaining(fit.map((row) => row.field)));
+    expect(selectableFitFields("sba_7a").some((field) => field.key.startsWith("quidity_"))).toBe(false);
+  });
   it("offers confirmed-source gross and net margin fields without adding thresholds", () => {
     expect(FIT_FIELDS).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: "gross_margin_pct", label: "Gross margin (%)", type: "number" }),

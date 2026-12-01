@@ -23,12 +23,13 @@ export function paymentSummaryKey(profileId: string | null | undefined) {
   return ["payments", "summary", profileId ?? ""] as const;
 }
 
-export function usePaymentSummary(profileId: string | null | undefined, enabled = true) {
+export function usePaymentSummary(profileId: string | null | undefined, enabled = true, productionTermSheetId?: string | null) {
   const call = useAuthedApi();
   return useQuery({
-    queryKey: paymentSummaryKey(profileId),
+    queryKey: productionTermSheetId ? [...paymentSummaryKey(profileId), productionTermSheetId] : paymentSummaryKey(profileId),
     queryFn: async () => {
-      const response = await call<PaymentSummaryWire | PaymentSummary>(paymentPaths.summary(profileId!));
+      const query = productionTermSheetId ? "?production_term_sheet_id=" + encodeURIComponent(productionTermSheetId) : "";
+      const response = await call<PaymentSummaryWire | PaymentSummary>(paymentPaths.summary(profileId!) + query);
       return "economics" in response ? normalizePaymentSummary(response as PaymentSummaryWire) : response as PaymentSummary;
     },
     enabled: Boolean(profileId && enabled),

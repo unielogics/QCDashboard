@@ -43,6 +43,22 @@ describe("embedded debt schedule and reviewed evidence", () => {
     expect(html).toContain("A completed schedule version has not been filed yet");
   });
 
+  it("keeps obligations paid at closing in read-only history and excludes their former payments from totals", () => {
+    const html = render({ body: { debts: [
+      { id: "former", lender: "Previous lender", balance: "0", monthly_payment: "9000", status: "paid_off", evidence_links: [{ file_id: "proof", role: "payoff" }] },
+      { id: "alias", lender: "Previous lender alias", status: "duplicate", duplicate_of_id: "former" },
+      { id: "new", lender: "New lender", balance: "50000", monthly_payment: "1000", status: "active" },
+    ] } });
+    expect(html).toContain("1 obligation paid at closing");
+    expect(html).toContain("Previous lender");
+    expect(html).toContain("Duplicate of an obligation paid at closing");
+    expect(html).toContain("View documents");
+    expect(html).toContain("$1,000.00");
+    expect(html).not.toContain("Edit Previous lender");
+    expect(html).not.toContain("Review or restore");
+    expect(html).not.toContain("$10,000.00");
+  });
+
   it("keeps published completion separate when a newer working draft has a missing payment", () => {
     const html = render({ completion: { complete: false, missing_fields: ["oakwood.monthly_payment"], reason: "Payment needed", no_debt: false, active_rows: 2 }, accepted_completion: { complete: true, missing_fields: [], reason: "Complete", no_debt: false, active_rows: 2 } });
     expect(html).toContain("1 answer needed");

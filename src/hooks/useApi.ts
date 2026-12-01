@@ -1220,7 +1220,10 @@ export function useSaveClosingStipulations(profileId: string | null | undefined)
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (items: ClosingStipulationItem[]) => apiCall<ClosingStipulationsRead>(`/application-profiles/${profileId}/closing-stipulations`, { method: "PUT", body: JSON.stringify({ items }) }),
-    onSuccess: (block) => { queryClient.setQueriesData({ queryKey: ["closing-stipulations", profileId] }, block); },
+    onSuccess: (block) => {
+      queryClient.setQueriesData({ queryKey: ["closing-stipulations", profileId] }, block);
+      void queryClient.invalidateQueries({ queryKey: ["coverage-closing", profileId] });
+    },
   });
 }
 
@@ -1230,7 +1233,10 @@ export function useSeedClosingStipulations(profileId: string | null | undefined)
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => apiCall<ClosingStipulationsRead>(`/application-profiles/${profileId}/closing-stipulations/seed`, { method: "POST" }),
-    onSuccess: (block) => { queryClient.setQueriesData({ queryKey: ["closing-stipulations", profileId] }, block); },
+    onSuccess: (block) => {
+      queryClient.setQueriesData({ queryKey: ["closing-stipulations", profileId] }, block);
+      void queryClient.invalidateQueries({ queryKey: ["coverage-closing", profileId] });
+    },
   });
 }
 

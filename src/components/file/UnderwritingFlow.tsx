@@ -2,16 +2,16 @@
 
 import { FileWorkspaceLink, useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Btn, Callout, CellChip, Input, cx } from "@/components/ds";
+import { Btn, Callout, CellChip, cx } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { ClosingStipulationsPanel } from "@/components/file/ClosingStipulationsPanel";
+import { CoverageClosingPanel } from "@/components/file/CoverageClosingPanel";
 import { FeeAllocationEditor } from "@/components/payments/FeeAllocationEditor";
 import { OfferDeliveryHistory } from "@/components/communications/OfferDeliveryHistory";
 import { useClosingStipulations } from "@/hooks/useApi";
 import type { OfferDeliveryReceipt, OfferSelection } from "@/components/communications/OfferDeliveryComposer";
-import type { AcceptedTermsRef, ApplicationUnderwritingPatch, ApplicationUnderwritingState } from "@/lib/applicationProfile";
+import type { ApplicationUnderwritingState } from "@/lib/applicationProfile";
 import type { UnderwritingLifecycleStatus } from "@/lib/unifiedOperator";
-import type { UnderwritingDraft } from "./leadFile";
 import type { WorkingFinancing } from "@/lib/workingFinancing";
 import { currentTermsDelivery, termsReferenceMatches, type OfferDelivery } from "@/lib/offerDeliveryState";
 import { FinancingProposalSummary } from "./FinancingProposalSummary";
@@ -40,16 +40,16 @@ function Step({ n, title, state, chip, sub, children, step, active }: { n: numbe
   </section>;
 }
 
-export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions, programSelection, onEditTerms, financing, requestedAmount, onCoveragePlan, coverageNotice, onOpenEarningsPlan, underwriting, statusLabel, draft, onDraftChange, saving, error, onRecordAcceptance, onStatusChange, onResponseRecorded, forecastEarnings, feeInfo, offer, marketplace, publication, loanId, onCreateFundingFile, canUnderwrite }: {
+export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions, programSelection, onEditTerms, financing, requestedAmount, onCoveragePlan, coverageNotice, onOpenEarningsPlan, underwriting, statusLabel, saving, error, onStatusChange, onResponseRecorded, forecastEarnings, feeInfo, offer, marketplace, publication, loanId, onCreateFundingFile, canUnderwrite }: {
   profileId: string; terms: TermsOnFile | null; termsLoading: boolean; termsActions?: ReactNode; programSelection?: ReactNode; onEditTerms: () => void;
   financing?: WorkingFinancing | null; requestedAmount?: number | null; onCoveragePlan?: () => void;
   /** Coverage after these terms, worked out on the Financials tab from the same figures as its strip. */
   coverageNotice?: CoverageNoticeValue | null;
   /** Where "Open earnings plan" goes when the tools do not open in their own tabs. */
   onOpenEarningsPlan?: () => void;
-  underwriting: ApplicationUnderwritingState | null; statusLabel: string; draft: UnderwritingDraft;
-  onDraftChange: (patch: Partial<UnderwritingDraft>) => void; saving: boolean; error: string | null;
-  onRecordAcceptance: (patch: ApplicationUnderwritingPatch) => void; onStatusChange: (status: UnderwritingLifecycleStatus) => void;
+  underwriting: ApplicationUnderwritingState | null; statusLabel: string;
+  saving: boolean; error: string | null;
+  onStatusChange: (status: UnderwritingLifecycleStatus) => void;
   onEditFees: () => void; onResponseRecorded?: () => Promise<unknown> | void; forecastEarnings: number | null;
   feeInfo: { vertical?: "real_estate" | "main_street" | "dealer" | "mca"; capPercent?: number | null; reviewRequired?: boolean; reviewReason?: string | null; label?: string | null };
   marketplace?: ReactNode; publication?: { published: boolean; label?: string };
@@ -61,16 +61,14 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
   const [deliveries, setDeliveries] = useState<OfferDelivery[]>([]);
   const [achOpen, setAchOpen] = useState(false);
   const [merchantOpen, setMerchantOpen] = useState(false);
-  const [offlineConfirmed, setOfflineConfirmed] = useState(false);
-  useEffect(() => { setActive("terms"); setDeliveries([]); setAchOpen(false); setMerchantOpen(false); setOfflineConfirmed(false); }, [profileId]);
-  useEffect(() => { setOfflineConfirmed(false); }, [terms?.id, terms?.version]);
+  useEffect(() => { setActive("terms"); setDeliveries([]); setAchOpen(false); setMerchantOpen(false); }, [profileId]);
   const response = useMemo(() => currentTermsDelivery(deliveries, terms), [deliveries, terms]);
   const decision = response?.item.decision_status ?? response?.item.status;
   const declined = decision === "declined";
   const accepted = underwriting?.accepted_amount != null;
   const acceptedRef = underwriting?.accepted_terms_ref ?? null;
   const termsMoved = accepted && !termsReferenceMatches(acceptedRef, terms);
-  const currentAccepted = !termsMoved && (decision === "accepted" || Boolean(accepted && !declined));
+  const currentAccepted = !termsMoved && decision === "accepted";
   const offerSent = Boolean(response) || Boolean(terms?.sentToClient);
   const closed = underwriting?.underwriting_status === "closed_won";
   const stips = useClosingStipulations(profileId, accepted);
@@ -87,12 +85,8 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
     if (offer.termsSelection && offer.selectedKeys.length === 0) offer.onSelectedKeys([offer.termsSelection.key]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offer.termsSelection?.key]);
-  const acceptedAmount = draft.accepted_amount.trim() === "" ? null : Number(draft.accepted_amount);
-  const amountValid = acceptedAmount != null && Number.isFinite(acceptedAmount) && acceptedAmount > 0;
-  const acceptanceDirty = draft.accepted_amount.trim() !== (underwriting?.accepted_amount == null ? "" : String(underwriting.accepted_amount)) || (draft.estimated_close_date || "") !== (underwriting?.estimated_close_date ?? "");
   const points = underwriting?.forecast_fee_points ?? null, consulting = underwriting?.forecast_consulting_fee ?? null;
   const originationFee = underwriting?.accepted_amount != null && points != null ? underwriting.accepted_amount * points / 100 : null;
-  const ref: AcceptedTermsRef | null = terms ? { kind: terms.kind, id: terms.id, version: terms.version, amount: terms.amount, rate_pct: terms.ratePct, term_months: terms.termMonths, label: terms.label } : null;
   const rail = [
     { key: "terms", title: "Client terms", summary: preview.working ? `${financing?.dirty ? "Working draft" : "Current plan"} · ${preview.pending ? "Calculating…" : preview.hasLoan ? money(preview.amount) : "No working loan"}` : terms ? `v${terms.version} · ${money(terms.amount)}${terms.ratePct != null ? ` · ${terms.ratePct}%` : ""}` : "Create the loan and preview" },
     { key: "offer", title: "Offer published", summary: publication?.label ?? "Prepare and share marketplace offer" },
@@ -145,24 +139,22 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
         {merchantOpen ? <div className="uw-sub">{offer.merchantStrip}</div> : null}
       </section>
       <OfferDeliveryHistory key={profileId} profileId={profileId} refreshKey={offer.receipt?.id} expanded responseActions canRecordResponse={canUnderwrite && !saving} onRead={setDeliveries} onResponseRecorded={onResponseRecorded} />
-      <p className="sub">Acceptance and decline apply to the version shown in the delivery history. Record a response only after the client has communicated it.</p>
-      <details className="uw-sub"><summary>Offline acceptance and closing date</summary><div className="grid g10">
-        <p className="sub">Use this for a client acceptance received outside the delivery workflow. Record sent-offer responses above when available.</p>
-        <div className="uw-accept-grid"><label className="grid g2"><span className="sub">Accepted amount</span><Input aria-label="Accepted amount" type="number" inputMode="decimal" min={0} step="0.01" value={draft.accepted_amount} disabled={!canUnderwrite || Boolean(response)} onChange={event => onDraftChange({ accepted_amount: event.target.value })} />{terms?.amount != null && !response ? <button type="button" className="linklike" onClick={() => onDraftChange({ accepted_amount: String(terms.amount) })}>Use {money(terms.amount)} from current terms</button> : null}</label><label className="grid g2"><span className="sub">Estimated closing</span><input className="field" type="date" aria-label="Expected closing date" value={draft.estimated_close_date} disabled={!canUnderwrite} onChange={event => onDraftChange({ estimated_close_date: event.target.value })} /></label></div>
-        {!response ? <label className="uw-offline-confirm"><input type="checkbox" checked={offlineConfirmed} disabled={!canUnderwrite || !terms} onChange={event => setOfflineConfirmed(event.target.checked)} />The client confirmed acceptance of the current terms version {terms ? `v${terms.version}` : ""}.</label> : null}
-        <div className="uw-actions">{!response ? <Btn disabled={!canUnderwrite || saving || !amountValid || !terms || !offlineConfirmed || (!acceptanceDirty && !termsMoved)} onClick={() => onRecordAcceptance({ accepted_amount: acceptedAmount, estimated_close_date: draft.estimated_close_date || null, accepted_terms_ref: ref })}>{saving ? "Saving…" : "Record offline acceptance"}</Btn> : <Btn disabled={!canUnderwrite || saving || draft.estimated_close_date === (underwriting?.estimated_close_date ?? "")} onClick={() => onRecordAcceptance({ estimated_close_date: draft.estimated_close_date || null })}>{saving ? "Saving…" : "Save closing date"}</Btn>}</div>
-      </div></details>
+      <p className="sub">For an email or phone decision, record the response against the exact term sheet the client received. Send any revised terms for a new decision.</p>
+      {currentAccepted && <Btn variant="pri" onClick={() => setActive("close")}>{closed ? "Review funded closing" : "Continue to closing"}</Btn>}
     </Step>
 
     <Step n={4} step="close" active={active} title="Closing" state={states.close} chip={closed ? "Closed / funded" : !currentAccepted ? "Awaiting acceptance" : readyToClose ? "Ready to close" : `${openStips ?? "—"} conditions open`} sub="Review conditions, fee collection and the funding file before recording the closing outcome.">
       {!currentAccepted ? <Callout tone="mut">Confirm acceptance of the current terms in Client response before closing.</Callout> : null}
       <ClosingStipulationsPanel profileId={profileId} canEdit={canUnderwrite && currentAccepted} onOpenEconomics={() => setActive("accepted")} />
+      {terms && <CoverageClosingPanel active={active === "close"} key={`${profileId}/${terms.id}/${terms.version}`}
+        profileId={profileId} kind={terms.kind} termSheetId={terms.id} version={terms.version}
+        canEdit={canUnderwrite} disabled={saving || Boolean(financing?.dirty)} showDecision={false} onSaved={onResponseRecorded} />}
       {accepted ? <>
         <div className="uw-accept-grid"><div><span className="sub">{feeInfo.label || "Origination fee"}{points != null ? ` · ${points}%` : ""}</span><strong>{money(originationFee)}</strong></div><div><span className="sub">Consulting fee</span><strong>{money(consulting ?? 0)}</strong></div><div><span className="sub">Accepted-basis earnings</span><strong>{money(forecastEarnings)}</strong></div></div>
         {feeInfo.reviewRequired ? <Callout tone="bad">{feeInfo.reviewReason || "The proposed fees require review."}</Callout> : null}
         <div className="uw-actions"><Btn size="sm" onClick={() => setAchOpen(value => !value)}>{achOpen ? "Hide fee collection" : "Fee collection (ACH)"}</Btn>{fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="terms">Review costs in full terms</FileWorkspaceLink> : <Btn size="sm" onClick={onEditTerms}>Review costs in full terms</Btn>}</div>
         {achOpen ? <div className="uw-sub"><FeeAllocationEditor profileId={profileId} originationFee={originationFee ?? 0} consultingFee={consulting ?? 0} compact /></div> : null}
-        <div className="uw-actions">{loanId ? <a className="btn" href={`/loans/${loanId}`}>Open funding file</a> : <Btn onClick={onCreateFundingFile} disabled={saving || !canUnderwrite || !currentAccepted}>Create funding file</Btn>}{!closed ? <><Btn variant="pri" onClick={() => onStatusChange("closed_won")} disabled={saving || !canUnderwrite || !currentAccepted || !readyToClose}>Record funded closing</Btn><Btn onClick={() => onStatusChange("closed_lost")} disabled={saving || !canUnderwrite}>Closed lost</Btn></> : null}</div>
+        <div className="uw-actions">{loanId ? <a className="btn" href={`/loans/${loanId}`}>Open funding file</a> : <Btn onClick={onCreateFundingFile} disabled={saving || !canUnderwrite || !currentAccepted}>Create funding file</Btn>}{!closed && <Btn onClick={() => onStatusChange("closed_lost")} disabled={saving || !canUnderwrite}>Closed lost</Btn>}</div>
       </> : null}
     </Step>
   </div>;

@@ -44,6 +44,7 @@ import scheduleStyles from "./LoanScheduleReview.module.css";
 import { CoverageFundingGap } from "./CoverageFundingGap";
 import type { OfferSelection } from "@/components/communications/OfferDeliveryComposer";
 import { SavedTermsDownload } from "./SavedTermsDownload";
+import { CoverageClosingPanel } from "@/components/file/CoverageClosingPanel";
 
 export type Draft = {
   loan_type: string;
@@ -595,6 +596,11 @@ export function ApplicationClientTermsPanel({
   const versionConflict = terms.version !== draftVersion;
 
   const loanLabel = terms.loan_type_options.find((option) => option.value === draft.loan_type)?.label ?? "Select a loan type";
+  const closingPanel = terms.term_sheet_id && terms.version > 0 ? <CoverageClosingPanel
+    key={`${profileId}/${terms.term_sheet_id}/${terms.version}`} profileId={profileId} kind="application_term_sheet"
+    termSheetId={terms.term_sheet_id} version={terms.version} canEdit={canEdit}
+    disabled={(!compact && dirty) || versionConflict || sourceConflict || save.isPending || supportingPending}
+  /> : null;
 
   if (compact) {
     const onFile = Boolean(terms.version);
@@ -603,7 +609,7 @@ export function ApplicationClientTermsPanel({
         <div>
           <span className="lbl">Client terms on file</span>
           <h3>{onFile ? `${terms.loan_type_label ?? loanLabel}: ${money(terms.amount, 0)}${terms.apr_pct != null ? ` at ${terms.apr_pct}%` : ""}${terms.term_months ? ` over ${terms.term_months} months` : ""}${terms.calculation?.structure_label ? ` · ${terms.calculation.structure_label.toLowerCase()}${terms.interest_only_months ? `, ${terms.interest_only_months} interest-only months first` : ""}` : ""}` : "No client terms yet"}</h3>
-          <p className="sub">{onFile ? `${terms.status === "issued" ? "Issued" : "Draft"} v${terms.version}${terms.calculation?.periodic_payment != null ? ` · ${money(terms.calculation.periodic_payment, 2)} per payment` : ""}${terms.calculation?.dscr_after != null ? ` · coverage after acceptance ${ratio(terms.calculation.dscr_after)}` : ""}. Structured on the Financials tab; the client accepts here.` : "Structure the terms on the Financials tab; the report is the client's PDF, and the client accepts here."}</p>
+          <p className="sub">{onFile ? `${terms.status === "issued" ? "Issued" : "Draft"} v${terms.version}${terms.calculation?.periodic_payment != null ? ` · ${money(terms.calculation.periodic_payment, 2)} per payment` : ""}${terms.calculation?.dscr_after != null ? ` · coverage after acceptance ${ratio(terms.calculation.dscr_after)}` : ""}. Send this version for the client’s decision.` : "Structure the loan in Financials, then send the saved term sheet to the client for review."}</p>
         </div>
         <div className="client-terms-heading-actions">
           <CellChip tone={terms.status === "issued" ? "ok" : terms.version ? "warn" : "mut"}>{terms.version ? `${terms.status === "issued" ? "Issued" : "Draft"} · v${terms.version}` : "Not started"}</CellChip>
@@ -611,6 +617,7 @@ export function ApplicationClientTermsPanel({
           {onEdit ? <Btn size="sm" onClick={onEdit}><Icon name="pencil" size={14} />{onFile ? "Edit in Financials" : "Structure in Financials"}</Btn> : null}
         </div>
       </div>
+      {closingPanel}
     </section>;
   }
 
@@ -638,6 +645,7 @@ export function ApplicationClientTermsPanel({
         <IconBtn className="pri" onClick={() => { setError(""); onSelectedChange?.(true); onCompose?.(); }} aria-label="Compose client email with financing terms" title="Add to client offer email" disabled={!offerSelection || terms.direct_client_contact_suppressed}><Icon name="mail" size={15} /></IconBtn>
       </div>
     </header>
+    {view === "terms" && closingPanel}
     <nav className={scheduleStyles.tabs} role="tablist" aria-label="Loan terms and amortization views" onKeyDown={(event) => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();

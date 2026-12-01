@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { apiBase } from "@/lib/api";
 import { useConsoleAuth, visualQaUser } from "@/lib/consoleAuth";
 import { useActiveProfile } from "@/store/role";
+import { money } from "@/lib/financialCockpit";
+import { registerDialog } from "@/lib/dialogStack";
 
 export type ClientOfferItem = {
   id: string;
@@ -22,6 +24,7 @@ export type ClientOfferItem = {
   response_label?: string | null;
   expires_at?: string | null;
   is_expired?: boolean;
+  coverage_payoffs?: { lender: string; balance: string }[] | null;
 };
 
 export type ClientOfferDelivery = {
@@ -76,6 +79,15 @@ function effectiveStatus(item: ClientOfferItem, delivery: ClientOfferDelivery): 
   return status;
 }
 
+function DeliveredPayoffs({ item }: { item: ClientOfferItem }) {
+  if (!item.coverage_payoffs || !["application_term_sheet", "production_term_sheet"].includes(item.kind)) return null;
+  return <div className="client-offer-payoffs">
+    <strong>Debt payoffs in this term sheet</strong>
+    {item.coverage_payoffs.length ? <ul>{item.coverage_payoffs.map((row, index) =>
+      <li key={index}><span>{row.lender}</span> <b>{money(Number(row.balance), 2)}</b></li>)}</ul> : <p>No existing debt is selected for payoff.</p>}
+  </div>;
+}
+
 function tone(status: string): string {
   if (status === "accepted" || status === "completed") return "good";
   if (status === "declined" || status === "failed") return "bad";
@@ -110,6 +122,26 @@ export function ClientOfferInbox(props: Props) {
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState("");
+  const responseDialog = useRef<HTMLDivElement>(null);
+  const completedItem = useRef<string | null>(null);
+  const submitting = useRef(false);
+
+  useEffect(() => {
+    const dialog = responseDialog.current;
+    if (!pending || !dialog) return;
+    const registration = registerDialog(dialog, () => {
+      if (!submitting.current) setPending(null);
+    }, { baseZIndex: 140 });
+    dialog.style.zIndex = String(registration.zIndex);
+    return registration.unregister;
+  }, [pending]);
+
+  useEffect(() => {
+    if (!completedItem.current || loading || pending) return;
+    const item = document.getElementById(`client-offer-item-${completedItem.current}`);
+    item?.focus({ preventScroll: true });
+    completedItem.current = null;
+  }, [deliveries, loading, pending]);
 
   useEffect(() => setResponderName((current) => current || defaultResponderName), [defaultResponderName]);
 
@@ -191,8 +223,9 @@ export function ClientOfferInbox(props: Props) {
   }
 
   async function submitResponse() {
-    if (!pending || !pendingDelivery || !responderName.trim()) return;
+    if (submitting.current || !pending || !pendingDelivery || !responderName.trim()) return;
     if (pending.response === "accepted" && pending.item.kind !== "merchant_offer" && !acknowledged) return;
+    submitting.current = true;
     setBusy(`respond:${pending.item.id}`);
     setError("");
     const body = {
@@ -212,11 +245,13 @@ export function ClientOfferInbox(props: Props) {
       } else {
         await api(path, { method: "POST", body: JSON.stringify(body) });
       }
+      completedItem.current = pending.item.id;
       setPending(null);
       await load();
     } catch (reason_) {
       setError(reason_ instanceof Error ? reason_.message : "Your response could not be recorded.");
     } finally {
+      submitting.current = false;
       setBusy("");
     }
   }
@@ -228,7 +263,7 @@ export function ClientOfferInbox(props: Props) {
     </header>
 
     {loading ? <div className="client-offer-empty"><span className="spinner solo" />Loading offers…</div> : null}
-    {error ? <div className="client-offer-alert bad" role="alert">{error}</div> : null}
+    {error && !pending ? <div className="client-offer-alert bad" role="alert">{error}</div> : null}
     {!loading && !deliveries.length ? <div className="client-offer-empty"><Icon name="mail" size={22} /><b>No offers have been delivered yet.</b><span>When your advisor sends terms, the email and exact PDFs will also appear here.</span></div> : null}
 
     <div className="client-offer-deliveries">
@@ -257,7 +292,9 @@ export function ClientOfferInbox(props: Props) {
                 && item.kind !== "evidence_file";
               return <div key={item.id} id={`client-offer-item-${item.id}`} tabIndex={-1} className={`client-offer-item ${focusItemId === item.id ? "is-focused" : ""}`}>
                 <span className="client-offer-file-icon"><Icon name="file" size={17} /></span>
-                <div className="client-offer-item-copy"><b>{itemName(item)}</b><span>{item.file_name} · {bytes(item.size_bytes)}</span>{item.responded_at ? <small>{item.response_label || status} {when(item.responded_at)}{item.responded_name ? ` by ${item.responded_name}` : ""}</small> : item.kind !== "evidence_file" && item.expires_at ? <small>Response deadline {when(item.expires_at)}</small> : null}</div>
+                <div className="client-offer-item-copy"><b>{itemName(item)}</b><span>{item.file_name} · {bytes(item.size_bytes)}</span>{item.responded_at ? <small>{item.response_label || status} {when(item.responded_at)}{item.responded_name ? ` by ${item.responded_name}` : ""}</small> : item.kind !== "evidence_file" && item.expires_at ? <small>Response deadline {when(item.expires_at)}</small> : null}
+                  {item.coverage_payoffs != null && <details><summary>View payoff selection</summary><DeliveredPayoffs item={item} /></details>}
+                </div>
                 <span className={`client-offer-status ${tone(status)}`}>{status.replace(/_/g, " ")}</span>
                 <div className="client-offer-item-actions">
                   <button type="button" className="client-offer-icon-button" onClick={() => void download(delivery, item)} disabled={busy !== ""} aria-label={`Download ${itemName(item)}`} title="Download PDF"><Icon name={busy === `download:${item.id}` ? "refresh" : "download"} size={15} /></button>
@@ -270,9 +307,12 @@ export function ClientOfferInbox(props: Props) {
       })}
     </div>
 
-    {pending ? <div className="client-offer-response" role="dialog" aria-modal="true" aria-label={`${pending.response === "accepted" ? "Accept" : "Decline"} ${itemName(pending.item)}`}>
+    {pending ? <div className="client-offer-response" role="dialog" ref={responseDialog} tabIndex={-1} aria-label={`${pending.response === "accepted" ? "Accept" : "Decline"} ${itemName(pending.item)}`}>
       <div className="client-offer-response-card">
-        <div className="client-offer-response-head"><div><span className="client-offer-eyebrow">Your response</span><h3>{pending.response === "accepted" ? (pending.item.kind === "merchant_offer" ? "Accept this offer" : "Accept terms and request to proceed") : "Decline this offer"}</h3></div><button className="client-offer-icon-button" onClick={() => setPending(null)} aria-label="Close response"><Icon name="x" size={15} /></button></div>
+        <div className="client-offer-response-head"><div><span className="client-offer-eyebrow">Your response</span><h3>{pending.response === "accepted" ? (pending.item.kind === "merchant_offer" ? "Accept this offer" : "Accept terms and request to proceed") : "Decline this offer"}</h3></div><button className="client-offer-icon-button" onClick={() => setPending(null)} disabled={busy !== ""} aria-label="Close response"><Icon name="x" size={15} /></button></div>
+        {error && <div className="client-offer-alert bad" role="alert">{error}</div>}
+        <DeliveredPayoffs item={pending.item} />
+        {pending.item.coverage_payoffs != null && pending.response === "accepted" ? <p>Your response covers these financing terms and the payoff selection. Your advisor will arrange closing after acceptance.</p> : null}
         <label className="client-offer-field"><span>Your full name</span><input value={responderName} onChange={(event) => setResponderName(event.target.value)} autoComplete="name" /></label>
         {pending.response === "declined" ? <label className="client-offer-field"><span>Reason (optional)</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Tell us what would make the offer a better fit" /></label> : null}
         {pending.response === "accepted" && pending.item.kind !== "merchant_offer" ? <label className="client-offer-ack"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} /><span>I understand this indicative term summary is not a commitment to lend or final credit approval. I accept these terms and request that Qualified Commercial proceed.</span></label> : null}

@@ -25,19 +25,25 @@ export type OfferDelivery = {
   items: OfferDeliveryItem[];
 };
 
-export function termsReferenceMatches(reference: { kind: string; id: string; version: number } | null, terms: { kind: string; id: string; version: number } | null) {
+export type DeliveredTerms = { kind: string; id: string; version: number };
+
+export function matchesDeliveredTerms(item: OfferDeliveryItem, terms: DeliveredTerms) {
+  return item.kind === terms.kind && (item.item_key === `${terms.kind}:${terms.id}:v${terms.version}` ||
+    (item.source_id === terms.id && item.source_version === terms.version));
+}
+
+export function termsReferenceMatches(reference: DeliveredTerms | null, terms: DeliveredTerms | null) {
   if (!reference || !terms) return false;
   const kind = reference.kind === "client_terms" ? "application_term_sheet" : reference.kind;
   return kind === terms.kind && reference.id === terms.id && reference.version === terms.version;
 }
 
 /** A response always answers the immutable terms version that was delivered. */
-export function currentTermsDelivery(deliveries: OfferDelivery[], terms: { kind: string; id: string; version: number } | null) {
+export function currentTermsDelivery(deliveries: OfferDelivery[], terms: DeliveredTerms | null) {
   if (!terms) return null;
-  const key = `${terms.kind}:${terms.id}:v${terms.version}`;
   const matching = deliveries.flatMap(delivery => {
     if (!delivery.sent_at || ["sending", "failed"].includes(delivery.status)) return [];
-    return delivery.items.filter(item => item.kind === terms.kind && (item.item_key === key || (item.source_id === terms.id && item.source_version === terms.version)))
+    return delivery.items.filter(item => matchesDeliveredTerms(item, terms))
       .map(item => ({ delivery, item }));
   });
   matching.sort((a, b) => Date.parse(b.delivery.sent_at!) - Date.parse(a.delivery.sent_at!));

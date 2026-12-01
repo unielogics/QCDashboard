@@ -6917,7 +6917,11 @@ select.vm-in {
 .client-offer-alert { padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; font-size: 10.5px; }
 .client-offer-alert.bad { border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); color: var(--danger); }
 .client-offer-response { position: fixed; z-index: 140; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(7 12 22 / .58); backdrop-filter: blur(3px); }
-.client-offer-response-card { width: min(560px, 100%); display: grid; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); box-shadow: 0 24px 64px rgb(0 0 0 / .24); }
+.client-offer-payoffs { display: grid; gap: 6px; margin-block: 6px; font-size: 13px; }
+.client-offer-payoffs ul { list-style: none; margin: 0; padding: 0; }
+.client-offer-payoffs li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-block: 5px; border-bottom: 1px solid var(--line); }
+.client-offer-item-copy summary { cursor: pointer; font-size: 12px; }
+.client-offer-response-card { width: min(560px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; display: grid; gap: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); box-shadow: 0 24px 64px rgb(0 0 0 / .24); }
 .client-offer-response-head h3 { margin-top: 3px; font-size: 15px; }
 .client-offer-field { display: grid; gap: 6px; }
 .client-offer-field > span { color: var(--ink2); font-size: 10px; font-weight: 750; }

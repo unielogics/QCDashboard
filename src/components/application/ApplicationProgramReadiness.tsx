@@ -372,6 +372,19 @@ export function ApplicationProgramReadiness({
     return staffPicks[0] ? new Date(staffPicks[0]).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null;
   }, [readiness]);
 
+  async function openWorkingCapitalReview() {
+    if (busy || (fileWorkspace && !(await fileWorkspace.exit()))) return;
+    setBusy("working-capital"); setError(null);
+    try {
+      const row = await apiCall<{ id: string }>("/admin/working-capital/reviews/from-profile", {
+        method: "POST", body: JSON.stringify({ profile_id: profileId }),
+      });
+      const params = new URLSearchParams({ review: row.id });
+      if (fileWorkspace?.intakeId) params.set("file", fileWorkspace.intakeId);
+      window.location.assign("/admin/working-capital?" + params.toString());
+    } catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(""); }
+  }
   async function savePrograms(returnToAi = false) {
     if (!readiness || !canEditPrograms || busy) return;
     const changed = programSelectionChanged(selectedPrograms, readiness.selections, readiness.candidates);
@@ -1014,6 +1027,7 @@ export function ApplicationProgramReadiness({
       {readiness.selection_mode === "manual" ? <Callout tone="warn"><strong>Manual selection is on for this file.</strong><p>Staff chose these programs{manualSince ? ` on ${manualSince}` : ""}. The AI will not add, remove or re-rank them, and new published programs will not be suggested here, until the file returns to AI selection.</p>{canEditPrograms ? <Btn onClick={() => void savePrograms(true)} disabled={Boolean(busy)}>Return to AI selection</Btn> : null}</Callout> : null}
       {readiness.selections.some((selection) => selection.needs_scope_review) ? <Callout tone="warn">A staff-selected program is outside the AI fit or file scope. The manual override is active and remains flagged for underwriting review.</Callout> : null}
       {readiness.selections.some((selection) => selection.program_retired) ? <Callout tone="warn"><strong>{readiness.selections.filter((selection) => selection.program_retired).map((selection) => selection.program_name).join(", ")} {readiness.selections.filter((selection) => selection.program_retired).length === 1 ? "has" : "have"} been retired from the catalog.</strong><p>This file keeps the criteria version it was selected on, so nothing has changed for the client. New files cannot choose it. Swap or remove it when you are ready.</p><Btn onClick={openProgramPicker} disabled={!canEditPrograms || Boolean(busy)}>Manage programs</Btn></Callout> : null}
+      {canEditPrograms && readiness.selections.some((selection) => selection.program_key === "quidity_working_capital" && !selection.program_retired) && <Btn disabled={Boolean(busy)} onClick={() => void openWorkingCapitalReview()}>{busy === "working-capital" ? "Opening review…" : "Review this working capital application"}</Btn>}
       {!readiness.candidates.length ? <div className="empty">{readiness.lending_applicable ? canCreatePrograms ? "No published program matches this file yet. Add a program manually or update the file classification." : "No in-scope program has published criteria yet. Ask a super admin to add one, or update the file classification." : "This enquiry is not a lending request, so lending programs do not apply."}</div> : null}
     </section>
     </details>

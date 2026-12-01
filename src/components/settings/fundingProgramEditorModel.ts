@@ -37,7 +37,17 @@ export const FIT_FIELDS: Array<{ key: string; label: string; type: "number" | "b
   { key: "revenue", label: "Revenue ($)", type: "number" },
   { key: "deposits", label: "Bank deposits ($)", type: "number" },
   { key: "estimated_credit_score", label: "Estimated credit score", type: "number" },
+  { key: "quidity_annual_revenue", label: "Working capital · verified annual revenue ($)", type: "number", hint: "Annual revenue verified by staff from the source period on this application." },
+  { key: "quidity_monthly_revenue", label: "Working capital · verified monthly revenue ($)", type: "number", hint: "Monthly revenue confirmed separately from the annual figure." },
+  { key: "quidity_years_in_business", label: "Working capital · verified operating years", type: "number" },
+  { key: "quidity_average_daily_balance", label: "Working capital · verified average daily balance ($)", type: "number", hint: "Average daily balance verified from the business bank records." },
+  { key: "quidity_credit_score", label: "Working capital · verified personal credit score", type: "number" },
+  { key: "quidity_working_capital_fit", label: "Working capital · verified program fit", type: "boolean", hint: "Staff review of activity, classification, guarantees, payoff positions and net proceeds." },
 ];
+
+export function selectableFitFields(programKey?: string, currentField?: string) {
+  return FIT_FIELDS.filter(({ key }) => !key.startsWith("quidity_") || programKey === "quidity_working_capital" || key === currentField);
+}
 
 export function objectValue(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);

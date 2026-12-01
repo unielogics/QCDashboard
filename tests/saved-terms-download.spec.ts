@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { SAVED_TERMS_PROFILE as PROFILE, savedClientTerms, savedDealerTerms, savedTermsTransportPdf } from "./fixtures/savedTermsDownload";
+import { SAVED_TERMS_PROFILE as PROFILE, SAVED_TERMS_ID, savedClientTerms, savedDealerTerms, savedTermsTransportPdf } from "./fixtures/savedTermsDownload";
 
 const ORIGIN = "https://saved-terms.test";
 let script: Buffer, css: Buffer;
@@ -15,7 +15,7 @@ test.beforeAll(async () => {
   const hooks = await readFile(path.join(root, "src/hooks/useApi.ts"), "utf8");
   const names = [...hooks.matchAll(/export (?:async )?(?:function|const|class) (\w+)/g)].map(match => match[1]);
   const mocks: Record<string, string> = {
-    "@/hooks/useApi": `import{useQuery}from'@tanstack/react-query';const call=(...args)=>window.fixtureApi(...args);${names.map(name => name === "useAuthedApi" ? "export const useAuthedApi=()=>call;" : name === "useClientTermsSummary" ? "export const useClientTermsSummary=id=>useQuery({queryKey:['application-client-terms',id],queryFn:()=>call('/application-profiles/'+id+'/client-terms')});" : name === "useClosingStipulations" ? "export const useClosingStipulations=()=>({data:{open_count:0,ready_to_close:true}});" : `export const ${name}=()=>({});`).join("\n")}`,
+    "@/hooks/useApi": `import{useQuery}from'@tanstack/react-query';const call=(...args)=>window.fixtureApi(...args);${names.map(name => name === "useAuthedApi" ? "export const useAuthedApi=()=>call;" : name === "useCurrentUser" ? "export const useCurrentUser=()=>({authScope:'session:qa',data:{id:'qa',role:'loan_exec'}});" : name === "useClientTermsSummary" ? "export const useClientTermsSummary=id=>useQuery({queryKey:['application-client-terms',id],queryFn:()=>call('/application-profiles/'+id+'/client-terms')});" : name === "useClosingStipulations" ? "export const useClosingStipulations=()=>({data:{open_count:0,ready_to_close:true}});" : `export const ${name}=()=>({});`).join("\n")}`,
     "@/lib/consoleAuth": "export const useConsoleAuth=()=>({isLoaded:true,isSignedIn:true,getToken:async()=> 'synthetic-staff-token'});export const visualQaUser=()=>null;",
     "@/store/role": "export const useActiveProfile=()=>({email:'synthetic@example.test'});",
     "@/hooks/useDealBudgetPreview": "export const useDealBudgetPreview=()=>({data:window.fixtureBudget,budget:{data:window.fixtureBudget,isPending:false,isError:false},value:window.fixtureBudgetWrite,fingerprint:'fixed-readonly-preview',pending:false,isFetching:false,isError:false,refetch:async()=>({data:window.fixtureBudget}),updateBudget:()=>window.forbidden.push('budget-edit')});",
@@ -55,6 +55,15 @@ async function fixture(page: Page, options: { dealer?: boolean; noSaved?: boolea
         if (options.fail && !failed) { failed = true; return route.fulfill({ status: 500, json: { detail: "Synthetic saved PDF unavailable" } }); }
         if (requested !== version) return route.fulfill({ status: 409, json: { detail: "Saved version changed" } });
         return route.fulfill({ contentType: "application/pdf", headers: { "Content-Disposition": `attachment; filename="Example-Studio-${options.dealer ? "Loan" : "Financing"}-Terms-v${version}.pdf"` }, body: savedTermsTransportPdf(version, options.dealer) });
+      }
+      if (pathname.endsWith("/coverage-closing")) {
+        const kind = options.dealer ? "production_term_sheet" : "application_term_sheet";
+        expect(url.searchParams.get("kind")).toBe(kind);
+        expect(url.searchParams.get("term_sheet_id")).toBe(SAVED_TERMS_ID);
+        return route.fulfill({ json: { profile_id: PROFILE, kind, term_sheet_id: SAVED_TERMS_ID,
+          term_sheet_version: version, revision: 1, status: "accepted", as_of: "2027-01-04", accepted_on: "2027-01-01",
+          closing_date: null, first_payment_date: null, contracted_first_payment_date: null, creditor_name: "Synthetic Capital",
+          servicing_loan_id: null, payoffs: [{ debt_id: "sample", lender: "Sample Bank", amount: "650.00" }], blockers: [], funding_blockers: [] } });
       }
       if (pathname.endsWith("/client-terms")) return route.fulfill({ json: savedClientTerms(version) });
       if (pathname === `/api/v1/production-packages/term-sheets/${PROFILE}`) return route.fulfill({ json: savedDealerTerms(version) });
@@ -97,6 +106,10 @@ for (const dealer of [false, true]) {
     await downloadAndCheck(page, editor.getByRole("button", { name: "Download saved terms v4", exact: true }), 4, dealer);
     await expect(editor.getByLabel(dealer ? "Fixed interest rate %" : "APR", { exact: true })).toHaveValue("20");
     if (!dealer) await expect(editor.getByLabel("Amount", { exact: true })).toHaveValue("225000");
+    const closing = editor.getByRole("region", { name: "Coverage plan and closing" });
+    await expect(closing).toContainText("Sample Bank");
+    await expect(closing).toContainText("$650.00");
+    await expect(closing.getByLabel("Closing date", { exact: true })).toBeDisabled();
     await assertReadOnly(page, state.errors); await page.screenshot({ path: info.outputPath("expanded-saved-download.png"), animations: "disabled" });
   });
   test(`${dealer ? "dealer" : "client"} stale409 refreshes saved-v5 for explicit retry without replacing dirty editor`, async ({ page }) => {

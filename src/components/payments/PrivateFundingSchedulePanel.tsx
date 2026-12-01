@@ -68,11 +68,13 @@ type Command = (
 
 export function PrivateFundingSchedulePanel({
   profileId,
+  servicedTermSheet,
   summary,
   busy,
   onCommand,
 }: {
   profileId: string;
+  servicedTermSheet?: {id: string; version: number};
   summary: PaymentSummary;
   busy: boolean;
   onCommand: Command;
@@ -97,8 +99,11 @@ export function PrivateFundingSchedulePanel({
   const [confirmAction, setConfirmAction] = useState<"activate" | "pause" | "cancel" | null>(null);
 
   const preview = useQuery({
-    queryKey: ["payments", "private-plan-preview", profileId],
-    queryFn: () => call<PrivateSchedulePreview>(`/application-profiles/${profileId}/payments/private-plan-preview`),
+    queryKey: ["payments", "private-plan-preview", profileId, ...(servicedTermSheet ? [servicedTermSheet.id] : [])],
+    queryFn: () => {
+      const query = servicedTermSheet ? "?production_term_sheet_id=" + encodeURIComponent(servicedTermSheet.id) : "";
+      return call<PrivateSchedulePreview>(`/application-profiles/${profileId}/payments/private-plan-preview` + query);
+    },
     enabled: Boolean(summary.private_funding_eligible || plan),
     staleTime: 30_000,
   });
@@ -117,6 +122,16 @@ export function PrivateFundingSchedulePanel({
     return summary.private_funding_reason ? (
       <Callout tone="mut"><b>Private schedule unavailable.</b> {summary.private_funding_reason}</Callout>
     ) : null;
+  }
+
+  if (servicedTermSheet) {
+    if (preview.isLoading) return <Loading>Checking the closed term sheet.</Loading>;
+    if (preview.isError) return <Callout tone="bad">Could not verify the term sheet for this schedule. <Btn onClick={() => void preview.refetch()}>Retry</Btn></Callout>;
+    const sameSheet = preview.data?.production_term_sheet_id === servicedTermSheet.id && preview.data.production_term_sheet_version === servicedTermSheet.version;
+    const samePlan = !plan || (plan.production_term_sheet_id === servicedTermSheet.id && plan.production_term_sheet_version === servicedTermSheet.version);
+    if (!sameSheet || !samePlan) {
+      return <Callout tone="warn">The agreement version differs from the one linked to this loan. Review the signed documents before changing this schedule.</Callout>;
+    }
   }
 
   const canManage = summary.permissions.can_manage_private_schedule;
@@ -168,8 +183,8 @@ export function PrivateFundingSchedulePanel({
   }
 
   return (
-    <Panel title="Private funding schedule" sub="Secondary fixed-payment workflow">
-      <Callout tone="acc"><b>Term-sheet controlled.</b> Amounts, cadence, payment count, and dates come from the exact current Production Term Sheet. They cannot be retyped here.</Callout>
+    <Panel title={servicedTermSheet ? "Plaid ACH schedule" : "Private funding schedule"} sub={servicedTermSheet ? "Executed agreement v" + servicedTermSheet.version : "Secondary fixed-payment workflow"}>
+      <Callout tone="acc"><b>Term-sheet controlled.</b> Amounts, cadence, payment count, and dates come from the {servicedTermSheet ? "linked agreement" : "current Production Term Sheet"}.</Callout>
 
       {preview.isLoading ? <Loading>Reading the current Production Term Sheet…</Loading> : null}
       {preview.isError ? <Callout tone="bad">The exact schedule could not be derived. No draft was created. Refresh after the Production Term Sheet is saved.</Callout> : null}

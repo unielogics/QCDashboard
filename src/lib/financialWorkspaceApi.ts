@@ -35,7 +35,7 @@ export type FinancialImport = {
 };
 export type DebtDocumentRole = "agreement" | "payoff" | "supporting";
 export type DebtDocumentLink = import("./documentVersions").DocumentVersionMetadata & { file_id: string; role: DebtDocumentRole; is_current?: boolean; payoff_amount?: string | number | null; payoff_date?: string | null };
-export type FinancialDebtRow = Record<string, unknown> & { id: string; lender?: string; balance?: string; monthly_payment?: string; factor_rate?: string; payment_amount?: string; payment_frequency?: string; monthly_payment_source?: "native_terms" | "stated" | null; status?: "active" | "dismissed" | "duplicate"; duplicate_of_id?: string | null; evidence_links?: DebtDocumentLink[] };
+export type FinancialDebtRow = Record<string, unknown> & { id: string; lender?: string; balance?: string; monthly_payment?: string; factor_rate?: string; payment_amount?: string; payment_frequency?: string; monthly_payment_source?: "native_terms" | "stated" | null; status?: "active" | "dismissed" | "duplicate" | "paid_off"; duplicate_of_id?: string | null; evidence_links?: DebtDocumentLink[] };
 export type DebtAction = {
   op: "delete" | "restore" | "duplicate" | "link_document" | "unlink_document" | "select_payoff";
   row_id: string; target_row_id?: string; file_id?: string; role?: DebtDocumentRole;
@@ -139,7 +139,7 @@ export function financialLayout(body: FinancialBody, source: SheetLayout): Sheet
         const options = categories[field];
         const legacy = options && row[field] != null && String(row[field]).trim() && !(String(row[field]) in options) ? String(row[field]) : null;
         const type = options ? "select" : ["balance", "monthly_payment", "original_amount", "payment_amount"].includes(field) ? "money" : ["rate", "factor_rate"].includes(field) ? "rate" : field.endsWith("_on") ? "date" : "text";
-        return { ...original, c: column.c, type: options ? "select" : original?.type ?? type, key: `${row.id}.${field}`, path: ["debts", row.id, field], editable: true, ...(options ? { options: [...Object.keys(options), ...(legacy ? [legacy] : [])], option_labels: { ...options, ...(legacy ? { [legacy]: `${legacy} (as entered)` } : {}) } } : {}), ...(field === "factor_rate" ? { format: "text" } : {}), ...(field === "monthly_payment" && row.monthly_payment_source === "native_terms" ? { flags: [...(original?.flags ?? []), "approximate"] } : {}) };
+        return { ...original, c: column.c, type: options ? "select" : original?.type ?? type, key: `${row.id}.${field}`, path: ["debts", row.id, field], editable: isActiveFinancialDebt(row), ...(options ? { options: [...Object.keys(options), ...(legacy ? [legacy] : [])], option_labels: { ...options, ...(legacy ? { [legacy]: `${legacy} (as entered)` } : {}) } } : {}), ...(field === "factor_rate" ? { format: "text" } : {}), ...(field === "monthly_payment" && row.monthly_payment_source === "native_terms" ? { flags: [...(original?.flags ?? []), "approximate"] } : {}) };
       }),
     }));
     const before = source.rows.filter((row) => row.r < first && row.kind !== "data");
@@ -214,12 +214,18 @@ export function clearEditedDebtSources(previous: FinancialBody, next: FinancialB
   }
   return { ...next, ...(Object.keys(sources).length || next.field_sources ? { field_sources: sources } : {}) };
 }
+export function isPaidOffDebtAlias(row: FinancialDebtRow, rows: FinancialDebtRow[]): boolean {
+  return Boolean(row.duplicate_of_id && rows.some((target) => target.id === row.duplicate_of_id && target.status === "paid_off"));
+}
+export function isActiveFinancialDebt(row: FinancialDebtRow): boolean {
+  return (row.status ?? "active") === "active" && !row.duplicate_of_id;
+}
 export function activeFinancialDebts(body: FinancialBody): FinancialDebtRow[] {
-  return ((body.debts as FinancialDebtRow[] | undefined) ?? []).filter((row) => row.status !== "dismissed" && row.status !== "duplicate" && !row.duplicate_of_id);
+  return ((body.debts as FinancialDebtRow[] | undefined) ?? []).filter(isActiveFinancialDebt);
 }
 /** Blank editor placeholders are retained for editing but are not obligations. */
 export function meaningfulFinancialDebts(body: FinancialBody): FinancialDebtRow[] {
-  return activeFinancialDebts(body).filter((row) => (row.status ?? "active") === "active" && [
+  return activeFinancialDebts(body).filter((row) => [
     "lender", "balance", "monthly_payment", "original_amount", "rate", "factor_rate",
     "payment_amount", "payment_frequency", "debt_type", "notes", "collateral",
   ].some((key) => row[key] !== null && row[key] !== undefined && row[key] !== ""));

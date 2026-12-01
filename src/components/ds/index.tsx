@@ -554,6 +554,7 @@ export function Table({
   caption,
   className,
   focusable = true,
+  keyboardScroll = false,
 }: {
   cols: Col[];
   children: ReactNode;
@@ -561,9 +562,17 @@ export function Table({
   className?: string;
   /** Set false for print-only or already-expanded tables. */
   focusable?: boolean;
+  /** Let keyboard users pan wide columns inside the embedded table. */
+  keyboardScroll?: boolean;
 }) {
   const table = (
-    <div className={cx("tblwrap", className)} style={{ minWidth: 0 }}>
+    <div
+      className={cx("tblwrap", className)}
+      style={{ minWidth: 0 }}
+      tabIndex={keyboardScroll ? 0 : undefined}
+      role={keyboardScroll ? "group" : undefined}
+      aria-label={keyboardScroll ? (caption || "Table") + " columns" : undefined}
+    >
       <table className="tbl">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
