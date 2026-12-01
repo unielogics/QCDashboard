@@ -67,6 +67,7 @@ import { ChartCard, ColumnChart, LineChart, Meter, SERIES, type ChartTable } fro
 import { useFileWorkspace, FileWorkspaceLink } from "@/components/file/FileWorkspaceContext";
 import { ClientTermsDrawer, ClientTermsStrip } from "./ClientTermsStrip";
 import { CoveragePlanCard } from "@/components/file/financials/CoveragePlanCard";
+import { BalanceDatesDrawer } from "@/components/file/financials/BalanceDatesDrawer";
 import { debtSchedule } from "@/lib/financialsOverview";
 import { estimatedPayoffToday } from "@/lib/debtToday";
 import overviewStyles from "@/components/file/financials/FinancialsOverview.module.css";
@@ -166,6 +167,8 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the tab is read when the request arrives
   }, [reviewRequest]);
   const [debtEditor, setDebtEditor] = useState<DebtScheduleEditorTarget | null>(null);
+  // The drawer where the desk says which day each balance is from (the estimates are carried forward from it).
+  const [datesOpen, setDatesOpen] = useState(false);
   const [clientTermsOpen, setClientTermsOpen] = useState(false);
   const [clientTermsView, setClientTermsView] = useState<ClientTermsView>("terms");
   const [clientTermsDraft, setClientTermsDraft] = useState<ClientTermsWorkingDraft | null>(null);
@@ -217,7 +220,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     activeProfile.current = profileId;
     const next = fromRecord(cockpit);
     setPlan(next); setPaymentText(numberValue(next.new_payment_monthly));
-    setClientTermsDraft(null); setLoanDraftTouched(false); setClientTermsOpen(false); setReviewOpen(false); setTermsPending(false);
+    setClientTermsDraft(null); setLoanDraftTouched(false); setClientTermsOpen(false); setReviewOpen(false); setTermsPending(false); setDatesOpen(false);
     setError(null); setSaved(null); returnToReview.current = false;
   }, [profileId, cockpit]);
   const savedRecord = useMemo(() => fromRecord(cockpit), [cockpit]);
@@ -617,7 +620,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
 
       <div className="fc-grid">
         <div className="grid g8">
-          <div className="row"><Lbl>Saved and documented obligations ({accountLabel})</Lbl><span className="sp" />{canEdit ? (fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">Open financial workspace</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}><Icon name="pencil" size={13} />Open financial workspace</Btn>) : null}</div>
+          <div className="row" style={{ gap: 8 }}><Lbl>Saved and documented obligations ({accountLabel})</Lbl><span className="sp" />{canReviewDebt && obligations.length ? <Btn size="sm" onClick={() => setDatesOpen(true)}>Balance dates</Btn> : null}{canEdit ? (fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">Open financial workspace</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}><Icon name="pencil" size={13} />Open financial workspace</Btn>) : null}</div>
           {obligations.length ? (
             <div className={styles.obligationsWorkspace}>
             <div className={`tbl-wrap ${styles.obligationsScroll}`} tabIndex={0} role="region" aria-label="Loan obligations, scroll across for origination dates and paid-down percentages">
@@ -934,7 +937,8 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   </details> : null;
   const planActions = canEdit ? <><Btn size="sm" onClick={clearPlan} disabled={!dirty && !plan.retire.length && !plan.exclude.length && !plan.new_payment_monthly && !plan.new_loan_amount}>Clear plan</Btn><Btn size="sm" variant="pri" disabled={!dirty && !legacySelectionsReviewed || save.isPending || unresolvedPayoffs || !!repaymentIssue} onClick={() => void submit()}>{save.isPending ? "Saving…" : "Save plan"}</Btn></> : null;
   const planReview = <>{programSelection}{unresolvedPayoffs ? <StatusLine tone="warn">Earlier payoff selections are not confirmed schedule obligations. Review their statement evidence before using this scenario. <Btn size="sm" disabled={!canEdit} onClick={() => { setPlan((current) => ({ ...current, retire: current.retire.filter((id) => obligations.some((obligation) => obligation.id === id)) })); setLegacySelectionsReviewed(true); }}>Remove unconfirmed payoff selections</Btn></StatusLine> : null}{planContent}</>;
-  if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}</>;
+  const balanceDates = canReviewDebt ? <BalanceDatesDrawer open={datesOpen} profileId={profileId} onClose={() => setDatesOpen(false)} onSaved={refresh} /> : null;
+  if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}{balanceDates}</>;
   const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
   const scheduleCard = entry ? debtSchedule(cockpit) : null;
   // Recorded refinance terms say how much of today's debt service is left after the payoff; the plan follows that figure.
@@ -955,7 +959,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       open={linked ? <FileWorkspaceLink tool="coverage" className="btn sm pri">Open coverage plan</FileWorkspaceLink> : <Btn size="sm" variant="pri" onClick={() => { setReviewTab("plan"); setReviewOpen(true); }}>Open coverage plan</Btn>}
       actions={entryActions}
       scheduleLink={canReviewDebt ? linked ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" className={overviewStyles.link}>Edit debt schedule</FileWorkspaceLink> : <button type="button" className={overviewStyles.link} onClick={() => openDebt({ view: "form" })}>Edit debt schedule</button> : null}
-      empty={entryEmpty} emptyText={scheduleCard.empty}
+      empty={entryEmpty} emptyText={scheduleCard.empty} onBalanceDates={canReviewDebt ? () => setDatesOpen(true) : undefined}
       unsavedHint={linked ? "Not saved yet. The full plan opens from what is saved, so save these ticks first." : null}
       onToggle={toggleRetire} onPick={setRetire} onSave={() => void submit()} onReset={resetPlan}
     /> : null}
@@ -980,6 +984,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       {dirty || legacySelectionsReviewed ? <StatusLine tone="acc">Your scenario changes are kept while reviewing. Save plan applies scenario changes; Save version publishes the debt schedule.</StatusLine> : null}
     </section> : null}
     <FinancialReviewDrawer setupBudgetSaving={setupBudgetSaving} open={reviewOpen} onClose={() => { if (setupBudgetSaving) return; setReviewOpen(false); onReviewClose?.(); }} tab={reviewTab} onTab={setReviewTab} cockpit={cockpit} profileId={profileId} months={months} summary={summary} accountLabel={accountLabel} accountKey={accountKey} businessName={businessName} canEdit={canReviewDebt} canCorrectMetrics={canCorrectMetrics} onRefresh={refresh} onOpenDebt={openDebt} onPreviewSource={onPreviewSource ? previewSource : undefined} onOpenEvidence={() => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence?.(); }} planContent={planReview} spendContent={spendContent} planActions={planActions} />
+    {balanceDates}
     {debtEditor ? <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" initialView={debtEditor.view} initialDebtId={debtEditor.rowId} onClose={closeDebt} onPublished={async () => { await refresh(); }} /> : null}
     <ClientTermsDrawer inline={Boolean(fileWorkspace?.pageMode)} open={clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} />
   </>;

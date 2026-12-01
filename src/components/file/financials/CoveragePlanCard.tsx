@@ -62,6 +62,8 @@ export type CoveragePlanCardProps = {
   actions?: ReactNode;
   /** The way to edit the debt schedule the loans come from. */
   scheduleLink?: ReactNode;
+  /** Open the drawer where the desk says which day each balance is from. */
+  onBalanceDates?: () => void;
   /** What the desk can do while no loan is on file. */
   empty?: ReactNode;
   emptyText?: string | null;
@@ -197,6 +199,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
               ) : null}
               {editable && picked > 0 ? <button type="button" className={styles.link} onClick={() => props.onPick([])}>Untick all</button> : null}
               {props.scheduleLink}
+              {props.onBalanceDates ? <button type="button" className={styles.link} onClick={props.onBalanceDates}>Balance dates</button> : null}
             </div>
             {props.outlook && props.outlook.tracked > 0 ? (
               <p className={styles.note} style={{ margin: 0 }}>

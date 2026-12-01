@@ -57,7 +57,7 @@ test.beforeAll(async () => {
     window.__saves=[];
     const budget={profile_id:'synthetic-a',revision:1,can_edit:true,funding_mode:'single_investor',costs_confirmed:true,investor_funding_amount:null,minimum_investor_contribution:null,currency:'USD',rows:[],calculation:{}};
     // The server prices the plan with the deal's costs. Here it has nothing to add, so the browser's own evaluation stands.
-    window.fixtureApi=async(url)=>{if(window.__failPreview&&String(url).endsWith('/deal-budget/preview'))throw Error('preview unavailable');if(String(url).endsWith('/deal-budget/preview'))return{...budget,financial_plan_evaluation:null};if(String(url).endsWith('/deal-budget'))return{profile_id:'synthetic-a',revision:1,can_edit:true,funding_mode:'single_investor',costs_confirmed:true,investor_funding_amount:null,minimum_investor_contribution:null,currency:'USD',rows:[],calculation:{}};if(String(url).endsWith('/collateral'))return{profile_id:'synthetic-a',enabled:false,properties:[],assets:[],revision:1,can_edit:true,property_options:[],source_file_options:[]};throw Error('Unexpected fixture API: '+url)};
+    window.fixtureApi=async(url)=>{if(window.__failPreview&&String(url).endsWith('/deal-budget/preview'))throw Error('preview unavailable');if(String(url).endsWith('/deal-budget/preview'))return{...budget,financial_plan_evaluation:null};if(String(url).endsWith('/debt-schedule/balance-dates'))return{today:'2026-12-01',earliest:'2016-11-24',rows:[]};if(String(url).endsWith('/deal-budget'))return{profile_id:'synthetic-a',revision:1,can_edit:true,funding_mode:'single_investor',costs_confirmed:true,investor_funding_amount:null,minimum_investor_contribution:null,currency:'USD',rows:[],calculation:{}};if(String(url).endsWith('/collateral'))return{profile_id:'synthetic-a',enabled:false,properties:[],assets:[],revision:1,can_edit:true,property_options:[],source_file_options:[]};throw Error('Unexpected fixture API: '+url)};
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
     const months=[],summary={months:0};
     function App(){
@@ -306,5 +306,17 @@ test("with earnings at a loss the card compares the yearly shortfall, not the ra
   await page.getByLabel("Pay off Sample Funding", { exact: true }).check();
   await expect(result(page)).toContainText("Short of covering debt, a year$341,020 → $215,020");
   await expect(result(page)).toContainText("$10,500cash freed each month, before the new loan's payment");
+  expect(errors).toEqual([]);
+});
+
+test("the day each balance is from is corrected from the card", async ({ page }) => {
+  const errors = await open(page);
+  // The drawer itself is driven in tests/balance-dates-drawer.spec.ts; here it only has to open from the card and close.
+  await card(page).getByRole("button", { name: "Balance dates", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "When each balance is from" });
+  await expect(drawer).toContainText("No loan on the debt schedule has a balance yet.");
+  await drawer.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(card(page)).toContainText("No plan yet");
   expect(errors).toEqual([]);
 });
