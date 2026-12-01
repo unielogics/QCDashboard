@@ -938,6 +938,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
   const scheduleCard = entry ? debtSchedule(cockpit) : null;
   // Recorded refinance terms say how much of today's debt service is left after the payoff; the plan follows that figure.
+  // Its note reads "Refinance per Client terms v7: …"; the card names the terms and leaves the rest of the sentence out.
   const retainedByTerms = entry ? recordedRetainedAnnual(plan) : null;
   return <>
     {entry && scheduleCard ? <CoveragePlanCard
@@ -947,7 +948,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       coverage={{ before: headline?.value ?? null, after: local.headlineAfter, noDebtBefore: noDebt || currentAnnualService === 0, noDebtAfter: noDebtServiceAfter, pending: unresolvedPayoffs }}
       shortfall={fundingReview.hasNonpositiveEarnings ? { before: fundingReview.before.cashShortfallAnnual, after: fundingReview.after.cashShortfallAnnual } : null}
       service={{ before: serviceOriginal ?? local.serviceBefore, after: local.serviceAfterRegular ?? local.serviceAfter }}
-      fixed={retainedByTerms != null ? { monthly: Math.round((retainedByTerms / 12) * 100) / 100, label: (plan.overrides?.debt_service_note ?? "").replace(/^Refinance per /, "").trim() || null } : null}
+      fixed={retainedByTerms != null ? { monthly: Math.round((retainedByTerms / 12) * 100) / 100, label: (plan.overrides?.debt_service_note ?? "").replace(/^Refinance per /, "").split(":")[0].trim() || null } : null}
       outlook={cockpit.debt.outlook} scheduleTag={obligations.length ? null : scheduleCard.tag}
       error={error} saved={saved && !dirty ? saved : null}
       blocker={unresolvedPayoffs ? "Earlier payoff selections need a review in the full plan before this can be saved." : dirty && repaymentIssue ? repaymentIssue : null}

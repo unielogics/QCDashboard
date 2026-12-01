@@ -45,7 +45,7 @@ test.beforeAll(async () => {
     // A recorded refinance: the client terms pay off both advances, and the plan carries what is left of the old debt service.
     const refinance={...empty,retire:['row:a','row:b'],new_loan_amount:150000,new_loan_rate_pct:12,new_loan_term_months:36,new_loan_structure:'amortizing',new_payment_source:'recorded_terms',
       terms_ref:{kind:'client_terms',id:'terms-1',version:1,label:'client terms v1',treatment:'refinance',retained_annual_debt_service:64220.04,amount:150000,rate_pct:12,term_months:36},
-      overrides:{income_annual:null,income_note:null,debt_service_monthly:5351.67,debt_service_note:'Refinance per client terms v1'}};
+      overrides:{income_annual:null,income_note:null,debt_service_monthly:5351.67,debt_service_note:'Refinance per Client terms v1: Sample refinance: 5,351.67 a month of existing debt is retained.'}};
     const initial=query.has('refinance')?refinance:query.has('payment')?{...empty,new_payment_monthly:9000,new_payment_source:'manual'}:empty;
     const loss=query.has('loss');
     const basis={key:'tax_return',label:'Tax return 2025',period:'2025',numerator:loss?-50000:360000,numerator_label:'Made-up earnings',value:loss?-0.17:1.24,annual_debt_service:291020.04,status:'acceptable',confidence:'filed',currency_comparable:true,numerator_currency:'USD',denominator_currency:'USD',currency_status:'comparable'};
@@ -273,7 +273,8 @@ test("a recorded refinance is measured against the file's own debt payments", as
   // today's $24,252 less the payments once the plan is in place, never the new payment read as money owed.
   await expect(card(page)).toContainText("Plan saved");
   await expect(result(page)).toContainText("2 loans paid off by the new loan");
-  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by client terms v1");
+  // The terms are named; the rest of their note is not quoted.
+  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by Client terms v1New loan payment");
   await expect(result(page)).toContainText("New loan payment+$4,982 / mo");
   await expect(result(page)).toContainText("$13,918cash freed each month");
   await expect(result(page)).not.toContainText("more to pay each month");
@@ -288,9 +289,9 @@ test("a recorded refinance is measured against the file's own debt payments", as
   await page.getByLabel("Pay off Example Bank", { exact: true }).check();
   await expect(result(page)).toContainText("3 loans paid off by the new loan");
   await expect(result(page)).toContainText("Payoff total$270,000");
-  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by client terms v1");
+  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by Client terms v1");
   await expect(result(page)).toContainText("$13,918cash freed each month");
-  await expect(result(page)).toContainText("The ticked loans pay $23,052 a month today, but client terms v1 keep $5,352 a month of the old payments, which stops $18,900. Change the remaining debt service in the loan terms to match the ticks.");
+  await expect(result(page)).toContainText("The ticked loans pay $23,052 a month today, but Client terms v1 keep $5,352 a month of the old payments, which stops $18,900. Change the remaining debt service in the loan terms to match the ticks.");
   await expect(result(page)).not.toContainText("Other monthly changes in the plan");
   await shot(page, "coverage-plan-card-refinance", info.project.name);
   expect(errors).toEqual([]);
