@@ -29,6 +29,7 @@ import { Icon } from "@/components/design-system/Icon";
 import { cx } from "./index";
 
 const MAX_INPUT_HEIGHT = 168; // ~7 lines, then it scrolls instead of growing.
+const MIN_INPUT_HEIGHT = 36;
 
 export type ChatComposerProps = {
   value: string;
@@ -86,13 +87,31 @@ export function ChatComposer({
 
   const canSend = (Boolean(value.trim()) || allowEmpty) && !disabled && !sending && !sendDisabled;
 
-  // Grow to fit, up to a ceiling. Reset first so deleting text shrinks it back.
+  const resizeInput = useCallback(() => {
+    const el = inputRef.current;
+    // Tabs keep composers mounted. A hidden textarea reports zero geometry;
+    // leave its normal height intact until it becomes visible.
+    if (!el || !el.getClientRects().length || el.clientWidth === 0) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(MIN_INPUT_HEIGHT, Math.min(el.scrollHeight, MAX_INPUT_HEIGHT))}px`;
+  }, []);
+
+  useEffect(() => { resizeInput(); }, [value, resizeInput]);
   useEffect(() => {
     const el = inputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, MAX_INPUT_HEIGHT)}px`;
-  }, [value]);
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let lastWidth = -1;
+    const observer = new ResizeObserver(() => {
+      const width = el.getBoundingClientRect().width;
+      // Height changes from resizing must not create an observer loop. Width
+      // also changes from zero when a previously hidden tab is revealed.
+      if (width === lastWidth) return;
+      lastWidth = width;
+      resizeInput();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resizeInput]);
 
   const submit = useCallback(() => {
     if (!canSend) return;

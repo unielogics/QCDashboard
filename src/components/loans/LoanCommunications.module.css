@@ -2,7 +2,7 @@
 .body > [role="tabpanel"] { min-width: 0; }
 .body > [role="tabpanel"][hidden] { display: none; }
 .tabs { display: flex; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.tabs button { padding: 8px 14px; border-radius: 7px; color: var(--muted); font-size: 13px; font-weight: 650; }
+.tabs button { padding: 8px 14px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
 .tabs button[aria-selected="true"] { background: var(--accent-100); color: var(--accent); }
 .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sms { display: grid; gap: 14px; min-width: 0; }
@@ -17,5 +17,7 @@
 .timeline .outbound { justify-self: end; border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
 .inbound { justify-self: start; }
 .composer { min-width: 0; }
+.draftRecovery { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.draftRecovery > span { flex: 1 1 240px; }
 .error { margin: 8px 0 0; color: var(--danger); font-size: 12px; }
 @media (max-width: 500px) { .timeline { padding: 10px; } .timeline article { width: 100%; padding: 10px; } }
