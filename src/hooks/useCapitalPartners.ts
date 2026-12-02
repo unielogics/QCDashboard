@@ -205,9 +205,9 @@ export function useCpInviteByEmail() {
 
 // Members -------------------------------------------------------------------
 
-export function useCpMembers(params: { status?: string; q?: string } = {}) {
+export function useCpMembers(params: { status?: string; q?: string } = {}, options: { authScope?: string; enabled?: boolean } = {}) {
   const api = useAuthedApi();
-  return useQuery({ queryKey: [...KEYS.members, params.status ?? "all", params.q ?? ""], queryFn: () => api<CpMember[]>(`/capital/admin/members${qs({ status_filter: params.status, q: params.q })}`), staleTime: 15_000 });
+  return useQuery({ queryKey: [...KEYS.members, params.status ?? "all", params.q ?? "", ...(options.authScope ? [options.authScope] : [])], queryFn: ({ signal }) => api<CpMember[]>(`/capital/admin/members${qs({ status_filter: params.status, q: params.q })}`, { signal }), enabled: options.enabled, staleTime: 15_000 });
 }
 export function useCpMember(id: string | null) {
   const api = useAuthedApi();

@@ -169,7 +169,9 @@ test("loan workspace opens each tool, lists from earnings and closes to the port
     await expect(page.getByTestId(component)).toContainText("facility-1");
   }
   await workspace.getByRole("tab", {name:"Payments", exact:true}).click();
-  await page.getByRole("button", {name:"List for sale", exact:true}).click();
+  await page.getByRole("button", {name:"Actions", exact:true}).click();
+  await page.getByRole("menuitem", {name:"List for sale", exact:true}).click();
+  await expect(page.getByRole("menu", {name:"Actions", exact:true})).toHaveCount(0);
   await expect(workspace.getByRole("tab", {name:"Earnings & fees", exact:true})).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("LoanEconomics")).toBeVisible();
   await page.getByRole("button", {name:"Close loan and return to portfolio", exact:true}).click();
