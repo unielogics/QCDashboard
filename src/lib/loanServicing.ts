@@ -14,7 +14,7 @@ export function calendarDate(value?: string | null) {
 export const stateLabel = (value: string) => value.replaceAll("_", " ").replace(/^./, (first) => first.toUpperCase());
 export const stateTone = (state: string) => ["overdue", "past_due", "returned", "failed"].includes(state) ? "bad"
   : ["settled", "received", "funds_available", "paid", "paid_in_full", "current", "active"].includes(state) ? "ok"
-  : ["pending", "processing", "needs_schedule", "partial", "due_today"].includes(state) ? "warn" : "mut";
+  : ["pending", "processing", "needs_schedule", "partial", "due_today", "grace_period"].includes(state) ? "warn" : "mut";
 
 export interface ServicedLoan {
   id: string; profile_id: string; term_sheet_id: string; client_id: string | null;
@@ -49,7 +49,7 @@ export interface ServicingInstallment {
   can_record_manual: boolean; manual_blocker: string | null;
 }
 export interface ServicingPayment {
-  id: string; installment_id: string; method: "manual" | "plaid_ach"; amount_cents: number;
+  id: string; installment_id: string; method: "manual" | "plaid_ach" | "client_credit"; amount_cents: number;
   status: string; date: string; reference: string | null; proof_path?: string | null;
   credited_cents: number; refunded_cents?: number;
 }

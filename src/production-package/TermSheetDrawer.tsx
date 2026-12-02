@@ -778,8 +778,8 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
   const showPaymentBasis = Boolean(form && (["interest_only", "interest_only_then_amortizing", "balloon", "revolving_interest_only"].includes(form.repayment_structure) || isRevolving));
 
   return (
-    <FinancialEditorSurface inline={inline} open={open} fullscreen={expanded} headerActions={inline ? undefined : <PBtn size="sm" onClick={() => setExpanded(value => !value)}>{expanded ? "Restore" : "Expand"}</PBtn>} onClose={() => { if (!busy && !supportingPending) onClose(); }} title={current ? `Term sheet · v${current.version}` : "Record the term sheet"} width="xl" bodyClass="pp-root" closeOnBackdrop={false} ariaLabel="Production loan terms">
-      <div ref={viewAnchor} />
+    <FinancialEditorSurface inline={inline} framed open={open} fullscreen={expanded} headerActions={inline ? undefined : <PBtn size="sm" onClick={() => setExpanded(value => !value)}>{expanded ? "Restore" : "Expand"}</PBtn>} onClose={() => { if (!busy && !supportingPending) onClose(); }} title={current ? `Term sheet · v${current.version}` : "Record the term sheet"} width="xl" bodyClass="pp-root" closeOnBackdrop={false} ariaLabel="Production loan terms">
+      <div ref={viewAnchor} hidden />
       <SavedTermsDownload profileId={profileId} kind="production_term_sheet" version={loadedProfileId === profileId ? current?.version : 0} disabled={Boolean(busy) || supportingPending} onDealerTermsRefreshed={setState} />
       {view === "terms" && current && <CoverageClosingPanel
         key={`${profileId}/${current.id}/${current.version}`} profileId={profileId}

@@ -1,4 +1,5 @@
 .workspace:global(.client-terms-shell) { overflow: visible; }
+.workspace > .tabs { padding: 8px var(--terms-gutter); margin-bottom: 0; }
 .review { min-width: 0; display: grid; gap: 18px; padding: 4px 0; }
 .review h3, .review h4 { margin: 0; }
 .review p { margin: 0; color: var(--muted); line-height: 1.6; font-size: 12px; }
@@ -56,6 +57,8 @@
 .loanHeader { display: flex; align-items: center; justify-content: space-between; gap: 9px; flex-wrap: wrap; }
 .loanHeaderActions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .paymentPhases { display: grid; gap: 8px; min-width: 0; }
+:global(.terms-live-preview) > .paymentPhases { margin: 0 16px 14px; }
+:global(.terms-live-preview) > .coverageGap { margin-inline: 16px; }
 .phaseCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
 .phaseCards > div { min-width: 0; display: grid; gap: 5px; align-content: start; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken2); }
 .phaseCards span, .phaseCards small { color: var(--muted); font-size: 11px; line-height: 1.5; }

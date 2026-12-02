@@ -67,6 +67,33 @@ async function harness(page: Page) {
 
 test.setTimeout(90_000);
 
+test("all four terms tabs align with the card heading and save action", async ({ page }) => {
+  await harness(page);
+  await page.getByRole("button", { name: "Expand full loan terms", exact: true }).click();
+  const card = page.getByRole("region", { name: "Client financing terms", exact: true });
+  for (const tab of ["Loan terms", "Collateral", "Investment & closing costs", "Amortization & risk"]) {
+    await card.getByRole("tab", { name: tab, exact: true }).click();
+    await expect(card.getByRole("tabpanel", { name: tab, exact: true })).toBeVisible();
+    const inset = await card.evaluate(section => {
+      const frame = section.getBoundingClientRect();
+      const box = (selector: string) => section.querySelector(selector)!.getBoundingClientRect();
+      const panel = box('[role="tabpanel"]:not([hidden])');
+      return {
+        left: panel.left - frame.left,
+        right: frame.right - panel.right,
+        heading: box(".client-terms-heading h3").left - frame.left,
+        firstTab: box('[role="tab"]').left - frame.left,
+        save: box(".client-terms-footer button").left - frame.left,
+      };
+    });
+    expect(inset.left).toBeGreaterThanOrEqual(12);
+    expect(inset.left).toBeLessThanOrEqual(20);
+    for (const edge of [inset.right, inset.heading, inset.firstTab, inset.save]) {
+      expect(Math.abs(edge - inset.left)).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
 test("ordinary IO and repayment amounts are visible separately from balloon stress", async ({ page }, info) => {
   const errors = await harness(page);
   const phases = page.getByRole("region", { name: "Scheduled loan payments" });

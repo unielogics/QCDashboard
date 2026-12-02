@@ -1,3 +1,27 @@
-.surface{display:grid;gap:16px;min-width:0}.surface>header h3{margin:0;font-size:16px}.surface>header p{margin:5px 0 0;font-size:12px;color:var(--mut);line-height:1.5}.footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);min-width:0}
+.surface{display:grid;gap:16px;min-width:0}.surface>header h3{margin:0;font-size:16px}.surface>header p{margin:5px 0 0;font-size:12px;color:var(--muted);line-height:1.5}.footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);min-width:0}
 
 .surface>div:not(.footer){display:grid;gap:16px;min-width:0}
+
+.surface.framed {
+  --editor-gutter: 16px;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--sh1);
+}
+.framed > header {
+  padding: 12px var(--editor-gutter);
+  border-bottom: 1px solid var(--line);
+}
+.framed > div:not(.footer) {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px var(--editor-gutter) 16px;
+}
+.framed > .footer { padding: 12px var(--editor-gutter); }
+@media (max-width: 650px) {
+  .surface.framed { --editor-gutter: 12px; }
+}
+@media (max-width: 620px) {
+  :global(.drawer--fullscreen) > .framedDrawerBody { padding-inline: 16px; }
+}

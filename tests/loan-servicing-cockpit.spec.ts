@@ -35,6 +35,8 @@ test.beforeAll(async () => {
   ].join("\n")},write:false,outdir:"bundle",bundle:true,format:"iife",platform:"browser",jsx:"automatic",
     alias:{"@":path.join(root,"src")},external:["/images/*","/fonts/*","/icons/*"],define:{"process.env.NODE_ENV":'"production"', "process.env.NEXT_PUBLIC_API_URL":JSON.stringify(origin)},
     plugins:[{name:"signed-test-session",setup(build: {onResolve:Function; onLoad:Function}) {
+      build.onResolve({filter:/^@\/components\/loans\/(LoanCollectionPolicy|LoanCommunications|LoanEconomics)$/},(a:{path:string})=>({path:a.path.split("/").at(-1),namespace:"qa-loan-tools"}));
+      build.onLoad({filter:/.*/,namespace:"qa-loan-tools"},(a:{path:string})=>({resolveDir:root,loader:"tsx",contents:`export function ${a.path}({loan}){return <div data-testid="${a.path}">${a.path} for {loan.id}</div>}`}));
       build.onResolve({filter:/^react-plaid-link$/},()=>({path:"plaid",namespace:"qa-plaid"}));
       build.onLoad({filter:/.*/,namespace:"qa-plaid"},()=>({contents:"export const usePlaidLink=()=>({ready:false,open:()=>{}});"}));
       build.onResolve({filter:/^next\/navigation$/},()=>({path:"navigation",namespace:"qa-router"}));
@@ -155,6 +157,40 @@ test("both funded schedules download from the loan's closing version",async({pag
     expect(download.suggestedFilename()).toBe(loan.terms_documents[index].filename);
     expect(fixture.calls).toContain(loan.terms_documents[index].download_path);
   }
+});
+
+test("loan workspace opens each tool, lists from earnings and closes to the portfolio", async ({page}) => {
+  await setup(page);
+  await page.goto(origin+"/loans/servicing/facility-1");
+  const workspace = page.getByRole("tablist", {name:"Loan workspace"});
+  for (const [label, component] of [["Reminders & late fees", "LoanCollectionPolicy"], ["Communications", "LoanCommunications"], ["Earnings & fees", "LoanEconomics"]]) {
+    await workspace.getByRole("tab", {name:label, exact:true}).click();
+    await expect(page.getByTestId(component)).toBeVisible();
+    await expect(page.getByTestId(component)).toContainText("facility-1");
+  }
+  await workspace.getByRole("tab", {name:"Payments", exact:true}).click();
+  await page.getByRole("button", {name:"List for sale", exact:true}).click();
+  await expect(workspace.getByRole("tab", {name:"Earnings & fees", exact:true})).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("LoanEconomics")).toBeVisible();
+  await page.getByRole("button", {name:"Close loan and return to portfolio", exact:true}).click();
+  await expect(page).toHaveURL(origin+"/loans");
+});
+
+test("client credits appear as noncash adjustments in payment history", async ({page}) => {
+  await setup(page);
+  await page.route(origin+"/api/v1/servicing/loans/facility-1/payments", route => route.fulfill({json:{
+    as_of:today,summary:{scheduled_cents:110000,paid_cents:5000,remaining_scheduled_cents:105000,past_due_cents:105000,past_due_count:1,next_due_date:installment.due_date,next_due_cents:105000},
+    installments:[{...installment,paid_cents:5000,remaining_cents:105000}],
+    history:[{id:"credit-1",installment_id:installment.id,method:"client_credit",amount_cents:5000,credited_cents:5000,status:"credited",date:today,reference:"Service courtesy"}],
+    ach:{eligible:false,plan_id:null,status:"not_configured",production_term_sheet_id:null,production_term_sheet_version:null},
+  }}));
+  await page.goto(origin+"/loans/servicing/facility-1");
+  await expect(page.getByText("Payments & credits applied",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Payment history",exact:true}).click();
+  const entry = page.getByRole("row").filter({hasText:"Service courtesy"});
+  await expect(entry).toContainText("Client credit · noncash");
+  await expect(entry).not.toContainText("Plaid ACH");
+  await expect(entry.getByRole("button",{name:/receipt|proof/i})).toHaveCount(0);
 });
 
 test("portfolio opens a funded loan with records and an idempotent, PDF-backed manual payment",async({page})=>{

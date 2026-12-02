@@ -599,11 +599,11 @@ export function ApplicationClientTermsPanel({
   const versionConflict = terms.version !== draftVersion;
 
   const loanLabel = terms.loan_type_options.find((option) => option.value === draft.loan_type)?.label ?? "Select a loan type";
-  const closingPanel = terms.term_sheet_id && terms.version > 0 ? <CoverageClosingPanel
+  const closingPanel = terms.term_sheet_id && terms.version > 0 ? <div className="client-terms-closing"><CoverageClosingPanel
     key={`${profileId}/${terms.term_sheet_id}/${terms.version}`} profileId={profileId} kind="application_term_sheet"
     termSheetId={terms.term_sheet_id} version={terms.version} canEdit={canEdit}
     disabled={(!compact && dirty) || versionConflict || sourceConflict || save.isPending || supportingPending}
-  /> : null;
+  /></div> : null;
 
   if (compact) {
     const onFile = Boolean(terms.version);
@@ -662,10 +662,11 @@ export function ApplicationClientTermsPanel({
       <button type="button" id={`${viewId}-budget-tab`} role="tab" aria-selected={view === "budget"} aria-controls={`${viewId}-budget-panel`} tabIndex={view === "budget" ? 0 : -1} onClick={() => changeView("budget")}>Investment &amp; closing costs</button>
       <button type="button" id={`${viewId}-schedule-tab`} role="tab" aria-selected={view === "schedule"} aria-controls={`${viewId}-schedule-panel`} tabIndex={view === "schedule" ? 0 : -1} onClick={() => changeView("schedule")}>Amortization &amp; risk</button>
     </nav>
+    <div className="client-terms-content">
     {error && !isPrincipalBudgetError(error) ? <Callout tone="bad">{error}{retryableSave ? <Btn disabled={save.isPending || supportingPending} onClick={() => { const submitted = saveAttempt.current?.submitted; if (submitted) save.mutate({ ...submitted, retry: true }); }}>Retry this save</Btn> : null}</Callout> : null}
     <PrincipalBudgetNotice automatic calculation={costPreview.isError ? undefined : costPreview.data?.calculation} currentAmount={editorLoan.amount} pending={principalPending} budgetDirty={budgetDirty} canApply={canEdit && !save.isPending && !supportingPending && !sourceConflict && !downloading} onApply={applyCalculatedPrincipal} onReview={() => { changeView("budget"); window.requestAnimationFrame(() => document.getElementById(`${viewId}-budget-tab`)?.focus()); }} fallback={isPrincipalBudgetError(error) || costPreview.isError} />
     {notice ? <Callout tone="ok">{notice}</Callout> : null}
-    <div className={scheduleStyles.tabBody} id={`${viewId}-terms-panel`} role="tabpanel" aria-labelledby={`${viewId}-terms-tab`} hidden={view !== "terms"}>
+    <div className={cx(scheduleStyles.tabBody, "client-terms-details")} id={`${viewId}-terms-panel`} role="tabpanel" aria-labelledby={`${viewId}-terms-tab`} hidden={view !== "terms"}>
     {terms.direct_client_contact_suppressed ? <Callout tone="warn">Direct client contact is suppressed on this referral-managed file. Download the PDF and route it through the referring professional.</Callout> : null}
     {!terms.loan_type_options.length ? <Callout tone="bad">No active loan type is scoped to this file. Publish or scope a funding program before creating client terms.</Callout> : null}
     {collateralChanged ? <Callout tone="warn">The file’s collateral differs from saved terms v{terms.version}. Review the current properties and assets below. Save a new terms version to include the current collateral in its PDF.</Callout> : null}
@@ -777,6 +778,7 @@ export function ApplicationClientTermsPanel({
         </LoanCoverageImpact>}
       /> : <Callout tone="warn">{repaymentIssue ?? "Enter the principal, APR, maturity and repayment details in Loan terms to calculate the amortization schedule."} <Btn size="sm" onClick={() => changeView("terms")}>Edit loan terms</Btn></Callout>)}
     </div>
-        <Row><Btn variant="pri" onClick={() => { setError(""); save.mutate({ draft: cloneDraft(draftRef.current), version: draftVersionRef.current, plan: editorPlan ?? undefined, budget: costPreview.value ?? undefined }); }} disabled={!canEdit || supportingPending || save.isPending || collateral.isPending || collateral.isError || !dirty || sourceConflict || versionConflict || !!repaymentIssue || principalSaveBlocked}>{save.isPending ? "Recalculating..." : terms.version ? "Save new version" : "Save client terms"}</Btn>{dirty ? <span className="terms-unsaved">Unsaved changes</span> : <span className="sub">Everything shown in the PDF matches version {terms.version || "—"}.</span>}</Row>
+    </div>
+    <Row className="client-terms-footer"><Btn variant="pri" onClick={() => { setError(""); save.mutate({ draft: cloneDraft(draftRef.current), version: draftVersionRef.current, plan: editorPlan ?? undefined, budget: costPreview.value ?? undefined }); }} disabled={!canEdit || supportingPending || save.isPending || collateral.isPending || collateral.isError || !dirty || sourceConflict || versionConflict || !!repaymentIssue || principalSaveBlocked}>{save.isPending ? "Recalculating..." : terms.version ? "Save new version" : "Save client terms"}</Btn>{dirty ? <span className="terms-unsaved">Unsaved changes</span> : <span className="sub">Everything shown in the PDF matches version {terms.version || "-"}.</span>}</Row>
   </section>;
 }
