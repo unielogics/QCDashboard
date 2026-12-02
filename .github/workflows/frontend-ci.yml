@@ -226,6 +226,14 @@ jobs:
           src/components/application/FinancialWorkspace.tsx
           src/components/application/UseOfFundsBudgetEditor.tsx
           src/components/ds/PageActionMenu.tsx
+          'src/app/loans/servicing/[id]/page.tsx'
+          src/components/loans/LoanInvestorAccess.tsx
+          src/components/loans/LoanInvestorDocuments.tsx
+          src/components/loans/LoanInvestorReport.tsx
+          src/lib/investorLoanAccess.ts
+          tests/loan-investor-access.spec.ts
+          tests/loan-investor-report.spec.ts
+          tests/loan-servicing-cockpit.spec.ts
           src/components/file/FileWorkspaceContext.tsx
           src/components/file/FinancialEditorSurface.tsx
           src/components/file/FinancingProposalSummary.tsx
