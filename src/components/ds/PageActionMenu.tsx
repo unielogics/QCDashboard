@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/design-system/Icon";
 import { restoreTransientFocus } from "@/lib/focusManagement";
-import { IconBtn } from "./index";
+import { Btn, IconBtn } from "./index";
 
 export type PageActionMenuItem = {
   label: string;
@@ -20,13 +20,14 @@ const MENU_WIDTH = 320;
 const MENU_GAP = 8;
 const VIEWPORT_MARGIN = 12;
 
-export function PageActionMenu({ items, label = "More actions" }: { items: PageActionMenuItem[]; label?: string }) {
+export function PageActionMenu({ items, label = "More actions", showLabel = false }: { items: PageActionMenuItem[]; label?: string; showLabel?: boolean }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: MENU_WIDTH });
   const triggerWrapRef = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLSpanElement>(null);
   const menuReceivedFocusRef = useRef(false);
   const visible = items.filter((item) => !item.hidden && (item.href || item.onSelect));
+  const Trigger = showLabel ? Btn : IconBtn;
 
   const placeMenu = useCallback(() => {
     const trigger = triggerWrapRef.current;
@@ -119,7 +120,7 @@ export function PageActionMenu({ items, label = "More actions" }: { items: PageA
 
   return (
     <span className="popwrap" ref={triggerWrapRef}>
-      <IconBtn
+      <Trigger
         aria-label={label}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -128,8 +129,8 @@ export function PageActionMenu({ items, label = "More actions" }: { items: PageA
           setOpen((value) => !value);
         }}
       >
-        <Icon name="dots" size={15} />
-      </IconBtn>
+        {showLabel ? <>{label}<Icon name="chevD" size={14} aria-hidden="true" /></> : <Icon name="dots" size={15} />}
+      </Trigger>
       {open && portalHost ? createPortal(
         <>
           <span className="menu-scrim menu-scrim--portal" onClick={() => setOpen(false)} />

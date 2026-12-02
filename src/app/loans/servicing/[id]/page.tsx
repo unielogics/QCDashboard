@@ -5,23 +5,29 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Btn, BtnLink, Callout, CellChip, IconBtn, Kpi, KpiRow, Loading, PageHeader } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
+import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { LoanPayments } from "@/components/loans/LoanPayments";
 import { LoanReferences } from "@/components/loans/LoanDocuments";
 import { LoanCollectionPolicy } from "@/components/loans/LoanCollectionPolicy";
 import { LoanCommunications } from "@/components/loans/LoanCommunications";
 import { LoanEconomics } from "@/components/loans/LoanEconomics";
+import { LoanInvestorAccess } from "@/components/loans/LoanInvestorAccess";
+import { LoanInvestorDocuments } from "@/components/loans/LoanInvestorDocuments";
+import { LoanInvestorReport } from "@/components/loans/LoanInvestorReport";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
 import { amount, calendarDate, servicingHref, servicingPath, stateLabel, stateTone, type ServicingDetail } from "@/lib/loanServicing";
 import styles from "../../servicing.module.css";
 
-const loanViews = [
+const allLoanViews = [
   ["payments", "Payments"],
   ["rules", "Reminders & late fees"],
   ["economics", "Earnings & fees"],
   ["communications", "Communications"],
+  ["investors", "Investor access"],
+  ["investor-documents", "Investor documents"],
 ] as const;
-type LoanView = typeof loanViews[number][0];
+type LoanView = typeof allLoanViews[number][0];
 
 export default function ServicingPage({params}: {params:{id:string}}) {
   const router = useRouter();
@@ -33,6 +39,8 @@ export default function ServicingPage({params}: {params:{id:string}}) {
   const {data:user, isLoading, error} = useCurrentUser();
   const api = useAuthedApi();
   const staff = user?.role === Role.SUPER_ADMIN || user?.role === Role.LOAN_EXEC;
+  const loanViews = allLoanViews.filter(([key]) => user?.role === Role.SUPER_ADMIN || !["investors", "investor-documents"].includes(key));
+  const visibleView = loanViews.some(([key]) => key === view) ? view : "payments";
   const detail = useQuery({
     queryKey:["servicing-detail", user?.id, params.id], enabled:staff, retry:false,
     queryFn:() => api<ServicingDetail>(servicingPath + "/" + encodeURIComponent(params.id)),
@@ -45,7 +53,10 @@ export default function ServicingPage({params}: {params:{id:string}}) {
   const loan = detail.data;
   return <main className={styles.page} key={loan.id}>
     <PageHeader title={loan.business_name || loan.borrower_name || "Serviced loan"} lede={["Loan servicing", loan.borrower_name !== loan.business_name && loan.borrower_name].filter(Boolean).join(" · ")}
-      meta={<CellChip tone={stateTone(loan.status)}>{stateLabel(loan.status)}</CellChip>} actions={<><Btn onClick={() => { setMarketplaceFocusRequest(request => request + 1); changeView("economics"); }}>List for sale</Btn><IconBtn aria-label="Close loan and return to portfolio" title="Close loan" onClick={() => router.push("/loans")}><Icon name="close" size={18} /></IconBtn></>} />
+      meta={<CellChip tone={stateTone(loan.status)}>{stateLabel(loan.status)}</CellChip>} actions={<><LoanInvestorReport loan={loan} renderTrigger={openReport => <PageActionMenu label="Actions" showLabel items={[
+        { label: "List for sale", onSelect: () => { setMarketplaceFocusRequest(request => request + 1); changeView("economics"); } },
+        { label: "Print report", onSelect: openReport },
+      ]} />} /><IconBtn aria-label="Close loan and return to portfolio" title="Close loan" onClick={() => router.push("/loans")}><Icon name="close" size={18} /></IconBtn></>} />
     {loan.refinanced_by_id && <Callout>This loan was refinanced {calendarDate(loan.refinanced_on)}. <BtnLink href={servicingHref(loan.refinanced_by_id)}>Replacement loan</BtnLink></Callout>}
     <KpiRow className={styles.metrics}>
       <Kpi label="Outstanding principal" value={amount(loan.outstanding_principal_cents)} sub={loan.outstanding_principal_cents == null ? "Awaiting payment allocation" : "Original " + amount(loan.original_principal_cents)} />
@@ -56,15 +67,17 @@ export default function ServicingPage({params}: {params:{id:string}}) {
     <nav className={styles.loanTabs} role="tablist" aria-label="Loan workspace" onKeyDown={event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const index = loanViews.findIndex(([key]) => key === view);
+      const index = loanViews.findIndex(([key]) => key === visibleView);
       const next = event.key === "Home" ? loanViews[0][0] : event.key === "End" ? loanViews[loanViews.length - 1][0] : loanViews[(index + (event.key === "ArrowRight" ? 1 : -1) + loanViews.length) % loanViews.length][0];
       changeView(next); document.getElementById(`${tabsId}-${next}-tab`)?.focus();
-    }}>{loanViews.map(([key, label]) => <button key={key} id={`${tabsId}-${key}-tab`} role="tab" type="button" aria-selected={view === key} aria-controls={`${tabsId}-${key}-panel`} tabIndex={view === key ? 0 : -1} onClick={() => changeView(key)}>{label}</button>)}</nav>
-    {loanViews.map(([key]) => <section key={key} className={styles.loanTabPanel} role="tabpanel" id={`${tabsId}-${key}-panel`} aria-labelledby={`${tabsId}-${key}-tab`} hidden={view !== key}>
+    }}>{loanViews.map(([key, label]) => <button key={key} id={`${tabsId}-${key}-tab`} role="tab" type="button" aria-selected={visibleView === key} aria-controls={`${tabsId}-${key}-panel`} tabIndex={visibleView === key ? 0 : -1} onClick={() => changeView(key)}>{label}</button>)}</nav>
+    {loanViews.map(([key]) => <section key={key} className={styles.loanTabPanel} role="tabpanel" id={`${tabsId}-${key}-panel`} aria-labelledby={`${tabsId}-${key}-tab`} hidden={visibleView !== key}>
       {visited[key] && (key === "payments" ? <div className={styles.layout}><LoanPayments loan={loan} user={user} /><LoanReferences loan={loan} onFiled={async () => {await detail.refetch();}} /></div>
         : key === "rules" ? <LoanCollectionPolicy loan={loan} user={user} />
           : key === "economics" ? <LoanEconomics loan={loan} user={user} marketplaceFocusRequest={marketplaceFocusRequest} />
-            : <LoanCommunications loan={loan} user={user} />)}
+            : key === "communications" ? <LoanCommunications loan={loan} user={user} />
+              : key === "investors" ? <LoanInvestorAccess loanId={loan.id} />
+                : <LoanInvestorDocuments loanId={loan.id} />)}
     </section>)}
   </main>;
 }
