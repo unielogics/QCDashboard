@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import { amount, calendarDate, dollarsToCents, servicingPath, stateLabel, type ServicingDetail } from "@/lib/loanServicing";
 import { collectionDays, localCollectionDate, type LoanCollectionActivity, type LoanCollectionPolicy as Policy } from "@/lib/loanCollections";
 import type { User } from "@/lib/types";
+import { LoanReminderDeliveries } from "./LoanReminderDeliveries";
 import styles from "./LoanCollectionPolicy.module.css";
 
 const message = (error: unknown) => error instanceof Error ? error.message : "The request could not be completed.";
@@ -138,7 +139,7 @@ function PolicyEditor({ loan, user, latest }: { loan: ServicingDetail; user: Use
         {waiving && <form className={styles.waiver} onSubmit={waive}><label>Reason for waiving this fee<Input required maxLength={500} disabled={busy} value={waiverReason} onChange={event => setWaiverReason(event.target.value)} /></label><Btn type="submit" disabled={busy || !waiverReason.trim()}>Confirm waiver</Btn><Btn disabled={busy} onClick={() => setWaiving(null)}>Cancel</Btn></form>}
         {(activity.data.fee_count ?? activity.data.fees.length) > 25 && <div className={styles.pager}><span>Page {feePage + 1} of {Math.ceil(activity.data.fee_count! / 25)}</span><Btn size="sm" disabled={busy || !feePage} onClick={() => setFeePage(page => page - 1)}>Previous fees</Btn><Btn size="sm" disabled={busy || (feePage + 1) * 25 >= activity.data.fee_count!} onClick={() => setFeePage(page => page + 1)}>Next fees</Btn></div>}
       </Panel>
-      <Panel title="Reminder delivery activity" noPad>{activity.data.notifications.length ? <Table keyboardScroll caption="Payment reminder deliveries" cols={[{ label: "Scheduled" }, { label: "Installment" }, { label: "Channel" }, { label: "Status" }]}>{activity.data.notifications.map(entry => <Tr key={entry.id}><Td>{calendarDate(entry.scheduled_on)}</Td><Td>Installment {entry.sequence}<Sub>{stateLabel(entry.kind)}</Sub></Td><Td>{entry.channel === "sms" ? "SMS" : "Email"}</Td><Td><CellChip tone={entry.status === "sent" ? "ok" : entry.status === "failed" ? "bad" : "mut"}>{stateLabel(entry.status)}</CellChip>{entry.detail && <Sub>{entry.detail}</Sub>}</Td></Tr>)}</Table> : <Empty title="No reminders sent">Delivery results will appear after reminders are enabled and a scheduled date is reached.</Empty>}{(activity.data.notification_count ?? activity.data.notifications.length) > 25 && <div className={styles.pager}><span>Page {noticePage + 1} of {Math.ceil(activity.data.notification_count! / 25)}</span><Btn size="sm" disabled={!noticePage} onClick={() => setNoticePage(page => page - 1)}>Previous reminders</Btn><Btn size="sm" disabled={(noticePage + 1) * 25 >= activity.data.notification_count!} onClick={() => setNoticePage(page => page + 1)}>Next reminders</Btn></div>}</Panel>
+      <LoanReminderDeliveries loan={loan} user={user} activity={activity.data} page={noticePage} onPage={setNoticePage} onRefresh={() => activity.refetch()} settingsBusy={busy} />
     </>}
   </section>;
 }

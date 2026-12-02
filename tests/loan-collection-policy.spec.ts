@@ -24,7 +24,7 @@ test.beforeAll(async () => {
     import '@/app/globals.css'; import '@/app/app-extras.css';
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
     const loan={id:'synthetic-facility',profile_id:'synthetic-profile',status:'current',contact:{email:'borrower@example.test',phone:'+12125550101'}};
-    createRoot(document.getElementById('root')).render(<div className='app'><main style={{padding:16}}><QueryClientProvider client={client}><LoanCollectionPolicy loan={loan} user={{id:'synthetic-staff'}}/></QueryClientProvider></main></div>);
+    createRoot(document.getElementById('root')).render(<div className='app' style={{display:'block'}}><main style={{padding:16}}><QueryClientProvider client={client}><LoanCollectionPolicy loan={loan} user={{id:'synthetic-staff'}}/></QueryClientProvider></main></div>);
   ` }, outfile: "fixture.js", write: false, bundle: true, platform: "browser", jsx: "automatic", alias: { "@": path.join(root, "src") }, loader: { ".module.css": "local-css" }, define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(origin) }, plugins: [{ name: "staff-session", setup(build: { onResolve: Function; onLoad: Function }) {
     build.onResolve({ filter: /^@\/hooks\/useApi$/ }, () => ({ path: "session", namespace: "session" }));
     build.onLoad({ filter: /.*/, namespace: "session" }, () => ({ resolveDir: root, contents: "import {api} from '@/lib/api';" + exports }));
@@ -43,6 +43,10 @@ async function setup(page: Page, conflict = false, paged = false) {
     if (endpoint === "/") return route.fulfill({ contentType: "text/html", body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>' });
     if (endpoint === "/fixture.js") return route.fulfill({ contentType: "application/javascript", body: script });
     if (endpoint === "/fixture.css") return route.fulfill({ contentType: "text/css", body: css });
+    if (endpoint.endsWith("/communications/sms-consent") && route.request().method() === "GET") return route.fulfill({ json: {
+      phone: "+12125550101", can_send: true, delivery_enabled: false, transactional_consented: true, marketing_consented: false,
+      opted_out: false, provider_available: true, blocked_reason: null, grants: [],
+    } });
     if (route.request().method() !== "GET") writes.push({ path: endpoint, body: route.request().postDataJSON() });
     if (endpoint.endsWith("/collection-policy")) {
       if (route.request().method() === "PUT") {
