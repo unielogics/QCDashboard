@@ -1,3 +1,5 @@
+import type { CommunicationDelivery } from "./communicationDelivery";
+
 export interface LoanCollectionPolicy {
   revision: number;
   effective_from: string;
@@ -32,10 +34,42 @@ export interface LoanCollectionActivity {
   fees: LoanLateFee[];
   fee_count?: number;
   notification_count?: number;
-  notifications: {
-    id: string; installment_id: string; sequence: number; kind: string; channel: string;
-    scheduled_on: string; status: string; detail: string | null; created_at: string;
+  notifications: LoanCollectionNotification[];
+}
+
+export interface LoanCollectionNotification {
+  id: string;
+  profile_id?: string;
+  installment_id: string;
+  sequence: number;
+  kind: string;
+  channel: "sms" | "email";
+  scheduled_on: string;
+  status: string;
+  detail: string | null;
+  created_at: string;
+  recipient?: string | null;
+  subject?: string | null;
+  body?: string | null;
+  dispatch_id?: string | null;
+  dispatch_key?: string | null;
+  delivery?: CommunicationDelivery;
+  attempts?: {
+    id: string;
+    idempotency_key?: string | null;
+    created_at: string;
+    status: string;
+    detail?: string | null;
+    provider_message_id?: string | null;
+    delivery?: CommunicationDelivery;
+    retry_of_dispatch_id?: string | null;
   }[];
+}
+
+export interface LoanCollectionDeliveryResult {
+  notification: LoanCollectionNotification;
+  dispatch_id: string;
+  delivery: CommunicationDelivery;
 }
 
 export function localCollectionDate(timezone = "America/New_York", now = new Date()): string {
@@ -54,3 +88,4 @@ export function collectionDays(value: string): number[] | null {
   if (tokens.length > 12 || tokens.some(part => !/^\d+$/.test(part) || Number(part) < 1 || Number(part) > 365)) return null;
   return [...new Set(tokens.map(Number))].sort((a, b) => a - b);
 }
+

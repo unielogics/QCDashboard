@@ -21,8 +21,8 @@ export interface DeliveryInput {
   canRetry?: boolean;
 }
 
-const accepted = new Set(["sent", "accepted", "provider_accepted", "submitted", "delivered", "opened", "received", "queued"]);
-const pending = new Set(["sending", "processing", "pending", "claimed", "retrying"]);
+const accepted = new Set(["sent", "accepted", "provider_accepted", "submitted", "delivered", "opened", "received"]);
+const pending = new Set(["queued", "sending", "processing", "pending", "claimed", "retrying"]);
 const uncertain = new Set(["uncertain", "unknown", "sent_not_recorded", "delivery_unknown"]);
 const failed = new Set(["failed", "blocked", "undelivered", "rejected", "bounced", "complained"]);
 
