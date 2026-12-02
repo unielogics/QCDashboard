@@ -37,6 +37,7 @@ import { ReviewStandingNote } from "@/components/admin/ReviewStandingNote";
 import type { ReviewStanding } from "@/lib/reviewStanding";
 import { isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
 import type { InlineImage } from "@/lib/inlineImages";
+import type { CommunicationDelivery } from "@/lib/communicationDelivery";
 import { assertPdfUploadUnlocked, documentUploadErrorMessage, isPasswordProtectedPdfUploadError, passwordProtectedPdfUploadNotice } from "@/lib/documentUpload";
 import {
   evidenceRequirementIdentity,
@@ -53,10 +54,10 @@ import {
  * component never touches auth or URLs directly.
  */
 export type ClientThreadMessage = { id: string; role: string; sender_kind?: string | null; author_name?: string | null; content: string; created_at: string; images?: InlineImage[] };
-export type ClientSmsMessage = { id: string; direction: "inbound" | "outbound"; phone_e164: string; body: string | null; provider: string; provider_message_id: string; status: string; detail: string; context: string; portal_message_id?: string | null; created_at: string; images?: InlineImage[] };
+export type ClientSmsMessage = { id: string; direction: "inbound" | "outbound"; phone_e164: string; body: string | null; provider: string; provider_message_id: string; status: string; detail: string; context: string; portal_message_id?: string | null; created_at: string; images?: InlineImage[]; delivery?: CommunicationDelivery | null; retry_of_message_id?: string | null; dispatch_id?: string | null; loan_id?: string | null };
 export type ClientSmsState = { phone: string | null; can_send: boolean; transactional_consented: boolean; opted_out: boolean; provider_available: boolean; blocked_reason: string | null };
 /** `ai_paused_until` is set while the desk has taken the conversation over. */
-export type ClientThreadResponse = { messages: ClientThreadMessage[]; ai_paused_until?: string | null; sms_messages?: ClientSmsMessage[]; sms_state?: ClientSmsState; delivery_warning?: string | null; delivery_notice?: string | null };
+export type ClientThreadResponse = { messages: ClientThreadMessage[]; ai_paused_until?: string | null; sms_messages?: ClientSmsMessage[]; sms_state?: ClientSmsState; delivery_warning?: string | null; delivery_notice?: string | null; delivery?: CommunicationDelivery | null; dispatch_id?: string | null };
 
 export type LeadCockpitAdapter = {
   sendChat: (message: string) => Promise<IntakeResponse>;

@@ -489,7 +489,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12.8px; }
 .chat-composer-bar { display: flex; align-items: flex-end; gap: 8px; padding: 5px 5px 5px 10px; border: 1px solid var(--line2); border-radius: 22px; background: var(--surface); transition: border-color 120ms ease, box-shadow 120ms ease; }
 .chat-composer-bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-100); }
 .chat-composer.is-disabled .chat-composer-bar { background: var(--sunken); }
-.chat-composer-input { flex: 1; min-width: 0; border: 0; background: transparent; resize: none; overflow-y: auto; padding: 7px 2px; font: inherit; font-size: 13px; line-height: 1.5; color: var(--ink); max-height: 168px; }
+.chat-composer .chat-composer-input { flex: 1; min-width: 0; min-height: 36px; border: 0; background: transparent; resize: none; overflow-y: auto; padding: 7px 2px; font: inherit; font-size: 13px; line-height: 1.5; color: var(--ink); max-height: 168px; box-shadow: none; }
 .chat-composer-input:focus { outline: none; }
 .chat-composer-input::placeholder { color: var(--faint); }
 .chat-composer-input:disabled { cursor: not-allowed; }
