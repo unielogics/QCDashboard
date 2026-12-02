@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const origin = "https://app.qualifiedcommercial.com";
 const signIn = new URL("/sign-in", origin);
-const selectors = [".uw-client-decision", ".uw-decision-heading", ".uw-delivery-disclosure", ".terms-schedule-download", ".terms-schedule-archive"];
+const selectors = [".uw-client-decision", ".uw-decision-heading", ".uw-delivery-disclosure", ".terms-schedule-download", ".terms-schedule-archive", ".client-terms-content", ".client-terms-footer"];
 
 async function verifyRelease() {
   const response = await fetch(signIn, { signal: AbortSignal.timeout(15_000) });

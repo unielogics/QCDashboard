@@ -585,7 +585,7 @@ export function AIIntakeEmailWorkspace({
   onThreadNavigate,
 }: {
   profileId: string;
-  intakeId: string;
+  intakeId: string | null;
   clientName?: string | null;
   contactSuppressed?: boolean;
   offerSelectionCount?: number;
@@ -639,7 +639,7 @@ export function AIIntakeEmailWorkspace({
     queryFn: () => apiCall<EmailThreadDetail>(`/application-profiles/${profileId}/communications/email/threads/${selectedThreadId}`),
     ...LIVE_MESSAGE_QUERY_OPTIONS,
   });
-  const emailReadReceipt = useVisibleMessageReceipts(emailTimelineRef, { intakeId, channel: "email", ...(selectedThreadId ? { threadId: selectedThreadId } : {}) }, (detail.data?.messages ?? []).filter((message) => message.direction === "inbound").map((message) => message.id), !composing && Boolean(selectedThreadId && detail.data && !detail.isError));
+  const emailReadReceipt = useVisibleMessageReceipts(emailTimelineRef, { intakeId: intakeId ?? "", channel: "email", ...(selectedThreadId ? { threadId: selectedThreadId } : {}) }, (detail.data?.messages ?? []).filter((message) => message.direction === "inbound").map((message) => message.id), !composing && Boolean(intakeId && selectedThreadId && detail.data && !detail.isError));
 
   const availableContacts = useMemo(() => contacts.data ?? [], [contacts.data]);
   // Offer PDFs must go through the immutable offer-delivery workflow so the

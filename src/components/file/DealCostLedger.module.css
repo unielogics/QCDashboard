@@ -3,18 +3,18 @@
   container-type: inline-size;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--panel, white);
-  color: var(--text);
+  background: var(--surface);
+  color: var(--ink);
 }
 .header, .footer { padding: 16px; }
 .header, .add, .totals { display: flex; align-items: center; gap: 10px; }
 .header { flex-wrap: wrap; justify-content: space-between; }
 .header h3, .footer h4 { margin: 0; font-size: 15px; }
-.header p, .footer p, .empty { margin: 4px 0 0; font-size: 12px; color: var(--mut); }
+.header p, .footer p, .empty { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .add { align-items: end; }
 .field, .stack { display: grid; gap: 4px; min-width: 0; align-content: start; }
 .stack { gap: 8px; }
-.field > span, .item small, .mobileTotal, .totals small { font-size: 11px; color: var(--mut); }
+.field > span, .item small, .mobileTotal, .totals small { font-size: 11px; color: var(--muted); }
 .field :is(input,select,textarea), .stack > input { width: 100%; box-sizing: border-box; min-width: 0; font: inherit; }
 .field select { text-overflow: ellipsis; }
 .field textarea { resize: vertical; }
@@ -22,7 +22,7 @@
 .include input, .confirm input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent); }
 .body { min-width: 0; }
 .table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
-.table thead { background: var(--raised, #f6f7fa); }
+.table thead { background: var(--sunken2); }
 .table th { text-align: left; font-size: 11px; }
 .table th:first-child { width: 25%; }
 .table th:nth-child(4) { width: 22%; }
@@ -33,7 +33,7 @@
 .mobileTotal { display: none; }
 .amount { font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .detailsButton { justify-self: start; }
-.detailRow > td { background: var(--raised, #f6f7fa); }
+.detailRow > td { background: var(--sunken2); }
 .detailFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 10px; }
 .empty { padding: 14px 16px 18px; }
 .footer { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; border-top: 1px solid var(--line); }

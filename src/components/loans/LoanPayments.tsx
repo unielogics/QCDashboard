@@ -36,6 +36,7 @@ export function LoanPayments({loan, user}: {loan:ServicingDetail; user:User}) {
   function refresh() {
     void cache.invalidateQueries({queryKey:["servicing-portfolio"]});
     void cache.invalidateQueries({queryKey:["servicing-detail", user.id, loan.id]});
+    void cache.invalidateQueries({queryKey:["servicing-economics", user.id, loan.id]});
     void cache.invalidateQueries({queryKey:key});
     void cache.invalidateQueries({queryKey:["payments","private-plan-preview",loan.profile_id]});
   }
@@ -48,7 +49,7 @@ export function LoanPayments({loan, user}: {loan:ServicingDetail; user:User}) {
   return <section className={styles.stack} aria-label="Loan payments">
     <Panel title="Payments" sub={"Ledger as of " + calendarDate(data.as_of)}>
       <dl className={styles.pairs}><dt>Scheduled total</dt><dd>{amount(data.summary.scheduled_cents)}</dd>
-        <dt>Payments credited</dt><dd>{amount(data.summary.paid_cents)}</dd>
+        <dt>Payments &amp; credits applied</dt><dd>{amount(data.summary.paid_cents)}</dd>
         <dt>Scheduled payments remaining</dt><dd>{amount(data.summary.remaining_scheduled_cents)}</dd>
         <dt>Plaid ACH</dt><dd><CellChip tone={stateTone(data.ach.status || "unavailable")}>{stateLabel(data.ach.status || "unavailable")}</CellChip></dd></dl>
     </Panel>
@@ -78,11 +79,11 @@ export function LoanPayments({loan, user}: {loan:ServicingDetail; user:User}) {
     {view === "Payment history" && <Panel title="Payment activity" noPad>
       {data.history.length ? <Table keyboardScroll caption="Recorded payments" cols={[{label:"Date"},{label:"Method / reference"},{label:"Amount",align:"r"},{label:"Status"},{label:"Proof"}]}>
         {data.history.slice(historyPage * paymentPageSize, (historyPage + 1) * paymentPageSize).map((entry) => <Tr key={entry.id}>
-          <Td>{calendarDate(entry.date)}</Td><Td>{entry.method === "manual" ? "Manual" : "Plaid ACH"}<Sub>{entry.reference}</Sub></Td>
+          <Td>{calendarDate(entry.date)}</Td><Td>{entry.method === "manual" ? "Manual" : entry.method === "client_credit" ? "Client credit · noncash" : "Plaid ACH"}<Sub>{entry.reference}</Sub></Td>
           <Td align="r">{amount(entry.amount_cents)}{(entry.refunded_cents ?? 0) > 0 && <Sub>{amount(entry.refunded_cents)} refunded</Sub>}</Td><Td><CellChip tone={stateTone(entry.status)}>{stateLabel(entry.status)}</CellChip></Td>
           <Td>{entry.proof_path ? <LoanDocument path={entry.proof_path} title={"Receipt " + (entry.reference || entry.id)} /> : "—"}</Td>
         </Tr>)}
-      </Table> : <Empty title="No payment activity">Manual receipts and Plaid ACH activity appear here.</Empty>}
+      </Table> : <Empty title="No payment activity">Manual receipts, Plaid ACH activity and noncash client credits appear here.</Empty>}
       <Pager page={historyPage} total={data.history.length} size={paymentPageSize} onPage={setHistoryPage} />
     </Panel>}
     {view === "Plaid ACH" && <LoanAch loan={loan} data={data.ach} refresh={refresh}
