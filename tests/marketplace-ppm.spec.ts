@@ -34,11 +34,14 @@ test.beforeAll(async () => {
 // The lifecycle cases below exercise the real page and PPM workspace. Only
 // authentication and HTTP/storage responses are replaced with synthetic data.
 type Json = Record<string, unknown>;
-async function fixture(page: Page, options: { ready?: boolean; approved?: boolean; failure?: "generate" | "draft"; hold?: "generate" | "draft"; closed?: boolean; legacy?: boolean; failReadinessAfterReview?: boolean } = {}) {
-  let listing = ppmListing(), failed = false, amount = 175000;
+async function fixture(page: Page, options: { ready?: boolean; approved?: boolean; failure?: "generate" | "draft"; hold?: "generate" | "draft"; closed?: boolean; legacy?: boolean; failReadinessAfterReview?: boolean; fundingReview?: boolean; listingStatus?: "draft" | "open"; resale?: boolean; published?: boolean; committed?: boolean } = {}) {
+  let listing = { ...ppmListing(), funding_review_required: !!options.fundingReview, offering_type: options.resale ? "resale" as const : "initial_funding" as const, servicing_facility_id: options.resale ? "facility-a" : null }, failed = false, amount = 175000;
   let reviewSaved = false, readinessFailed = false;
   const other = ppmListing(true);
   if (options.closed) listing = { ...listing, status: "repaid" };
+  if (options.listingStatus) listing = { ...listing, status: options.listingStatus };
+  if (options.published) listing = { ...listing, published_at: "2026-11-11T12:00:00Z" };
+  if (options.committed) listing = { ...listing, committed_amount: "50000" };
   let initial = options.ready ? ppmVersion(1, undefined, completeLegal()) : null;
   if (options.approved && initial) initial = { ...initial, status: "approved", reviewed_at: "2026-11-11T14:30:00Z" };
   if (options.legacy) {
@@ -62,8 +65,13 @@ async function fixture(page: Page, options: { ready?: boolean; approved?: boolea
     requests.push({ method, path: p + url.search, body }); expect(request.headers().authorization).toBe("Bearer synthetic-staff");
     const json = (value: unknown, status = 200) => route.fulfill({ status, json: value });
     if (p === `/capital/admin/listings/${ID}` || p === `/capital/admin/listings/${OTHER_PPM_LISTING_ID}`) {
+      if (method === "PATCH") listing = { ...listing, ...body };
       if (options.failReadinessAfterReview && reviewSaved && !readinessFailed) { readinessFailed = true; return json({ detail: "Synthetic listing readiness read failed after PPM review was saved" }, 503); }
       return json(p.endsWith(ID) ? listing : other);
+    }
+    if (p.endsWith("/refresh")) {
+      expect(options.resale).not.toBe(true); expect(method).toBe("GET");
+      return json({ listing_id: p.split("/").at(-2), status: "idle", job_id: null, requested_at: null, completed_at: null });
     }
     if (p.endsWith("/refresh-snapshot")) { expect(method).toBe("POST"); expect(body).toEqual({}); return json(p.includes(OTHER_PPM_LISTING_ID) ? other : listing); }
     const match = p.match(/\/capital\/admin\/listings\/([^/]+)\/ppm(?:\/(.*))?$/);
@@ -85,6 +93,11 @@ async function fixture(page: Page, options: { ready?: boolean; approved?: boolea
       if (action === "generate" && !state.managed && editable?.source === "uploaded") editable.stale = true;
       if (action === "review") { expect(body.confirmed).toBe(true); expect(body.decision).toBe("approve"); next.status = "approved"; next.reviewed_at = "2026-11-11T15:00:00Z"; listing = { ...listing, publish_blockers: [], publish_issues: [] }; reviewSaved = true; }
       const updated = ppmState(next, state.history); states.set(id, updated); appliedKeys.add(requestKey); return json(updated);
+    }
+    if (p.endsWith("/status")) {
+      expect(body.status).toBe("funded"); expect(String(body.reason).trim().length).toBeGreaterThanOrEqual(3);
+      listing = { ...listing, status: "funded", funding_review_required: false };
+      return json(listing);
     }
     if (p.endsWith("/file-documents")) return json(fileCatalog(true));
     if (p.endsWith("/deal-budget") || p.endsWith("/deal-budget/preview")) return json(guidanceBudget());
@@ -174,6 +187,74 @@ test("PPM edits are scoped to their listing and closed offerings have no write a
 
 test("closed offering PPM remains readable without automatic generation or editing", async ({ page }) => {
   const f = await fixture(page, { ready: true, closed: true }); await openPpm(page, false); const area = workspace(page); await expect(area.getByRole("button", { name: "Back to edits", exact: true })).toHaveCount(0); await expect(area.getByRole("region", { name: "Review saved PPM", exact: true })).toContainText("Synthetic staff confirmation"); await expect(area.getByRole("button", { name: "Save and review", exact: true })).toHaveCount(0); await expect(area.getByRole("button", { name: "Regenerate AI wording", exact: true })).toHaveCount(0); await expect(area.getByRole("button", { name: "Approve current PPM", exact: true })).toBeDisabled(); expect(ppmCalls(f, "generate")).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test("funding review disables publication in the header and PPM workspace", async ({ page }) => {
+  const f = await fixture(page, { legacy: true, fundingReview: true });
+  await expect(page.getByText("Funding review required", { exact: true })).toBeVisible();
+  await expect(page.getByText(/before publication or new investor subscriptions/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish offer", exact: true })).toBeDisabled();
+  await docs(page).click();
+  await expect(workspace(page).getByRole("button", { name: "Publish offer", exact: true })).toBeDisabled();
+  expect(f.requests.filter(row => row.path.endsWith("/publish"))).toHaveLength(0);
+  expect(f.errors).toEqual([]);
+});
+
+test("funding review can be resolved with Mark funded and a required reason", async ({ page }) => {
+  const f = await fixture(page, { legacy: true, fundingReview: true, listingStatus: "open" });
+  await expect(page.getByRole("button", { name: "Closing", exact: true })).toBeDisabled();
+  const funded = page.getByRole("button", { name: "Mark funded", exact: true });
+  await expect(funded).toBeEnabled();
+  page.once("dialog", dialog => { expect(dialog.message()).toContain("required, at least 3 characters"); void dialog.accept("ok"); });
+  await funded.click();
+  await expect(page.getByText(/Enter a funding review reason of at least 3 characters/)).toBeVisible();
+  expect(f.requests.filter(row => row.path.endsWith("/status"))).toHaveLength(0);
+  page.once("dialog", dialog => { void dialog.accept("Confirmed external funding and loan linkage"); });
+  await funded.click();
+  await expect(page.getByText(/Funding review resolved. Listing marked Funded/)).toBeVisible();
+  await expect(page.getByText("Funding review required", { exact: true })).toHaveCount(0);
+  expect(f.requests.filter(row => row.path.endsWith("/status")).map(row => row.body)).toEqual([{ status: "funded", outcome: null, reason: "Confirmed external funding and loan linkage" }]);
+  expect(f.errors).toEqual([]);
+});
+
+test("resale retains its funded source while sale edits and offering documents remain available", async ({ page }) => {
+  const f = await fixture(page, { legacy: true, resale: true });
+  await expect(page.getByText("Resale", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Current file refresh is unavailable for resale offers/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Update listing package", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Refresh figures only", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Company fees & investor return", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit loan dates on linked file", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Loan amount, $", { exact: true })).toBeDisabled();
+  await expect(page.getByLabel("Note rate, % paid to participants", { exact: true })).toBeDisabled();
+  await page.getByLabel("Deal title", { exact: true }).fill("Synthetic funded resale");
+  await page.getByLabel("Capital to raise from investors, $", { exact: true }).fill("125000");
+  await page.getByLabel("Smallest investor contribution, $", { exact: true }).fill("25000");
+  await page.getByLabel("Collateral type", { exact: true }).fill("Business receivables");
+  await page.getByLabel("Guarantee, as shown", { exact: true }).fill("Recorded guarantee described in the executed loan agreement");
+  await page.getByLabel("Payment frequency", { exact: true }).selectOption("quarterly");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const update = f.requests.find(row => row.method === "PATCH" && row.path === `/capital/admin/listings/${ID}`)!;
+  expect(update.body).toMatchObject({ name: "Synthetic funded resale", offered_amount: "125000", minimum_investment: "25000", payment_frequency: "quarterly", collateral_type: "Business receivables", guarantee_text: "Recorded guarantee described in the executed loan agreement" });
+  expect(update.body).not.toHaveProperty("expected_deal_budget_revision");
+  expect(f.requests.some(row => /\/deal-budget|\/refresh|\/publish-package|\/ai-draft/.test(row.path))).toBe(false);
+  await docs(page).click();
+  await expect(page.getByRole("button", { name: "Upload document PDF", exact: true })).toBeVisible();
+  expect(f.errors).toEqual([]);
+});
+
+for (const committed of [false, true]) test(`published resale disclosures stay fixed ${committed ? "and committed sale economics are read-only" : "while uncommitted sale economics stay editable"}`, async ({ page }) => {
+  await fixture(page, { legacy: true, resale: true, published: true, committed, listingStatus: "open" });
+  for (const name of ["Collateral type", "Lien position", "LTV / LTC / CLTV, %", "Ratio kind", "Guarantee, as shown", "Personal guarantee"]) {
+    await expect(page.getByLabel(name, { exact: true })).toBeDisabled();
+  }
+  for (const name of ["Capital to raise from investors, $", "Smallest investor contribution, $", "Payment frequency"]) {
+    if (committed) await expect(page.getByLabel(name, { exact: true })).toBeDisabled();
+    else await expect(page.getByLabel(name, { exact: true })).toBeEnabled();
+  }
+  await expect(page.getByLabel("Deal title", { exact: true })).toBeEnabled();
 });
 
 test("legacy uploaded PPM is adopted only by an explicit action and remains in history", async ({ page }) => {

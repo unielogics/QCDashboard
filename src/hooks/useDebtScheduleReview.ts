@@ -1,4 +1,5 @@
 "use client";
+import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 // The debt schedule table's reads and its save.
 //
@@ -77,6 +78,7 @@ export function useApplyDebtScheduleReview(profileId: string | null | undefined)
     mutationFn: (body: ReviewBody) =>
       api<ReviewResult>(`/application-profiles/${profileId}/debt-schedule/review`, { method: "POST", body: JSON.stringify(body) }),
     onSuccess: (result) => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       // The save answers with the review as it now stands: that is the cache, so the
       // panel and any row's summary update with no second request.
       queryClient.setQueryData(debtReviewKey(profileId), result.review);

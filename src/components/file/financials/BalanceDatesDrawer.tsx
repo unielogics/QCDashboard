@@ -1,4 +1,5 @@
 "use client";
+import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 // When each balance is from.
 //
@@ -49,6 +50,7 @@ export function BalanceDatesDrawer({ open, profileId, loanWords, onClose, onSave
     mutationFn: (body: { dates: Array<{ row_id: string; balance_as_of: string }> }) => api<FinancialCockpit>(path, { method: "PUT", body: JSON.stringify(body) }),
     onSuccess: async (cockpit) => {
       queryClient.setQueriesData({ queryKey: ["financial-cockpit", profileId] }, cockpit);
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       void queryClient.invalidateQueries({ queryKey: ["debt-balance-dates", profileId] });
       void queryClient.invalidateQueries({ queryKey: ["desk-debt-paydowns"] });
       await onSaved?.();

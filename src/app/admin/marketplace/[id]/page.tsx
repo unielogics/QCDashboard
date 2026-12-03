@@ -28,6 +28,8 @@ import { DOC_KINDS, FREQ_LABEL, LIEN_LABEL, LISTING_TONE, SERVICER_TONE, SUB_TON
 import { SourceSnapshotCard } from "@/components/marketplace/SourceSnapshotCard";
 import { MarketplacePublishStrip } from "@/components/marketplace/MarketplacePublishStrip";
 import { MarketplaceOfferLink } from "@/components/marketplace/MarketplaceOfferLink";
+import { MarketplaceOfferingBadge, MarketplaceOfferingContext } from "@/components/marketplace/MarketplaceOfferingContext";
+import { marketplaceFundingReviewRequired, marketplaceOfferingType, marketplaceSourceRefreshAllowed } from "@/lib/marketplaceOffering";
 import { MarketplaceRefresh } from "@/components/marketplace/MarketplaceRefresh";
 import { marketplaceLinkedTerms } from "@/lib/marketplaceRefresh";
 import { DealBudgetSection } from "@/components/file/DealBudgetSection";
@@ -83,6 +85,8 @@ function Editor() {
   const ownerRequest = useRef<{ controller: AbortController; popup: Window } | null>(null);
   const appliedQuery = useRef<string | null>(null);
   const context = { linked: Boolean(listing?.profile_id) };
+  const fundingReviewRequired = listing ? marketplaceFundingReviewRequired(listing) : false;
+  const resale = listing ? marketplaceOfferingType(listing) === "resale" : false;
   const issues = dedupeMarketplaceIssues([...actionIssues, ...(listing?.status === "draft" ? marketplacePublishIssues(listing.publish_blockers, listing.publish_issues, context) : [])]);
   const requestNavigation = (issue: MarketplaceIssue) => {
     if (["ppm", "upload", "document-type"].includes(issue.target?.kind ?? "")) setTab("documents");
@@ -147,7 +151,7 @@ function Editor() {
   };
 
   const publish = async () => {
-    if (ppmReadinessPending || act.isPending || publicationPending.current) return;
+    if (fundingReviewRequired || ppmReadinessPending || act.isPending || publicationPending.current) return;
     publicationPending.current = true;
     const capturedScope = publicationScope;
     try {
@@ -188,11 +192,14 @@ function Editor() {
   };
 
   const setStatus = async (status: string) => {
+    if (fundingReviewRequired && ["open", "closing"].includes(status)) return;
+    const resolvingFundingReview = fundingReviewRequired && status === "funded";
     const outcome = status === "repaid" ? (window.prompt("Outcome: repaid_in_full or repaid_after_extension", "repaid_in_full") ?? "") : null;
     if (status === "repaid" && !outcome) return;
-    const reason = window.prompt(`Move ${listing.ref} to ${label(status)}. Note for the record (optional):`, "") ?? null;
+    const reason = window.prompt(resolvingFundingReview ? `Review the exact funding linkage for ${listing.ref}, then mark it Funded. Enter a reason for the record (required, at least 3 characters):` : `Move ${listing.ref} to ${label(status)}. Note for the record (optional):`, "") ?? null;
     if (reason === null) return;
-    await run(`/capital/admin/listings/${listing.id}/status`, { status, outcome, reason: reason || null }, `Now ${label(status)}.`);
+    if (resolvingFundingReview && reason.trim().length < 3) { setMsg({ tone: "bad", text: "Enter a funding review reason of at least 3 characters before marking this listing Funded." }); return; }
+    await run(`/capital/admin/listings/${listing.id}/status`, { status, outcome, reason: reason.trim() || null }, resolvingFundingReview ? "Funding review resolved. Listing marked Funded; a resale requires a separate loan offer." : `Now ${label(status)}.`);
   };
 
   const withdraw = async () => {
@@ -205,7 +212,7 @@ function Editor() {
 
   const next: Record<string, string[]> = { open: ["closing", "fully_subscribed", "funded"], closing: ["open", "fully_subscribed", "funded"], fully_subscribed: ["open", "funded"], funded: ["repaid", "workout"], workout: ["repaid", "funded"] };
   const fixIssue = async (issue: MarketplaceIssue) => {
-    if (issue.target?.kind === "snapshot") { await run(`/capital/admin/listings/${listing.id}/refresh-snapshot`, {}, "Saved file figures refreshed. Review the listing before publishing."); return; }
+    if (issue.target?.kind === "snapshot") { if (!marketplaceSourceRefreshAllowed(listing, listing.sync)) { setMsg({ tone: "bad", text: "This offering retains its funding source. Review the recorded loan and offering documents instead of refreshing the current proposal." }); return; } await run(`/capital/admin/listings/${listing.id}/refresh-snapshot`, {}, "Saved file figures refreshed. Review the listing before publishing."); return; }
     if (issue.target?.kind !== "file") { requestNavigation(issue); return; }
     if (!listing.profile_id || openingOwner || ownerRequest.current) { if (!listing.profile_id) setActionIssues([unknownIssue("This listing has no linked application profile. Review its source loan or contact the file team.")]); return; }
     const popup = window.open("about:blank", "_blank");
@@ -230,19 +237,21 @@ function Editor() {
       <PageHeader
         title={`${listing.ref} · ${listing.name}`}
         lede={`${VERTICAL_LABEL[listing.vertical]} · ${listing.program_label}${listing.place ? ` · ${listing.place}` : ""} · ${money(listing.committed_amount, true)} of ${money(listing.offered_amount, true)} committed (${listing.pct_committed}%) · ${listing.investor_count} investor${listing.investor_count === 1 ? "" : "s"}${listing.first_sale_at ? ` · first sale ${day(listing.first_sale_at)}` : ""}`}
+        meta={<MarketplaceOfferingBadge listing={listing} />}
         actions={
           <div className="row">
             <Status value={listing.status} tones={LISTING_TONE} />
-            {listing.profile_id ? <Btn size="sm" onClick={() => { setTab("terms"); setCompanyFeesRequest(current => current + 1); }} disabled={act.isPending || listing.status === "repaid" || listing.status === "withdrawn"}>Company fees &amp; investor return</Btn> : null}
-            {listing.status === "draft" && !(tab === "documents" && ppmOwnsIssues) ? <Btn variant="pri" onClick={() => void publish()} disabled={act.isPending || ppmReadinessPending}>Publish offer</Btn> : null}
+            {listing.profile_id && !resale ? <Btn size="sm" onClick={() => { setTab("terms"); setCompanyFeesRequest(current => current + 1); }} disabled={act.isPending || listing.status === "repaid" || listing.status === "withdrawn"}>Company fees &amp; investor return</Btn> : null}
+            {listing.status === "draft" && !(tab === "documents" && ppmOwnsIssues) ? <Btn variant="pri" onClick={() => void publish()} disabled={fundingReviewRequired || act.isPending || ppmReadinessPending}>Publish offer</Btn> : null}
             {(next[listing.status] ?? []).map((s) => (
-              <Btn key={s} size="sm" onClick={() => void setStatus(s)} disabled={act.isPending}>{label(s)}</Btn>
+              <Btn key={s} size="sm" onClick={() => void setStatus(s)} disabled={act.isPending || fundingReviewRequired && ["open", "closing"].includes(s)}>{fundingReviewRequired && s === "funded" ? "Mark funded" : label(s)}</Btn>
             ))}
             {!["funded", "repaid", "workout", "withdrawn"].includes(listing.status) ? <Btn size="sm" className="danger" onClick={() => void withdraw()} disabled={act.isPending}>Withdraw</Btn> : null}
             <Btn size="sm" onClick={() => router.push("/admin/marketplace")}>All listings</Btn>
           </div>
         }
       />
+      <MarketplaceOfferingContext listing={listing} />
       <MarketplaceOfferLink listing={listing} refreshAction={<MarketplaceRefresh listing={listing} onReview={() => requestNavigation({ key: "saved-update-review", message: "Saved figures and document drafts changed.", instruction: "Review the current offering documents before approval or publication.", target: { kind: "ppm" } })} />} />
       <Panel title="Listing cockpit" sub="Saved financing, document readiness and controlled source-document access."><div className="grid cols-auto"><div><span className="sub">Capital to raise</span><strong style={{ display: "block" }}>{money(listing.offered_amount)}</strong></div><div><span className="sub">Offering PDFs ready</span><strong style={{ display: "block" }}>{listing.documents.filter(document => document.status === "ready").length}</strong></div><div><span className="sub">Publication readiness</span><strong style={{ display: "block" }}>{listing.publish_blockers.length ? `${listing.publish_blockers.length} items need review` : "No current publication blockers"}</strong></div><div><span className="sub">File snapshot</span><strong style={{ display: "block" }}>{listing.sync?.up_to_date ? "Up to date" : listing.profile_id ? "Review / refresh saved file" : "Standalone listing"}</strong></div></div><div className="row mt"><Btn size="sm" onClick={() => setTab("documents")}>Review offering documents</Btn></div></Panel>
       {listing.profile_id ? <MarketplaceFileInventory key={listing.id} listingId={listing.id} /> : null}
@@ -291,26 +300,32 @@ type TextDraftKey = Exclude<keyof Draft, "personal_guarantee">;
 
 // Keep the component type stable as its controlled value changes so native
 // focus, selection and partially entered numeric strings stay in the input.
-function ListingField({ k, label, type = "text", hint, draft, onChange, readOnly, linkedProfile, issues }: {
+function ListingField({ k, label, type = "text", hint, draft, onChange, readOnly, linkedProfile, resale, saleTermsLocked, securityDisclosureLocked, issues }: {
   k: TextDraftKey; label: string; type?: string; hint?: string;
-  draft: Draft; onChange: (key: TextDraftKey, value: string) => void; readOnly: boolean; linkedProfile: boolean; issues: Partial<Record<MarketplaceField, MarketplaceIssue>>;
+  draft: Draft; onChange: (key: TextDraftKey, value: string) => void; readOnly: boolean; linkedProfile: boolean; resale: boolean; saleTermsLocked: boolean; securityDisclosureLocked: boolean; issues: Partial<Record<MarketplaceField, MarketplaceIssue>>;
 }) {
   const issue = issues[k];
   const errorId = `${marketplaceFieldId(k)}-error`;
+  const loanTermsReadOnly = (resale || linkedProfile) && ["loan_amount", "note_rate_pct", "term_months"].includes(k);
+  const disclosuresReadOnly = securityDisclosureLocked && ["collateral_type", "ltv_pct", "guarantee_text"].includes(k);
+  const participationReadOnly = (saleTermsLocked || linkedProfile && !resale) && ["offered_amount", "minimum_investment"].includes(k);
   return <Field label={label} hint={hint} error={issue ? <span id={errorId}>{issue.message} {issue.instruction}</span> : undefined}>
-    <Input id={marketplaceFieldId(k)} aria-label={label} aria-invalid={issue ? true : undefined} aria-describedby={issue ? errorId : undefined} type={type} value={String(draft[k] ?? "")} onChange={event => onChange(k, event.target.value)} disabled={readOnly || linkedProfile && ["loan_amount", "note_rate_pct", "term_months", "offered_amount", "minimum_investment"].includes(k)} className={type === "number" ? "num" : undefined} />
+    <Input id={marketplaceFieldId(k)} aria-label={label} aria-invalid={issue ? true : undefined} aria-describedby={issue ? errorId : undefined} type={type} value={String(draft[k] ?? "")} onChange={event => onChange(k, event.target.value)} disabled={readOnly || loanTermsReadOnly || disclosuresReadOnly || participationReadOnly} className={type === "number" ? "num" : undefined} />
   </Field>;
 }
 
 function TermsForm({ listing, companyFeesRequest, onMessage, onError, issues, onFix, onSnapshotError, onSnapshotSuccess }: { listing: CpListing; companyFeesRequest: number; onMessage: (m: { tone: "ok" | "bad"; text: string } | null) => void; onError: (error: unknown) => void; issues: MarketplaceIssue[]; onFix: (issue: MarketplaceIssue) => void; onSnapshotError: (error: unknown) => void; onSnapshotSuccess: () => void }) {
-  const budget = useDealBudget(listing.profile_id ?? "");
+  const resale = marketplaceOfferingType(listing) === "resale";
+  const budget = useDealBudget(resale ? "" : listing.profile_id ?? "");
   const [d, setD] = useState<Draft>(() => toDraft(listing));
   const dirtyRef = useRef(false);
   useEffect(() => { if (!dirtyRef.current) setD(toDraft(listing)); }, [listing]);
   const patch = useCpPatchListing();
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => { dirtyRef.current = true; setD((p) => ({ ...p, [k]: v })); };
   const readOnly = listing.status === "repaid" || listing.status === "withdrawn";
-  const currentTerms = marketplaceLinkedTerms(d, listing);
+  const saleTermsLocked = resale && (Number(listing.committed_amount) > 0 || ["funded", "repaid", "workout"].includes(listing.status) || Boolean(listing.source_snapshot?.funding_lifecycle));
+  const securityDisclosureLocked = resale && (Boolean(listing.published_at) || saleTermsLocked);
+  const currentTerms = resale ? d : marketplaceLinkedTerms(d, listing);
   const num = (v: string) => (v.trim() === "" ? null : v.trim());
 
   const save = async () => {
@@ -325,7 +340,7 @@ function TermsForm({ listing, companyFeesRequest, onMessage, onError, issues, on
       title_status: d.title_status || null, servicer_label: d.servicer_label || null, ...(!listing.profile_id ? (() => { const dates = resolveLoanDates({ expected_funding_date: d.expected_funding_date, maturity_date: d.maturity_date, maturity_date_mode: d.maturity_date_mode as "automatic" | "manual" }, d.term_months ? Number(d.term_months) : null); return { ...dates, expected_funding_date: dates.expected_funding_date || null, maturity_date: dates.maturity_date || null }; })() : {}), closes_at: d.closes_at ? new Date(d.closes_at).toISOString() : null,
     };
     try {
-      if (listing.profile_id) body.expected_deal_budget_revision = await budget.verifyRevision();
+      if (listing.profile_id && !resale) body.expected_deal_budget_revision = await budget.verifyRevision();
       await patch.mutateAsync({ id: listing.id, ...body });
       dirtyRef.current = false;
       onMessage({ tone: "ok", text: "Saved." });
@@ -338,11 +353,11 @@ function TermsForm({ listing, companyFeesRequest, onMessage, onError, issues, on
   for (const issue of issues) if (issue.target?.kind === "field") fieldIssues[issue.target.field] = issue;
   const binding = (field: MarketplaceField) => ({ id: marketplaceFieldId(field), "aria-invalid": fieldIssues[field] ? true as const : undefined, "aria-describedby": fieldIssues[field] ? `${marketplaceFieldId(field)}-error` : undefined });
   const inlineError = (field: MarketplaceField) => fieldIssues[field] ? <span id={`${marketplaceFieldId(field)}-error`}>{fieldIssues[field]!.message} {fieldIssues[field]!.instruction}</span> : undefined;
-  const fieldProps = { draft: currentTerms, onChange: set, readOnly, linkedProfile: Boolean(listing.profile_id), issues: fieldIssues };
+  const fieldProps = { draft: currentTerms, onChange: set, readOnly, linkedProfile: Boolean(listing.profile_id), resale, saleTermsLocked, securityDisclosureLocked, issues: fieldIssues };
 
   return (
     <div className="grid">
-      {listing.profile_id ? <div data-marketplace-budget><DealBudgetSection profileId={listing.profile_id} disabled={readOnly} compact={false} title="Company fees & investor return" companyFeesRequest={companyFeesRequest} existingFunding={{ capital: listing.offered_amount == null ? null : Number(listing.offered_amount), minimum: listing.minimum_investment == null ? null : Number(listing.minimum_investment) }} /></div> : null}
+      {listing.profile_id && !resale ? <div data-marketplace-budget><DealBudgetSection profileId={listing.profile_id} disabled={readOnly} compact={false} title="Company fees & investor return" companyFeesRequest={companyFeesRequest} existingFunding={{ capital: listing.offered_amount == null ? null : Number(listing.offered_amount), minimum: listing.minimum_investment == null ? null : Number(listing.minimum_investment) }} /></div> : null}
       <Panel title="Terms" bodyClass="grid cols-auto">
         <Field label="Vertical" error={inlineError("vertical")}><Select {...binding("vertical")} aria-label="Vertical" value={d.vertical} onChange={(e) => set("vertical", e.target.value)} disabled={readOnly}><option value="real_estate">Real estate</option><option value="auto">Auto</option><option value="business">Business</option></Select></Field>
         <ListingField {...fieldProps} k="program_label" label="Program label" hint="What members see: Bridge, Fix and flip, Floorplan, Equipment…" />
@@ -350,21 +365,21 @@ function TermsForm({ listing, companyFeesRequest, onMessage, onError, issues, on
         <ListingField {...fieldProps} k="city" label="City" />
         <ListingField {...fieldProps} k="state" label="State (2 letters)" />
         <ListingField {...fieldProps} k="collateral_type" label="Collateral type" hint="Multifamily, Residential 1-4, Vehicle inventory, Equipment, Receivables…" />
-        <Field label="Lien position" error={inlineError("lien_position")}><Select {...binding("lien_position")} aria-label="Lien position" value={d.lien_position} onChange={(e) => set("lien_position", e.target.value)} disabled={readOnly}><option value="first">1st</option><option value="second">2nd</option></Select></Field>
+        <Field label="Lien position" error={inlineError("lien_position")}><Select {...binding("lien_position")} aria-label="Lien position" value={d.lien_position} onChange={(e) => set("lien_position", e.target.value)} disabled={readOnly || securityDisclosureLocked}><option value="first">1st</option><option value="second">2nd</option></Select></Field>
         <ListingField {...fieldProps} k="note_rate_pct" label="Note rate, % paid to participants" type="number" />
         <ListingField {...fieldProps} k="term_months" label="Term, months" type="number" />
         <ListingField {...fieldProps} k="ltv_pct" label="LTV / LTC / CLTV, %" type="number" />
-        <Field label="Ratio kind" error={inlineError("ltv_kind")}><Select {...binding("ltv_kind")} aria-label="Ratio kind" value={d.ltv_kind} onChange={(e) => set("ltv_kind", e.target.value)} disabled={readOnly}><option value="ltv">LTV</option><option value="ltc">LTC</option><option value="cltv">CLTV</option></Select></Field>
+        <Field label="Ratio kind" error={inlineError("ltv_kind")}><Select {...binding("ltv_kind")} aria-label="Ratio kind" value={d.ltv_kind} onChange={(e) => set("ltv_kind", e.target.value)} disabled={readOnly || securityDisclosureLocked}><option value="ltv">LTV</option><option value="ltc">LTC</option><option value="cltv">CLTV</option></Select></Field>
         <ListingField {...fieldProps} k="loan_amount" label="Loan amount, $" type="number" />
-        <ListingField {...fieldProps} k="offered_amount" label="Capital to raise from investors, $" type="number" hint={listing.profile_id ? "Set once in the shared deal budget above; defaults to full loan funding." : "Investor capital funding this loan."} />
-        <ListingField {...fieldProps} k="minimum_investment" label="Smallest investor contribution, $" type="number" hint="One investor contributes the full amount unless multiple investors are configured." />
-        <Field label="Payment frequency" error={inlineError("payment_frequency")}><Select {...binding("payment_frequency")} aria-label="Payment frequency" value={d.payment_frequency} onChange={(e) => set("payment_frequency", e.target.value)} disabled={readOnly}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="at_maturity">At maturity</option></Select></Field>
+        <ListingField {...fieldProps} k="offered_amount" label="Capital to raise from investors, $" type="number" hint={resale ? "Amount offered in this separate resale." : listing.profile_id ? "Set once in the shared deal budget above; defaults to full loan funding." : "Investor capital funding this loan."} />
+        <ListingField {...fieldProps} k="minimum_investment" label="Smallest investor contribution, $" type="number" hint={resale ? "Smallest contribution accepted for this resale." : "One investor contributes the full amount unless multiple investors are configured."} />
+        <Field label="Payment frequency" error={inlineError("payment_frequency")}><Select {...binding("payment_frequency")} aria-label="Payment frequency" value={d.payment_frequency} onChange={(e) => set("payment_frequency", e.target.value)} disabled={readOnly || saleTermsLocked}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="at_maturity">At maturity</option></Select></Field>
         <ListingField {...fieldProps} k="closes_at" label="Subscriptions close" type="datetime-local" hint="Drives the members' days-left counter." />
-        <label className="pick" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><input {...binding("personal_guarantee")} type="checkbox" checked={d.personal_guarantee} onChange={(e) => set("personal_guarantee", e.target.checked)} disabled={readOnly} /><span>Personal guarantee</span></label>{inlineError("personal_guarantee")}
+        <label className="pick" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><input {...binding("personal_guarantee")} type="checkbox" checked={d.personal_guarantee} onChange={(e) => set("personal_guarantee", e.target.checked)} disabled={readOnly || securityDisclosureLocked} /><span>Personal guarantee</span></label>{inlineError("personal_guarantee")}
       </Panel>
-      <Panel title="Estimated loan dates">{listing.profile_id ? <div className="grid g10"><div className="grid cols-auto"><div><span className="sub">Estimated funding date</span><strong style={{ display: "block" }}>{day(listing.expected_funding_date)}</strong></div><div><span className="sub">Estimated maturity date</span><strong style={{ display: "block" }}>{day(listing.maturity_date)}</strong></div><div><span className="sub">Maturity calculation</span><strong style={{ display: "block" }}>{listing.maturity_date_mode === "manual" ? "Manual date override" : "Automatic from funding + term"}</strong></div></div><p className="sub">{listing.date_note || LOAN_DATE_NOTE} Dates follow the linked file’s shared coverage loan.</p><div><Btn size="sm" onClick={() => onFix({ key: "owner:coverage", message: "Review estimated loan dates on the linked file.", instruction: "Save the shared coverage loan, then refresh this listing.", target: { kind: "file", action: "coverage" } })}>Edit loan dates on linked file</Btn></div></div> : <LoanDateFields value={{ expected_funding_date: d.expected_funding_date, maturity_date: d.maturity_date, maturity_date_mode: d.maturity_date_mode as "automatic" | "manual" }} ids={{ expected_funding_date: marketplaceFieldId("expected_funding_date"), maturity_date: marketplaceFieldId("maturity_date"), maturity_date_mode: marketplaceFieldId("maturity_date_mode") }} errors={{ expected_funding_date: fieldIssues.expected_funding_date?.message, maturity_date: fieldIssues.maturity_date?.message, maturity_date_mode: fieldIssues.maturity_date_mode?.message }} termMonths={d.term_months ? Number(d.term_months) : null} disabled={readOnly} onChange={dates => { dirtyRef.current = true; setD(current => ({ ...current, ...dates })); }} />}</Panel>
+      <Panel title={resale ? "Funded loan dates" : "Estimated loan dates"}>{resale ? <div className="grid g10"><div><span className="sub">Contractual maturity</span><strong style={{ display: "block" }}>{day(listing.maturity_date)}</strong></div><p className="sub">Dates are retained from the funded loan source. Current proposal changes do not replace them.</p></div> : listing.profile_id ? <div className="grid g10"><div className="grid cols-auto"><div><span className="sub">Estimated funding date</span><strong style={{ display: "block" }}>{day(listing.expected_funding_date)}</strong></div><div><span className="sub">Estimated maturity date</span><strong style={{ display: "block" }}>{day(listing.maturity_date)}</strong></div><div><span className="sub">Maturity calculation</span><strong style={{ display: "block" }}>{listing.maturity_date_mode === "manual" ? "Manual date override" : "Automatic from funding + term"}</strong></div></div><p className="sub">{listing.date_note || LOAN_DATE_NOTE} Dates follow the linked file’s shared coverage loan.</p><div><Btn size="sm" onClick={() => onFix({ key: "owner:coverage", message: "Review estimated loan dates on the linked file.", instruction: "Save the shared coverage loan, then refresh this listing.", target: { kind: "file", action: "coverage" } })}>Edit loan dates on linked file</Btn></div></div> : <LoanDateFields value={{ expected_funding_date: d.expected_funding_date, maturity_date: d.maturity_date, maturity_date_mode: d.maturity_date_mode as "automatic" | "manual" }} ids={{ expected_funding_date: marketplaceFieldId("expected_funding_date"), maturity_date: marketplaceFieldId("maturity_date"), maturity_date_mode: marketplaceFieldId("maturity_date_mode") }} errors={{ expected_funding_date: fieldIssues.expected_funding_date?.message, maturity_date: fieldIssues.maturity_date?.message, maturity_date_mode: fieldIssues.maturity_date_mode?.message }} termMonths={d.term_months ? Number(d.term_months) : null} disabled={readOnly} onChange={dates => { dirtyRef.current = true; setD(current => ({ ...current, ...dates })); }} />}</Panel>
       {listing.products?.length ? (
-        <Panel title="Products offered" sub="Edited from the file's Financials tab (Send the file to capital partners). The primary product supplies the headline rate, term and amount above.">
+        <Panel title="Products offered" sub={resale ? "Recorded from the exact funded loan. Resale edits do not replace these loan terms." : "Edited from the file's Financials tab (Send the file to capital partners). The primary product supplies the headline rate, term and amount above."}>
           <Table caption="Products" cols={[{ label: "Product" }, { label: "Amount", align: "r" }, { label: "Rate", align: "r" }, { label: "Term", align: "r" }, { label: "Payment / mo", align: "r" }, { label: "Coverage", align: "r" }]}>
             {listing.products.map((product, index) => (
               <Tr key={`${product.program_key ?? "p"}-${index}`}>

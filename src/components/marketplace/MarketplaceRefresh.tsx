@@ -4,8 +4,14 @@ import { useEffect, useRef } from "react";
 import { Btn } from "@/components/ds";
 import { useMarketplaceRefresh } from "@/hooks/useMarketplaceRefresh";
 import type { CpListing } from "@/hooks/useCapitalPartners";
+import { marketplaceOfferingType, marketplaceSourceRefreshAllowed } from "@/lib/marketplaceOffering";
 
 export function MarketplaceRefresh({ listing, onReview }: { listing: CpListing; onReview?: () => void }) {
+  if (!marketplaceSourceRefreshAllowed(listing, listing.sync)) return <span className="sub">{marketplaceOfferingType(listing) === "resale" ? "Funded loan source retained. Current file refresh is unavailable for resale offers." : "This offering’s source is retained. Current file refresh is unavailable while funding is recorded or under review."}</span>;
+  return <RefreshSavedFile listing={listing} onReview={onReview} />;
+}
+
+function RefreshSavedFile({ listing, onReview }: { listing: CpListing; onReview?: () => void }) {
   const refresh = useMarketplaceRefresh(listing.id, Boolean(listing.profile_id));
   const previousListing = useRef({ id: listing.id, at: listing.updated_at });
   const readStatus = useRef(refresh.retryStatus); readStatus.current = refresh.retryStatus;

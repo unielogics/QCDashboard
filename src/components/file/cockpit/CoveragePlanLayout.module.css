@@ -1,0 +1,109 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+  container: coverage-plan / inline-size;
+}
+
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.snapshot {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--sunken2);
+}
+
+.snapshot :global(.cellchip) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.snapshot > :global(.sub) { font-size: 11px; line-height: 1.5; }
+
+.impact { display: grid; gap: 12px; min-width: 0; }
+.impactMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.impactMetrics > :global(.fc-stat) {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.impactMetrics > :global(.fc-stat) > span { font-size: 11px; line-height: 1.5; }
+.impactMetrics > :global(.fc-stat):first-child { border-top: 1px solid var(--line); padding-top: 12px; }
+.impactMetrics > :global(.fc-stat) > strong {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.planDetails {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.planDetails > summary { padding: 11px 12px; cursor: pointer; font-size: 12px; font-weight: 650; }
+.planDetails > summary small { margin-left: 10px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.planDetails[open] > summary { border-bottom: 1px solid var(--line); }
+.planDetailsBody { display: grid; gap: 10px; padding: 12px; min-width: 0; }
+.planDetailsBody p { margin: 0; }
+.planDetails > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.editors { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; min-width: 0; }
+.editor { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.editor :global(.fc-loan-terms) { align-items: start; }
+.loanEditor { container: loan-editor / inline-size; }
+.workspace .loanFields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.workspace .loanDates :global(.cols-auto) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.supportingTools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.supportingTools > * { min-width: 0; }
+.editorHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.editorHeading > :first-child { flex: 1 1 240px; }
+
+@container coverage-plan (min-width: 1100px) {
+  .editors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container coverage-plan (max-width: 900px) {
+  .impactMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container coverage-plan (max-width: 640px) {
+  .comparison { grid-template-columns: minmax(0, 1fr); }
+  .snapshot { padding: 12px; }
+}
+@container coverage-plan (max-width: 440px) {
+  .impactMetrics { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .impactMetrics > :global(.fc-stat) { gap: 5px; padding: 10px 12px; }
+  .planDetails > summary small { display: block; margin: 4px 0 0; }
+}
+@container loan-editor (min-width: 950px) {
+  .workspace .loanFields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container loan-editor (max-width: 440px) {
+  .workspace .loanFields { grid-template-columns: minmax(0, 1fr); }
+}

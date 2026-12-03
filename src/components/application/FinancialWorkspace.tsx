@@ -1,4 +1,5 @@
 "use client";
+import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -264,6 +265,7 @@ function FinancialFormsWorkspace({ open, onClose, profileId, initialKind = "debt
       ? `Version ${saved?.version_number ?? "saved"} PDF saved. ${accepted?.complete === false ? "This debt schedule is still a draft awaiting completion. Complete it and save a version to publish its figures to financials and AI." : "This PDF is not confirmed as the completed schedule used by financials and AI."}`
       : `Version ${saved?.version_number ?? "saved"} saved${publication === "published" && (submit || next.kind === "debt_schedule") ? " and filed on the checklist" : ""}. ${publication === "published" ? "The financial interface and AI now use this version." : "This saved version is available in history; the latest version is shown in the sidebar."}`);
     setPublishPhase("refresh");
+    invalidateFundingOpportunityCaches(queryClient, profileId);
     for (const key of ["financial-workspace-summary", "operating-plan-summary", "debt-schedule-review", "financial-cockpit", "advances", "application-evidence-workspace", "application-collection-tasks", "form-answers"]) void queryClient.invalidateQueries({ queryKey: [key, profileId] });
     await onPublished?.();
   }); };

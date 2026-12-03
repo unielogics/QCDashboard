@@ -21,7 +21,7 @@ test.beforeAll(async () => {
   const hooks = await readFile(path.join(root, "src/hooks/useApi.ts"), "utf8");
   const names = [...hooks.matchAll(/export (?:async )?(?:function|const|class) (\w+)/g)].map((match) => match[1]);
   const mocks: Record<string, string> = {
-    "@/hooks/useApi": `const call=(...args)=>window.fixtureApi(...args);${names.map((name) => name === "useAuthedApi" ? "export const useAuthedApi=()=>call;" : name === "useSaveFinancialPlan" ? "export const useSaveFinancialPlan=()=>({isPending:false,mutateAsync:value=>window.fixtureSave(value)});" : name === "useCurrentUser" ? "export const useCurrentUser=()=>({data:{id:'desk-1'},authReady:true,authScope:'desk-1'});" : `export const ${name}=()=>({isPending:false,mutateAsync:async()=>({})});`).join("\n")}`,
+    "@/hooks/useApi": `const call=(...args)=>window.fixtureApi(...args);${names.map((name) => name === "useAuthedApi" ? "export const useAuthedApi=()=>call;" : name === "useSaveFinancialPlan" ? "export const useSaveFinancialPlan=()=>({isPending:new URLSearchParams(location.search).has('busy'),mutateAsync:value=>window.fixtureSave(value)});" : name === "useCurrentUser" ? "export const useCurrentUser=()=>({data:{id:'desk-1'},authReady:true,authScope:'desk-1'});" : `export const ${name}=()=>({isPending:false,mutateAsync:async()=>({})});`).join("\n")}`,
     "@/lib/consoleAuth": "export const useConsoleAuth=()=>({isSignedIn:false,getToken:async()=>null});export const visualQaUser=()=>null;",
     "@/store/role": "export const useActiveProfile=()=>({email:'qa@example.test'});",
     "@/components/application/FinancialWorkspace": "export function FinancialWorkspace(props){return <section role='dialog' aria-label={'Financial workspace: '+props.initialKind}><button type='button' onClick={props.onClose}>Close workspace</button></section>}",
@@ -43,6 +43,7 @@ test.beforeAll(async () => {
     ];
     // The schedule says this advance starts tomorrow, so no payment is counted and no share is claimed.
     if(query.has('notstarted'))obligations[1]=loan('row:b','Example Capital',{monthly:8400,balance:90000,payoff:90000,cadence:'weekly',originated_on:'2026-12-02',today:today({status:'not_started',stated_balance:90000,balance:null,payments:null,paid_since:null,paid_since_pct:null,paid_pct:null,paid_pct_basis:null,payoff_on:null,months_left:null,payment:1940,frequency:'weekly',note:'The start date on the schedule has not come yet, so no payment is counted. Check that date.'})});
+    if(query.has('noadvances'))obligations.splice(0,2);
     const empty={retire:[],exclude:[],add_backs:[],overrides:null,terms_ref:null,note:null,new_loan_amount:null,new_loan_rate_pct:null,new_loan_term_months:null,new_loan_interest_only:false,new_loan_structure:null,new_loan_interest_only_months:null,new_loan_repayment_config:null,new_loan_payments_per_year:null,new_payment_monthly:null,new_payment_source:null,updated_at:'2026-11-30T12:00:00Z'};
     // A recorded refinance: the client terms pay off both advances, and the plan carries what is left of the old debt service.
     const refinance={...empty,retire:['row:a','row:b'],new_loan_amount:150000,new_loan_rate_pct:12,new_loan_term_months:36,new_loan_structure:'amortizing',new_payment_source:'recorded_terms',
@@ -100,10 +101,162 @@ async function open(page: Page, query = "") {
 const card = (page: Page) => page.getByRole("region", { name: "Coverage plan", exact: true });
 const result = (page: Page) => page.getByRole("group", { name: "What the plan does" });
 const row = (page: Page, lender: string) => page.getByRole("table", { name: "Loans on the debt schedule" }).getByRole("row").filter({ hasText: lender });
+const advancePicker = (page: Page) => page.getByRole("table", { name: "Loans on the debt schedule" }).getByRole("columnheader").first().getByRole("checkbox");
+const tableActions = (page: Page) => card(page).getByRole("button", { name: "Actions", exact: true });
+const actionMenu = (page: Page) => page.getByRole("menu", { name: "Actions", exact: true });
+async function openActions(page: Page) {
+  await tableActions(page).click();
+  await expect(actionMenu(page)).toBeVisible();
+  return actionMenu(page);
+}
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 /** A picture for a person to look at, kept only when a folder is named for it. */
 const shot = (page: Page, name: string, project: string) =>
   process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`), fullPage: true }) : Promise.resolve();
+
+test("the header checkbox selects only advances and reflects none, mixed and all", async ({ page }, info) => {
+  const errors = await open(page);
+  const header = advancePicker(page);
+  const first = page.getByLabel("Pay off Sample Funding", { exact: true });
+  const second = page.getByLabel("Pay off Example Capital", { exact: true });
+  const term = page.getByLabel("Pay off Example Bank", { exact: true });
+  const credit = page.getByLabel("Pay off Sample Credit Union", { exact: true });
+  await expect(header).toHaveAccessibleName("Tick every advance");
+  await expect(header).not.toBeChecked();
+  await expect(header).toHaveJSProperty("indeterminate", false);
+  await header.check();
+  await expect(first).toBeChecked();
+  await expect(second).toBeChecked();
+  await expect(term).not.toBeChecked();
+  await expect(credit).not.toBeChecked();
+  await expect(header).toBeChecked();
+  await expect(header).toHaveJSProperty("indeterminate", false);
+  await header.uncheck();
+  await expect(first).not.toBeChecked();
+  await expect(second).not.toBeChecked();
+  await expect(header).not.toBeChecked();
+
+  // SBA, term and revolving selections have their own decisions. The advance
+  // header preserves them while completing or removing a mixed advance set.
+  await term.check();
+  await credit.check();
+  await expect(header).not.toBeChecked();
+  await expect(header).toHaveJSProperty("indeterminate", false);
+  await first.check();
+  await expect(header).toHaveJSProperty("indeterminate", true);
+  await header.check();
+  await expect(second).toBeChecked();
+  await expect(header).toHaveJSProperty("indeterminate", false);
+  await header.uncheck();
+  await expect(first).not.toBeChecked();
+  await expect(second).not.toBeChecked();
+  await expect(term).toBeChecked();
+  await expect(credit).toBeChecked();
+  await expect(result(page)).toContainText("2 loans paid off by the new loan");
+
+  // The native checkbox remains usable without a pointer on desktop/mobile.
+  await header.focus();
+  await page.keyboard.press("Space");
+  await expect(header).toBeChecked();
+  await second.uncheck();
+  await expect(header).toHaveJSProperty("indeterminate", true);
+  await expect(result(page)).not.toContainText("Calculating");
+  await openActions(page);
+  await shot(page, "coverage-plan-card-mixed-advances", info.project.name);
+  await page.keyboard.press("Escape");
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
+  expect(await noOverflow(page)).toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
+});
+
+test("the advance header cannot change a read-only, busy or advances-free schedule", async ({ page }) => {
+  for (const query of ["?readonly", "?busy&refinance", "?noadvances"]) {
+    const errors = await open(page, query);
+    await expect(advancePicker(page)).toBeDisabled();
+    await expect(advancePicker(page)).toHaveJSProperty("indeterminate", false);
+    if (query.includes("busy")) {
+      await expect(advancePicker(page)).toBeChecked();
+      await expect(page.getByLabel("Pay off Sample Funding", { exact: true })).toBeDisabled();
+    } else {
+      await expect(advancePicker(page)).not.toBeChecked();
+    }
+    if (query.includes("noadvances")) {
+      await page.getByLabel("Pay off Example Bank", { exact: true }).check();
+      await expect(advancePicker(page)).toBeDisabled();
+      await expect(advancePicker(page)).not.toBeChecked();
+    }
+    const menu = await openActions(page);
+    await expect(menu.getByRole("menuitem", { name: "Edit debt schedule", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Balance dates", exact: true })).toBeVisible();
+    if (!query.includes("noadvances")) await expect(menu.getByRole("menuitem", { name: "Untick all", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
+    expect(errors).toEqual([]);
+  }
+});
+
+test("table Actions supports keyboard navigation, dismissal and each existing action", async ({ page }, info) => {
+  const errors = await open(page, "?inpage");
+  const trigger = tableActions(page);
+  await expect(card(page).getByRole("button", { name: "Untick all", exact: true })).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Edit debt schedule", exact: true })).toHaveCount(0);
+  await expect(card(page).getByRole("button", { name: "Balance dates", exact: true })).toHaveCount(0);
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  let menu = actionMenu(page);
+  const edit = menu.getByRole("menuitem", { name: "Edit debt schedule", exact: true });
+  const dates = menu.getByRole("menuitem", { name: "Balance dates", exact: true });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Untick all", exact: true })).toHaveCount(0);
+  await expect(edit).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(dates).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(edit).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(dates).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(edit).toBeFocused();
+  const box = await menu.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  await shot(page, "coverage-plan-card-table-actions", info.project.name);
+  await page.keyboard.press("Escape");
+  await expect(actionMenu(page)).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // Pointer dismissal leaves all selections alone.
+  await openActions(page);
+  await page.mouse.click(1, 1);
+  await expect(actionMenu(page)).toHaveCount(0);
+
+  await page.getByLabel("Pay off Example Bank", { exact: true }).check();
+  menu = await openActions(page);
+  await expect(menu.getByRole("menuitem", { name: "Untick all", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(actionMenu(page)).toHaveCount(0);
+  await expect(page.getByLabel("Pay off Example Bank", { exact: true })).not.toBeChecked();
+
+  await openActions(page);
+  await page.keyboard.press("Enter");
+  const workspace = page.getByRole("dialog", { name: "Financial workspace: debt_schedule" });
+  await expect(workspace).toBeVisible();
+  await expect(actionMenu(page)).toHaveCount(0);
+  await workspace.getByRole("button", { name: "Close workspace", exact: true }).click();
+
+  await openActions(page);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  const balanceDates = page.getByRole("dialog", { name: "When each balance is from" });
+  await expect(balanceDates).toBeVisible();
+  await expect(actionMenu(page)).toHaveCount(0);
+  await balanceDates.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
+  expect(await noOverflow(page)).toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
+});
 
 test("the card lists the loans with where each balance stands today", async ({ page }, info) => {
   const errors = await open(page);
@@ -150,12 +303,12 @@ test("ticking loans shows the payments that stop, the payoff and the coverage, a
   await expect(result(page)).toContainText("Coverage (DSCR)1.24x → 2.18x");
   await expect(result(page)).toContainText("Set the new loan in the coverage plan to see what is left after its payment.");
 
-  await card(page).getByRole("button", { name: "Tick every advance", exact: true }).click();
+  await advancePicker(page).check();
   await expect(page.getByLabel("Pay off Example Capital", { exact: true })).toBeChecked();
   await expect(result(page)).toContainText("2 loans paid off by the new loan");
   await expect(result(page)).toContainText("Payments that stop−$18,900 / mo");
   await expect(result(page)).toContainText("Payoff total$150,000about $89,700 today");
-  await expect(card(page).getByRole("button", { name: "Tick every advance", exact: true })).toHaveCount(0);
+  await expect(advancePicker(page)).toBeChecked();
 
   // On the file page the full plan opens from what is saved, and the card says so while ticks are unsaved.
   await expect(card(page)).toContainText("The full plan opens from what is saved, so save these ticks first.");
@@ -198,7 +351,7 @@ test("unsaved ticks can be put back, and a save that fails says why", async ({ p
   await expect(card(page).getByRole("button", { name: "Discard changes", exact: true })).toHaveCount(0);
 
   await page.getByLabel("Pay off Example Bank", { exact: true }).check();
-  await card(page).getByRole("button", { name: "Untick all", exact: true }).click();
+  await (await openActions(page)).getByRole("menuitem", { name: "Untick all", exact: true }).click();
   await expect(page.getByLabel("Pay off Example Bank", { exact: true })).not.toBeChecked();
 
   await page.evaluate(() => { (window as unknown as { __failSave: boolean }).__failSave = true; });
@@ -215,8 +368,10 @@ test("on the file page the full plan and the schedule open in their own tabs", a
   await expect(open_).toHaveAttribute("href", "/files/intake-1/workspace?tool=coverage");
   await expect(open_).toHaveAttribute("target", "_blank");
   await expect(open_).toHaveClass(/pri/);
-  const edit = card(page).getByRole("link", { name: "Edit debt schedule", exact: true });
+  const edit = (await openActions(page)).getByRole("menuitem", { name: "Edit debt schedule", exact: true });
   await expect(edit).toHaveAttribute("href", "/files/intake-1/workspace?tool=forms&kind=debt_schedule&view=form");
+  await expect(edit).toHaveAttribute("target", "_blank");
+  await page.keyboard.press("Escape");
   await card(page).getByRole("button", { name: "Open loan terms", exact: true }).click();
   expect(await page.evaluate(() => (window as unknown as { __terms: number }).__terms)).toBe(1);
   expect(errors).toEqual([]);
@@ -227,7 +382,7 @@ test("without the file page around it the full plan and the schedule open in pla
   await card(page).getByRole("button", { name: "Open coverage plan", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Coverage plan review" })).toContainText("Tab: plan");
   await page.getByRole("button", { name: "Close review", exact: true }).click();
-  await card(page).getByRole("button", { name: "Edit debt schedule", exact: true }).click();
+  await (await openActions(page)).getByRole("menuitem", { name: "Edit debt schedule", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Financial workspace: debt_schedule" })).toBeVisible();
   await page.getByRole("button", { name: "Close workspace", exact: true }).click();
   // In place the plan in the drawer and the card share one draft, so there is nothing to warn about.
@@ -253,7 +408,7 @@ test("someone who cannot edit sees the plan and cannot change it", async ({ page
   const errors = await open(page, "?readonly");
   await expect(page.getByLabel("Pay off Sample Funding", { exact: true })).toBeDisabled();
   await expect(card(page).getByRole("button", { name: "Save plan", exact: true })).toHaveCount(0);
-  await expect(card(page).getByRole("button", { name: "Tick every advance", exact: true })).toHaveCount(0);
+  await expect(advancePicker(page)).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
@@ -314,7 +469,7 @@ test("with earnings at a loss the card compares the yearly shortfall, not the ra
 test("the day each balance is from is corrected from the card", async ({ page }) => {
   const errors = await open(page);
   // The drawer itself is driven in tests/balance-dates-drawer.spec.ts; here it only has to open from the card and close.
-  await card(page).getByRole("button", { name: "Balance dates", exact: true }).click();
+  await (await openActions(page)).getByRole("menuitem", { name: "Balance dates", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "When each balance is from" });
   await expect(drawer).toContainText("No loan on the debt schedule has a balance yet.");
   await drawer.getByRole("button", { name: "Cancel", exact: true }).click();

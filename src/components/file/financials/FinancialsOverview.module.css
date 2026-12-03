@@ -150,6 +150,7 @@ button.stripCell:focus-visible { outline: 2px solid var(--accent); outline-offse
 .resultRows > div > span { color: var(--ink2, #353e4a); min-width: 0; }
 .resultRows > div > b { font-weight: 600; text-align: right; white-space: nowrap; }
 .resultRows > div > b > small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.coverageTableActions { display: flex; justify-content: flex-end; min-width: 0; }
 .coverageFoot { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
 .coverageFoot .note { margin: 0; flex: 1 1 240px; }
 

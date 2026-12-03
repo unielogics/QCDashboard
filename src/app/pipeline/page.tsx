@@ -25,8 +25,12 @@ import {
 import { underwritingStatusLabel, type UnderwritingLifecycleStatus, type UnifiedFileRow } from "@/lib/unifiedOperator";
 import { ClientFilePipeline } from "./components/ClientFilePipeline";
 import { SmartIntakeModal } from "./components/SmartIntakeModal";
+import { FundingOpportunityDrawer } from "@/components/operator/FundingOpportunity";
+import { fundingOpportunityMatches, fundingOpportunityStaff, type FundingOpportunityTarget } from "@/lib/fundingOpportunity";
+import { useFundingOpportunityPolling } from "@/hooks/useFundingOpportunity";
+import opportunityStyles from "@/components/operator/FundingOpportunity.module.css";
 
-const INITIAL_FILTERS: UnifiedFilterState = { vertical: "all", origin: "all", q: "" };
+const INITIAL_FILTERS: UnifiedFilterState = { vertical: "all", origin: "all", q: "", opportunity: "all" };
 
 export default function PipelinePage() {
   const { data: user, isLoading } = useCurrentUser();
@@ -37,18 +41,23 @@ export default function PipelinePage() {
 }
 
 function OperatorPipeline() {
+  const { data: user, authScope, authReady } = useCurrentUser();
+  const opportunityStaff = fundingOpportunityStaff(user?.role);
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState<UnifiedFilterState>(INITIAL_FILTERS);
   const [view, setView] = useState<"board" | "table">("board");
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [linkRow, setLinkRow] = useState<UnifiedFileRow | null>(null);
   const [economicsRow, setEconomicsRow] = useState<UnifiedFileRow | null>(null);
+  const [opportunityTarget, setOpportunityTarget] = useState<FundingOpportunityTarget | null>(null);
   const [pendingMove, setPendingMove] = useState<{ row: UnifiedFileRow; targetStatus: UnderwritingLifecycleStatus } | null>(null);
   const [moveDetails, setMoveDetails] = useState<PipelineApprovalDraft>(() => pipelineApprovalDraft());
   const [moveError, setMoveError] = useState<string | null>(null);
-  const files = useUnifiedOperatorFiles({ limit: 500 });
+  const files = useUnifiedOperatorFiles({ limit: 500 }, { enabled: authReady, cacheScope: `${authScope ?? ""}:${user?.role ?? ""}` });
   const movePipeline = useMoveOperatorPipelineFile();
   const allRows = useMemo(() => files.data?.items ?? [], [files.data?.items]);
+  useFundingOpportunityPolling(() => { if (!files.isFetching) void files.refetch(); }, opportunityStaff && authReady, allRows.some(row => row.funding_opportunity?.state === "pending"), authScope);
+  useEffect(() => { if (!opportunityStaff) { setOpportunityTarget(null); setFilters(current => ({ ...current, opportunity: "all" })); } }, [opportunityStaff]);
 
   useEffect(() => {
     if (searchParams?.get("new") === "1") setIntakeOpen(true);
@@ -66,19 +75,20 @@ function OperatorPipeline() {
     return allRows.filter((row) => {
       if (filters.vertical !== "all" && row.vertical !== filters.vertical) return false;
       if (filters.origin !== "all" && row.origin !== filters.origin) return false;
+      if (opportunityStaff && !fundingOpportunityMatches(row.funding_opportunity, filters.opportunity)) return false;
       if (!query) return true;
       return [row.title, row.label, row.ref, row.client_name, row.business_name, row.principal, row.phone, row.rep_name, row.dealer_name, row.agent_names?.join(", "), row.agent_name, row.underwriter_names?.join(", "), row.pipeline_status, row.underwriting_status]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query));
     });
-  }, [allRows, filters]);
+  }, [allRows, filters, opportunityStaff]);
 
   const rollup = files.data?.rollup;
   const visibleAmount = rows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
-  const isFiltered = filters.vertical !== "all" || filters.origin !== "all" || Boolean(filters.q.trim());
+  const isFiltered = filters.vertical !== "all" || filters.origin !== "all" || Boolean(filters.q.trim()) || opportunityStaff && filters.opportunity !== "all";
 
   return (
-    <div className="grid">
+    <div className={`grid ${opportunityStyles.pipeline}`}>
       <div className="ckhead">
         <div className="ckrow">
           <h1>Pipeline</h1>
@@ -130,6 +140,7 @@ function OperatorPipeline() {
             vertical={filters.vertical}
             onLinkBucketIntake={setLinkRow}
             onEditEconomics={setEconomicsRow}
+            onOpenOpportunity={setOpportunityTarget}
             onMove={(row, targetStatus) => {
               setMoveError(null);
               setMoveDetails(pipelineApprovalDraft({
@@ -147,11 +158,13 @@ function OperatorPipeline() {
             empty={files.isLoading ? "Loading logical files..." : "No files match these filters."}
             onLinkBucketIntake={setLinkRow}
             onEditEconomics={setEconomicsRow}
+            onOpenOpportunity={setOpportunityTarget}
           />
         </Panel>
       )}
 
       <SmartIntakeModal open={intakeOpen} onClose={() => setIntakeOpen(false)} />
+      <FundingOpportunityDrawer target={opportunityTarget} onClose={() => setOpportunityTarget(null)} />
       <BucketIntakeLinkDrawer
         open={linkRow != null}
         onClose={() => setLinkRow(null)}

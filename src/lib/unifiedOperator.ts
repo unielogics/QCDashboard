@@ -2,6 +2,7 @@ import type { ChipTone } from "@/components/ds";
 import { fileHref } from "@/lib/fileRoutes";
 import { calculateDealEarnings } from "@/lib/dealEconomics";
 import type { CapitalReadinessBand, CapitalReadinessListSummary, CapitalReadinessReviewStatus } from "@/lib/capitalReadiness";
+import type { FundingOpportunitySummary } from "@/lib/fundingOpportunity";
 
 export type UnifiedVertical = "real_estate" | "main_street" | "dealer" | "mca";
 export type UnifiedOrigin = "console" | "agent" | "rep" | "dealer" | "ai_intake";
@@ -56,6 +57,7 @@ export type UnifiedFileRow = {
   amount: number | null;
   /** Canonical application-profile forecast fields. These are internal only. */
   profile_id?: string | null;
+  funding_opportunity?: FundingOpportunitySummary | null;
   requested_amount?: number | null;
   funded_amount?: number | null;
   accepted_amount?: number | null;

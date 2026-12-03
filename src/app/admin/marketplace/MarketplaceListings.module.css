@@ -1,0 +1,3 @@
+.page {min-width: 0;}
+.controls {min-width: 0; max-width: 100%;}
+.statusFilters {max-width: 100%; flex-wrap: wrap;}

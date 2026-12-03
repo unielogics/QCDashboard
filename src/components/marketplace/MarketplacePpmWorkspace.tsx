@@ -7,6 +7,7 @@ import { useMarketplaceDocumentLink } from "@/hooks/useMarketplaceDocumentLink";
 import type { CpListing } from "@/hooks/useCapitalPartners";
 import { ppmApplyEditsToLatest, ppmApprovalValues, ppmCanReview, ppmChoosePreset, ppmConflict, ppmContentKey, ppmDirty, ppmEdit, ppmEditableVersion, ppmFailure, ppmIsLegacy, ppmLegalFieldState, ppmLegalId, ppmMissingIssue, ppmMissingLegalKey, ppmNeedsPreparation, ppmSelectedPreset, ppmSetLegalText, type MarketplacePpm, type PpmDocumentControls, type PpmEdit, type PpmGenerate, type PpmLegalField, type PpmMissing, type PpmReinstate, type PpmReview, type PpmSave, type PpmVersion } from "@/lib/marketplacePpm";
 import type { MarketplaceIssue } from "@/lib/marketplaceIssues";
+import { marketplaceFundingReviewRequired } from "@/lib/marketplaceOffering";
 import { focusMarketplaceControl } from "@/lib/marketplaceGuidanceFocus";
 import { MarketplaceMembershipPolicySummary } from "./MarketplaceMembershipPolicy";
 import styles from "./MarketplacePpmWorkspace.module.css";
@@ -166,7 +167,7 @@ function PpmWorkspace({ listing, active, onFix, onApproved, onPublish, publishBu
     void perform({ action: "review", payload: payload("review", values) });
   };
   const publishCurrent = async () => {
-    if (!onPublish || operation.current) return;
+    if (!onPublish || operation.current || marketplaceFundingReviewRequired(listing)) return;
     operation.current = true;
     try { await onPublish(); if (live.current) await ppm.refetch(); }
     finally { operation.current = false; }
@@ -235,7 +236,7 @@ function PpmWorkspace({ listing, active, onFix, onApproved, onPublish, publishBu
     if (!version) return <Btn variant="pri" disabled={!canEdit} onClick={() => generate()}>Prepare latest offer</Btn>;
     if (requiredItems.length && !legacy) return <Btn variant="pri" disabled={!canEdit} onClick={() => fixRequired(requiredItems[0])}>Fix required items</Btn>;
     if (!legacy && (!currentApproved || state.current_draft)) return <Btn variant="pri" disabled={!canEdit || !ppmApprovalValues(state, dirty, conflict, reason)} onClick={approve}>Approve current PPM</Btn>;
-    return onPublish && (listing.status === "draft" || publicationUpdate) ? <Btn variant="pri" disabled={!canEdit} onClick={() => void publishCurrent()}>{publicationUpdate ? "Publish update" : "Publish offer"}</Btn> : null;
+    return onPublish && (listing.status === "draft" || publicationUpdate) ? <Btn variant="pri" disabled={!canEdit || marketplaceFundingReviewRequired(listing)} onClick={() => void publishCurrent()}>{publicationUpdate ? "Publish update" : "Publish offer"}</Btn> : null;
   };
   return <section id="marketplace-ppm-workspace" tabIndex={-1} className={styles.root} aria-label="PPM draft and review">
     <header className={styles.header}><div><h2 id="marketplace-ppm-heading" tabIndex={-1}>Private placement memorandum</h2><p className={styles.note}>{version ? `${state?.active_version?.document_id === version.document_id ? "Active published PPM" : version.status === "approved" ? "Approved PPM" : "Working draft"} v${version.version}` : "Preparing your saved offering facts"}</p></div>{state ? <CellChip tone={reviewIncomplete || requiredItems.length ? "bad" : legacy || currentApproved && !state.current_draft && !needsPreparation ? "ok" : "warn"}>{reviewIncomplete ? "Approval not completed" : legacy ? "Uploaded PPM" : currentApproved && !state.current_draft && !needsPreparation ? "Approved" : requiredItems.length ? "Required items missing" : needsPreparation ? "Preparing latest saved file" : "Ready for review"}</CellChip> : null}</header>
