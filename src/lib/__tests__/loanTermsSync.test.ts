@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoptRecordedLoan, applyWorkingLoan, clientDraftLoanFields, loanFromClientDraft, mergeAcknowledgedLoan, recordedLoanCadence, recordedRetainedAnnual, releaseRecordedLoan, sameWorkingLoan, workingLoanFromPlan } from "../loanTermsSync";
+import { adoptRecordedLoan, applyWorkingLoan, clientDraftLoanFields, loanFromClientDraft, mergeAcknowledgedLoan, recordedLoanCadence, recordedRetainedAnnual, releaseRecordedLoan, sameWorkingLoan, setRetiredObligations, workingLoanFromPlan } from "../loanTermsSync";
 import { evaluatePlanLocally } from "../cockpitSimulation";
 import type { FinancialCockpit } from "../financialCockpit";
 import type { FinancialPlanRecord, FinancialPlanWrite, RecordedTerms } from "../financialCockpit";
@@ -8,6 +8,76 @@ const plan = { retire: ["existing-payoff"], exclude: [], add_backs: [], expected
 const recorded = { kind: "client_terms", id: "terms", version: 4, label: "Client terms v4", amount: 100000, rate_pct: 0, term_months: 24, structure: "simple_interest", interest_only: false, interest_only_months: 6, repayment_config: { amortization_months: 60, after_balloon: "recast", balloons: [{ id: "partial", month: 12, type: "percent_balance", value: 20 }] }, payments_per_year: 51.5, payment_monthly: 6000, treatment: "refinance", retained_annual_debt_service: 1000 } as RecordedTerms;
 
 describe("shared loan adoption", () => {
+  it("preserves exact recorded refinance assumptions for unchanged selection sets", () => {
+    const adopted = adoptRecordedLoan({ ...plan, retire: ["one", "two"] }, recorded);
+    expect(setRetiredObligations(adopted, ["two", "one", "two"])).toBe(adopted);
+    expect(setRetiredObligations(adopted, ["one", "two"])).toBe(adopted);
+    expect(recordedRetainedAnnual(adopted)).toBe(recorded.retained_annual_debt_service);
+    const empty = adoptRecordedLoan({ ...plan, retire: [] }, recorded);
+    expect(setRetiredObligations(empty, [])).toBe(empty);
+  });
+
+  it("releases only the automatic retained-debt assumption on a changed payoff selection", () => {
+    const adopted = adoptRecordedLoan({ ...plan, exclude: ["owner"], note: "Pending context" }, recorded);
+    const next = setRetiredObligations(adopted, ["existing-payoff", "new-payoff", "new-payoff"]);
+    expect(next.retire).toEqual(["existing-payoff", "new-payoff"]);
+    expect(next.overrides).toEqual({ ...adopted.overrides, debt_service_monthly: null, debt_service_note: null });
+    expect(next.terms_ref).toBe(adopted.terms_ref);
+    expect(next.new_payment_source).toBe("recorded_terms");
+    expect(workingLoanFromPlan(next)).toEqual(workingLoanFromPlan(adopted));
+    expect(next).toMatchObject({ expected_updated_at: plan.expected_updated_at, exclude: ["owner"], note: "Pending context" });
+    expect(adopted.retire).toEqual(["existing-payoff"]);
+    expect(recordedRetainedAnnual(next)).toBeNull();
+    expect(recordedRetainedAnnual(adopted)).toBe(recorded.retained_annual_debt_service);
+    const noIncome = adoptRecordedLoan({ ...plan, overrides: null }, recorded);
+    expect(setRetiredObligations(noIncome, []).overrides).toBeNull();
+  });
+
+  it("keeps staff debt assumptions and income notes when payoff selections change", () => {
+    const staff = { ...adoptRecordedLoan(plan, recorded), overrides: {
+      income_annual: 200000, income_note: "Reviewed earnings", debt_service_monthly: 750, debt_service_note: "Staff reviewed debt" } };
+    expect(setRetiredObligations(staff, []).overrides).toBe(staff.overrides);
+    expect(setRetiredObligations({ ...plan, overrides: null }, ["new-payoff"]).overrides).toBeNull();
+  });
+
+  it("preserves a staff-edited payment whose old automatic note was left intact", () => {
+    const adopted = adoptRecordedLoan(plan, recorded);
+    const staff = { ...adopted, overrides: { ...adopted.overrides!, debt_service_monthly: 750 } };
+    expect(staff.overrides.debt_service_note).toMatch(/^Refinance per /);
+    expect(recordedRetainedAnnual(staff)).toBeNull();
+    const changed = setRetiredObligations(staff, ["new-payoff"]);
+    expect(changed.retire).toEqual(["new-payoff"]);
+    expect(changed.overrides).toBe(staff.overrides);
+    expect(changed.overrides).toMatchObject({ debt_service_monthly: 750, income_annual: 200000, income_note: "Reviewed scenario" });
+    expect(changed.terms_ref).toBe(staff.terms_ref);
+    expect(workingLoanFromPlan(changed)).toEqual(workingLoanFromPlan(staff));
+    expect(staff.retire).toEqual(["existing-payoff"]);
+  });
+
+  it("updates and restores live monthly payments through checkbox, all and none selections", () => {
+    const source = { debt: { service: { monthly: 1000 }, obligations: [
+      { id: "one", kind: "debt", monthly: 200, in_debt_service: true },
+      { id: "two", kind: "debt", monthly: 300, in_debt_service: true },
+      { id: "three", kind: "debt", monthly: 500, in_debt_service: true },
+    ] }, bank: { recurring: { payees: [], months_read: [] } },
+    dscr: { headline: { key: "pl", numerator: 120000 }, candidates: [{ key: "pl", numerator: 120000 }] },
+    plan: { evaluation: {} } } as unknown as FinancialCockpit;
+    const adopted = adoptRecordedLoan({ ...plan, retire: ["one"] }, { ...recorded,
+      amount: 24000, term_months: 24, structure: "amortizing", interest_only_months: 0,
+      repayment_config: null, payments_per_year: 12, payment_monthly: 1000, retained_annual_debt_service: 9600 });
+    const evaluate = (working: FinancialPlanWrite) => evaluatePlanLocally(source, working, []);
+    expect(evaluate(adopted).serviceAfterRegular).toBe(1800);
+    const checked = setRetiredObligations(adopted, [...adopted.retire, "two"]);
+    expect(evaluate(checked).serviceBeforeNewPayment).toBe(500);
+    expect(evaluate(checked).serviceAfterRegular).toBe(1500);
+    const unchecked = setRetiredObligations(checked, checked.retire.filter((id) => id !== "two"));
+    expect(evaluate(unchecked).serviceAfterRegular).toBe(1800);
+    expect(evaluate(setRetiredObligations(unchecked, [])).serviceAfterRegular).toBe(2000);
+    expect(evaluate(setRetiredObligations(unchecked, ["one", "two", "three"])).serviceAfterRegular).toBe(1000);
+    expect(unchecked.terms_ref).toBe(adopted.terms_ref);
+    expect(adopted.overrides?.debt_service_monthly).toBe(800);
+  });
+
   it("adopts every configured term and retains payoff IDs, scenario inputs and concurrency token", () => {
     const result = adoptRecordedLoan(plan, recorded);
     expect(result).toMatchObject({ expected_updated_at: plan.expected_updated_at, retire: plan.retire, new_loan_rate_pct: 0, new_loan_structure: "simple_interest", new_loan_interest_only_months: 6, new_loan_payments_per_year: 51.5, new_loan_repayment_config: recorded.repayment_config, terms_ref: { version: 4, treatment: "refinance", retained_annual_debt_service: 1000 } });

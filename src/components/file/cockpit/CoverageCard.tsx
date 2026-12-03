@@ -1,7 +1,7 @@
 "use client";
 
 import { AdvancedRepaymentEditor } from "@/components/application/AdvancedRepaymentEditor";
-import { adoptRecordedLoan, applyWorkingLoan, mergeAcknowledgedLoan, recordedLoanCadence, recordedRetainedAnnual, releaseAutomaticRefinance, releaseRecordedLoan, workingLoanFromPlan, type LoanRefinanceContext, type LoanScenarioPreviewer, type SyncedLoan } from "@/lib/loanTermsSync";
+import { adoptRecordedLoan, applyWorkingLoan, mergeAcknowledgedLoan, recordedLoanCadence, recordedRetainedAnnual, releaseAutomaticRefinance, releaseRecordedLoan, setRetiredObligations, workingLoanFromPlan, type LoanRefinanceContext, type LoanScenarioPreviewer, type SyncedLoan } from "@/lib/loanTermsSync";
 import { applyAmortizationMonths, copyRepaymentConfig, repaymentPreview } from "@/lib/repaymentConfig";
 import type { ApplicationClientTerms } from "@/lib/applicationProfile";
 import type { ClientTermsView, ClientTermsWorkingDraft } from "@/components/application/ApplicationClientTermsPanel";
@@ -34,7 +34,16 @@ import type { DebtScheduleEditorTarget } from "@/components/application/DebtSche
 import { Btn, CellChip, IconBtn, Input, Lbl, Select, StatusLine, cx } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { errorMessage } from "@/components/marketplace/shared";
-import { useSaveFinancialPlan } from "@/hooks/useApi";
+import { useCurrentUser, useSaveFinancialPlan } from "@/hooks/useApi";
+import { PageActionMenu } from "@/components/ds/PageActionMenu";
+import { CoveragePlanPackages } from "@/components/file/financials/CoveragePlanPackages";
+import { CoveragePlanComparisonFooter } from "@/components/file/financials/CoveragePlanComparisonFooter";
+import { BalanceEditDrawer } from "@/components/file/financials/BalanceEditDrawer";
+import { ClosingPayoffDrawer } from "@/components/file/financials/ClosingPayoffDrawer";
+import { coveragePlanComparison } from "@/lib/coveragePlanComparison";
+import { coveragePayoffRange } from "@/lib/coveragePayoffRange";
+import type { DebtBalanceReceipt } from "@/lib/debtBalanceEdit";
+import { coveragePlanPackageStaff } from "@/lib/coveragePlanPackages";
 import { evaluatePlanLocally, isExcludedDscrAddBack } from "@/lib/cockpitSimulation";
 import { balanceSheetIsEmpty, profitAndLossIsEmpty } from "@/lib/financialStatementRequests";
 import {
@@ -58,6 +67,7 @@ import {
   type FinancialCockpit as Cockpit,
   type FinancialPlanWrite,
   type FinancialPlanRead,
+  type Obligation,
   type PayeeKind,
   type PlanAddBack,
   type PlanAddBackKind,
@@ -143,6 +153,13 @@ const num = (value: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+function recurringMonthlyCosts(evaluation: Cockpit["plan"]["evaluation"] | null | undefined): number | null {
+  const costs = [evaluation?.annual_new_financing_fees, evaluation?.annual_new_operating_expenses];
+  if (costs.some(value => value === null || value !== undefined && (!Number.isFinite(value) || value < 0))) return null;
+  const monthly = costs.reduce<number>((total, value) => total + (value ?? 0), 0) / 12;
+  return Number.isFinite(monthly) ? Math.round(monthly * 100) / 100 : null;
+}
+
 function Stat({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="fc-stat">
@@ -154,9 +171,23 @@ function Stat({ label, children }: { label: ReactNode; children: ReactNode }) {
 
 export function CoverageCard({ workspaceTool, cockpit, months, summary, accountLabel, accountKey, businessName, canEdit: requestedCanEdit, canReviewDebt = requestedCanEdit, canCorrectMetrics = false, profileId, canRecordTerms, onRecordTerms, onEconomicsSaved, termsKind = "client", onOpenEvidence, onRefresh, onPreviewSource, onRequestStatement, onWorkingPlanChange, programSelection, setupBudgetSaving = false, reviewRequest = 0, reviewTab: requestedReviewTab = "plan", showSummary = true, entry = false, entryActions, entryEmpty, termsRequest = 0, initialFinancialAction, onReviewClose, onMarketplaceSaveControlsChange }: { workspaceTool?: import("@/lib/fileWorkspace").FileWorkspaceTool; cockpit: Cockpit; months: CockpitMonth[]; summary: CockpitBankSummary; accountLabel: string; accountKey?: string; businessName?: string; canEdit: boolean; canReviewDebt?: boolean; canCorrectMetrics?: boolean; profileId: string; canRecordTerms: boolean; onRecordTerms: () => void; onEconomicsSaved?: () => void; termsKind?: "production" | "client"; onOpenEvidence?: () => void; onRefresh?: () => Promise<unknown> | void; onPreviewSource?: (fileId: string, page?: number) => void; onRequestStatement?: (kind: "profit_and_loss" | "balance_sheet") => void; onWorkingPlanChange?: (value: WorkingFinancing) => void; programSelection?: ReactNode; setupBudgetSaving?: boolean; reviewRequest?: number; /** Which tab a review request opens on. */ reviewTab?: FinancialReviewTab; /** False keeps the editors and drawers mounted without the summary card (the Financials grid draws its own). */ showSummary?: boolean; /** Draw the coverage plan card here: the loans with their payoff ticks and what the plan does (the Financials tab's first card). */ entry?: boolean; /** Actions beside the card's way into the full plan. */ entryActions?: ReactNode; /** What the desk can do while the file has no loans. */ entryEmpty?: ReactNode; termsRequest?: number; initialFinancialAction?: MarketplaceFinancialAction | null; onReviewClose?: () => void; onMarketplaceSaveControlsChange?: (controls: MarketplacePlanControls | null) => void }) {
   const fileWorkspace = useFileWorkspace();
+  const viewer = useCurrentUser();
+  const canViewPackages = Boolean(viewer.authReady && coveragePlanPackageStaff(viewer.data?.role));
+  const [packagesOpen, setPackagesOpen] = useState(false);
+  useEffect(() => { setPackagesOpen(false); }, [profileId, viewer.authScope, canViewPackages]);
   const save = useSaveFinancialPlan(profileId);
   const [termsPending, setTermsPending] = useState(false);
-  const canEdit = requestedCanEdit && !termsPending && !save.isPending && !setupBudgetSaving;
+  const [balancePending, setBalancePending] = useState(false);
+  const [balanceEditRow, setBalanceEditRow] = useState<Obligation | null>(null);
+  const [payoffPending, setPayoffPending] = useState(false);
+  const [payoffEditRow, setPayoffEditRow] = useState<Obligation | null>(null);
+  const debtEditPending = balancePending || payoffPending;
+  const balanceEditScope = `${viewer.authScope}:${profileId}:${balanceEditRow?.id ?? ""}`;
+  const activeBalanceEditScope = useRef(balanceEditScope); activeBalanceEditScope.current = balanceEditScope;
+  const payoffEditScope = `${viewer.authScope}:${profileId}:${payoffEditRow?.id ?? ""}`;
+  const activePayoffEditScope = useRef(payoffEditScope); activePayoffEditScope.current = payoffEditScope;
+  const canEdit = requestedCanEdit && !termsPending && !save.isPending && !setupBudgetSaving && !debtEditPending;
+  useEffect(() => { setBalanceEditRow(null); setBalancePending(false); setPayoffEditRow(null); setPayoffPending(false); }, [profileId, viewer.authScope]);
   const queryClient = useQueryClient();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewTab, setReviewTab] = useState<FinancialReviewTab>("schedule");
@@ -221,7 +252,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     activeProfile.current = profileId;
     const next = fromRecord(cockpit);
     setPlan(next); setPaymentText(numberValue(next.new_payment_monthly));
-    setClientTermsDraft(null); setLoanDraftTouched(false); setClientTermsOpen(false); setReviewOpen(false); setTermsPending(false); setDatesOpen(false);
+    setClientTermsDraft(null); setLoanDraftTouched(false); setClientTermsOpen(false); setReviewOpen(false); setTermsPending(false); setDatesOpen(false); setBalanceEditRow(null); setBalancePending(false); setPayoffEditRow(null); setPayoffPending(false);
     setError(null); setSaved(null); returnToReview.current = false;
   }, [profileId, cockpit]);
   const savedRecord = useMemo(() => fromRecord(cockpit), [cockpit]);
@@ -253,7 +284,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const workingLoan = workingLoanFromPlan(plan, loanDraftTouched || plan.new_payment_source === "manual");
   const budgetLoan = workingLoan ? { amount: workingLoan.amount, rate_pct: workingLoan.ratePct, term_months: workingLoan.termMonths, structure: workingLoan.structure, interest_only_months: workingLoan.interestOnlyMonths, repayment_config: workingLoan.repaymentConfig, payments_per_year: workingLoan.paymentsPerYear } : null;
   const budgetPreview = useDealBudgetPreview(profileId, { enabled: requestedCanEdit || canRecordTerms, loan: budgetLoan, financialPlan: plan });
-  const budgetPending = (requestedCanEdit || canRecordTerms) && (budgetPreview.pending || budgetPreview.budget.isPending || budgetPreview.isError || budgetPreview.budget.isError);
+  const budgetPending = debtEditPending || (requestedCanEdit || canRecordTerms) && (budgetPreview.pending || budgetPreview.budget.isPending || budgetPreview.isError || budgetPreview.budget.isError);
   const local = useMemo(() => {
     const scoped = evaluatePlanLocally(cockpit, plan, months);
     const server = budgetPreview.data?.financial_plan_evaluation;
@@ -278,6 +309,56 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     unresolvedSelections: unresolvedPayoffs,
     debtServiceKnown: plan.overrides?.debt_service_monthly != null || cockpit.debt.service.monthly != null,
   });
+  const comparisonWaiting = debtEditPending ? "calculating" as const : !(requestedCanEdit || canRecordTerms) ? null
+    : budgetPreview.isError || budgetPreview.budget.isError ? "unavailable" as const
+    : budgetPreview.pending || budgetPreview.budget.isPending ? "calculating" as const : null;
+  const savedSelectionEvaluation = useMemo(() => {
+    const evaluated = evaluatePlanLocally(cockpit, savedRecord, months);
+    return cockpit.plan.evaluation.new_regular_payment_monthly !== undefined
+      ? withBudgetEvaluation(evaluated, cockpit.plan.evaluation) : evaluated;
+  }, [cockpit, savedRecord, months]);
+  const hasReplacement = (record: FinancialPlanWrite) =>
+    record.new_loan_amount != null && Number.isFinite(record.new_loan_amount) && record.new_loan_amount > 0
+    || record.new_payment_monthly != null && Number.isFinite(record.new_payment_monthly) && record.new_payment_monthly >= 0 && record.new_payment_source !== "term_sheet"
+    || record.new_payment_source === "term_sheet" && (cockpit.dscr.proposed?.amount ?? 0) > 0
+      && Number.isFinite(cockpit.dscr.proposed?.monthly_payment);
+  const recordedPayoffs = Object.fromEntries((cockpit.debt.rows ?? []).map(row => [`row:${row.id}`, row.payoff_requires_review ? null : row.payoff_amount]));
+  const closingPayoffs = Object.fromEntries((cockpit.debt.rows ?? []).map(row => [`row:${row.id}`, row.payoff_amount ?? row.published_payoff_amount ?? null]));
+  const debtSourceIntact = !cockpit.debt.service.identity_association_conflict && !cockpit.debt.service.declaration_conflict
+    && !["conflicting_accepted_schedule", "unconfirmed_accepted_schedule"].includes(cockpit.debt.service.currency_basis ?? "");
+  const comparison = coveragePlanComparison({
+    obligations, retire: plan.retire, evaluation: local, newLoanSet: hasReplacement(plan),
+    principal: local.loanTerms?.amount ?? plan.new_loan_amount,
+    recurringMonthly: recurringMonthlyCosts(budgetPreview.data?.financial_plan_evaluation ?? (!dirty ? cockpit.plan.evaluation : null)),
+    existingDebtKnown: cockpit.debt.service.schedule_authoritative === true || cockpit.debt.service.observed_additions_suppressed === true,
+    noDebtDeclared: cockpit.debt.service.declared_none && !cockpit.debt.service.declaration_conflict,
+    currency: cockpit.debt.service.currency === undefined ? "USD" : cockpit.debt.service.currency,
+    sourceIntegrity: debtSourceIntact,
+    recordedPayoffs,
+    unresolvedSelections: unresolvedPayoffs, pending: comparisonWaiting != null,
+    saved: savedRecord.expected_updated_at ? {
+      retire: savedRecord.retire, evaluation: savedSelectionEvaluation, newLoanSet: hasReplacement(savedRecord),
+      principal: savedSelectionEvaluation.loanTerms?.amount ?? savedRecord.new_loan_amount,
+      recurringMonthly: recurringMonthlyCosts(cockpit.plan.evaluation), savedAt: savedRecord.expected_updated_at,
+      unavailable: cockpit.plan.evaluation.principal_solution?.requires_apply === true,
+      unresolvedSelections: Boolean(cockpit.plan.unresolved_previous_selections?.length),
+    } : null,
+  });
+  const payoffRangeInputs = { currency: comparison.currency, sourceIntegrity: debtSourceIntact, recordedPayoffs,
+    ...(cockpit.debt.outlook?.on ? { on: cockpit.debt.outlook.on } : {}), pending: debtEditPending };
+  const payoffRange = coveragePayoffRange({ ...payoffRangeInputs, obligations, retire: plan.retire, unresolvedSelections: unresolvedPayoffs });
+  const payoffRanges = Object.fromEntries(obligations.map(row => [row.id, coveragePayoffRange({ ...payoffRangeInputs, obligations: [row], retire: [row.id] })]));
+  const payoffFunding = !debtEditPending && debtSourceIntact && comparison.currency && !selectionTotals.needsReview
+    && selectionTotals.payoffUnknown === 0 && selectionTotals.payoffTotal != null && Number.isFinite(selectionTotals.payoffTotal)
+    && selectionTotals.payoffTotal >= 0 ? selectionTotals.payoffTotal : null;
+  const editBalance = (row: Obligation) => {
+    if (!canEdit || !canReviewDebt || setupBudgetSaving || termsPending || save.isPending || debtEditPending) return;
+    setSaved(null); setPayoffEditRow(null); setBalanceEditRow(row);
+  };
+  const editPayoff = (row: Obligation) => {
+    if (!canEdit || !canReviewDebt || setupBudgetSaving || termsPending || save.isPending || debtEditPending) return;
+    setSaved(null); setBalanceEditRow(null); setPayoffEditRow(row);
+  };
   const serviceKnown = plan.overrides?.debt_service_monthly != null || cockpit.debt.service.monthly != null;
   const refinanceContext: LoanRefinanceContext | null = plan.retire.length || plan.terms_ref?.treatment === "refinance"
     ? { treatment: "refinance", retainedAnnualService: serviceKnown && local.serviceBeforeNewPayment != null && !unresolvedPayoffs ? recordedRetainedAnnual(plan) ?? Math.round(local.serviceBeforeNewPayment * 1200) / 100 : null } : null;
@@ -335,11 +416,11 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const afterStatus = local.noDebtLeft ? "very_strong" : local.headlineAfter == null ? "unavailable" : local.headlineAfter < 1 ? "concerning" : local.headlineAfter < 1.25 ? "acceptable" : local.headlineAfter < 1.5 ? "healthy" : "very_strong";
   const toggleRetire = (id: string) => {
     setSaved(null);
-    setPlan((p) => ({ ...p, retire: p.retire.includes(id) ? p.retire.filter((x) => x !== id) : [...p.retire, id] }));
+    setPlan((p) => setRetiredObligations(p, p.retire.includes(id) ? p.retire.filter((x) => x !== id) : [...p.retire, id]));
   };
   const setRetire = (ids: string[]) => {
     setSaved(null);
-    setPlan((p) => ({ ...p, retire: ids }));
+    setPlan((p) => setRetiredObligations(p, ids));
   };
   const toggleExclude = (id: string) => {
     setSaved(null);
@@ -357,7 +438,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     const changesLoan = Object.keys(apply).some((key) => key.startsWith("new_loan_"));
     if (changesLoan) setLoanDraftTouched(true);
     setPlan((p) => {
-      const next = { ...p, ...apply } as FinancialPlanWrite;
+      const next = { ...(apply.retire ? setRetiredObligations(p, apply.retire) : p), ...apply } as FinancialPlanWrite;
       if (changesLoan) {
         next.terms_ref = null; next.overrides = releaseAutomaticRefinance(p);
         next.new_payment_monthly = null;
@@ -492,6 +573,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const marketplaceBlocker = !requestedCanEdit ? "You cannot save the shared coverage plan." : pendingTermsEdits ? "The full terms editor has unsaved changes. Open full terms and save or discard that draft before updating the listing." : dirty && unresolvedPayoffs ? "Review the unresolved payoff selections in the coverage plan before saving." : dirty && repaymentIssue ? repaymentIssue : null;
   const persistPlan = async (receipt?: MarketplaceBudgetReceipt, force = false): Promise<FinancialPlanRead | null> => {
     if (activeProfile.current !== profileId) throw new Error("The active file changed. Return to its marketplace panel and try again.");
+    if (debtEditPending) throw new Error("A loan balance or payoff is being saved or refreshed. Wait for the updated debt figures before preparing the listing.");
     if (receipt?.planSaved) {
       const result = receipt.budget.financial_plan;
       if (!result || result.profile_id !== profileId) throw new Error("The budget save did not acknowledge this file’s shared loan. Refresh its saved financial data before continuing.");
@@ -506,7 +588,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       return result;
     }
     if (marketplaceBlocker) throw new Error(marketplaceBlocker);
-    if (save.isPending || termsPending || setupBudgetSaving) throw new Error("A financial save is in progress. Wait for it to finish.");
+    if (save.isPending || termsPending || setupBudgetSaving || debtEditPending) throw new Error("A financial save is in progress. Wait for it to finish.");
     if (!dirty && !force) return null;
     if (repaymentIssue) throw new Error(repaymentIssue);
     setError(null);
@@ -525,13 +607,14 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   };
   const assertMarketplaceCurrent = () => {
     if (activeProfile.current !== profileId) throw new Error("The active file changed. Its listing was not updated.");
+    if (debtEditPending) throw new Error("A loan balance or payoff is being saved or refreshed. The listing must wait for the updated debt figures.");
     if (pendingTermsEdits || !same(currentPlan.current, previousSavedRecord.current)) throw new Error("Newer financing edits remain unsaved. The listing does not include those newer changes; review the shared loan and try again.");
   };
   const assertMarketplaceRef = useRef(assertMarketplaceCurrent); assertMarketplaceRef.current = assertMarketplaceCurrent;
   const assertMarketplaceControl = useMemo(() => () => { if (activeProfile.current !== profileId) throw new Error("The active file changed."); return assertMarketplaceRef.current(); }, [profileId]);
   const persistMarketplacePlan = useRef(persistPlan); persistMarketplacePlan.current = persistPlan;
   const persistMarketplaceControl = useMemo(() => (receipt?: MarketplaceBudgetReceipt) => { if (activeProfile.current !== profileId) throw new Error("The active file changed."); return persistMarketplacePlan.current(receipt); }, [profileId]);
-  useEffect(() => { onMarketplaceSaveControlsChange?.({ profileId, dirty, busy: save.isPending || termsPending || setupBudgetSaving, blocker: marketplaceBlocker, persist: persistMarketplaceControl, assertCurrent: assertMarketplaceControl }); return () => onMarketplaceSaveControlsChange?.(null); }, [onMarketplaceSaveControlsChange, profileId, dirty, save.isPending, termsPending, setupBudgetSaving, marketplaceBlocker, persistMarketplaceControl, assertMarketplaceControl]);
+  useEffect(() => { onMarketplaceSaveControlsChange?.({ profileId, dirty, busy: save.isPending || termsPending || setupBudgetSaving || debtEditPending, blocker: marketplaceBlocker, persist: persistMarketplaceControl, assertCurrent: assertMarketplaceControl }); return () => onMarketplaceSaveControlsChange?.(null); }, [onMarketplaceSaveControlsChange, profileId, dirty, save.isPending, termsPending, setupBudgetSaving, debtEditPending, marketplaceBlocker, persistMarketplaceControl, assertMarketplaceControl]);
   const submit = async () => { try { await persistPlan(undefined, legacySelectionsReviewed); } catch (e) { setError(errorMessage(e, "The plan could not be saved.")); } };
 
   const marks = [
@@ -645,12 +728,13 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
                 </thead>
                 <tbody>
                   {obligations.map((o) => (
-                    <ObligationPlanRow key={o.id} o={o} canEdit={canEdit} on={plan.retire.includes(o.id)} onToggleRetire={() => toggleRetire(o.id)} onReviewEvidence={onOpenEvidence ? () => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence(); } : undefined} />
+                    <ObligationPlanRow key={o.id} o={o} canEdit={canEdit} on={plan.retire.includes(o.id)} onToggleRetire={() => toggleRetire(o.id)} payoffRange={payoffRanges[o.id]} closingPayoffAmount={closingPayoffs[o.id]} onEditBalance={canEdit && canReviewDebt ? editBalance : undefined} onEditPayoff={canEdit && canReviewDebt ? editPayoff : undefined} onReviewEvidence={onOpenEvidence ? () => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence(); } : undefined} />
                   ))}
                 </tbody>
               </table>
             </div>
-            <RefinanceSelectionSummary totals={selectionTotals} payoffToday={estimatedPayoffToday(obligations, plan.retire)} interestOnlyMonths={local.schedule?.interest_only_months ?? 0} hasRepayment={local.schedule?.payment_after != null} coverageEquivalent={Boolean(local.schedule?.repayment_config) || (local.schedule?.periods_per_year != null && local.schedule.periods_per_year !== 12)} />
+            <CoveragePlanComparisonFooter comparison={comparison} payoffRange={payoffRange} payoffFunding={payoffFunding} dirty={dirty} waiting={comparisonWaiting} />
+            <details className={layout.planDetails}><summary>Coverage calculation details</summary><div className={layout.planDetailsBody}><RefinanceSelectionSummary totals={selectionTotals} payoffToday={estimatedPayoffToday(obligations, plan.retire)} interestOnlyMonths={local.schedule?.interest_only_months ?? 0} hasRepayment={local.schedule?.payment_after != null} coverageEquivalent={Boolean(local.schedule?.repayment_config) || (local.schedule?.periods_per_year != null && local.schedule.periods_per_year !== 12)} /></div></details>
             </div>
           ) : (
             <div className="fc-empty fc-empty-actions">
@@ -664,6 +748,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
               {fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">Open working debt schedule</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}>Open working debt schedule</Btn>}
             </div>
           )}
+          {!obligations.length ? <CoveragePlanComparisonFooter comparison={comparison} payoffRange={payoffRange} payoffFunding={payoffFunding} dirty={dirty} waiting={comparisonWaiting} /> : null}
 
         </section>
         <section className={cx(layout.editor, layout.loanEditor)} aria-label="New loan terms">
@@ -944,22 +1029,54 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       })}</div>
     </div>
   </details> : null;
-  const planActions = canEdit ? <><Btn size="sm" onClick={clearPlan} disabled={!dirty && !plan.retire.length && !plan.exclude.length && !plan.new_payment_monthly && !plan.new_loan_amount}>Clear plan</Btn><Btn size="sm" variant="pri" disabled={!dirty && !legacySelectionsReviewed || save.isPending || unresolvedPayoffs || !!repaymentIssue} onClick={() => void submit()}>{save.isPending ? "Saving…" : "Save plan"}</Btn></> : null;
-  const planReview = <>{programSelection}{unresolvedPayoffs ? <StatusLine tone="warn">Earlier payoff selections are not confirmed schedule obligations. Review their statement evidence before using this scenario. <Btn size="sm" disabled={!canEdit} onClick={() => { setPlan((current) => ({ ...current, retire: current.retire.filter((id) => obligations.some((obligation) => obligation.id === id)) })); setLegacySelectionsReviewed(true); }}>Remove unconfirmed payoff selections</Btn></StatusLine> : null}{planContent}</>;
+  const packageAction = canViewPackages ? { label: "Coverage plan PDF", onSelect: () => setPackagesOpen(true) } : undefined;
+  const packages = <CoveragePlanPackages open={packagesOpen} onClose={() => setPackagesOpen(false)} profileId={profileId} businessName={businessName} dirty={dirty || pendingTermsEdits || legacySelectionsReviewed} busy={save.isPending || termsPending || setupBudgetSaving || debtEditPending} canSave={canEdit && dirty && !pendingTermsEdits && !unresolvedPayoffs && !repaymentIssue} saveBlocker={pendingTermsEdits ? "The full terms editor has unsaved changes. Save those terms before generating a coverage plan PDF." : unresolvedPayoffs ? "Review unresolved payoff selections and save the plan before generating a PDF." : repaymentIssue} onSave={async () => { await persistPlan(undefined, legacySelectionsReviewed); await refresh(); }} />;
+  const planActions = <>{packageAction ? <PageActionMenu label="Actions" showLabel items={[packageAction]} /> : null}{canEdit ? <><Btn size="sm" onClick={clearPlan} disabled={!dirty && !plan.retire.length && !plan.exclude.length && !plan.new_payment_monthly && !plan.new_loan_amount}>Clear plan</Btn><Btn size="sm" variant="pri" disabled={!dirty && !legacySelectionsReviewed || save.isPending || unresolvedPayoffs || !!repaymentIssue} onClick={() => void submit()}>{save.isPending ? "Saving…" : "Save plan"}</Btn></> : null}</>;
+  const planReview = <>{programSelection}{unresolvedPayoffs ? <StatusLine tone="warn">Earlier payoff selections are not confirmed schedule obligations. Review their statement evidence before using this scenario. <Btn size="sm" disabled={!canEdit} onClick={() => { setPlan((current) => setRetiredObligations(current, current.retire.filter((id) => obligations.some((obligation) => obligation.id === id)))); setLegacySelectionsReviewed(true); }}>Remove unconfirmed payoff selections</Btn></StatusLine> : null}{planContent}</>;
   // The drawer names each loan the way this screen does, so the same loan reads the same on both.
   const loanWords = Object.fromEntries(obligations.filter((o) => o.kind === "row").map((o) => [o.id.replace(/^row:/, ""), loanTypeWords(o)]));
   const balanceDates = canReviewDebt ? <BalanceDatesDrawer open={datesOpen} profileId={profileId} loanWords={loanWords} onClose={() => setDatesOpen(false)} onSaved={refresh} /> : null;
-  if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}{balanceDates}</>;
+  const balanceEditor = balanceEditRow && canReviewDebt ? <BalanceEditDrawer open profileId={profileId} obligation={balanceEditRow}
+    onClose={() => setBalanceEditRow(null)}
+    onPending={pending => { if (activeBalanceEditScope.current === balanceEditScope) setBalancePending(pending); }}
+    onSaved={async (receipt: DebtBalanceReceipt) => {
+      if (activeBalanceEditScope.current !== balanceEditScope || receipt.profile_id !== profileId || receipt.row_id !== balanceEditRow.id.replace(/^row:/, "")) return;
+      fileWorkspace?.saved();
+      await refresh();
+    }}
+    onOpenSchedule={() => {
+      if (fileWorkspace) window.open(fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), "_blank", "noopener,noreferrer");
+      else openDebt({ view: "form" });
+    }} /> : null;
+  const payoffEditor = payoffEditRow && canReviewDebt ? <ClosingPayoffDrawer open profileId={profileId} obligation={payoffEditRow}
+    onClose={() => setPayoffEditRow(null)}
+    onPending={pending => { if (activePayoffEditScope.current === payoffEditScope) setPayoffPending(pending); }}
+    onSaved={async receipt => {
+      if (activePayoffEditScope.current !== payoffEditScope || receipt.profile_id !== profileId || receipt.row_id !== payoffEditRow.id.replace(/^row:/, "")) return;
+      fileWorkspace?.saved();
+      await refresh();
+    }}
+    onOpenSchedule={() => {
+      if (fileWorkspace) window.open(fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), "_blank", "noopener,noreferrer");
+      else openDebt({ view: "form" });
+    }} /> : null;
+  if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending && !debtEditPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}{balanceDates}{packages}{balanceEditor}{payoffEditor}</>;
   const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
   const scheduleCard = entry ? debtSchedule(cockpit) : null;
-  // Recorded refinance terms say how much of today's debt service is left after the payoff; the plan follows that figure.
-  // Its note reads "Refinance per Client terms v7: …"; the card names the terms and leaves the rest of the sentence out.
+  // Keep the recorded retained-service basis as underwriting context. Actual payment totals follow the selected obligations.
   const retainedByTerms = entry ? recordedRetainedAnnual(plan) : null;
   return <>
     {entry && scheduleCard ? <CoveragePlanCard
-      obligations={obligations} retire={plan.retire} canEdit={requestedCanEdit} dirty={dirty} busy={save.isPending || termsPending || setupBudgetSaving}
-      hasPlan={savedModifications.length > 0 || Boolean(cockpit.plan.evaluation.active)} totals={selectionTotals} newLoanSet={plan.new_payment_monthly != null || Boolean(plan.new_loan_amount) || termsAdopted}
-      waiting={!(requestedCanEdit || canRecordTerms) ? null : budgetPreview.isError || budgetPreview.budget.isError ? "unavailable" : budgetPreview.pending || budgetPreview.budget.isPending ? "calculating" : null}
+      obligations={obligations} retire={plan.retire} canEdit={requestedCanEdit} dirty={dirty} busy={save.isPending || termsPending || setupBudgetSaving || debtEditPending}
+      hasPlan={savedModifications.length > 0 || Boolean(cockpit.plan.evaluation.active)} totals={selectionTotals} newLoanSet={hasReplacement(plan)}
+      comparison={comparison}
+      payoffRange={payoffRange}
+      payoffFunding={payoffFunding}
+      payoffRanges={payoffRanges}
+      closingPayoffs={closingPayoffs}
+      onEditBalance={canEdit && canReviewDebt ? editBalance : undefined}
+      onEditPayoff={canEdit && canReviewDebt ? editPayoff : undefined}
+      waiting={comparisonWaiting}
       coverage={{ before: headline?.value ?? null, after: local.headlineAfter, noDebtBefore: noDebt || currentAnnualService === 0, noDebtAfter: noDebtServiceAfter, pending: unresolvedPayoffs }}
       shortfall={fundingReview.hasNonpositiveEarnings ? { before: fundingReview.before.cashShortfallAnnual, after: fundingReview.after.cashShortfallAnnual } : null}
       service={{ before: serviceOriginal ?? local.serviceBefore, after: local.serviceAfterRegular ?? local.serviceAfter }}
@@ -969,6 +1086,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       blocker={unresolvedPayoffs ? "Earlier payoff selections need a review in the full plan before this can be saved." : dirty && repaymentIssue ? repaymentIssue : null}
       open={linked ? <FileWorkspaceLink tool="coverage" className="btn sm pri">Open coverage plan</FileWorkspaceLink> : <Btn size="sm" variant="pri" onClick={() => { setReviewTab("plan"); setReviewOpen(true); }}>Open coverage plan</Btn>}
       actions={entryActions}
+      packageAction={packageAction}
       scheduleAction={canReviewDebt ? linked && fileWorkspace ? { label: "Edit debt schedule", href: fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), newTab: true } : { label: "Edit debt schedule", onSelect: () => openDebt({ view: "form" }) } : undefined}
       empty={entryEmpty} emptyText={scheduleCard.empty} onBalanceDates={canReviewDebt ? () => setDatesOpen(true) : undefined}
       unsavedHint={linked ? "Not saved yet. The full plan opens from what is saved, so save these ticks first." : null}
@@ -996,7 +1114,10 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     </section> : null}
     <FinancialReviewDrawer setupBudgetSaving={setupBudgetSaving} open={reviewOpen} onClose={() => { if (setupBudgetSaving) return; setReviewOpen(false); onReviewClose?.(); }} tab={reviewTab} onTab={setReviewTab} cockpit={cockpit} profileId={profileId} months={months} summary={summary} accountLabel={accountLabel} accountKey={accountKey} businessName={businessName} canEdit={canReviewDebt} canCorrectMetrics={canCorrectMetrics} onRefresh={refresh} onOpenDebt={openDebt} onPreviewSource={onPreviewSource ? previewSource : undefined} onOpenEvidence={() => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence?.(); }} planContent={planReview} spendContent={spendContent} planActions={planActions} />
     {balanceDates}
+    {packages}
+    {balanceEditor}
+    {payoffEditor}
     {debtEditor ? <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" initialView={debtEditor.view} initialDebtId={debtEditor.rowId} onClose={closeDebt} onPublished={async () => { await refresh(); }} /> : null}
-    <ClientTermsDrawer inline={Boolean(fileWorkspace?.pageMode)} open={clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} />
+    <ClientTermsDrawer inline={Boolean(fileWorkspace?.pageMode)} open={clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending && !debtEditPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} />
   </>;
 }

@@ -2,17 +2,10 @@
 
 // Passcode-gated bucket share — a token in a URL plus an access code, no login.
 //
-// Styling only: migrated off the module-level CSSProperties constants (and the
-// ~40 hardcoded hex literals in them) onto the plain-CSS design system. This
-// route is bare-layout — `.bareshell` in AppShell is the only chrome it gets —
-// so it has to read as a finished product standing alone, which is exactly why
-// it should not carry a second, private palette that drifts from the one every
-// other screen uses. The file-type badge keeps its colour coding; the colours
-// are now the sheet's tone tokens. Behaviour, endpoints, the passcode gate,
-// Enter-to-submit, and both permission flags (can_download, can_add_notes) are
-// unchanged.
+// Coverage-plan delivery shares show only the exact saved PDF. Ordinary room
+// shares keep their existing file and notes workspace.
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useParams } from "next/navigation";
 import { Btn, Callout, Card, CellChip, Kpi, Panel, StatusLine, Textarea, type ChipTone } from "@/components/ds";
 import { BucketFileReviewPanel, type BucketFileAnnotation, type BucketFileReview } from "@/components/buckets/BucketFileReviewPanel";
@@ -25,7 +18,7 @@ type FileRow = { id: string; file_name: string; content_type: string; size_bytes
 type Note = { id: string; author_name: string; content: string; created_at: string };
 type Access = {
   bucket: { name: string; client_name?: string | null; purpose?: string | null };
-  share: { recipient_name: string; can_download: boolean; can_add_notes: boolean; can_propose_tasks?: boolean };
+  share: { recipient_name: string; can_download: boolean; can_add_notes: boolean; can_propose_tasks?: boolean; file_delivery_only?: boolean };
   files: FileRow[];
   notes: Note[];
 };
@@ -36,11 +29,15 @@ type ShareInfo = {
   can_download: boolean;
   can_add_notes: boolean;
   can_propose_tasks?: boolean;
+  file_delivery_only?: boolean;
 };
 
 export default function BucketSharePage() {
   const params = useParams<{ token: string }>();
-  const token = params.token;
+  return <BucketShareWorkspace key={params.token} token={params.token} />;
+}
+
+function BucketShareWorkspace({ token }: { token: string }) {
   const [passcode, setPasscode] = useState("");
   const [info, setInfo] = useState<ShareInfo | null>(null);
   const [access, setAccess] = useState<Access | null>(null);
@@ -49,23 +46,42 @@ export default function BucketSharePage() {
   const [status, setStatus] = useState("Loading secure room...");
   const [working, setWorking] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const live = useRef(true);
+  const requests = useRef(new Set<AbortController>());
+  const accessPending = useRef(false);
+  const deliveryOnly = Boolean(info?.file_delivery_only || access?.share.file_delivery_only);
+
+  useEffect(() => { live.current = true; const pending = requests.current; return () => { live.current = false; for (const request of pending) request.abort(); pending.clear(); }; }, []);
+  async function shareFetch(suffix: string, options: RequestInit): Promise<Response> {
+    const controller = new AbortController(); requests.current.add(controller);
+    try {
+      const response = await fetch(`${apiBase}/api/v1/buckets/share/${encodeURIComponent(token)}${suffix}`, { ...options, signal: controller.signal, cache: "no-store" });
+      if (!live.current || controller.signal.aborted) throw new DOMException("Share changed", "AbortError");
+      if ([401, 403].includes(response.status)) { setAccess(null); setReviewFile(null); }
+      return response;
+    } finally { requests.current.delete(controller); }
+  }
 
   useEffect(() => {
-    fetch(`${apiBase}/api/v1/buckets/share/${token}`)
+    const controller = new AbortController();
+    fetch(`${apiBase}/api/v1/buckets/share/${encodeURIComponent(token)}`, { signal: controller.signal, cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Share link unavailable."))))
       .then((data) => {
+        if (controller.signal.aborted) return;
         setInfo(data);
         setStatus("");
       })
-      .catch((e: Error) => setStatus(e.message));
+      .catch((e: Error) => { if (!controller.signal.aborted) setStatus(e.message); });
+    return () => controller.abort();
   }, [token]);
 
   async function openRoom() {
-    if (!passcode.trim()) return;
+    if (!passcode.trim() || accessPending.current) return;
+    accessPending.current = true;
     setWorking(true);
     setStatus("Checking access...");
     try {
-      const res = await fetch(`${apiBase}/api/v1/buckets/share/${token}/access`, {
+      const res = await shareFetch("/access", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passcode: passcode.trim() }),
@@ -74,18 +90,23 @@ export default function BucketSharePage() {
         setStatus("Invalid or inactive share link.");
         return;
       }
-      setAccess(await res.json());
+      const result: Access = await res.json();
+      if (!live.current) return;
+      setAccess(result);
       setReviewFile(null);
       setStatus("");
+    } catch (reason) {
+      if (live.current) setStatus(reason instanceof Error && reason.name !== "AbortError" ? "Could not open this secure share. Try again." : "");
     } finally {
-      setWorking(false);
+      accessPending.current = false;
+      if (live.current) setWorking(false);
     }
   }
 
   async function addNote() {
-    if (!note.trim()) return;
+    if (!note.trim() || deliveryOnly || !access?.share.can_add_notes) return;
     setWorking(true);
-    const res = await fetch(`${apiBase}/api/v1/buckets/share/${token}/notes`, {
+    const res = await shareFetch("/notes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ passcode: passcode.trim(), content: note.trim() }),
@@ -95,22 +116,26 @@ export default function BucketSharePage() {
       setWorking(false);
       return;
     }
+    if (!live.current) return;
     setNote("");
     await openRoom();
   }
 
   async function loadSharedReview(file: FileRow): Promise<BucketFileReview> {
-    const res = await fetch(`${apiBase}/api/v1/buckets/share/${token}/files/${file.id}/review`, {
+    const res = await shareFetch(`/files/${encodeURIComponent(file.id)}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ passcode: passcode.trim() }),
     });
     if (!res.ok) throw new Error("Could not open file review.");
-    return res.json();
+    const result: BucketFileReview = await res.json();
+    if (!live.current) throw new Error("The share changed.");
+    return deliveryOnly ? { ...result, annotations: [] } : result;
   }
 
   async function saveSharedAnnotation(file: FileRow, payload: { page_number: number; x: number; y: number; width: number; height: number; comment: string }): Promise<BucketFileAnnotation> {
-    const res = await fetch(`${apiBase}/api/v1/buckets/share/${token}/files/${file.id}/annotations`, {
+    if (deliveryOnly) throw new Error("This saved PDF is view only.");
+    const res = await shareFetch(`/files/${encodeURIComponent(file.id)}/annotations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...payload, passcode: passcode.trim() }),
@@ -124,7 +149,7 @@ export default function BucketSharePage() {
     setDownloadingId(file.id);
     setStatus("");
     try {
-      const res = await fetch(`${apiBase}/api/v1/buckets/share/${token}/files/${file.id}/download`, {
+      const res = await shareFetch(`/files/${encodeURIComponent(file.id)}/download`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passcode: passcode.trim() }),
@@ -134,13 +159,14 @@ export default function BucketSharePage() {
         return;
       }
       const payload = (await res.json()) as { url: string };
+      if (!live.current) return;
       if (!openSignedUrl(payload.url)) setStatus("Download is not available for this file.");
     } finally {
-      setDownloadingId(null);
+      if (live.current) setDownloadingId(null);
     }
   }
 
-  const roomName = access?.bucket.name ?? info?.bucket.name ?? "Secure file room";
+  const roomName = deliveryOnly ? "Your coverage plan PDF" : access?.bucket.name ?? info?.bucket.name ?? "Secure file room";
   const recipient = access?.share.recipient_name ?? info?.recipient_name;
 
   return (
@@ -149,20 +175,20 @@ export default function BucketSharePage() {
     <main style={{ padding: 24 }}>
       {!access ? (
         <section className="grid" style={{ maxWidth: 760, margin: "6vh auto 0" }}>
-          <BrandBlock />
+          <BrandBlock deliveryOnly={deliveryOnly} />
           <Card hi>
             <CellChip tone="acc">
-              <Icon name="lock" size={12} /> Encrypted secure room
+              <Icon name="lock" size={12} /> {deliveryOnly ? "Secure PDF delivery" : "Encrypted secure room"}
             </CellChip>
             {/* Hero display type: while the room is locked this heading IS the
                 page, and `.hd h1` is a console page title. */}
             <h1 style={{ margin: "16px 0 8px", fontSize: 34, lineHeight: 1.08 }}>
-              Qualified Commercial Secure File Room
+              {deliveryOnly ? "Your saved coverage plan" : "Qualified Commercial Secure File Room"}
             </h1>
             <p style={{ margin: 0, color: "var(--muted)", fontSize: 16, lineHeight: 1.5 }}>
               {info ? (
                 <>
-                  Hi <strong>{info.recipient_name}</strong>, you have been invited to review files for <strong>{info.bucket.name}</strong>.
+                  Hi <strong>{info.recipient_name}</strong>, {deliveryOnly ? "you have received a saved coverage plan PDF from Qualified Commercial." : <>you have been invited to review files for <strong>{info.bucket.name}</strong>.</>}
                 </>
               ) : (
                 "Opening your secure file room."
@@ -194,7 +220,7 @@ export default function BucketSharePage() {
                 disabled={working || !passcode.trim()}
                 style={{ justifyContent: "center", height: 44 }}
               >
-                {working ? "Checking access..." : "Open file room"}
+                {working ? "Checking access..." : deliveryOnly ? "Open coverage plan" : "Open file room"}
               </Btn>
             </div>
             {status ? (
@@ -207,19 +233,19 @@ export default function BucketSharePage() {
           {/* Bespoke: identity on the left, the file count pinned right. */}
           <Card style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "center" }}>
             <div style={{ minWidth: 0 }}>
-              <BrandBlock compact />
+              <BrandBlock compact deliveryOnly={deliveryOnly} />
               <h1 style={{ margin: "12px 0 4px", fontSize: 28, lineHeight: 1.12 }}>{roomName}</h1>
               <p style={{ margin: 0, color: "var(--muted)", lineHeight: 1.45 }}>
                 Access granted to <strong>{recipient}</strong>
-                {access.bucket.client_name ? ` | ${access.bucket.client_name}` : ""}
-                {access.bucket.purpose ? ` | ${access.bucket.purpose}` : ""}
+                {!deliveryOnly && access.bucket.client_name ? ` | ${access.bucket.client_name}` : ""}
+                {!deliveryOnly && access.bucket.purpose ? ` | ${access.bucket.purpose}` : ""}
               </p>
             </div>
-            <Kpi label="Shared files" value={access.files.length} />
+            {!deliveryOnly ? <Kpi label="Shared files" value={access.files.length} /> : null}
           </Card>
 
           <Callout tone="acc" icon={<Icon name="shield" size={16} />}>
-            Uploads and shared documents are encrypted. Viewing is controlled through authorized access permissions.
+            {deliveryOnly ? "This link contains the selected saved PDF. Its figures remain as recorded in that version." : "Uploads and shared documents are encrypted. Viewing is controlled through authorized access permissions."}
           </Callout>
 
           {/* Bespoke: files beside notes on a laptop, stacked on a phone, each
@@ -229,8 +255,8 @@ export default function BucketSharePage() {
             {/* <section>, not <main>: the page already has one, and two of them
                 leaves a screen reader with no single main landmark. */}
             <Panel
-              title="Shared files"
-              sub="Preview supported files in the secure viewer or download when permission is enabled."
+              title={deliveryOnly ? "Coverage plan PDF" : "Shared files"}
+              sub={deliveryOnly ? "Preview your saved version or download it when enabled." : "Preview supported files in the secure viewer or download when permission is enabled."}
             >
               <div className="grid g10">
                 {access.files.length === 0 ? (
@@ -250,12 +276,12 @@ export default function BucketSharePage() {
                       <h3 style={{ fontSize: 16, overflowWrap: "anywhere" }}>{file.file_name}</h3>
                       <div className="sub" style={{ display: "flex", flexWrap: "wrap", gap: "6px 10px", marginTop: 5 }}>
                         <span>{fileKindLabel(file)}</span>
-                        <span>Uploaded {formatDate(file.created_at)}</span>
+                        <span>{deliveryOnly ? "Saved" : "Uploaded"} {formatDate(file.created_at)}</span>
                         {typeof file.size_bytes === "number" ? <span>{formatSize(file.size_bytes)}</span> : null}
                       </div>
                     </div>
                     <div className="row" style={{ gridColumn: "1 / -1" }}>
-                      {file.preview_url ? (
+                      {file.preview_url || deliveryOnly ? (
                         <Btn onClick={() => setReviewFile(file)}>
                           <Icon name="eye" size={14} />
                           Preview
@@ -280,7 +306,7 @@ export default function BucketSharePage() {
             </Panel>
 
             {/* The notes rail rides along as you scroll the file list. */}
-            <div style={{ position: "sticky", top: 16 }}>
+            {!deliveryOnly ? <div style={{ position: "sticky", top: 16 }}>
               <Panel
                 title="Shared notes"
                 sub={access.share.can_add_notes ? "Add context or questions for the Qualified Commercial team." : "Notes are read-only for this share."}
@@ -318,7 +344,7 @@ export default function BucketSharePage() {
                   ))}
                 </div>
               </Panel>
-            </div>
+            </div> : null}
           </div>
           {status ? <StatusLine tone={isErrorStatus(status) ? "bad" : "ok"}>{status}</StatusLine> : null}
         </section>
@@ -330,7 +356,8 @@ export default function BucketSharePage() {
           onDownload={access?.share.can_download ? () => downloadSharedFile(reviewFile).catch(() => setStatus("Download is not available for this file.")) : undefined}
           reviewKey={reviewFile.id}
           loadReview={() => loadSharedReview(reviewFile)}
-          saveAnnotation={(payload) => saveSharedAnnotation(reviewFile, payload)}
+          annotationsEnabled={!deliveryOnly}
+          saveAnnotation={deliveryOnly ? undefined : (payload) => saveSharedAnnotation(reviewFile, payload)}
           onClose={() => setReviewFile(null)}
         />
       ) : null}
@@ -338,13 +365,13 @@ export default function BucketSharePage() {
   );
 }
 
-function BrandBlock({ compact = false }: { compact?: boolean }) {
+function BrandBlock({ compact = false, deliveryOnly = false }: { compact?: boolean; deliveryOnly?: boolean }) {
   return (
     <div className="row">
       <QCMark size={compact ? 34 : 44} />
       <div>
         <div className="lbl">Qualified Commercial</div>
-        <div style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.2 }}>Secure File Room</div>
+        <div style={{ fontSize: 16, fontWeight: 800, lineHeight: 1.2 }}>{deliveryOnly ? "Secure PDF Delivery" : "Secure File Room"}</div>
       </div>
     </div>
   );

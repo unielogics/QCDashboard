@@ -51,6 +51,14 @@ export function releaseAutomaticRefinance(plan: FinancialPlanWrite) {
   return next.income_annual != null || next.income_note ? next : null;
 }
 
+/** A changed payoff selection uses the working schedule, without amending recorded terms. */
+export function setRetiredObligations(plan: FinancialPlanWrite, ids: string[]): FinancialPlanWrite {
+  const retire = [...new Set(ids)];
+  const current = new Set(plan.retire);
+  if (current.size === retire.length && retire.every((id) => current.has(id))) return plan;
+  return { ...plan, retire, overrides: recordedRetainedAnnual(plan) != null ? releaseAutomaticRefinance(plan) : plan.overrides };
+}
+
 /** Preserve the exact reviewed annual basis instead of round-tripping its monthly display value. */
 export function recordedRetainedAnnual(plan: FinancialPlanWrite): number | null {
   const annual = plan.terms_ref?.retained_annual_debt_service;

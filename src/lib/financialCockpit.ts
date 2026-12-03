@@ -273,6 +273,8 @@ export type CockpitDebtRow = {
   term_months: number | null;
   maturity_on: string | null;
   payoff_amount: number | null;
+  published_payoff_amount?: number | null;
+  payoff_requires_review?: boolean;
   origin: string | null;
   count_in_dscr: boolean;
   source: "debt_schedule_row";
@@ -755,6 +757,11 @@ export function monthlyEquivalent(amount: number | null | undefined, frequency: 
 }
 
 export type CockpitDebtService = {
+  currency?: string | null;
+  currency_basis?: string | null;
+  schedule_authoritative?: boolean;
+  observed_additions_suppressed?: boolean;
+  identity_association_conflict?: boolean;
   monthly: number | null;
   annual: number | null;
   source: DebtServiceSource;
