@@ -1,4 +1,5 @@
 "use client";
+import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -124,6 +125,7 @@ export function FinancialMetricReviewWorkspace({ open, metricKey, cockpit, optio
   const saved = async (next: FinancialCockpit) => {
     queryClient.setQueriesData({ queryKey: ["financial-metrics", profileId] }, next);
     queryClient.setQueriesData({ queryKey: ["financial-cockpit", profileId] }, next);
+    invalidateFundingOpportunityCaches(queryClient, profileId);
     for (const key of ["application-profile-audit", "application-evidence-workspace", "application-intelligence", "application-assessment", "lead-program-fit", "operating-plan-summary", "financial-workspace-summary"]) void queryClient.invalidateQueries({ queryKey: [key, profileId] });
     if (profile.current !== profileId) return;
     try { await onRefresh(); } catch { setNotice("Review saved. Refresh Financials to reload other sections."); }

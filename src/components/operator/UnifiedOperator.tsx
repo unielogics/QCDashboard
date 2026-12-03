@@ -51,11 +51,15 @@ import {
 import { semanticStatusClass } from "@/lib/semanticStatus";
 import { usePinnedRows } from "@/lib/tablePinning";
 import { UnifiedFundingAmounts } from "@/components/file/FundingAmounts";
+import { FundingOpportunityCell } from "./FundingOpportunity";
+import opportunityStyles from "./FundingOpportunity.module.css";
+import { FUNDING_OPPORTUNITY_FILTERS, fundingOpportunityStaff, type FundingOpportunityFilter, type FundingOpportunityTarget } from "@/lib/fundingOpportunity";
 
 export type UnifiedFilterState = {
   vertical: UnifiedVertical | "all";
   origin: UnifiedOrigin | "all";
   q: string;
+  opportunity?: FundingOpportunityFilter;
 };
 
 function lifecycleStatus(row: UnifiedFileRow): UnderwritingLifecycleStatus {
@@ -117,6 +121,7 @@ export function UnifiedOperatorFilters({
   onChange: (next: UnifiedFilterState) => void;
   rows?: UnifiedFileRow[];
 }) {
+  const { data: currentUser } = useCurrentUser();
   const verticalCount = (vertical: UnifiedVertical | "all") =>
     vertical === "all" ? rows.length : rows.filter((row) => row.vertical === vertical).length;
   const originCount = (origin: UnifiedOrigin | "all") =>
@@ -138,6 +143,7 @@ export function UnifiedOperatorFilters({
         <span className="lbl">Source</span>
         <Seg
           as="filter"
+          className={opportunityStyles.sourceFilter}
           ariaLabel="Pipeline source"
           value={value.origin}
           onChange={(origin) => onChange({ ...value, origin })}
@@ -150,6 +156,7 @@ export function UnifiedOperatorFilters({
       <div className="pagebar">
         <span className="sub">Working ladders change by vertical. Every file uses the same funding ladder after the gate.</span>
         <span className="spacer" />
+        {fundingOpportunityStaff(currentUser?.role) ? <Select aria-label="Funding opportunity filter" value={value.opportunity ?? "all"} onChange={event => onChange({ ...value, opportunity: event.target.value as FundingOpportunityFilter })}>{FUNDING_OPPORTUNITY_FILTERS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select> : null}
         <div className="field box" style={{ width: 290 }}>
           <Icon name="search" size={14} />
           <input
@@ -169,13 +176,16 @@ export function UnifiedFilesTable({
   empty = "No files match these filters.",
   onLinkBucketIntake,
   onEditEconomics,
+  onOpenOpportunity,
 }: {
   rows: UnifiedFileRow[];
   empty?: string;
   onLinkBucketIntake?: (row: UnifiedFileRow) => void;
   onEditEconomics?: (row: UnifiedFileRow) => void;
+  onOpenOpportunity?: (target: FundingOpportunityTarget) => void;
 }) {
   const { data: currentUser } = useCurrentUser();
+  const showOpportunity = fundingOpportunityStaff(currentUser?.role);
   const { rows: orderedRows, isPinned, togglePin } = usePinnedRows({
     rows,
     getId: (row) => row.id,
@@ -195,6 +205,7 @@ export function UnifiedFilesTable({
         { label: "Underwriter", width: 150 },
         { label: "Coverage", width: 150 },
         { label: "Health", width: 110 },
+        ...(showOpportunity ? [{ label: "Financials / opportunity", width: 240 }] : []),
         { label: "", width: 44 },
       ]}
     >
@@ -218,17 +229,18 @@ export function UnifiedFilesTable({
           <Td><span className={row.underwriter_names?.length ? undefined : "sub"}>{row.underwriter_names?.length ? row.underwriter_names.join(", ") : "—"}</span></Td>
           <Td><UnifiedDocumentPack row={row} /></Td>
           <Td><CellChip tone={row.health_tone}>{row.health}</CellChip></Td>
+          {showOpportunity ? <Td><FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} /></Td> : null}
           <Td align="r"><span className="row" style={{ gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}><PinRowButton pinned={pinned} onToggle={() => togglePin(row.id)} label={row.title || row.label} /><UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} /></span></Td>
         </Tr>
         );
       }) : (
-        <Tr><Td colSpan={11}><div className="empty">{empty}</div></Td></Tr>
+        <Tr><Td colSpan={showOpportunity ? 12 : 11}><div className="empty">{empty}</div></Td></Tr>
       )}
     </Table>
   );
 }
 
-export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics }: { row: UnifiedFileRow; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void }) {
+export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics, onOpenOpportunity }: { row: UnifiedFileRow; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void; onOpenOpportunity?: (target: FundingOpportunityTarget) => void }) {
   const status = lifecycleStatus(row);
   return (
     <div className={`kcard ${semanticStatusClass(status)}`} style={{ cursor: row.can_move_pipeline ? "grab" : "default" }}>
@@ -249,6 +261,7 @@ export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomic
           <span><small>Closing</small><b>{formatEstimatedClose(row.estimated_close_date, true)}</b></span>
         </div>
       </Link>
+      <FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} />
     </div>
   );
 }
@@ -258,12 +271,14 @@ export function UnifiedKanbanBoard({
   vertical,
   onLinkBucketIntake,
   onEditEconomics,
+  onOpenOpportunity,
   onMove,
 }: {
   rows: UnifiedFileRow[];
   vertical: UnifiedVertical | "all";
   onLinkBucketIntake?: (row: UnifiedFileRow) => void;
   onEditEconomics?: (row: UnifiedFileRow) => void;
+  onOpenOpportunity?: (target: FundingOpportunityTarget) => void;
   onMove?: (row: UnifiedFileRow, targetStatus: UnderwritingLifecycleStatus) => void;
 }) {
   const [activeRow, setActiveRow] = useState<UnifiedFileRow | null>(null);
@@ -305,33 +320,34 @@ export function UnifiedKanbanBoard({
               rows={column.rows}
               onLinkBucketIntake={onLinkBucketIntake}
               onEditEconomics={onEditEconomics}
+              onOpenOpportunity={onOpenOpportunity}
             />
           ))}
         </div>
       </div>
       </div>
       <DragOverlay>
-        {activeRow ? <div style={{ width: 220 }}><UnifiedFileSummaryCard row={activeRow} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} /></div> : null}
+        {activeRow ? <div style={{ width: 220 }}><UnifiedFileSummaryCard row={activeRow} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} onOpenOpportunity={onOpenOpportunity} /></div> : null}
       </DragOverlay>
     </DndContext>
   );
 }
 
-function BoardColumn({ id, label, sub, rows, onLinkBucketIntake, onEditEconomics }: { id: UnderwritingLifecycleStatus; label: string; sub: string; rows: UnifiedFileRow[]; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void }) {
+function BoardColumn({ id, label, sub, rows, onLinkBucketIntake, onEditEconomics, onOpenOpportunity }: { id: UnderwritingLifecycleStatus; label: string; sub: string; rows: UnifiedFileRow[]; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void; onOpenOpportunity?: (target: FundingOpportunityTarget) => void }) {
   const { isOver, setNodeRef } = useDroppable({ id });
   return (
     <div ref={setNodeRef} className={`kcol${isOver ? " drop-over" : ""}`}>
       <div className="row split" style={{ marginBottom: 4 }}><span className="lbl" style={{ fontSize: 9.6 }}>{label}</span><span className="tag num">{rows.length}</span></div>
       <div className="sub trunc" style={{ fontSize: 10.5, marginBottom: 9 }}>{sub}</div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {rows.map((row) => <DraggableFileSummaryCard key={row.id} row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} />)}
+        {rows.map((row) => <DraggableFileSummaryCard key={row.id} row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} onOpenOpportunity={onOpenOpportunity} />)}
         {!rows.length ? <div className="sub" style={{ fontSize: 11, padding: "10px 2px", textAlign: "center", opacity: 0.7 }}>Nothing here</div> : null}
       </div>
     </div>
   );
 }
 
-function DraggableFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics }: { row: UnifiedFileRow; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void }) {
+function DraggableFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics, onOpenOpportunity }: { row: UnifiedFileRow; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void; onOpenOpportunity?: (target: FundingOpportunityTarget) => void }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: row.id,
     data: { row },
@@ -346,7 +362,7 @@ function DraggableFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics }: 
       {...attributes}
       {...listeners}
     >
-      <UnifiedFileSummaryCard row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} />
+      <UnifiedFileSummaryCard row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} onOpenOpportunity={onOpenOpportunity} />
     </div>
   );
 }

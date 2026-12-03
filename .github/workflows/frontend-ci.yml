@@ -53,6 +53,8 @@ jobs:
           src/lib/__tests__/marketplaceIssues.test.ts
           src/lib/__tests__/marketplacePreparation.test.ts
           src/lib/__tests__/marketplacePublication.test.ts
+          src/lib/__tests__/marketplaceOffering.test.ts
+          src/lib/__tests__/fundingOpportunity.test.ts
           src/lib/__tests__/marketplaceRefresh.test.ts
           src/lib/__tests__/packageArtifacts.test.ts
           src/components/file/__tests__/PackageDocumentActions.test.ts
@@ -174,6 +176,7 @@ jobs:
           tests/fixtures/packagePreviewSync.ts
           src/components/file/cockpit/FinancialCockpit.tsx
           src/components/file/cockpit/CoverageCard.tsx
+          tests/negative-dscr.spec.ts
           src/components/application/ApplicationProgramReadiness.tsx
           src/lib/__tests__/marketplaceIssues.test.ts
           tests/marketplace-error-guidance.spec.ts
@@ -274,6 +277,13 @@ jobs:
           tests/fixtures/ppmReviewFlow.ts
           src/lib/marketplacePublication.ts
           src/lib/__tests__/marketplacePublication.test.ts
+          'src/app/admin/marketplace/page.tsx'
+          src/components/marketplace/MarketplaceOfferingContext.tsx
+          src/components/loans/LoanEconomics.tsx
+          src/lib/marketplaceOffering.ts
+          src/lib/__tests__/marketplaceOffering.test.ts
+          tests/marketplace-funding-lifecycle.spec.ts
+          tests/loan-economics.spec.ts
           src/lib/marketplaceDocumentVersions.ts
           src/lib/__tests__/marketplaceDocumentVersions.test.ts
           src/app/settings/page.tsx
@@ -364,6 +374,19 @@ jobs:
           src/components/file/ClosingStipulationsPanel.tsx
           src/components/file/CoverageClosingPanel.tsx
           tests/desk-decision.spec.ts
+          src/lib/fundingOpportunity.ts
+          src/lib/fundingOpportunityCache.ts
+          src/lib/__tests__/fundingOpportunity.test.ts
+          src/hooks/useFundingOpportunity.ts
+          src/hooks/useDebtScheduleReview.ts
+          src/components/operator/FundingOpportunity.tsx
+          src/components/operator/UnifiedOperator.tsx
+          src/components/file/leadFile.ts
+          src/components/file/cockpit/FinancialCalculationReview.tsx
+          src/components/file/cockpit/FinancialMetricReviewWorkspace.tsx
+          src/app/admin/ai-underwriter-leads/page.tsx
+          src/app/pipeline/page.tsx
+          tests/funding-opportunities.spec.ts
 
       - name: Build production frontend
         run: pnpm build

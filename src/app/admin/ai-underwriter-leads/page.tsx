@@ -32,6 +32,9 @@ import { CreateLeadModal } from "@/components/file/CreateLeadModal";
 import { moneyDigits } from "@/lib/moneyDigits";
 import { fileHref, sectionFromLegacyParams } from "@/lib/fileRoutes";
 import { FileCommunicationCounts } from "@/components/communications/FileCommunicationCounts";
+import { FundingOpportunityCell, FundingOpportunityDrawer } from "@/components/operator/FundingOpportunity";
+import { FUNDING_OPPORTUNITY_FILTERS, type FundingOpportunityFilter, type FundingOpportunityTarget } from "@/lib/fundingOpportunity";
+import opportunityStyles from "./FundingOpportunityList.module.css";
 
 type FileView = "active" | "funded" | "archived";
 const FILE_VIEW_TITLES: Record<FileView, string> = {
@@ -45,18 +48,23 @@ export default function AdminAIUnderwriterLeadsPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { getToken } = useConsoleAuth();
-  const { data: me, isLoading: meLoading } = useCurrentUser();
+  const { data: me, isLoading: meLoading, authScope, authReady } = useCurrentUser();
   const { data: unifiedFiles, refetch: refetchUnifiedFiles } = useUnifiedOperatorFiles({ limit: 500 });
   const leadParam = searchParams.get("lead");
   const partnerUserId = searchParams.get("partner");
   const requestedStep = searchParams.get("step");
   const isIntakeOperator = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
+  const listScope = isIntakeOperator && authReady ? `${authScope}:${me?.id}` : null;
+  const activeListScope = useRef(listScope); activeListScope.current = listScope;
   const canGovern = me?.role === Role.SUPER_ADMIN;
   // Delete is the desk's — super admin and underwriting — and nobody else's.
   const canDelete = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
   const [deleteRow, setDeleteRow] = useState<LeadRow | null>(null);
   const [rows, setRows] = useState<LeadRow[]>([]);
-  const communicationCounts = useIntakeCommunicationUnreadBatch(rows.map((row) => row.id), { enabled: isIntakeOperator });
+  const [rowsScope, setRowsScope] = useState<string | null>(null);
+  const visibleRows = useMemo(() => rowsScope === listScope ? rows : [], [rows, rowsScope, listScope]);
+  const hasPendingOpportunities = visibleRows.some(row => row.funding_opportunity?.state === "pending");
+  const communicationCounts = useIntakeCommunicationUnreadBatch(visibleRows.map((row) => row.id), { enabled: isIntakeOperator });
   const communicationCountsByIntake = useMemo(() => new Map(
     (communicationCounts.data?.items ?? []).map((item) => [item.intake_id, item]),
   ), [communicationCounts.data]);
@@ -70,6 +78,7 @@ export default function AdminAIUnderwriterLeadsPage() {
   const archivedFilter: FileView = visibility === "archived" || visibility === "funded" ? visibility : "active";
   const [variantFilter, setVariantFilter] = useState(searchParams.get("variant") || "all");
   const [probabilityFilter, setProbabilityFilter] = useState("all");
+  const [opportunityFilter, setOpportunityFilter] = useState<FundingOpportunityFilter>("all");
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [listError, setListError] = useState("");
@@ -80,9 +89,14 @@ export default function AdminAIUnderwriterLeadsPage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [economicsRow, setEconomicsRow] = useState<UnifiedFileRow | null>(null);
+  const [opportunityTarget, setOpportunityTarget] = useState<FundingOpportunityTarget | null>(null);
   const listShellRef = useRef<HTMLDivElement | null>(null);
   const leadListRequestRef = useRef(0);
   const leadListLoadingRequestRef = useRef(0);
+  const leadListAbort = useRef<AbortController | null>(null);
+  const leadListInFlight = useRef(false);
+  const queuedBackgroundRefresh = useRef(false);
+  const reloadAfterBusy = useRef<(nextOffset: number) => void>(() => {});
   const refreshCurrentPage = useRef<() => void>(() => {});
 
   async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -104,7 +118,15 @@ export default function AdminAIUnderwriterLeadsPage() {
   }
 
   async function loadLeads(nextOffset = offset, options: { background?: boolean } = {}) {
+    const scope = activeListScope.current;
+    if (!scope) return;
+    if (options.background && leadListInFlight.current) { queuedBackgroundRefresh.current = true; return; }
+    if (!options.background) queuedBackgroundRefresh.current = false;
+    leadListAbort.current?.abort();
+    const controller = new AbortController(); leadListAbort.current = controller;
+    leadListInFlight.current = true;
     const requestId = ++leadListRequestRef.current;
+    const current = () => requestId === leadListRequestRef.current && scope === activeListScope.current && !controller.signal.aborted;
     if (!options.background) {
       leadListLoadingRequestRef.current = requestId;
       setLoading(true);
@@ -123,20 +145,22 @@ export default function AdminAIUnderwriterLeadsPage() {
         probability_status: probabilityFilter,
         variant_filter: variantFilter,
         archived_filter: archivedFilter,
+        opportunity_filter: opportunityFilter,
       });
       if (submittedQuery.trim()) params.set("q", submittedQuery.trim());
       if (partnerUserId) params.set("partner_user_id", partnerUserId);
-      let data = await call<LeadPage>(`/admin/ai-underwriter-leads?${params.toString()}`);
-      if (requestId !== leadListRequestRef.current) return;
+      let data = await call<LeadPage>(`/admin/ai-underwriter-leads?${params.toString()}`, { signal: controller.signal });
+      if (!current()) return;
       if (!data.items.length && nextOffset > 0 && data.total > 0 && nextOffset >= data.total) {
         params.set("offset", String(Math.floor((data.total - 1) / pageSize) * pageSize));
-        data = await call<LeadPage>(`/admin/ai-underwriter-leads?${params.toString()}`);
-        if (requestId !== leadListRequestRef.current) return;
+        data = await call<LeadPage>(`/admin/ai-underwriter-leads?${params.toString()}`, { signal: controller.signal });
+        if (!current()) return;
       }
       let matchedHistory: typeof historyMatch = null;
       let clientLeadMatches: Array<{ id: string; name: string }> = [];
       const identityDiscoveryIsUnfiltered = statusFilter === "all"
         && probabilityFilter === "all"
+        && opportunityFilter === "all"
         && variantFilter === "all";
       if (!data.items.length && archivedFilter === "active" && submittedQuery.trim() && identityDiscoveryIsUnfiltered) {
         const [funded, archived] = await Promise.all(["funded", "archived"].map(async (view) => {
@@ -144,37 +168,45 @@ export default function AdminAIUnderwriterLeadsPage() {
           historyParams.set("limit", "1");
           historyParams.set("offset", "0");
           historyParams.set("archived_filter", view);
-          const match = await call<LeadPage>(`/admin/ai-underwriter-leads?${historyParams}`).catch(() => null);
+          const match = await call<LeadPage>(`/admin/ai-underwriter-leads?${historyParams}`, { signal: controller.signal }).catch(() => null);
           return match?.total ?? 0;
         }));
-        if (requestId !== leadListRequestRef.current) return;
+        if (!current()) return;
         if (funded || archived) {
           matchedHistory = { funded, archived, query: submittedQuery.trim() };
         }
       }
       if (!data.items.length && !matchedHistory && archivedFilter === "active" && submittedQuery.trim() && identityDiscoveryIsUnfiltered && !partnerUserId) {
         try {
-          const groups = await call<GroupedResults[]>(`/search?q=${encodeURIComponent(submittedQuery.trim())}`);
-          if (requestId !== leadListRequestRef.current) return;
+          const groups = await call<GroupedResults[]>(`/search?q=${encodeURIComponent(submittedQuery.trim())}`, { signal: controller.signal });
+          if (!current()) return;
           clientLeadMatches = nonIntakeClientLeadsFromGlobalSearch(groups);
         } catch {
           // This is a scoped discovery aid. Never weaken the primary Intake
           // search or expose an unscoped result when the directory is absent.
         }
       }
-      if (requestId !== leadListRequestRef.current) return;
+      if (!current()) return;
       setListError("");
       setRows(data.items);
+      setRowsScope(scope);
       setTotal(data.total);
       setOffset(data.total ? data.offset : 0);
       setHistoryMatch(matchedHistory);
       setNonIntakeLeadMatches(clientLeadMatches);
     } catch (error) {
-      if (requestId === leadListRequestRef.current) {
+      if (current()) {
         setListError(error instanceof Error ? error.message : "AI Intake files are unavailable.");
       }
     } finally {
-      if (!options.background && requestId === leadListLoadingRequestRef.current) setLoading(false);
+      if (requestId === leadListRequestRef.current && scope === activeListScope.current) {
+        leadListInFlight.current = false;
+        if (!options.background && requestId === leadListLoadingRequestRef.current) setLoading(false);
+        if (queuedBackgroundRefresh.current) {
+          queuedBackgroundRefresh.current = false;
+          queueMicrotask(() => { if (scope === activeListScope.current && !leadListInFlight.current) reloadAfterBusy.current(nextOffset); });
+        }
+      }
     }
   }
 
@@ -268,11 +300,14 @@ export default function AdminAIUnderwriterLeadsPage() {
   }, [isIntakeOperator, meLoading, me, router]);
 
   useEffect(() => {
-    if (isIntakeOperator) loadLeads(0).catch(() => undefined);
+    if (listScope) loadLeads(0).catch(() => undefined);
+    else { setRows([]); setRowsScope(null); setOpportunityTarget(null); setLoading(false); }
+    return () => { leadListAbort.current?.abort(); leadListRequestRef.current += 1; leadListInFlight.current = false; queuedBackgroundRefresh.current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isIntakeOperator, statusFilter, archivedFilter, variantFilter, probabilityFilter, submittedQuery, partnerUserId, pageSize]);
+  }, [listScope, statusFilter, archivedFilter, variantFilter, probabilityFilter, opportunityFilter, submittedQuery, partnerUserId, pageSize]);
 
   useEffect(() => {
+    reloadAfterBusy.current = nextOffset => { void loadLeads(nextOffset, { background: true }); };
     refreshCurrentPage.current = () => {
       if (isIntakeOperator && !loading) void loadLeads(offset, { background: true });
     };
@@ -288,18 +323,18 @@ export default function AdminAIUnderwriterLeadsPage() {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) onVisible();
     };
-    const interval = window.setInterval(onVisible, 60_000);
+    const interval = listScope ? window.setInterval(onVisible, hasPendingOpportunities ? 10_000 : 60_000) : null;
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     window.addEventListener("pageshow", onPageShow);
     return () => {
-      window.clearInterval(interval);
+      if (interval != null) window.clearInterval(interval);
       window.clearTimeout(refreshTimer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, []);
+  }, [listScope, hasPendingOpportunities]);
 
   useEffect(() => {
     // Legacy deep links (?lead=…&view=…&step=…) land on the file's page, at the matching section.
@@ -313,16 +348,16 @@ export default function AdminAIUnderwriterLeadsPage() {
     (unifiedFiles?.items ?? []).filter((file) => file.intake_id).map((file) => [file.intake_id as string, file]),
   ), [unifiedFiles]);
   const counts = useMemo(() => {
-    const readiness = rows.map((row) => listReadinessSummary(unifiedByIntake.get(row.id))).filter((item) => item !== null);
+    const readiness = visibleRows.map((row) => listReadinessSummary(unifiedByIntake.get(row.id))).filter((item) => item !== null);
     return {
       total,
-      good: rows.filter((row) => row.probability_status === "Good probability - book call").length,
-      booked: rows.filter((row) => row.call_booked).length,
-      missing: rows.reduce((sum, row) => sum + row.missing_required_count, 0),
+      good: visibleRows.filter((row) => row.probability_status === "Good probability - book call").length,
+      booked: visibleRows.filter((row) => row.call_booked).length,
+      missing: visibleRows.reduce((sum, row) => sum + row.missing_required_count, 0),
       readinessScored: readiness.length,
       readySoon: readiness.filter((item) => item.band === "ready_soon").length,
     };
-  }, [rows, total, unifiedByIntake]);
+  }, [visibleRows, total, unifiedByIntake]);
   const aiIntakeTableStorageKey = me?.id ? `ai-intake:${me.id}` : null;
   const {
     rows: orderedRows,
@@ -331,7 +366,7 @@ export default function AdminAIUnderwriterLeadsPage() {
     togglePin,
     clearPins,
   } = usePinnedRows({
-    rows,
+    rows: visibleRows,
     getId: (row) => row.id,
     storageKey: aiIntakeTableStorageKey,
   });
@@ -360,6 +395,7 @@ export default function AdminAIUnderwriterLeadsPage() {
         onClose={() => setEconomicsRow(null)}
         onSaved={() => void refetchUnifiedFiles()}
       />
+      <FundingOpportunityDrawer target={opportunityTarget} onClose={() => setOpportunityTarget(null)} onChanged={() => { void loadLeads(offset, { background: true }); void refetchUnifiedFiles(); }} />
 
     </>
   );
@@ -406,7 +442,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       </div>
 
       <div className="panel" style={{ flexShrink: 0 }}>
-        <form className="panel-h file-list-filters" onSubmit={submitSearch}>
+        <form className={`panel-h file-list-filters ${opportunityStyles.filters}`} onSubmit={submitSearch}>
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -421,6 +457,7 @@ export default function AdminAIUnderwriterLeadsPage() {
           <Select value={probabilityFilter} onChange={(event) => { setOffset(0); setProbabilityFilter(event.target.value); }} aria-label="Probability">
             {PROBABILITY_FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </Select>
+          {isIntakeOperator ? <Select value={opportunityFilter} onChange={event => { setOffset(0); setOpportunityFilter(event.target.value as FundingOpportunityFilter); }} aria-label="Funding opportunity filter">{FUNDING_OPPORTUNITY_FILTERS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select> : null}
           <Select
             value={archivedFilter}
             onChange={(event) => setArchivedFilter(event.target.value as FileView)}
@@ -508,11 +545,11 @@ export default function AdminAIUnderwriterLeadsPage() {
       >
         <div className="tblwrap">
           <table className="tbl file-list-table">
-            <colgroup>{[16, 9, 13, 9, 10, 13, 9, 9, 7, 5].map((width, i) => <col key={i} style={{ width: `${width}%` }} />)}</colgroup>
+            <colgroup>{(isIntakeOperator ? [15, 8, 9, 8, 9, 9, 8, 16, 7, 6, 5] : [16, 9, 13, 9, 10, 13, 9, 9, 7, 5]).map((width, i) => <col key={i} style={{ width: `${width}%` }} />)}</colgroup>
             <caption className="sr-only">AI intake files</caption>
-            <thead><tr><th>File / Owner</th><th className="r">Requested amount</th><th>Contact</th><th>Messages</th><th>Origin / Referral</th><th>Readiness / Review</th><th>Status</th><th>Economics</th><th>Evidence</th><th className="r">Actions</th></tr></thead>
+            <thead><tr><th>File / Owner</th><th className="r">Requested amount</th><th>Contact</th><th>Messages</th><th>Origin / Referral</th><th>Readiness / Review</th><th>Status</th>{isIntakeOperator ? <th>Financials / opportunity</th> : null}<th>Economics</th><th>Evidence</th><th className="r">Actions</th></tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={10}><div className="empty">Loading AI intake...</div></td></tr> : orderedRows.map((row) => {
+              {loading ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">Loading AI intake...</div></td></tr> : orderedRows.map((row) => {
                 const unified = unifiedByIntake.get(row.id);
                 const readiness = listReadinessSummary(unified);
                 const mcaReview = mcaRefinanceReviewState({ intake: row });
@@ -565,6 +602,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                     <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || "Internal"}</div><div className="sub">{row.referral_source || unified?.dealer_name || "Direct"}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}</td>
                     <td>{readiness ? <div className="capital-readiness-list-summary"><div><b>{readiness.score == null ? "—" : Math.round(readiness.score)}</b><CellChip tone={capitalReadinessBandTone(readiness.band)}>{capitalReadinessBandLabel(readiness.band)}</CellChip></div><small>{readiness.evidence_coverage_pct == null ? "Coverage unavailable" : `${Math.round(readiness.evidence_coverage_pct)}% evidence coverage`}</small></div> : <span className="sub">Not calculated</span>}<div className="sub">{mcaReview && mcaReview.mode !== "automated_review" ? mcaReview.title : row.probability_status || "Awaiting review"}</div></td>
                     <td><CellChip tone={showArchivedStatus ? "mut" : statusPresentation.tone}>{showArchivedStatus ? "Archived" : statusPresentation.label}</CellChip></td>
+                    {isIntakeOperator ? <td><FundingOpportunityCell summary={row.funding_opportunity} name={row.business_name || row.full_name} intakeId={row.id} onOpen={setOpportunityTarget} /></td> : null}
                     <td>
                       {unified && hasEconomics ? (
                         <button type="button" className="linky" onClick={(event) => { event.stopPropagation(); setEconomicsRow(unified); }}>
@@ -587,7 +625,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                   </tr>
                 );
               })}
-              {!loading && !orderedRows.length ? <tr><td colSpan={10}><div className="empty">No AI intake files match these filters.</div></td></tr> : null}
+              {!loading && !orderedRows.length ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">No AI intake files match these filters.</div></td></tr> : null}
             </tbody>
           </table>
         </div>

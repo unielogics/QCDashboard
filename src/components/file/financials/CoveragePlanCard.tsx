@@ -9,8 +9,9 @@
 // This card owns no state and works nothing out. The coverage card holds the
 // plan and evaluates it; this draws what it is handed and reports the clicks.
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Btn, cx } from "@/components/ds";
+import { PageActionMenu, type PageActionMenuItem } from "@/components/ds/PageActionMenu";
 import { dayLabel, estimatedPayoffToday, finishLabel, repaidBasis, repaidLabel, repaidTone, standsOut, statedOnlyReason, statedShort, todayLine } from "@/lib/debtToday";
 import { debtTypeLabel } from "@/lib/debtTypes";
 import { money, multiple, type DebtOutlook, type Obligation } from "@/lib/financialCockpit";
@@ -60,8 +61,8 @@ export type CoveragePlanCardProps = {
   open: ReactNode;
   /** Other actions beside it (the loan terms). */
   actions?: ReactNode;
-  /** The way to edit the debt schedule the loans come from. */
-  scheduleLink?: ReactNode;
+  /** Edit the source schedule through the table's Actions menu. */
+  scheduleAction?: PageActionMenuItem;
   /** Open the drawer where the desk says which day each balance is from. */
   onBalanceDates?: () => void;
   /** What the desk can do while no loan is on file. */
@@ -88,9 +89,20 @@ export function loanTypeWords(row: Obligation): string {
 export function CoveragePlanCard(props: CoveragePlanCardProps) {
   const { obligations, retire, totals, coverage, service, canEdit, dirty, busy } = props;
   const editable = canEdit && !busy;
+  // Bulk selection covers advances only; the other loan selections are independent.
   const advances = obligations.filter((row) => row.is_mca).map((row) => row.id);
   const allAdvancesPicked = advances.length > 0 && advances.every((id) => retire.includes(id));
+  const someAdvancesPicked = advances.some((id) => retire.includes(id));
+  const advanceCheckbox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (advanceCheckbox.current) advanceCheckbox.current.indeterminate = someAdvancesPicked && !allAdvancesPicked;
+  }, [someAdvancesPicked, allAdvancesPicked]);
   const picked = totals.selectedCount;
+  const tableActions: PageActionMenuItem[] = [
+    ...(editable && picked > 0 ? [{ label: "Untick all", onSelect: () => props.onPick([]) }] : []),
+    ...(props.scheduleAction ? [props.scheduleAction] : []),
+    ...(props.onBalanceDates ? [{ label: "Balance dates", onSelect: props.onBalanceDates }] : []),
+  ];
   const blocked = totals.needsReview || totals.monthlyUnknown > 0;
   const fixed = props.fixed ?? null;
   // What the ticked loans pay today, and what stops under the plan. They are the same unless recorded terms
@@ -139,11 +151,14 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
       {obligations.length ? (
         <div className={styles.coverageBody}>
           <div className={styles.coverageLoans}>
+            {tableActions.length ? <div className={styles.coverageTableActions} role="toolbar" aria-label="Debt schedule actions"><PageActionMenu label="Actions" showLabel items={tableActions} /></div> : null}
             <div className={styles.tableWrap} style={{ marginTop: 0 }}>
               <table className={cx(styles.table, styles.pick)} aria-label="Loans on the debt schedule">
                 <thead>
                   <tr>
-                    <th scope="col" className={styles.pickBox}><span className="sr-only">Pay off</span></th>
+                    <th scope="col" className={styles.pickBox}>
+                      <input ref={advanceCheckbox} type="checkbox" aria-label="Tick every advance" checked={allAdvancesPicked} disabled={!editable || advances.length === 0} title={advances.length ? "Select or clear all advances; other loan selections stay unchanged" : "No advances on this debt schedule"} onChange={(event) => props.onPick(event.target.checked ? [...new Set([...retire, ...advances])] : retire.filter((id) => !advances.includes(id)))} />
+                    </th>
                     <th scope="col">Loan</th>
                     <th scope="col" className={styles.end}>Per month</th>
                     <th scope="col" className={styles.end}>Balance</th>
@@ -193,14 +208,6 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                   })}
                 </tbody>
               </table>
-            </div>
-            <div className={styles.coverageFoot}>
-              {editable && advances.length > 1 && !allAdvancesPicked ? (
-                <button type="button" className={styles.link} onClick={() => props.onPick([...new Set([...retire, ...advances])])}>Tick every advance</button>
-              ) : null}
-              {editable && picked > 0 ? <button type="button" className={styles.link} onClick={() => props.onPick([])}>Untick all</button> : null}
-              {props.scheduleLink}
-              {props.onBalanceDates ? <button type="button" className={styles.link} onClick={props.onBalanceDates}>Balance dates</button> : null}
             </div>
             {props.outlook && props.outlook.tracked > 0 ? (
               <p className={styles.note} style={{ margin: 0 }}>

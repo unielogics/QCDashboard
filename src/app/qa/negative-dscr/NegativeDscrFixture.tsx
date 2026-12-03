@@ -36,7 +36,7 @@ export default function NegativeDscrFixture() {
   return <main className="content content--wide" style={{ padding: 16, maxWidth: 1500, margin: "0 auto", display: "grid", gap: 16 }}>
     <header><h1>Negative earnings QA</h1><p>Fictional comparison for UI regression checks. No live client records or messages are changed.</p></header>
     <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
-      <label>Fictional file <select aria-label="Fictional file" value={company} onChange={(event) => setCompany(Number(event.target.value))}>{COMPANIES.map((name, index) => <option key={index} value={index}>{name || "Missing company identity"}</option>)}</select></label>
+      <label style={{ display: "grid", gap: 4, minWidth: 0, maxWidth: "100%" }}>Fictional file <select aria-label="Fictional file" style={{ minWidth: 0, maxWidth: "100%", width: "100%" }} value={company} onChange={(event) => setCompany(Number(event.target.value))}>{COMPANIES.map((name, index) => <option key={index} value={index}>{name || "Missing company identity"}</option>)}</select></label>
       <Btn onClick={() => setReviewRequest((value) => value + 1)}>Open coverage review</Btn>
     </div>
     <CoverageCard businessName={COMPANIES[company]} cockpit={cockpit} profileId={profileId} months={months} summary={summary} accountLabel="All counted accounts" accountKey="counted" canEdit canReviewDebt={false} canCorrectMetrics={false} canRecordTerms={false} termsKind="production" onRecordTerms={() => {}} reviewRequest={reviewRequest} />

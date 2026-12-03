@@ -1,19 +1,71 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdtemp, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
-const BASE = process.env.QC_E2E_BASE_URL ?? "http://localhost:3139";
+// The local QA fixture, real comparison and real drawer in a browser. Only
+// sign-in and API responses are stand-ins; no Next server or live file is used.
+const BASE = "http://coverage-review.test";
 const EXAMPLE_COMPANY = "Example Wellness Studio LLC";
 const LONG_COMPANY = "Example Therapy Services Incorporated and Affiliated Holdings LLC";
+let script: Buffer, css: Buffer, globalCss: Buffer, extrasCss: Buffer;
+
+test.beforeAll(async () => {
+  const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
+  const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
+  const directory = await mkdtemp(path.join(os.tmpdir(), "qc-coverage-review-"));
+  const mocks: Record<string, string> = {
+    "@/lib/consoleAuth": "const getToken=async()=>null;export const useConsoleAuth=()=>({isLoaded:true,isSignedIn:true,userId:'qa-user',sessionId:'qa-session',getToken});export const visualQaUser=()=> 'admin@example.test';export const isVisualQa=true;",
+    "@/components/application/FinancialWorkspace": "export function FinancialWorkspace(){return null;}",
+  };
+  await esbuild.build({
+    stdin: { resolveDir: root, loader: "tsx", contents: `
+      import React from 'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';
+      import NegativeDscrFixture from '@/app/qa/negative-dscr/NegativeDscrFixture';
+      const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+      createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><NegativeDscrFixture/></QueryClientProvider>);
+    ` },
+    outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic",
+    nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"development"', "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(BASE) },
+    loader: { ".module.css": "local-css" },
+    plugins: [{ name: "synthetic-auth", setup(build: { onResolve: (filter: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) {
+      build.onResolve({ filter: /.*/ }, (args) => args.path in mocks ? { path: args.path, namespace: "fixture" } : undefined);
+      build.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root }));
+    } }],
+  });
+  [script, css] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css"))]);
+  execFileSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  [globalCss, extrasCss] = await Promise.all([readFile(path.join(directory, "globals.css")), readFile(path.join(root, "src/app/app-extras.css"))]);
+});
+
+const PAGE = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 async function harness(page: Page) {
   const errors: string[] = [];
   const planWrites: string[] = [];
   page.on("pageerror", (error) => errors.push(error.stack ?? error.message));
-  await page.context().addCookies([{ name: "qc_visual_qa_user", value: "admin@example.test", url: BASE }]);
+  await page.route(`${BASE}/**`, (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === "/app.js") return route.fulfill({ contentType: "text/javascript", body: script });
+    if (pathname === "/app.css") return route.fulfill({ contentType: "text/css", body: css });
+    if (pathname === "/globals.css") return route.fulfill({ contentType: "text/css", body: globalCss });
+    if (pathname === "/extras.css") return route.fulfill({ contentType: "text/css", body: extrasCss });
+    if (pathname === "/qa/negative-dscr") return route.fulfill({ contentType: "text/html", body: PAGE });
+    return route.fulfill({ status: 404, body: "" });
+  });
   await page.route(/\/api\/v1\//, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/financial-plan") && request.method() !== "GET") planWrites.push(path);
-    const body = path.endsWith("/auth/me") ? { id: "qa-user", email: "admin@example.test", role: "super_admin" } : [];
+    const budget = { profile_id: "negative-dscr-qa-0", revision: 1, can_edit: true, funding_mode: "single_investor", costs_confirmed: true, investor_funding_amount: null, minimum_investor_contribution: null, currency: "USD", rows: [], calculation: {} };
+    const body = path.endsWith("/auth/me") ? { id: "qa-user", email: "admin@example.test", role: "super_admin" }
+      : path.endsWith("/deal-budget/preview") ? { ...budget, financial_plan_evaluation: null }
+        : path.endsWith("/deal-budget") ? budget
+          : path.endsWith("/collateral") ? { profile_id: "negative-dscr-qa-0", enabled: false, properties: [], assets: [], revision: 1, can_edit: true, property_options: [], source_file_options: [] }
+            : [];
     await route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
   });
   await page.goto(`${BASE}/qa/negative-dscr`);
@@ -33,7 +85,128 @@ async function selectPayoffs(dialog: Locator) {
   await expect(onDeck.nth(1)).not.toBeChecked();
 }
 
+async function assertComparisonFlow(dialog: Locator) {
+  const workspace = dialog.getByRole("region", { name: "Coverage plan workspace", exact: true });
+  const comparison = workspace.getByRole("region", { name: "Coverage comparison", exact: true });
+  const today = comparison.getByRole("region", { name: "Coverage today", exact: true });
+  const plan = comparison.getByRole("region", { name: "Coverage with the plan", exact: true });
+  const impact = workspace.getByRole("region", { name: "Plan financial impact", exact: true });
+  const debts = workspace.getByRole("region", { name: "Debt obligations", exact: true });
+  const loan = workspace.getByRole("region", { name: "New loan terms", exact: true });
+  const supporting = workspace.getByRole("region", { name: "Loan supporting details", exact: true });
+  const box = async (locator: Locator) => {
+    const value = await locator.boundingBox();
+    expect(value).not.toBeNull();
+    return value!;
+  };
+  const [workspaceBox, comparisonBox, todayBox, planBox, impactBox, debtBox, loanBox, supportingBox] = await Promise.all([
+    box(workspace), box(comparison), box(today), box(plan), box(impact), box(debts), box(loan), box(supporting),
+  ]);
+
+  // These are snapshots, rather than a tall narrative column stranding the
+  // other half of the row. Extra plan detail occupies its own full-width row.
+  expect(todayBox.height).toBeLessThan(440);
+  expect(planBox.height).toBeLessThan(440);
+  if (workspaceBox.width > 640) {
+    expect(Math.abs(todayBox.y - planBox.y)).toBeLessThanOrEqual(1);
+    expect(planBox.x).toBeGreaterThanOrEqual(todayBox.x + todayBox.width);
+    expect(Math.abs(todayBox.height - planBox.height)).toBeLessThan(150);
+  } else {
+    expect(planBox.y).toBeGreaterThanOrEqual(todayBox.y + todayBox.height);
+  }
+  expect(impactBox.y - (comparisonBox.y + comparisonBox.height)).toBeGreaterThanOrEqual(0);
+  expect(impactBox.y - (comparisonBox.y + comparisonBox.height)).toBeLessThanOrEqual(24);
+  expect(Math.abs(impactBox.width - comparisonBox.width)).toBeLessThanOrEqual(1);
+  // Only the collapsed EBITDA source disclosure separates impact and editors.
+  expect(debtBox.y - (impactBox.y + impactBox.height)).toBeLessThan(100);
+  expect(debtBox.y).toBeGreaterThanOrEqual(impactBox.y + impactBox.height);
+  if (workspaceBox.width >= 1100) {
+    expect(Math.abs(debtBox.y - loanBox.y)).toBeLessThanOrEqual(1);
+    expect(loanBox.x).toBeGreaterThanOrEqual(debtBox.x + debtBox.width);
+  } else {
+    expect(loanBox.y).toBeGreaterThanOrEqual(debtBox.y + debtBox.height);
+  }
+  const editorsBottom = Math.max(debtBox.y + debtBox.height, loanBox.y + loanBox.height);
+  expect(supportingBox.y - editorsBottom).toBeGreaterThanOrEqual(0);
+  expect(supportingBox.y - editorsBottom).toBeLessThanOrEqual(24);
+  expect(Math.abs(supportingBox.width - comparisonBox.width)).toBeLessThanOrEqual(1);
+  const amountBox = await box(loan.getByRole("spinbutton", { name: "New loan amount", exact: true }));
+  expect(amountBox.width).toBeGreaterThanOrEqual(140);
+  // The wide debt table may scroll locally; the comparison and drawer do not.
+  expect(await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await workspace.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await debts.evaluate((node, other) => Boolean(node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING), await loan.elementHandle())).toBe(true);
+  return { workspace, comparison, today, plan, impact, debts, loan, supporting };
+}
+
 test.setTimeout(90_000);
+
+test("comparison snapshots stay compact and debt and loan editors follow without a blank column", async ({ page }, info) => {
+  const { dialog, errors, planWrites } = await harness(page);
+  await selectPayoffs(dialog);
+  let layout = await assertComparisonFlow(dialog);
+  await expect(layout.today).toContainText("Signed DSCR -0.26x");
+  await expect(layout.plan).toContainText("Signed DSCR -0.76x");
+  await expect(layout.impact).toContainText("Loan the plan needs$70,000 (payoffs $65,644)");
+  await expect(layout.impact).toContainText("Net cash flow per month, today → plan-$2,448 → $9,153");
+  await expect(layout.impact).toContainText("Ending balance, last month, today → plan$1,614 → $71,215");
+  await expect(layout.impact).toContainText("Months dipping below zero, today → plan2 → 0");
+  const changes = layout.impact.locator("details");
+  await expect(changes).not.toHaveAttribute("open", "");
+  await expect(changes.getByRole("list")).not.toBeVisible();
+  await changes.locator("summary").click();
+  await expect(changes.getByRole("list")).toBeVisible();
+  await expect(changes).toContainText("Wayflyer");
+  await expect(changes).toContainText("Specialty Capital");
+  await changes.locator("summary").click();
+  await expect(changes.getByRole("list")).not.toBeVisible();
+  await expect(layout.workspace.locator("summary").filter({ hasText: "EBITDA sources and plan adjustments" })).toBeVisible();
+  await expect(layout.debts.getByRole("checkbox", { name: /^Pay off .* with the new loan$/ })).toHaveCount(5);
+
+  // The container, rather than screen width, decides whether both editors fit.
+  await dialog.getByRole("button", { name: "Expand financial review", exact: true }).click();
+  await dialog.getByRole("spinbutton", { name: "New loan amount", exact: true }).fill("88934");
+  await dialog.getByRole("spinbutton", { name: "New loan rate percent", exact: true }).fill("12");
+  await dialog.getByRole("spinbutton", { name: "New loan term in months", exact: true }).fill("36");
+  await dialog.getByRole("combobox", { name: "New loan structure", exact: true }).selectOption("amortizing");
+  await expect(layout.plan).toContainText("Negative earnings");
+  await expect(layout.impact).not.toContainText("Calculating");
+  layout = await assertComparisonFlow(dialog);
+  await layout.comparison.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: info.outputPath("coverage-comparison-expanded.png"), fullPage: true });
+  await layout.debts.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: info.outputPath("coverage-editors-expanded.png"), fullPage: true });
+  await layout.supporting.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: info.outputPath("coverage-supporting-details.png"), fullPage: true });
+  if (info.project.name === "desktop-1600") {
+    // The original report came from a very wide canvas. Exercise the actual
+    // container query there too, rather than assuming a 1600px result scales.
+    await page.setViewportSize({ width: 3200, height: 1400 });
+    layout = await assertComparisonFlow(dialog);
+    await layout.comparison.evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: info.outputPath("coverage-comparison-wide-3200.png"), fullPage: true });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  expect(planWrites).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("incomplete loan warnings stay outside the collapsed plan changes", async ({ page }, info) => {
+  const { dialog, errors, planWrites } = await harness(page);
+  await dialog.getByRole("spinbutton", { name: "New loan amount", exact: true }).fill("70000");
+  const impact = dialog.getByRole("region", { name: "Plan financial impact", exact: true });
+  const changes = impact.locator("details");
+  await expect(changes).not.toHaveAttribute("open", "");
+  await expect(impact.getByText("Bank projection needs review.", { exact: true })).toBeVisible();
+  await expect(impact).toContainText("The new loan payment is unknown");
+  await expect(changes).not.toContainText("Bank projection needs review.");
+  await expect(dialog.getByRole("region", { name: "Coverage today", exact: true })).toContainText("Signed DSCR -0.26x");
+  await expect(dialog.getByRole("region", { name: "Coverage with the plan", exact: true })).toContainText("Signed DSCR —");
+  await impact.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: info.outputPath("coverage-visible-warning.png"), fullPage: true });
+  expect(planWrites).toEqual([]);
+  expect(errors).toEqual([]);
+});
 
 test("negative earnings show payment relief while preserving the signed ratio", async ({ page }, info) => {
   const { dialog, errors, planWrites } = await harness(page);

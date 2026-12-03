@@ -6,6 +6,7 @@
 
 import type { RepaymentConfig } from "@/lib/loanSchedule";
 import type { MarketplacePublishIssue } from "@/lib/marketplaceIssues";
+import type { MarketplaceOfferingType } from "@/lib/marketplaceOffering";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthedApi } from "@/hooks/useApi";
 
@@ -47,7 +48,7 @@ export interface CpSourceRow {
   approved_amount: string | null; funded_amount: string | null; status: string | null; loan_id: string | null; profile_id: string | null;
   updated_at: string | null; already_listed_ref: string | null;
 }
-export interface CpListingRef { id: string; ref: string; status: CpListingStatus; name: string }
+export interface CpListingRef { id: string; ref: string; status: CpListingStatus; name: string; offering_type?: MarketplaceOfferingType; servicing_facility_id?: string | null; funding_review_required?: boolean }
 /** One product offered on a listing: a program with suggested amount, rate and term; the primary one supplies the headline terms. */
 export interface CpListingProduct {
   financing_source?: "canonical_financing" | null;
@@ -84,6 +85,7 @@ export interface CpOfferSuggestions {
 }
 /** What the listing carries against the file now: published, up to date, and which sections moved since the last push. */
 export interface CpSyncState {
+  source_basis?: string; profile_refresh_allowed?: boolean; message?: string;
   published: boolean; published_at: string | null; published_by?: string | null; up_to_date: boolean;
   changed: { key: string; label: string }[]; listing_status?: string;
   package?: { generation_id?: string | null; at?: string | null; documents?: { kind: string; document_id: string; version: number }[] } | null;
@@ -94,6 +96,7 @@ export interface CpSourceLookup { profile_id: string | null; loan_id: string | n
 export interface CpProfilePublication { profile_id: string; listing: (CpListingRef & { published_at: string | null }) | null; can_manage: boolean }
 export interface CpDocument { id: string; kind: CpDocumentKind; kind_label: string; name: string; content_type: string | null; size_bytes: number | null; version: number; status: string; source?: "generated_package" | "generated_ppm" | "uploaded" }
 export interface CpListingCard {
+  offering_type?: MarketplaceOfferingType; servicing_facility_id?: string | null; funding_review_required?: boolean;
   id: string; ref: string; name: string; vertical: CpVertical; vertical_label: string; program_label: string; city: string | null; state: string | null;
   place: string | null; collateral_type: string | null; lien_position: "first" | "second"; note_rate_pct: string | null; term_months: number | null;
   ltv_pct: string | null; ltv_kind: "ltv" | "ltc" | "cltv"; minimum_investment: string | null; loan_amount: string | null; offered_amount: string | null;
@@ -268,6 +271,17 @@ export function useCpProfilePublication(profileId: string | null | undefined, en
 export function useCpListings(status?: string) {
   const api = useAuthedApi();
   return useQuery({ queryKey: [...KEYS.listings, status ?? "all"], queryFn: () => api<CpListingCard[]>(`/capital/admin/listings${qs({ status_filter: status })}`), staleTime: 15_000 });
+}
+export function useCpReconcileFunding() {
+  const api = useAuthedApi();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<{ updated: number; review_required: number }>("/capital/admin/listings/reconcile-funding", { method: "POST" }),
+    onSuccess: () => {
+      void cache.invalidateQueries({ queryKey: KEYS.listings });
+      void cache.invalidateQueries({ queryKey: ["cp-listing"] });
+    },
+  });
 }
 export function useCpListing(id: string | null) {
   const api = useAuthedApi();

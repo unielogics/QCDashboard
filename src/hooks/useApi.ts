@@ -1,5 +1,6 @@
 "use client";
 import { clientTermsSummaryKey } from "@/lib/fileOpening";
+import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 import type { ApplicationClientTerms } from "@/lib/applicationProfile";
 import type { InlineImage } from "@/lib/inlineImages";
@@ -1273,6 +1274,7 @@ export function useSaveAdvances(profileId: string | null | undefined) {
   return useMutation({
     mutationFn: (rows: AdvanceIn[]) => apiCall<AdvancesRead>(`/application-profiles/${profileId}/advances`, { method: "PUT", body: JSON.stringify({ rows }) }),
     onSuccess: () => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       void queryClient.invalidateQueries({ queryKey: ["advances", profileId] });
       void queryClient.invalidateQueries({ queryKey: ["financial-cockpit", profileId] });
     },
@@ -1282,8 +1284,10 @@ export function useSaveAdvances(profileId: string | null | undefined) {
 /** Queues every bank statement on the file for a fresh AI read (recurring payees). */
 export function useRereadStatements(profileId: string | null | undefined) {
   const apiCall = useAuthedApi();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => apiCall<StatementRereadResult>(`/application-profiles/${profileId}/financial-cockpit/reread-statements`, { method: "POST" }),
+    onSuccess: () => invalidateFundingOpportunityCaches(queryClient, profileId),
   });
 }
 
@@ -1305,6 +1309,7 @@ export function useSaveBankAccounts(profileId: string | null | undefined) {
   return useMutation({
     mutationFn: (body: BankAccountsWrite) => apiCall<BankAccountsRead>(`/application-profiles/${profileId}/bank-accounts`, { method: "PUT", body: JSON.stringify(body) }),
     onSuccess: () => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       void queryClient.invalidateQueries({ queryKey: ["bank-accounts", profileId] });
       void queryClient.invalidateQueries({ queryKey: ["financial-cockpit", profileId] });
       void queryClient.invalidateQueries({ queryKey: ["application-evidence-workspace", profileId] });
@@ -1319,6 +1324,7 @@ export function useSaveFinancialPlan(profileId: string | null | undefined) {
   return useMutation({
     mutationFn: (plan: FinancialPlanWrite) => apiCall<FinancialPlanRead>(`/application-profiles/${profileId}/financial-plan`, { method: "PUT", body: JSON.stringify(plan) }),
     onSuccess: () => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       void queryClient.invalidateQueries({ queryKey: ["financial-cockpit", profileId] });
       void queryClient.invalidateQueries({ queryKey: ["advances", profileId] });
       void queryClient.invalidateQueries({ queryKey: ["operating-plan-summary", profileId] });
@@ -1334,6 +1340,7 @@ export function useVoidDebtSchedule(profileId: string | null | undefined) {
   return useMutation({
     mutationFn: (body: DebtScheduleVoidWrite) => apiCall<FinancialCockpit>(`/application-profiles/${profileId}/debt-schedule/void`, { method: "POST", body: JSON.stringify(body) }),
     onSuccess: (cockpit) => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       queryClient.setQueriesData({ queryKey: ["financial-cockpit", profileId] }, cockpit);
       void queryClient.invalidateQueries({ queryKey: ["advances", profileId] });
     },
@@ -1347,6 +1354,7 @@ export function useAdoptUploadedDebtSchedule(profileId: string | null | undefine
   return useMutation({
     mutationFn: () => apiCall<FinancialCockpit>(`/application-profiles/${profileId}/debt-schedule/adopt-document`, { method: "POST" }),
     onSuccess: (cockpit) => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       queryClient.setQueriesData({ queryKey: ["financial-cockpit", profileId] }, cockpit);
       void queryClient.invalidateQueries({ queryKey: ["advances", profileId] });
     },
@@ -1362,6 +1370,7 @@ export function usePatchDebtRow(profileId: string | null | undefined) {
   return useMutation({
     mutationFn: ({ rowId, patch }: { rowId: string; patch: DebtRowPatch }) => apiCall<FinancialCockpit>(`/application-profiles/${profileId}/debt-schedule/rows/${rowId}`, { method: "PATCH", body: JSON.stringify(patch) }),
     onSuccess: (cockpit) => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       queryClient.setQueriesData({ queryKey: ["financial-cockpit", profileId] }, cockpit);
       void queryClient.invalidateQueries({ queryKey: ["advances", profileId] });
     },
@@ -1384,6 +1393,7 @@ export function useRestoreDebtSchedule(profileId: string | null | undefined) {
   return useMutation({
     mutationFn: () => apiCall<FinancialCockpit>(`/application-profiles/${profileId}/debt-schedule/restore`, { method: "POST" }),
     onSuccess: (cockpit) => {
+      invalidateFundingOpportunityCaches(queryClient, profileId);
       queryClient.setQueriesData({ queryKey: ["financial-cockpit", profileId] }, cockpit);
       void queryClient.invalidateQueries({ queryKey: ["advances", profileId] });
     },
@@ -7770,7 +7780,7 @@ function operatorFileQueryString(filters: UnifiedOperatorFileFilters = {}): stri
   return qs ? `?${qs}` : "";
 }
 
-export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}) {
+export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}, options: { enabled?: boolean; cacheScope?: string | null } = {}) {
   const devUser = useDevUser();
   const apiCall = useAuthedApi();
   const qs = operatorFileQueryString(filters);
@@ -7782,8 +7792,10 @@ export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}
       filters.origin ?? "all",
       filters.q?.trim() ?? "",
       filters.limit ?? 200,
+      options.cacheScope ?? "",
     ],
-    queryFn: () => apiCall<UnifiedFilePage>(`/operator-files${qs}`),
+    queryFn: ({ signal }) => apiCall<UnifiedFilePage>(`/operator-files${qs}`, { signal }),
+    enabled: options.enabled !== false,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
     retry: aiQueryRetry,

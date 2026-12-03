@@ -155,9 +155,12 @@ test("confirmed credit validation failures keep an editable draft", async ({ pag
 
 test("marketplace creates a draft for this exact funded facility and leaves publication for review", async ({ page }) => {
   const state = await harness(page);
+  await expect(page.getByRole("heading", { name: "Marketplace resale", exact: true })).toBeVisible();
+  await expect(page.getByText(/The original initial funding listing stays in Funded history/)).toBeVisible();
   await page.getByRole("button", { name: "Create marketplace draft", exact: true }).click();
   await expect(page.getByRole("link", { name: "Review marketplace listing", exact: true })).toHaveAttribute("href", "/admin/marketplace/listing-1");
   await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+  await expect(page.getByText("Resale", { exact: true })).toBeVisible();
   expect(state.listingWrites).toEqual(["/api/v1/servicing/loans/loan-a/marketplace/draft"]);
   expect(state.runtimeErrors).toEqual([]);
 });
