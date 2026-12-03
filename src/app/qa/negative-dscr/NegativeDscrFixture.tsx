@@ -19,7 +19,7 @@ function fixture(profileId: string): FinancialCockpit {
     bank: { months, summary, accounts: [], recurring: { payees: [], months_read: months.map((row) => row.month) }, counted_accounts: [], all_months: null, all_summary: null },
     tax: { years: [] }, profit_and_loss: null, balance_sheet: null,
     expenses: { lines: [], outflow_ratio: null, opex_ratio: null, cogs_ratio: null, debt_service_to_deposits: null },
-    debt: { obligations, rows: [], documented: [], document: null, service: { monthly: 17578.26, source: "debt_schedule", annual: 210939.12 }, reconciliation: [], schedule: { ...EMPTY_SCHEDULE, status: "received", label: "Saved debt schedule", rows: 5 } },
+    debt: { obligations, rows: [], documented: [], document: null, service: { monthly: 17578.26, source: "debt_schedule", annual: 210939.12, schedule_authoritative: true }, reconciliation: [], schedule: { ...EMPTY_SCHEDULE, status: "received", label: "Saved debt schedule", rows: 5 } },
     plan: { record: { ...record }, evaluation: { active: false }, levers: [], terms_link: null },
     dscr: { candidates: [candidate], headline: candidate, pro_forma_headline: null, annual_debt_service: 210939.12, debt_service_source: "debt_schedule", proposed: null, thresholds: { acceptable: 1, healthy: 1.25, very_strong: 1.5 }, reason: null, no_debt: false },
     net_profit: { candidates: [], conclusion: null, note: null }, notes: [],

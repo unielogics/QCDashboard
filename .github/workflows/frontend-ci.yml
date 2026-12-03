@@ -55,6 +55,11 @@ jobs:
           src/lib/__tests__/marketplacePublication.test.ts
           src/lib/__tests__/marketplaceOffering.test.ts
           src/lib/__tests__/fundingOpportunity.test.ts
+          src/lib/__tests__/coveragePlanPackages.test.ts
+          src/lib/__tests__/coveragePlanComparison.test.ts
+          src/lib/__tests__/coveragePayoffRange.test.ts
+          src/lib/__tests__/debtBalanceEdit.test.ts
+          src/lib/__tests__/debtPayoffEdit.test.ts
           src/lib/__tests__/marketplaceRefresh.test.ts
           src/lib/__tests__/packageArtifacts.test.ts
           src/components/file/__tests__/PackageDocumentActions.test.ts
@@ -248,10 +253,29 @@ jobs:
           src/components/file/cockpit/OfferPanel.tsx
           src/components/file/financials/EarningsPlanCard.tsx
           src/components/file/financials/CoveragePlanCard.tsx
+          src/components/file/financials/CoveragePlanComparisonFooter.tsx
+          src/lib/coveragePlanComparison.ts
+          src/lib/__tests__/coveragePlanComparison.test.ts
+          src/lib/coveragePayoffRange.ts
+          src/lib/__tests__/coveragePayoffRange.test.ts
+          src/lib/debtBalanceEdit.ts
+          src/lib/__tests__/debtBalanceEdit.test.ts
+          src/lib/debtPayoffEdit.ts
+          src/lib/__tests__/debtPayoffEdit.test.ts
+          src/hooks/useDebtBalanceEditor.ts
+          src/hooks/useDebtPayoffEditor.ts
+          src/components/file/financials/BalanceEditDrawer.tsx
+          src/components/file/financials/ClosingPayoffDrawer.tsx
+          src/components/file/financials/ClosingPayoffSlot.tsx
+          src/components/file/financials/CoveragePayoffRangeView.tsx
+          src/components/file/cockpit/ObligationRowEditor.tsx
           src/lib/debtToday.ts
           src/lib/__tests__/debtToday.test.ts
           src/components/operator/DebtPaydownPanel.tsx
           tests/coverage-plan-card.spec.ts
+          tests/coverage-plan-comparison.spec.ts
+          tests/debt-balance-edit.spec.ts
+          tests/closing-payoff-edit.spec.ts
           src/components/file/financials/BalanceDatesDrawer.tsx
           src/lib/balanceDates.ts
           src/lib/__tests__/balanceDates.test.ts
@@ -378,6 +402,12 @@ jobs:
           src/lib/fundingOpportunityCache.ts
           src/lib/__tests__/fundingOpportunity.test.ts
           src/hooks/useFundingOpportunity.ts
+          src/hooks/useCoveragePlanPackages.ts
+          src/lib/coveragePlanPackages.ts
+          src/lib/__tests__/coveragePlanPackages.test.ts
+          src/components/file/financials/CoveragePlanPackages.tsx
+          src/app/buckets/share/[token]/page.tsx
+          tests/coverage-plan-packages.spec.ts
           src/hooks/useDebtScheduleReview.ts
           src/components/operator/FundingOpportunity.tsx
           src/components/operator/UnifiedOperator.tsx

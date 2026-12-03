@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -140,6 +140,49 @@ async function assertComparisonFlow(dialog: Locator) {
 }
 
 test.setTimeout(90_000);
+
+test("expanded debt table has live actual totals immediately beneath it", async ({ page }, info) => {
+  const { dialog, errors, planWrites } = await harness(page);
+  await selectPayoffs(dialog);
+  await dialog.getByRole("spinbutton", { name: "New loan amount", exact: true }).fill("80000");
+  await dialog.getByRole("spinbutton", { name: "New loan rate percent", exact: true }).fill("12");
+  await dialog.getByRole("spinbutton", { name: "New loan term in months", exact: true }).fill("36");
+  await dialog.getByRole("combobox", { name: "New loan structure", exact: true }).selectOption("amortizing");
+  const debts = dialog.getByRole("region", { name: "Debt obligations", exact: true });
+  const footer = debts.getByRole("region", { name: "Debt table plan totals", exact: true });
+  await expect(footer.getByLabel("Selected obligations totals")).toContainText("$11,600.09");
+  await expect(footer.getByLabel("Selected obligations totals")).toContainText("$65,644");
+  await expect(footer.getByLabel("Retained obligations totals")).toContainText("$5,978.17");
+  await expect(footer.getByLabel("New loan totals")).toContainText("$80,000");
+  const matrix = footer.getByRole("table", { name: "Before, saved and working plan totals" });
+  const monthly = matrix.getByRole("row", { name: /^Monthly payments/ });
+  await expect(monthly.getByRole("cell").nth(0)).toContainText("$17,578.26");
+  await expect(monthly.getByRole("cell").nth(2)).toContainText("$8,635.31");
+  await expect(matrix.getByRole("columnheader", { name: "Last saved", exact: true })).toHaveCount(1);
+  const sourceTable = debts.locator('table.fc-obligations');
+  const sourceViewport = debts.getByRole("region", { name: "Loan obligations, scroll across for origination dates and paid-down percentages", exact: true });
+  const sourceBox = await sourceViewport.boundingBox(), footerBox = await footer.boundingBox();
+  expect(sourceBox && footerBox).toBeTruthy(); expect(footerBox!.y - (sourceBox!.y + sourceBox!.height)).toBeGreaterThanOrEqual(0); expect(footerBox!.y - (sourceBox!.y + sourceBox!.height)).toBeLessThan(20);
+  expect(await sourceTable.evaluate((node, target) => Boolean(node.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING), await footer.elementHandle())).toBe(true);
+  const details = debts.locator("details").filter({ hasText: "Coverage calculation details" });
+  await expect(details).not.toHaveAttribute("open", ""); await details.locator("summary").click(); await expect(details).toHaveAttribute("open", ""); await details.locator("summary").click();
+  await footer.scrollIntoViewIfNeeded();
+  expect(await dialog.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  if (process.env.QC_PLAN_COMPARISON_SHOT_DIR) { await mkdir(process.env.QC_PLAN_COMPARISON_SHOT_DIR, { recursive: true }); await page.screenshot({ path: path.join(process.env.QC_PLAN_COMPARISON_SHOT_DIR, `expanded-${info.project.name}.png`), fullPage: true }); }
+  expect(planWrites).toEqual([]); expect(errors).toEqual([]);
+});
+
+test("a zero loan amount cannot make selected payoffs look like financed relief", async ({ page }) => {
+  const { dialog, errors, planWrites } = await harness(page); await selectPayoffs(dialog);
+  await dialog.getByRole("spinbutton", { name: "New loan amount", exact: true }).fill("0");
+  const footer = dialog.getByRole("region", { name: "Debt obligations", exact: true }).getByRole("region", { name: "Debt table plan totals", exact: true });
+  await expect(footer.getByLabel("Selected obligations totals")).toContainText("$11,600.09");
+  await expect(footer.getByLabel("Selected obligations totals")).toContainText("$65,644");
+  const monthly = footer.getByRole("table", { name: "Before, saved and working plan totals" }).getByRole("row", { name: /^Monthly payments/ });
+  await expect(monthly.getByRole("cell").nth(2)).toContainText("—");
+  await expect(monthly.getByRole("cell").nth(2)).not.toContainText("$0");
+  expect(planWrites).toEqual([]); expect(errors).toEqual([]);
+});
 
 test("comparison snapshots stay compact and debt and loan editors follow without a blank column", async ({ page }, info) => {
   const { dialog, errors, planWrites } = await harness(page);

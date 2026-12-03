@@ -12,10 +12,16 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Btn, cx } from "@/components/ds";
 import { PageActionMenu, type PageActionMenuItem } from "@/components/ds/PageActionMenu";
-import { dayLabel, estimatedPayoffToday, finishLabel, repaidBasis, repaidLabel, repaidTone, standsOut, statedOnlyReason, statedShort, todayLine } from "@/lib/debtToday";
+import { dayLabel, estimatedPayoffToday, finishLabel, repaidBasis, repaidLabel, repaidTone, standsOut, statedOnlyReason, todayLine } from "@/lib/debtToday";
 import { debtTypeLabel } from "@/lib/debtTypes";
 import { money, multiple, type DebtOutlook, type Obligation } from "@/lib/financialCockpit";
 import type { RefinanceSelectionTotals } from "@/lib/refinanceSelectionTotals";
+import type { CoveragePlanComparison } from "@/lib/coveragePlanComparison";
+import { coveragePayoffRange, type CoveragePayoffRange } from "@/lib/coveragePayoffRange";
+import { canonicalBalanceRowId } from "@/lib/debtBalanceEdit";
+import { CoveragePlanComparisonFooter, coveragePlanComparisonMoney } from "./CoveragePlanComparisonFooter";
+import { CoveragePayoffRangeView, payoffRangeMoney } from "./CoveragePayoffRangeView";
+import { ClosingPayoffSlot, SelectedPayoffFunding } from "./ClosingPayoffSlot";
 import styles from "./FinancialsOverview.module.css";
 
 export type CoveragePlanTag = { label: string; tone: "ok" | "warn" | "bad" | "mut" | "acc" | "outline" };
@@ -30,6 +36,14 @@ export type CoveragePlanCardProps = {
   /** A plan is saved on the file. */
   hasPlan: boolean;
   totals: RefinanceSelectionTotals;
+  /** Actual obligations and saved/working selections, independently of DSCR. */
+  comparison?: CoveragePlanComparison;
+  payoffRange?: CoveragePayoffRange;
+  payoffRanges?: Record<string, CoveragePayoffRange>;
+  onEditBalance?: (obligation: Obligation) => void;
+  onEditPayoff?: (obligation: Obligation) => void;
+  closingPayoffs?: Record<string, number | null>;
+  payoffFunding?: number | null;
   /** The plan carries a new loan or a typed payment. Without one the cash freed is the payments that stop. */
   newLoanSet: boolean;
   /** The figures that depend on the new loan are being worked out, or could not be. What the ticks alone decide is shown at once. */
@@ -63,6 +77,8 @@ export type CoveragePlanCardProps = {
   actions?: ReactNode;
   /** Edit the source schedule through the table's Actions menu. */
   scheduleAction?: PageActionMenuItem;
+  /** Saved coverage-plan PDFs use the same Actions menu. */
+  packageAction?: PageActionMenuItem;
   /** Open the drawer where the desk says which day each balance is from. */
   onBalanceDates?: () => void;
   /** What the desk can do while no loan is on file. */
@@ -87,7 +103,7 @@ export function loanTypeWords(row: Obligation): string {
 }
 
 export function CoveragePlanCard(props: CoveragePlanCardProps) {
-  const { obligations, retire, totals, coverage, service, canEdit, dirty, busy } = props;
+  const { obligations, retire, totals, coverage, service, canEdit, dirty, busy, comparison } = props;
   const editable = canEdit && !busy;
   // Bulk selection covers advances only; the other loan selections are independent.
   const advances = obligations.filter((row) => row.is_mca).map((row) => row.id);
@@ -102,31 +118,36 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
     ...(editable && picked > 0 ? [{ label: "Untick all", onSelect: () => props.onPick([]) }] : []),
     ...(props.scheduleAction ? [props.scheduleAction] : []),
     ...(props.onBalanceDates ? [{ label: "Balance dates", onSelect: props.onBalanceDates }] : []),
+    ...(props.packageAction ? [props.packageAction] : []),
   ];
-  const blocked = totals.needsReview || totals.monthlyUnknown > 0;
+  const blocked = comparison ? !comparison.working.monthly.complete : totals.needsReview || totals.monthlyUnknown > 0;
   const fixed = props.fixed ?? null;
   // What the ticked loans pay today, and what stops under the plan. They are the same unless recorded terms
   // fix the payments left after the payoff: then that figure decides, whatever is ticked.
-  const ticked = totals.needsReview ? null : totals.monthlyRemoved;
-  const stops = fixed && service.before != null ? Math.round((service.before - fixed.monthly) * 100) / 100 : ticked;
-  const outOfStep = fixed != null && ticked != null && stops != null && Math.abs(ticked - stops) >= 1;
+  const ticked = comparison ? comparison.selected.monthly.amount : totals.needsReview ? null : totals.monthlyRemoved;
+  const stops = comparison ? comparison.selected.monthly.amount : fixed && service.before != null ? Math.round((service.before - fixed.monthly) * 100) / 100 : ticked;
+  const outOfStep = !comparison && fixed != null && ticked != null && stops != null && Math.abs(ticked - stops) >= 1;
   const terms = fixed?.label || "the recorded terms";
-  const added = props.newLoanSet ? totals.monthlyAdded : null;
+  const added = comparison ? comparison.added.monthly.amount : props.newLoanSet ? totals.monthlyAdded : null;
   const waiting = props.waiting ? (props.waiting === "unavailable" ? "Not available" : "Calculating…") : null;
-  const planService = coverage.pending || waiting ? null : service.after;
+  const serviceBefore = comparison ? comparison.current.monthly.amount : service.before;
+  const planService = comparison ? comparison.working.monthly.amount : coverage.pending || waiting ? null : service.after;
   // Cash freed is today's debt payments less the payments once the plan is in place. Measured from the file's own
   // figure, never from one the plan has already changed, so a recorded refinance does not read as money owed.
   // undefined = still being worked out; null = cannot be worked out.
-  const freed: number | null | undefined = blocked ? null : waiting ? undefined : service.before == null || planService == null ? null : Math.round((service.before - planService) * 100) / 100;
+  const freed: number | null | undefined = comparison ? waiting ? undefined : comparison.working.monthlyRelief : blocked ? null : waiting ? undefined : serviceBefore == null || planService == null ? null : Math.round((serviceBefore - planService) * 100) / 100;
   // What the two rows below do not explain (a monthly fee on the new loan, a debt-service figure the desk set).
-  const other = freed == null || stops == null ? null : Math.round((stops - (added ?? 0) - freed) * 100) / 100;
+  const other = comparison ? comparison.added.recurringMonthly.amount : freed == null || stops == null ? null : Math.round((stops - (added ?? 0) - freed) * 100) / 100;
+  const resultMoney = (value: number | null | undefined) => comparison ? coveragePlanComparisonMoney(value, comparison.currency, 0) : money(value);
+  const resultPerMonth = (value: number | null | undefined, sign: "" | "+" | "−" = "", addedLoan = false) => comparison ? value == null || !Number.isFinite(value) ? "—" : `${value === 0 ? "" : sign}${coveragePlanComparisonMoney(Math.abs(value), addedLoan ? comparison.added.currency : comparison.currency, 0)} / mo` : perMonth(value, sign);
+  const underwritingDiffers = Boolean(comparison && (service.before != null && serviceBefore != null && Math.abs(service.before - serviceBefore) >= .01 || service.after != null && planService != null && Math.abs(service.after - planService) >= .01));
   const payoffToday = estimatedPayoffToday(obligations, retire);
   const tag: CoveragePlanTag = dirty
     ? { label: "Unsaved changes", tone: "warn" }
     : props.hasPlan
       ? { label: "Plan saved", tone: "ok" }
       : { label: "No plan yet", tone: "mut" };
-  const scale = Math.max(service.before ?? 0, service.after ?? 0) || 1;
+  const scale = Math.max(serviceBefore ?? 0, planService ?? 0) || 1;
   const share = (value: number | null) => (value == null || value <= 0 ? 0 : Math.max(2, Math.round((value / scale) * 100)));
   const coverageBefore = coverage.noDebtBefore ? "No debt" : multiple(coverage.before);
   const coverageAfter = coverage.pending ? "Needs review" : waiting ?? (coverage.noDebtAfter ? "No debt left" : multiple(coverage.after));
@@ -148,10 +169,11 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
         </div>
       </div>
 
+      {tableActions.length ? <div className={styles.coverageTableActions} role="toolbar" aria-label="Debt schedule actions"><PageActionMenu label="Actions" showLabel items={tableActions} /></div> : null}
+
       {obligations.length ? (
         <div className={styles.coverageBody}>
           <div className={styles.coverageLoans}>
-            {tableActions.length ? <div className={styles.coverageTableActions} role="toolbar" aria-label="Debt schedule actions"><PageActionMenu label="Actions" showLabel items={tableActions} /></div> : null}
             <div className={styles.tableWrap} style={{ marginTop: 0 }}>
               <table className={cx(styles.table, styles.pick)} aria-label="Loans on the debt schedule">
                 <thead>
@@ -169,8 +191,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                   {obligations.map((row) => {
                     const on = retire.includes(row.id);
                     const today = row.today ?? null;
-                    const quoted = row.payoff != null && row.balance != null && Math.abs(row.payoff - row.balance) >= 1;
-                    const stated = statedShort(today);
+                    const rowRange = props.payoffRanges?.[row.id] ?? coveragePayoffRange({ obligations: [row], retire: [row.id], currency: props.payoffRange?.currency });
                     const moved = todayLine(today);
                     const reason = moved ? null : statedOnlyReason(today);
                     const flag = standsOut(today);
@@ -192,11 +213,9 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                         </td>
                         <td className={styles.end}>{row.monthly == null ? "—" : money(row.monthly)}</td>
                         <td className={styles.end}>
-                          {row.balance == null ? "Unknown" : money(row.balance)}
+                          <ClosingPayoffSlot obligation={row} range={rowRange} onEdit={props.onEditPayoff} recordedAmount={props.closingPayoffs?.[row.id]} />
+                          <CoveragePayoffRangeView compact range={rowRange} onEdit={props.onEditBalance ? () => props.onEditBalance?.(row) : undefined} editLabel={`${canonicalBalanceRowId(row) ? "Edit" : "Review"} ${row.lender} balance${canonicalBalanceRowId(row) ? "" : " source"} (${payoffRangeMoney(row.balance, rowRange.currency)})`} />
                           {/* Each on its own line; the spaces keep them apart for a reader that ignores the layout. */}
-                          {quoted ? <> <span className={cx(styles.loanSub, styles.oneLine)}>payoff {money(row.payoff)}</span></> : null}
-                          {stated ? <> <span className={cx(styles.loanSub, styles.oneLine)}>{stated}</span></> : null}
-                          {moved ? <> <span className={cx(styles.loanSub, styles.oneLine, today?.paid_off && styles.tone_ok)}>{moved}</span></> : null}
                           {reason ? <> <span className={cx(styles.loanSub, today?.status === "not_started" && styles.tone_warn)}>{reason}</span></> : null}
                         </td>
                         <td className={cx(styles.end, tone && styles[`tone_${tone}`])} title={repaidBasis(today)}>
@@ -209,6 +228,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                 </tbody>
               </table>
             </div>
+            {comparison ? <CoveragePlanComparisonFooter comparison={comparison} dirty={dirty} waiting={props.waiting} payoffRange={props.payoffRange} payoffFunding={props.payoffFunding} /> : null}
             {props.outlook && props.outlook.tracked > 0 ? (
               <p className={styles.note} style={{ margin: 0 }}>
                 {props.outlook.paid_since >= 1
@@ -222,22 +242,22 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
             <div className={styles.resultHead}>
               <span>{picked ? `${picked} ${picked === 1 ? "loan" : "loans"} paid off by the new loan` : "No loan ticked yet"}</span>
               <strong className={cx(styles.freed, freed != null && freed > 0 ? styles.tone_ok : freed != null && freed < 0 ? styles.tone_bad : freed === undefined ? styles.tone_mut : undefined)}>
-                {freed === undefined ? waiting : freed == null ? (picked || props.newLoanSet ? "Needs details" : money(0)) : `${freed < 0 ? "−" : ""}${money(Math.abs(freed))}`}
+                {freed === undefined ? waiting : freed == null ? (comparison || picked || props.newLoanSet ? "Needs details" : money(0)) : `${freed < 0 ? "−" : ""}${resultMoney(Math.abs(freed))}`}
               </strong>
-              <span>{freed != null && freed < 0 ? "more to pay each month" : !props.newLoanSet && picked ? "cash freed each month, before the new loan's payment" : "cash freed each month"}</span>
+              <span>{freed != null && freed < 0 ? "more to pay each month" : comparison && !props.newLoanSet && picked ? "set the new loan to compare payments" : !props.newLoanSet && picked ? "cash freed each month, before the new loan's payment" : "cash freed each month"}</span>
             </div>
             <div className={styles.resultRows}>
-              <div><span>Payments that stop</span><b>{totals.needsReview ? "Needs review" : perMonth(stops, "−")}{fixed && !totals.needsReview ? <small>set by {terms}</small> : null}</b></div>
-              <div><span>New loan payment</span><b>{!props.newLoanSet ? "Not set yet" : waiting ?? perMonth(totals.monthlyAdded, "+")}</b></div>
-              {other != null && Math.abs(other) >= 1 ? <div><span>Other monthly changes in the plan</span><b>{perMonth(other, other > 0 ? "+" : "−")}</b></div> : null}
-              <div>
-                <span>Payoff total</span>
+              <div><span>Payments that stop</span><b>{comparison ? resultPerMonth(stops, "−") : totals.needsReview ? "Needs review" : perMonth(stops, "−")}{fixed && !comparison && !totals.needsReview ? <small>set by {terms}</small> : null}</b></div>
+              <div><span>New loan payment</span><b>{!props.newLoanSet ? "Not set yet" : waiting ?? resultPerMonth(added, "+", true)}</b></div>
+              {other != null && Math.abs(other) >= 1 ? <div><span>Other monthly changes in the plan</span><b>{resultPerMonth(other, other > 0 ? "+" : "−", true)}</b></div> : null}
+              {!props.payoffRange ? <div>
+                <span>{comparison ? "Selected reported balances" : "Payoff total"}</span>
                 <b>
-                  {totals.needsReview ? "Needs review" : totals.payoffTotal == null ? "Unknown" : money(totals.payoffTotal)}
-                  {payoffToday != null && totals.payoffTotal != null && Math.abs(payoffToday - totals.payoffTotal) >= 1 ? <small>about {money(payoffToday)} today</small> : null}
-                  {totals.payoffUnknown > 0 ? <small>{totals.payoffUnknown} payoff {totals.payoffUnknown === 1 ? "amount" : "amounts"} unknown</small> : null}
+                  {comparison ? resultMoney(comparison.selected.balance.amount) : totals.needsReview ? "Needs review" : totals.payoffTotal == null ? "Unknown" : money(totals.payoffTotal)}
+                  {!comparison && payoffToday != null && totals.payoffTotal != null && Math.abs(payoffToday - totals.payoffTotal) >= 1 ? <small>about {money(payoffToday)} today</small> : null}
+                  {!comparison && totals.payoffUnknown > 0 ? <small>{totals.payoffUnknown} payoff {totals.payoffUnknown === 1 ? "amount" : "amounts"} unknown</small> : null}
                 </b>
-              </div>
+              </div> : null}
               {shortfall ? (
                 <div>
                   <span>Short of covering debt, a year</span>
@@ -250,15 +270,17 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                 <div><span>Coverage (DSCR)</span><b>{coverageBefore} → {coverageAfter}</b></div>
               )}
             </div>
+            {props.payoffRange && props.payoffRange.selectedCount > 0 ? <>{props.payoffFunding !== undefined ? <SelectedPayoffFunding amount={props.payoffFunding} currency={props.payoffRange.currency} /> : null}<CoveragePayoffRangeView range={props.payoffRange} title="Payoff estimate → entered" /></> : null}
             <div className={styles.pairBars} aria-label="Debt payments a month, today and with the plan">
-              <div className={styles.today}><span>Today</span><span><i style={{ width: `${share(service.before)}%` }} /></span><span>{service.before == null ? "—" : money(service.before)}</span></div>
-              <div className={styles.planned}><span>Plan</span><span><i style={{ width: `${share(planService)}%` }} /></span><span>{planService == null ? "—" : money(planService)}</span></div>
+              <div className={styles.today}><span>Today</span><span><i style={{ width: `${share(serviceBefore)}%` }} /></span><span>{resultMoney(serviceBefore)}</span></div>
+              <div className={styles.planned}><span>Plan</span><span><i style={{ width: `${share(planService)}%` }} /></span><span>{resultMoney(planService)}</span></div>
             </div>
             {outOfStep ? (
               <p className={cx(styles.note, styles.tone_warn)}>
                 The ticked loans pay {money(ticked)} a month today, but {terms} keep {money(fixed?.monthly)} a month of the old payments, which stops {money(stops)}. Change the remaining debt service in the loan terms to match the ticks.
               </p>
             ) : null}
+            {underwritingDiffers ? <p className={styles.note}>Coverage (DSCR) uses the underwriting debt-service basis. Payment totals here follow all listed obligations and the working selections.</p> : null}
             {totals.monthlyUnknown > 0 ? <p className={styles.note}>{totals.monthlyUnknown} ticked {totals.monthlyUnknown === 1 ? "loan has" : "loans have"} no monthly payment on file, so the cash freed cannot be worked out yet.</p> : null}
             {!props.newLoanSet && picked ? <p className={styles.note}>Set the new loan in the coverage plan to see what is left after its payment.</p> : null}
           </div>
@@ -269,6 +291,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
           {props.empty}
         </div>
       )}
+      {!obligations.length && comparison ? <CoveragePlanComparisonFooter comparison={comparison} dirty={dirty} waiting={props.waiting} payoffRange={props.payoffRange} payoffFunding={props.payoffFunding} /> : null}
 
       {props.error ? <p className={cx(styles.note, styles.tone_bad)} style={{ margin: 0 }} role="alert">{props.error}</p> : null}
       {obligations.length && canEdit ? (

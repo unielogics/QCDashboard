@@ -25,22 +25,27 @@ test.beforeAll(async () => {
     "@/lib/consoleAuth": "export const useConsoleAuth=()=>({isSignedIn:false,getToken:async()=>null});export const visualQaUser=()=>null;",
     "@/store/role": "export const useActiveProfile=()=>({email:'qa@example.test'});",
     "@/components/application/FinancialWorkspace": "export function FinancialWorkspace(props){return <section role='dialog' aria-label={'Financial workspace: '+props.initialKind}><button type='button' onClick={props.onClose}>Close workspace</button></section>}",
+    // The real balance-editor request/scope behavior has its own browser tests.
+    // This stand-in holds its pending callback to exercise the real plan owner.
+    "@/components/file/financials/BalanceEditDrawer": "export function BalanceEditDrawer(p){return p.open?<section role='dialog' aria-label='Synthetic balance save'><button onClick={()=>p.onPending(true)}>Hold balance save</button><button onClick={()=>p.onPending(false)}>Finish balance save</button></section>:null}",
+    "@/components/file/financials/ClosingPayoffDrawer": "export function ClosingPayoffDrawer(p){return p.open?<section role='dialog' aria-label='Synthetic payoff save'><button onClick={()=>p.onPending(true)}>Hold payoff save</button><button onClick={()=>p.onPending(false)}>Finish payoff save</button></section>:null}",
     "./EbitdaRefinanceComparison": "export const EbitdaRefinanceComparison=()=>null;",
     "./RevenueTrendPanel": "export const RevenueTrendPanel=()=>null;",
-    "./FinancialReviewDrawer": "export function FinancialReviewDrawer(p){return p.open?<section role='dialog' aria-label='Coverage plan review'><p>Tab: {p.tab}</p><button type='button' onClick={p.onClose}>Close review</button></section>:null}",
+    "./FinancialReviewDrawer": "export function FinancialReviewDrawer(p){return p.open?<section role='dialog' aria-label='Coverage plan review'><p>Tab: {p.tab}</p>{new URLSearchParams(location.search).has('expanded')?p.planContent:null}<button type='button' onClick={p.onClose}>Close review</button></section>:null}",
     "./CockpitCharts": "export const SERIES={};export const ChartCard=()=>null;export const ColumnChart=()=>null;export const LineChart=()=>null;export const Meter=()=>null;",
   };
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `
-    import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{CoverageCard}from'@/components/file/cockpit/CoverageCard';import{FileWorkspaceProvider}from'@/components/file/FileWorkspaceContext';import overview from'@/components/file/financials/FinancialsOverview.module.css';
+    import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{CoverageCard}from'@/components/file/cockpit/CoverageCard';import{FileWorkspaceProvider}from'@/components/file/FileWorkspaceContext';import{prepareMarketplaceFinancing}from'@/lib/marketplacePreparation';import{evaluatePlanLocally}from'@/lib/cockpitSimulation';import{coveragePayoffRange}from'@/lib/coveragePayoffRange';import overview from'@/components/file/financials/FinancialsOverview.module.css';
     const query=new URLSearchParams(location.search);
     const today=(changes)=>({on:'2026-12-01',as_of:'2026-09-01',days:91,kind:'advance',status:'estimated',stated_balance:60000,balance:28500,payments:63,payment:500,frequency:'daily',paid_since:31500,paid_since_pct:52.5,paid_pct:79.6,paid_pct_basis:'payback',payoff_on:'2027-02-22',months_left:2.7,paid_off:false,matured:false,origination:null,note:null,...changes});
     const loan=(id,lender,changes)=>({id,kind:'row',lender,category:'merchant_cash_advance',is_mca:true,monthly:10500,balance:60000,payoff:60000,original_amount:100000,originated_on:'2026-03-02',in_debt_service:true,count_in_dscr:true,linked_payee_key:null,linked_payee:null,observed_monthly:null,cadence:'daily',source:'debt_schedule_row',origin:'admin',balance_as_of:'2026-09-01',today:today(),...changes});
     const obligations=query.has('empty')?[]:[
       loan('row:a','Sample Funding',{}),
       loan('row:b','Example Capital',{monthly:8400,balance:90000,payoff:90000,cadence:'weekly',today:today({stated_balance:90000,balance:61200,paid_since:28800,paid_pct:42,payoff_on:'2027-07-12',payment:1940,frequency:'weekly'})}),
-      loan('row:c','Example Bank',{category:'term_loan',is_mca:false,monthly:4151.67,balance:120000,payoff:120000,original_amount:200000,cadence:'monthly',today:today({kind:'amortizing',as_of:'2026-06-01',days:183,stated_balance:120000,balance:99800,paid_since:20200,paid_pct:50.1,paid_pct_basis:'original',payoff_on:'2029-02-01',payment:4151.67,frequency:'monthly',note:'Past its maturity date: what is left may be due in full.',matured:true})}),
+      loan('row:c','Example Bank',{category:'term_loan',is_mca:false,balance_as_of:'2026-06-01',monthly:4151.67,balance:120000,payoff:120000,original_amount:200000,cadence:'monthly',today:today({kind:'amortizing',as_of:'2026-06-01',days:183,stated_balance:120000,balance:99800,paid_since:20200,paid_pct:50.1,paid_pct_basis:'original',payoff_on:'2029-02-01',payment:4151.67,frequency:'monthly',note:'Past its maturity date: what is left may be due in full.',matured:true})}),
       loan('row:d','Sample Credit Union',{category:'line_of_credit',is_mca:false,monthly:1200,balance:40000,payoff:40000,original_amount:null,cadence:'monthly',today:today({kind:'revolving',status:'revolving',balance:null,stated_balance:40000,paid_since:null,paid_pct:null,paid_pct_basis:null,payoff_on:null,note:'A revolving balance moves with use, so it is shown as stated.'})}),
     ];
+    if(query.has('balanceguard'))obligations[0].id='row:99000000-0000-0000-0000-000000000001';
     // The schedule says this advance starts tomorrow, so no payment is counted and no share is claimed.
     if(query.has('notstarted'))obligations[1]=loan('row:b','Example Capital',{monthly:8400,balance:90000,payoff:90000,cadence:'weekly',originated_on:'2026-12-02',today:today({status:'not_started',stated_balance:90000,balance:null,payments:null,paid_since:null,paid_since_pct:null,paid_pct:null,paid_pct_basis:null,payoff_on:null,months_left:null,payment:1940,frequency:'weekly',note:'The start date on the schedule has not come yet, so no payment is counted. Check that date.'})});
     if(query.has('noadvances'))obligations.splice(0,2);
@@ -54,7 +59,7 @@ test.beforeAll(async () => {
     const basis={key:'tax_return',label:'Tax return 2025',period:'2025',numerator:loss?-50000:360000,numerator_label:'Made-up earnings',value:loss?-0.17:1.24,annual_debt_service:291020.04,status:'acceptable',confidence:'filed',currency_comparable:true,numerator_currency:'USD',denominator_currency:'USD',currency_status:'comparable'};
     const outlook=obligations.length?{on:'2026-12-01',status:'ready',debts:4,tracked:3,as_of_earliest:'2026-06-01',as_of_latest:'2026-09-01',stated_total:310000,estimated_total:229500,paid_since:80500,paid_since_pct:26,monthly_stated:24251.67,monthly_freed:0,signals:[{key:'advance_halfway',debt_id:'a',lender:'Sample Funding',label:'Sample Funding is about 80% of the payback repaid'}],headline:'Sample Funding is about 80% of the payback repaid.'}:null;
     const make=(record,active)=>({profile_id:'synthetic-a',generated_at:'2026-12-01T14:00:00Z',tax:{years:[]},bank:{accounts:[],recurring:{payees:[],months_read:[]}},
-      debt:{obligations,rows:[],documented:[],document:null,service:{monthly:obligations.length?24251.67:null,annual:obligations.length?291020.04:null,source:obligations.length?'debt_schedule_rows':'none'},reconciliation:[],schedule:{status:obligations.length?'rows':'missing',label:obligations.length?'4 rows':'Not requested yet',rows:obligations.length,voided:null,requested_at:null,can_void:true},outlook},
+      debt:{obligations,rows:query.has('manualquote')?obligations.map(o=>({id:o.id.replace(/^row:/,''),balance:o.balance,payoff_amount:o.published_payoff_amount??null,payoff_requires_review:false})):[],documented:[],document:null,service:{schedule_authoritative:!query.has('provisional'),observed_additions_suppressed:false,monthly:obligations.length?24251.67:null,annual:obligations.length?291020.04:null,source:obligations.length?'debt_schedule_rows':'none'},reconciliation:[],schedule:{status:obligations.length?'rows':'missing',label:obligations.length?'4 rows':'Not requested yet',rows:obligations.length,voided:null,requested_at:null,can_void:true},outlook},
       dscr:{headline:obligations.length?basis:null,candidates:obligations.length?[basis]:[],thresholds:{acceptable:1,healthy:1.25,very_strong:1.5},no_debt:false,annual_debt_service:obligations.length?291020.04:null,debt_service_source:'debt_schedule_rows',reason:null,proposed:null},
       plan:{record,evaluation:{active},levers:[],modifications:active?[{kind:'retire',label:'Pay off'}]:[]},profit_and_loss:null,balance_sheet:null});
     window.__saves=[];
@@ -63,10 +68,16 @@ test.beforeAll(async () => {
     window.fixtureApi=async(url)=>{if(window.__failPreview&&String(url).endsWith('/deal-budget/preview'))throw Error('preview unavailable');if(String(url).endsWith('/deal-budget/preview'))return{...budget,financial_plan_evaluation:null};if(String(url).endsWith('/debt-schedule/balance-dates'))return{today:'2026-12-01',earliest:'2016-11-24',rows:[]};if(String(url).endsWith('/deal-budget'))return{profile_id:'synthetic-a',revision:1,can_edit:true,funding_mode:'single_investor',costs_confirmed:true,investor_funding_amount:null,minimum_investor_contribution:null,currency:'USD',rows:[],calculation:{}};if(String(url).endsWith('/collateral'))return{profile_id:'synthetic-a',enabled:false,properties:[],assets:[],revision:1,can_edit:true,property_options:[],source_file_options:[]};throw Error('Unexpected fixture API: '+url)};
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
     const months=[],summary={months:0};
+    const captureMarketplace=controls=>{window.__marketplaceControls=controls};
+    const captureWorking=value=>{window.__working=value};
+    window.__listingWrites=0;
+    window.fixtureMarketplace=async action=>{try{const controls=window.__marketplaceControls;if(action==='prepare'){await prepareMarketplaceFinancing('synthetic-a',{profileId:'synthetic-a',needsSave:false,busy:false,blocker:null,persist:async()=>{throw Error('Unexpected budget save')}},controls,()=>{});window.__listingWrites++}else if(action==='assert'){controls.assertCurrent();window.__listingWrites++}else if(action==='receipt'){await controls.persist({planSaved:true,budget:{financial_plan:{profile_id:'synthetic-a',record:initial,evaluation:{active:false},levers:[],obligations:[]}},submittedPlan:null})}return{error:null,writes:window.__listingWrites}}catch(error){return{error:error.message,writes:window.__listingWrites}}};
     function App(){
       const[cockpit,setCockpit]=useState(()=>make(initial,query.has('refinance')));
+      window.fixtureSetPayoff=value=>{obligations[0]={...obligations[0],payoff:value??obligations[0].balance,published_payoff_amount:value};setCockpit(current=>make(current.plan.record,current.plan.evaluation.active))};
+      window.fixtureProbeClosing=()=>{const plan=window.__working?.plan??initial,evaluated=evaluatePlanLocally(cockpit,plan,[]);return{payoffTotal:evaluated.payoffTotal,loanAmountNeeded:evaluated.loanAmountNeeded,balance:obligations[0].balance,estimate:obligations[0].today.balance,range:coveragePayoffRange({obligations,retire:plan.retire,currency:'USD',on:'2026-12-01'}).range}};
       window.fixtureSave=async(value)=>{window.__saves.push(value);if(window.__failSave)throw new Error('The plan changed in another tab. Reload it and try again.');const record={...value,updated_at:'2026-12-01T15:00:00Z'};setCockpit(make(record,true));return{profile_id:'synthetic-a',record}};
-      const card=<CoverageCard profileId='synthetic-a' businessName='Sample Fabrication LLC' cockpit={cockpit} months={months} summary={summary} accountLabel='All accounts' canEdit={!query.has('readonly')} canReviewDebt canRecordTerms={false} onRecordTerms={()=>{}} termsKind='client' showSummary={false} entry entryActions={<button type='button' className='btn sm' onClick={()=>{window.__terms=(window.__terms||0)+1}}>Open loan terms</button>} entryEmpty={<button type='button' className='btn sm'>Enter the schedule</button>}/>;
+      const card=<CoverageCard profileId='synthetic-a' businessName='Sample Fabrication LLC' cockpit={cockpit} months={months} summary={summary} accountLabel='All accounts' canEdit={!query.has('readonly')} canReviewDebt canRecordTerms={false} onRecordTerms={()=>{}} onMarketplaceSaveControlsChange={captureMarketplace} onWorkingPlanChange={captureWorking} termsKind='client' showSummary={false} entry entryActions={<button type='button' className='btn sm' onClick={()=>{window.__terms=(window.__terms||0)+1}}>Open loan terms</button>} entryEmpty={<button type='button' className='btn sm'>Enter the schedule</button>}/>;
       return <QueryClientProvider client={client}><main className='content content--wide'><div className={'fin-cockpit '+overview.overview}>{query.has('inpage')?card:<FileWorkspaceProvider value={{intakeId:'intake-1',profileId:'synthetic-a',pageMode:false}}>{card}</FileWorkspaceProvider>}</div></main></QueryClientProvider>}
     createRoot(document.getElementById('root')).render(<App/>);
   ` }, outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' }, loader: { ".module.css": "local-css" }, plugins: [{ name: "synthetic-services", setup(build: { onResolve: (filter: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, (args) => args.path in mocks ? { path: args.path, namespace: "fixture" } : undefined); build.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
@@ -113,6 +124,80 @@ const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.
 /** A picture for a person to look at, kept only when a folder is named for it. */
 const shot = (page: Page, name: string, project: string) =>
   process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`), fullPage: true }) : Promise.resolve();
+
+for (const edit of ["balance", "payoff"]) test(`a clean marketplace plan waits for a ${edit} save before prepare, acknowledgment or publish assertion`, async ({ page }) => {
+  const errors = await open(page, "?balanceguard");
+  const state = () => page.evaluate(() => {
+    const controls = (window as unknown as { __marketplaceControls?: { busy: boolean; dirty: boolean } }).__marketplaceControls;
+    return controls ? { busy: controls.busy, dirty: controls.dirty } : null;
+  });
+  const attempt = (action: string) => page.evaluate(async selected => {
+    const fixture = window as unknown as { fixtureMarketplace: (action: string) => Promise<{ error: string | null; writes: number }> };
+    return fixture.fixtureMarketplace(selected);
+  }, action);
+  await expect.poll(state).toEqual({ busy: false, dirty: false });
+  await expect(attempt("prepare")).resolves.toEqual({ error: null, writes: 1 });
+  await row(page, "Sample Funding").getByRole("button", { name: edit === "balance" ? /^Edit Sample Funding balance/ : /Sample Funding closing payoff/ }).click();
+  const editor = page.getByRole("dialog", { name: `Synthetic ${edit} save`, exact: true });
+  await editor.getByRole("button", { name: `Hold ${edit} save`, exact: true }).click();
+  // In particular, dirty:false must not bypass preparation's busy check.
+  await expect.poll(state).toEqual({ busy: true, dirty: false });
+  const prepared = await attempt("prepare");
+  expect(prepared.error).toMatch(/financial save is in progress/i);
+  expect(prepared.writes).toBe(1);
+  for (const action of ["assert", "receipt"]) {
+    const blocked = await attempt(action);
+    expect(blocked.error).toMatch(/loan balance or payoff is being saved or refreshed/i);
+    expect(blocked.writes).toBe(1);
+  }
+  await editor.getByRole("button", { name: `Finish ${edit} save`, exact: true }).click();
+  await expect.poll(state).toEqual({ busy: false, dirty: false });
+  await expect(attempt("prepare")).resolves.toEqual({ error: null, writes: 2 });
+  await expect(attempt("assert")).resolves.toEqual({ error: null, writes: 3 });
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+for (const expanded of [false, true]) test(`a saved manual closing payoff changes the funding basis while the ${expanded ? "expanded" : "compact"} balance and estimate remain unchanged`, async ({ page }) => {
+  const errors = await open(page, `?balanceguard&manualquote${expanded ? "&expanded&inpage" : ""}`);
+  if (expanded) await card(page).getByRole("button", { name: "Open coverage plan", exact: true }).click();
+  const scope = expanded ? page.getByRole("dialog", { name: "Coverage plan review", exact: true }) : card(page);
+  const debtRow = scope.getByRole("row").filter({ hasText: "Sample Funding" }).first();
+  await debtRow.getByRole("checkbox").check();
+  const probe = () => page.evaluate(() => (window as unknown as { fixtureProbeClosing: () => unknown }).fixtureProbeClosing());
+  await expect.poll(probe).toMatchObject({ payoffTotal: 60000, loanAmountNeeded: 60000, balance: 60000, estimate: 28500,
+    range: { estimate: 28500, entered: 60000 } });
+  const quote = debtRow.getByRole("group", { name: "Sample Funding closing payoff", exact: true });
+  await expect(quote).toContainText("Add closing payoff");
+  await page.evaluate(() => (window as unknown as { fixtureSetPayoff: (amount: number | null) => void }).fixtureSetPayoff(58000));
+  await expect.poll(probe).toMatchObject({ payoffTotal: 58000, loanAmountNeeded: 58000, balance: 60000, estimate: 28500,
+    range: { estimate: 28500, entered: 60000 } });
+  await expect(quote).toContainText("$58,000");
+  const footer = scope.getByRole("region", { name: "Debt table plan totals", exact: true });
+  await expect(footer.getByRole("group", { name: "Selected payoff funding", exact: true })).toContainText("$58,000");
+  const range = debtRow.getByRole("group", { name: "Estimate → entered", exact: true });
+  await expect(range).toContainText("$28,500");
+  await expect(range).toContainText("$60,000");
+  await expect(range).not.toContainText("$58,000");
+  // One manual quote plus an entered fallback must show the actual evaluator
+  // funding basis separately from both reported balances and strict quotes.
+  await scope.getByRole("row").filter({ hasText: "Example Capital" }).first().getByRole("checkbox").check();
+  await expect.poll(probe).toMatchObject({ payoffTotal: 148000, loanAmountNeeded: 148000,
+    balance: 60000, estimate: 28500, range: { estimate: 89700, entered: 150000 } });
+  const funding = footer.getByRole("group", { name: "Selected payoff funding", exact: true });
+  await expect(funding).toContainText("$148,000");
+  await expect(funding).toContainText("Saved closing payoffs where available; otherwise entered balances. Estimates are not used.");
+  const selectedRange = footer.getByRole("group", { name: "Selected payoff estimate → entered", exact: true });
+  await expect(selectedRange).toContainText("$150,000");
+  await expect(selectedRange).toContainText("$89,700");
+  await expect(selectedRange).toContainText("Not confirmed");
+  if (!expanded) await expect(result(page).getByRole("group", { name: "Selected payoff funding", exact: true })).toContainText("$148,000");
+  await page.evaluate(() => (window as unknown as { fixtureSetPayoff: (amount: number | null) => void }).fixtureSetPayoff(null));
+  await expect.poll(probe).toMatchObject({ payoffTotal: 150000, loanAmountNeeded: 150000, balance: 60000, estimate: 28500 });
+  await expect(funding).toContainText("$150,000");
+  await expect(quote).toContainText("Add closing payoff");
+  expect(errors).toEqual([]);
+});
 
 test("the header checkbox selects only advances and reflects none, mixed and all", async ({ page }, info) => {
   const errors = await open(page);
@@ -265,10 +350,10 @@ test("the card lists the loans with where each balance stands today", async ({ p
 
   // The stated balance stays; where it stands today is said under it.
   await expect(row(page, "Sample Funding")).toContainText("$60,000");
-  await expect(row(page, "Sample Funding")).toContainText("stated Sep 1 about $28,500 today");
+  await expect(row(page, "Sample Funding")).toContainText("Entered Sep 1, 2026 · est. Dec 1");
   await expect(row(page, "Sample Funding")).toContainText("80% finishes Feb 22, 2027");
   await expect(row(page, "Sample Funding")).toContainText("Sample Funding Advance · paid daily");
-  await expect(row(page, "Example Bank")).toContainText("stated Jun 1 about $99,800 today");
+  await expect(row(page, "Example Bank")).toContainText("Entered Jun 1, 2026 · est. Dec 1");
   await expect(row(page, "Example Bank")).toContainText("Past its maturity date: what is left may be due in full.");
   // A revolving balance is not carried forward, and says so.
   await expect(row(page, "Sample Credit Union")).toContainText("$40,000");
@@ -297,9 +382,9 @@ test("ticking loans shows the payments that stop, the payoff and the coverage, a
   await expect(result(page)).toContainText("1 loan paid off by the new loan");
   await expect(result(page)).toContainText("Payments that stop−$10,500 / mo");
   await expect(result(page)).toContainText("New loan paymentNot set yet");
-  // No new loan yet, so the cash freed is the payment that stops.
-  await expect(result(page)).toContainText("$10,500cash freed each month, before the new loan's payment");
-  await expect(result(page)).toContainText("Payoff total$60,000about $28,500 today");
+  // The selection total is immediate; the all-in plan waits for its replacement loan.
+  await expect(result(page)).toContainText("Needs detailsset the new loan to compare payments");
+  await expect(result(page).getByRole("group", { name: "Payoff estimate → entered", exact: true })).toContainText("$60,000");
   await expect(result(page)).toContainText("Coverage (DSCR)1.24x → 2.18x");
   await expect(result(page)).toContainText("Set the new loan in the coverage plan to see what is left after its payment.");
 
@@ -307,7 +392,7 @@ test("ticking loans shows the payments that stop, the payoff and the coverage, a
   await expect(page.getByLabel("Pay off Example Capital", { exact: true })).toBeChecked();
   await expect(result(page)).toContainText("2 loans paid off by the new loan");
   await expect(result(page)).toContainText("Payments that stop−$18,900 / mo");
-  await expect(result(page)).toContainText("Payoff total$150,000about $89,700 today");
+  await expect(result(page).getByRole("group", { name: "Payoff estimate → entered", exact: true })).toContainText("$150,000");
   await expect(advancePicker(page)).toBeChecked();
 
   // On the file page the full plan opens from what is saved, and the card says so while ticks are unsaved.
@@ -417,7 +502,7 @@ test("when the plan cannot be priced the card still shows what the ticks alone d
   const errors = await open(page, "?payment");
   await page.getByLabel("Pay off Sample Funding", { exact: true }).check();
   await expect(result(page)).toContainText("Payments that stop−$10,500 / mo");
-  await expect(result(page)).toContainText("Payoff total$60,000about $28,500 today");
+  await expect(result(page).getByRole("group", { name: "Payoff estimate → entered", exact: true })).toContainText("$60,000");
   await expect(result(page)).toContainText("New loan paymentNot available");
   await expect(result(page)).toContainText("Coverage (DSCR)1.24x → Not available");
   await expect(result(page)).toContainText("Not availablecash freed each month");
@@ -430,8 +515,8 @@ test("a recorded refinance is measured against the file's own debt payments", as
   // today's $24,252 less the payments once the plan is in place, never the new payment read as money owed.
   await expect(card(page)).toContainText("Plan saved");
   await expect(result(page)).toContainText("2 loans paid off by the new loan");
-  // The terms are named; the rest of their note is not quoted.
-  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by Client terms v1New loan payment");
+  // Actual responsibilities follow the ticked schedule rows; the loan stays unchanged.
+  await expect(result(page)).toContainText("Payments that stop−$18,900 / moNew loan payment");
   await expect(result(page)).toContainText("New loan payment+$4,982 / mo");
   await expect(result(page)).toContainText("$13,918cash freed each month");
   await expect(result(page)).not.toContainText("more to pay each month");
@@ -441,16 +526,46 @@ test("a recorded refinance is measured against the file's own debt payments", as
   await expect(bars).toContainText("Plan$10,334");
   await expect(result(page)).not.toContainText("Change the remaining debt service");
 
-  // The recorded terms decide what is left of the old payments. A tick they do not cover changes the payoff
-  // total and nothing else, and the card says the two are out of step instead of showing an unexplained line.
+  // Changing the selected set releases the automatic retained-debt assumption,
+  // while preserving the recorded loan and its link to the issued terms.
   await page.getByLabel("Pay off Example Bank", { exact: true }).check();
   await expect(result(page)).toContainText("3 loans paid off by the new loan");
-  await expect(result(page)).toContainText("Payoff total$270,000");
-  await expect(result(page)).toContainText("Payments that stop−$18,900 / moset by Client terms v1");
-  await expect(result(page)).toContainText("$13,918cash freed each month");
-  await expect(result(page)).toContainText("The ticked loans pay $23,052 a month today, but Client terms v1 keep $5,352 a month of the old payments, which stops $18,900. Change the remaining debt service in the loan terms to match the ticks.");
+  await expect(result(page).getByRole("group", { name: "Payoff estimate → entered", exact: true })).toContainText("$270,000");
+  await expect(result(page)).toContainText("Payments that stop−$23,052 / mo");
+  await expect(result(page)).toContainText("$18,070cash freed each month");
+  await expect(bars).toContainText("Plan$6,182");
+  await expect(result(page)).not.toContainText("set by Client terms");
+  await expect(result(page)).not.toContainText("Change the remaining debt service");
   await expect(result(page)).not.toContainText("Other monthly changes in the plan");
+  const footer = card(page).getByRole("region", { name: "Debt table plan totals", exact: true });
+  const monthly = footer.getByRole("table", { name: "Before, saved and working plan totals" }).getByRole("row", { name: /^Monthly payments/ });
+  await expect(monthly).toContainText("−$4,151.67 / mo");
+  await card(page).getByRole("button", { name: "Discard changes", exact: true }).click();
+  await expect(page.getByLabel("Pay off Example Bank", { exact: true })).not.toBeChecked();
+  await expect(monthly).toContainText("No change");
+  await expect(result(page)).toContainText("$13,918cash freed each month");
+  await page.getByLabel("Pay off Example Bank", { exact: true }).check();
+  await card(page).getByRole("button", { name: "Save plan", exact: true }).click();
+  await expect(monthly).toContainText("No change");
+  await expect(monthly).not.toContainText("−$4,151.67");
+  const records = await page.evaluate(() => (window as unknown as { __saves: Array<{ retire: string[]; new_loan_amount: number; new_payment_source: string; terms_ref: { id: string; version: number }; overrides: { debt_service_monthly?: number | null } | null }> }).__saves);
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ retire: ["row:a", "row:b", "row:c"], new_loan_amount: 150000, new_payment_source: "recorded_terms", terms_ref: { id: "terms-1", version: 1 } });
+  expect(records[0].overrides?.debt_service_monthly ?? null).toBeNull();
   await shot(page, "coverage-plan-card-refinance", info.project.name);
+  expect(errors).toEqual([]);
+});
+
+test("the expanded plan retains readable totals when its selections are read-only", async ({ page }) => {
+  const errors = await open(page, "?readonly&inpage&expanded&refinance");
+  await page.getByRole("button", { name: "Open coverage plan", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Coverage plan review", exact: true });
+  const debts = review.getByRole("region", { name: "Debt obligations", exact: true });
+  await expect(debts.getByRole("checkbox", { name: /^Pay off .* with the new loan$/ }).first()).toBeDisabled();
+  const footer = debts.getByRole("region", { name: "Debt table plan totals", exact: true });
+  await expect(footer).toContainText("$150,000");
+  await expect(footer.getByRole("table", { name: "Before, saved and working plan totals" })).toContainText("$10,333.82");
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -462,7 +577,7 @@ test("with earnings at a loss the card compares the yearly shortfall, not the ra
   // Paying off an advance lowers what the business falls short by, which a ratio would show as worse.
   await page.getByLabel("Pay off Sample Funding", { exact: true }).check();
   await expect(result(page)).toContainText("Short of covering debt, a year$341,020 → $215,020");
-  await expect(result(page)).toContainText("$10,500cash freed each month, before the new loan's payment");
+  await expect(result(page)).toContainText("Needs detailsset the new loan to compare payments");
   expect(errors).toEqual([]);
 });
 
@@ -490,7 +605,7 @@ test("a loan whose start date has not come yet is shown as stated and says so", 
   await shot(page, "coverage-plan-card-not-started", info.project.name);
   // It can still be ticked: the plan pays off the balance the schedule states.
   await page.getByLabel("Pay off Example Capital", { exact: true }).check();
-  await expect(result(page)).toContainText("Payoff total$90,000");
+  await expect(result(page).getByRole("group", { name: "Payoff estimate → entered", exact: true })).toContainText("$90,000");
   await expect(result(page)).not.toContainText("about $");
   expect(errors).toEqual([]);
 });
