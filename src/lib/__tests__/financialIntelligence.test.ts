@@ -235,13 +235,13 @@ describe("canonical live financial intelligence", () => {
   it("uses existing saved-form metadata without claiming draft completion", () => {
     const cockpit = fixture();
     cockpit.profit_and_loss = null;
-    const enriched = cockpit as FinancialCockpit & { financial_forms: Record<string, unknown[]> };
-    enriched.financial_forms = { p_and_l: [{ state: "working_draft", has_saved_draft: true }], balance_sheet: [], operating_plan: [] };
+    const enriched = cockpit;
+    enriched.financial_forms = { p_and_l: [{ kind: "p_and_l", state: "working_draft", family_id: "pl-family", draft_revision: 1, draft_updated_at: "2026-12-04T12:00:00Z", published_version_id: null, published_saved_at: null, has_saved_draft: true, has_published_version: false }], balance_sheet: [], operating_plan: [] };
     const result = buildFinancialIntelligence(cockpit);
     expect(result.forms.find(form => form.id === "p_and_l")).toMatchObject({ state: "working_draft", exists: true, canRequest: false });
     expect(result.plan).toMatchObject({ exists: false, state: "not_started" });
     expect(result.forms.find(form => form.id === "operating_plan")?.canRequest).toBe(true);
-    enriched.financial_forms.pfs = [{ state: "client_submitted", has_published_version: true }];
+    enriched.financial_forms.pfs = [{ kind: "pfs", state: "client_submitted", family_id: "pfs-family", draft_revision: null, draft_updated_at: null, published_version_id: "pfs-version", published_saved_at: "2026-12-04T12:00:00Z", has_saved_draft: false, has_published_version: true }];
     enriched.financial_forms.real_estate_schedule = [];
     const allForms = buildFinancialIntelligence(cockpit);
     expect(allForms.forms.find(form => form.id === "pfs")).toMatchObject({ state: "client_submitted", canRequest: false, exists: true });
