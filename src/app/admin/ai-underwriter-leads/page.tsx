@@ -394,6 +394,7 @@ export default function AdminAIUnderwriterLeadsPage() {
         row={economicsRow}
         onClose={() => setEconomicsRow(null)}
         onSaved={() => void refetchUnifiedFiles()}
+        onFeesSaved={() => { void loadLeads(offset, { background: true }); void refetchUnifiedFiles(); }}
       />
       <FundingOpportunityDrawer target={opportunityTarget} onClose={() => setOpportunityTarget(null)} onChanged={() => { void loadLeads(offset, { background: true }); void refetchUnifiedFiles(); }} />
 

@@ -1,23 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Btn, Field } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
-import { DealEconomicsFields } from "@/components/operator/DealEconomicsFields";
 import { FeeAllocationEditor } from "@/components/payments/FeeAllocationEditor";
-import { useCurrentUser, useUpdateOperatorFileEconomics } from "@/hooks/useApi";
-import type { FeeEconomics, FeePricingPatch } from "@/lib/dealEconomics";
-import { type OperatorFileForecastResult, type UnifiedFileRow } from "@/lib/unifiedOperator";
+import { WorkingFeeEditor } from "./WorkingFeeEditor";
+import { useAuthedApi, useCurrentUser, useUpdateOperatorFileEconomics } from "@/hooks/useApi";
+import type { ApplicationProfile } from "@/lib/applicationProfile";
+import { formatFeeMoney } from "@/lib/dealEconomics";
+import type { OperatorFileForecastResult, UnifiedFileRow } from "@/lib/unifiedOperator";
 import styles from "./DealEconomics.module.css";
 
-export type FileEconomicsDrawerProps = { open: boolean; row: UnifiedFileRow | null; onClose: () => void; onSaved?: (result: OperatorFileForecastResult) => void };
-type Method = "fixed" | "percent";
+export type FileEconomicsDrawerProps = { open: boolean; row: UnifiedFileRow | null; onClose: () => void; onSaved?: (result: OperatorFileForecastResult) => void; onFeesSaved?: () => void };
 const number = (value: string) => value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : null;
-const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-const initial = (fee: FeeEconomics | null | undefined, category: "origination" | "consulting", fallback: number | null | undefined) => {
-  const control = category === "origination" ? fee?.origination_pricing : fee?.consulting_pricing;
-  return { method: control?.method ?? (category === "origination" ? "percent" : "fixed") as Method, value: (fee ? control?.value : fallback) == null ? "" : String(fee ? control?.value : fallback) };
-};
 
 export function FileEconomicsDrawer(props: FileEconomicsDrawerProps) {
   const viewer = useCurrentUser();
@@ -26,86 +21,60 @@ export function FileEconomicsDrawer(props: FileEconomicsDrawerProps) {
   return <EconomicsForm key={`${viewer.authScope}:${viewer.data?.role}:${props.row.source_kind}:${props.row.source_id}`} {...props} row={props.row} />;
 }
 
-function EconomicsForm({ row, onClose, onSaved }: FileEconomicsDrawerProps & { row: UnifiedFileRow }) {
+function EconomicsForm({ row, onClose, onSaved, onFeesSaved }: FileEconomicsDrawerProps & { row: UnifiedFileRow }) {
   const update = useUpdateOperatorFileEconomics();
+  const api = useAuthedApi(), viewer = useCurrentUser();
   const [saved, setSaved] = useState(row), [tab, setTab] = useState<"earnings" | "collection">("earnings");
   const [acceptedAmount, setAcceptedAmount] = useState(row.accepted_amount == null ? "" : String(row.accepted_amount));
-  const [origination, setOrigination] = useState(() => initial(row.fee_economics, "origination", row.forecast_fee_points));
-  const [consulting, setConsulting] = useState(() => initial(row.fee_economics, "consulting", row.forecast_consulting_fee));
-  const [estimatedCloseDate, setEstimatedCloseDate] = useState(row.estimated_close_date?.slice(0, 10) ?? "");
-  const [fundedAmount, setFundedAmount] = useState(row.funded_amount == null ? "" : String(row.funded_amount));
-  const [error, setError] = useState<string | null>(null);
+  const [estimatedCloseDate, setEstimatedCloseDate] = useState(row.estimated_close_date?.slice(0, 10) ?? ""), [fundedAmount, setFundedAmount] = useState(row.funded_amount == null ? "" : String(row.funded_amount));
+  const [error, setError] = useState(""), [metadataNotice, setMetadataNotice] = useState(""), [feeDirty, setFeeDirty] = useState(false), [refreshVersion, setRefreshVersion] = useState(0);
+  const [resolving, setResolving] = useState(false), [feePending, setFeePending] = useState(false);
+  const workingWriteGate = useRef(false);
   const mounted = useRef(false), lifetime = useRef<AbortController | null>(null), sending = useRef(false), tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const id = useId();
   useEffect(() => { mounted.current = true; const controller = new AbortController(); lifetime.current = controller; return () => { mounted.current = false; controller.abort(); }; }, []);
-  const fees = saved.fee_economics;
-  const accepted = number(acceptedAmount), acceptedValid = acceptedAmount.trim() === "" || accepted != null && accepted >= 0;
-  const acceptedChanged = accepted !== (saved.accepted_amount ?? null);
-  const oldOrigination = initial(fees, "origination", saved.forecast_fee_points), oldConsulting = initial(fees, "consulting", saved.forecast_consulting_fee);
-  const changed = (draft: typeof origination, previous: typeof origination) => draft.method !== previous.method || number(draft.value) !== number(previous.value);
-  const originationChanged = changed(origination, oldOrigination), consultingChanged = changed(consulting, oldConsulting);
-  const feeDirty = originationChanged || consultingChanged;
-  const basis = acceptedAmount.trim() !== "" ? accepted : fees?.amount_basis === "proposal_amount" ? fees.basis_amount : null;
-  const basisLabel = acceptedAmount.trim() !== "" ? "Accepted amount" : basis != null ? "Proposal estimate" : "Amount not set";
-  function categoryAmount(category: "origination" | "consulting", draft: typeof origination) {
-    const control = category === "origination" ? fees?.origination_pricing : fees?.consulting_pricing;
-    if (fees && (!control || !control.editable)) {
-      if (acceptedChanged && fees.rows.some(value => value.category === category && value.method === "percent" && value.basis === "loan_amount" && value.applies !== false)) return null;
-      return category === "origination" ? fees.origination_amount : fees.consulting_amount;
-    }
-    const value = number(draft.value);
-    if (value == null) return fees && !fees.rows.some(row => row.category === category && row.enabled && row.applies !== false) ? 0 : null;
-    if (fees && fees.currency !== "USD" && draft.method === "percent") return null;
-    return draft.method === "fixed" ? cents(value) : basis == null ? null : cents(basis * value / 100);
-  }
-  const originationAmount = categoryAmount("origination", origination), consultingAmount = categoryAmount("consulting", consulting);
-  const configured = feeDirty || Boolean(fees?.rows.length) || origination.value.trim() !== "" || consulting.value.trim() !== "";
-  const total = !configured || originationAmount == null && consultingAmount == null || fees && (originationAmount == null || consultingAmount == null) ? null : cents((originationAmount ?? 0) + (consultingAmount ?? 0));
-  const validPrice = (price: typeof origination) => price.value.trim() === "" || number(price.value) != null && number(price.value)! >= 0 && (price.method !== "percent" || number(price.value)! <= 100);
-  const cap = saved.qc_fee_cap_percent;
-  const pricingBasis = fees?.pricing_loan_amount;
-  const equivalent = origination.method === "percent" ? number(origination.value) : pricingBasis != null && pricingBasis > 0 && number(origination.value) != null ? number(origination.value)! / pricingBasis * 100 : null;
-  const overCap = originationChanged && cap != null && equivalent != null && equivalent > cap + 0.000001;
-  const isFunded = (saved.pipeline_status ?? saved.underwriting_status) === "closed_won", funded = number(fundedAmount);
-  const fundedValid = !isFunded || fundedAmount.trim() === "" || funded != null && funded >= 0;
-  const canSave = acceptedValid && validPrice(origination) && validPrice(consulting) && fundedValid && !overCap && !update.isPending;
-  const changeMethod = (category: "origination" | "consulting", method: Method) => {
-    const current = category === "origination" ? origination : consulting;
-    if (method === current.method) return;
-    const amount = category === "origination" ? originationAmount : consultingAmount;
-    const value = amount == null ? "" : method === "fixed" ? String(amount) : basis != null && basis > 0 ? String(Math.round(amount / basis * 1000000) / 10000) : "";
-    (category === "origination" ? setOrigination : setConsulting)({ method, value });
-  };
-  async function save() {
-    if (!canSave || sending.current) return;
-    sending.current = true; setError(null);
+  const accepted = number(acceptedAmount), acceptedChanged = accepted !== (saved.accepted_amount ?? null);
+  const dateChanged = (estimatedCloseDate || null) !== (saved.estimated_close_date?.slice(0, 10) || null);
+  const isFunded = (saved.pipeline_status ?? saved.underwriting_status) === "closed_won", funded = number(fundedAmount), fundedChanged = isFunded && funded !== (saved.funded_amount ?? null);
+  const metadataDirty = acceptedChanged || dateChanged || fundedChanged;
+  const acceptedValid = acceptedAmount.trim() === "" || accepted != null && accepted >= 0, fundedValid = fundedAmount.trim() === "" || funded != null && funded >= 0;
+  async function resolveProfile() {
+    if (resolving || !["super_admin", "loan_exec"].includes(viewer.data?.role ?? "") || saved.source_kind === "bucket") return;
+    setResolving(true); setError("");
     try {
-      const feePricing: FeePricingPatch | undefined = fees && feeDirty ? { expected_budget_revision: fees.budget_revision,
-        ...(originationChanged ? { origination: { ...(fees.origination_pricing?.row_id ? { row_id: fees.origination_pricing.row_id } : {}), method: origination.method, value: number(origination.value) } } : {}),
-        ...(consultingChanged ? { consulting: { ...(fees.consulting_pricing?.row_id ? { row_id: fees.consulting_pricing.row_id } : {}), method: consulting.method, value: number(consulting.value) } } : {}),
-      } : undefined;
+      const profile = await api<ApplicationProfile>("/application-profiles/resolve", { method: "POST", signal: lifetime.current?.signal, body: JSON.stringify({ source_kind: saved.source_kind, source_id: saved.source_id }) });
+      if (mounted.current) setSaved(value => ({ ...value, profile_id: profile.id, intake_id: profile.intake_id ?? value.intake_id }));
+    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "The file profile could not be opened."); }
+    finally { if (mounted.current) setResolving(false); }
+  }
+  const atomicFileId = saved.intake_id ?? (saved.source_kind === "intake" ? saved.source_id : null);
+  async function saveMetadata() {
+    if (!metadataDirty || !acceptedValid || !fundedValid || update.isPending || feePending || workingWriteGate.current || sending.current) return;
+    sending.current = true; workingWriteGate.current = true; let refreshingFees = false; setError(""); setMetadataNotice("");
+    try {
       const result = await update.mutateAsync({ sourceKind: saved.source_kind, sourceId: saved.source_id, signal: lifetime.current?.signal, body: {
-        accepted_amount: accepted, estimated_close_date: estimatedCloseDate || null,
-        ...(feePricing ? { fee_pricing: feePricing } : !fees && feeDirty ? { forecast_fee_points: number(origination.value), forecast_consulting_fee: number(consulting.value) } : {}),
-        ...(isFunded ? { funded_amount: funded } : {}),
+        ...(acceptedChanged ? { accepted_amount: accepted } : {}), ...(dateChanged ? { estimated_close_date: estimatedCloseDate || null } : {}), ...(fundedChanged ? { funded_amount: funded } : {}),
       } });
       if (!mounted.current) return;
-      setSaved(value => ({ ...value, ...result })); onSaved?.(result);
-    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "Unable to save these deal economics."); }
-    finally { sending.current = false; }
+      setSaved(value => ({ ...value, ...result })); refreshingFees = true; setFeePending(true); setRefreshVersion(version => version + 1); setMetadataNotice("Amounts and timing saved."); onSaved?.(result);
+    } catch (cause) { if (mounted.current) setError(cause instanceof Error ? cause.message : "The amounts and timing could not be saved."); }
+    finally { sending.current = false; if (!refreshingFees) workingWriteGate.current = false; }
   }
-  const editCosts = () => { const request = saved.intake_id ?? (saved.source_kind === "intake" ? saved.source_id : null); if (request) window.open(`/files/${encodeURIComponent(request)}?workspace=terms`, "_blank", "noopener,noreferrer"); };
-  return <Drawer open onClose={() => { if (!update.isPending) onClose(); }} title="Deal economics" sub={saved.title || saved.label} ariaLabel="Edit deal economics" width="lg" closeOnBackdrop={!update.isPending}
-    footer={<><span className="sp" /><Btn onClick={onClose} disabled={update.isPending}>Cancel</Btn>{tab === "earnings" ? <Btn variant="pri" onClick={() => void save()} disabled={!canSave}>{update.isPending ? "Saving…" : "Save deal economics"}</Btn> : null}</>}>
-    <div className={styles.tabs} role="tablist" aria-label="Deal economics views">{(["earnings", "collection"] as const).map((name, index) => <button key={name} ref={element => { tabs.current[index] = element; }} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)} onKeyDown={event => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) { event.preventDefault(); const next = event.key === "Home" ? 0 : event.key === "End" ? 1 : 1 - index; setTab(next === 0 ? "earnings" : "collection"); tabs.current[next]?.focus(); } }}>{name === "earnings" ? "Earnings" : "Collection"}</button>)}</div>
-    {error ? <div className="warnline" role="alert" style={{ marginBottom: 16 }}>{error}</div> : null}
-    {tab === "earnings" ? <div role="tabpanel" aria-label="Earnings"><DealEconomicsFields approvedAmount={saved.approved_amount} acceptedAmount={acceptedAmount} originationFeePoints={origination.value} consultingFee={consulting.value} estimatedCloseDate={estimatedCloseDate}
-      onAcceptedAmountChange={setAcceptedAmount} onOriginationFeePointsChange={value => setOrigination(current => ({ ...current, value }))} onConsultingFeeChange={value => setConsulting(current => ({ ...current, value }))} onEstimatedCloseDateChange={setEstimatedCloseDate}
-      originationMethod={origination.method} consultingMethod={consulting.method} onOriginationMethodChange={fees ? method => changeMethod("origination", method) : undefined} onConsultingMethodChange={fees ? method => changeMethod("consulting", method) : undefined}
-      feeEconomics={fees} qcFeeCapPercent={saved.qc_fee_cap_percent} qcFeeReviewRequired={saved.qc_fee_review_required} qcFeeReviewReason={saved.qc_fee_review_reason} feeLabel={saved.fee_label} onEditFees={editCosts}
-      preview={{ origination: originationAmount, consulting: consultingAmount, total, basis, basisLabel }} />
-      {overCap ? <p className="warnline" role="alert">Origination pricing exceeds the configured {cap}% program limit.</p> : null}
-      {!validPrice(origination) || !validPrice(consulting) ? <p className="warnline" role="alert">Enter a valid nonnegative fee; percentages must be no more than 100%.</p> : null}
-      {isFunded ? <Field label="Funded amount" hint="Final funded amount; the earnings basis stays separate." error={!fundedValid ? "Enter a valid funded amount." : undefined}><input className="field" type="number" min="0" step="0.01" value={fundedAmount} onChange={event => setFundedAmount(event.target.value)} aria-label="Funded amount" /></Field> : null}
-    </div> : <div role="tabpanel" aria-label="Collection" className={styles.collection}><FeeAllocationEditor key={saved.profile_id} profileId={saved.profile_id} originationFee={fees?.origination_amount ?? saved.forecast_origination_earnings ?? 0} consultingFee={fees?.consulting_amount ?? saved.forecast_consulting_earnings ?? saved.forecast_consulting_fee ?? 0} authoritative sourceDirty={feeDirty || acceptedChanged} compact /></div>}
+  return <Drawer open onClose={onClose} title="Deal economics" sub={saved.title || saved.label} ariaLabel="Edit deal economics" width="lg" footer={<><span className="sp" /><Btn onClick={onClose}>Close</Btn></>}>
+    <div className={styles.tabs} role="tablist" aria-label="Deal economics views">{(["earnings", "collection"] as const).map((name, index) => <button key={name} ref={element => { tabs.current[index] = element; }} id={`${id}-${name}-tab`} aria-controls={`${id}-${name}`} type="button" role="tab" tabIndex={tab === name ? 0 : -1} aria-selected={tab === name} onClick={() => setTab(name)} onKeyDown={event => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) { event.preventDefault(); const next = event.key === "Home" ? 0 : event.key === "End" ? 1 : 1 - index; setTab(next === 0 ? "earnings" : "collection"); tabs.current[next]?.focus(); } }}>{name === "earnings" ? "Earnings" : "Collection"}</button>)}</div>
+    <div id={`${id}-earnings`} role="tabpanel" aria-labelledby={`${id}-earnings-tab`} hidden={tab !== "earnings"}>
+      {saved.profile_id ? <WorkingFeeEditor profileId={saved.profile_id} approvedAmount={saved.approved_amount} onDirty={setFeeDirty} onPending={setFeePending} writeGate={workingWriteGate} externalPending={update.isPending} refreshVersion={refreshVersion} onOpenAtomicBudget={atomicFileId ? () => { window.open(`/files/${encodeURIComponent(atomicFileId)}?workspace=terms`, "_blank", "noopener,noreferrer"); } : undefined} onSaved={read => { setSaved(value => ({ ...value, fee_economics: read.fee_economics, qc_fee_cap_percent: read.qc_fee_cap_percent })); onFeesSaved?.(); }} /> : <section className={styles.program} aria-label="Working fee profile"><div><strong>Working fee editing</strong><span>Open the canonical file profile to edit its program and fees.</span>{error ? <span role="alert">{error}</span> : null}</div><Btn disabled={resolving || saved.source_kind === "bucket" || !["super_admin", "loan_exec"].includes(viewer.data?.role ?? "")} onClick={() => void resolveProfile()}>{resolving ? "Opening file profile…" : "Enable working fee editing"}</Btn></section>}
+      <details className={styles.metadataSection}><summary>Accepted amounts and closing timeline</summary><p className={styles.note}>These workflow records are separate from working fee pricing. Issued or accepted files may require their term-sheet and closing controls to change them.</p>
+        <p className={styles.note}>Approved: {saved.approved_amount == null ? "Not approved" : formatFeeMoney(saved.approved_amount)} · Accepted: {saved.accepted_amount == null ? "Not recorded" : formatFeeMoney(saved.accepted_amount)} · Pricing source: {saved.fee_economics?.source === "deal_budget" ? "Closing costs" : "File economics"}</p>
+        {error ? <p role="alert" className="warnline">{error}</p> : null}{metadataNotice ? <p role="status">{metadataNotice}</p> : null}
+        <div className={styles.metadata}><Field label="Accepted amount" error={!acceptedValid ? "Enter zero or a positive amount." : undefined}><input className="field" type="number" min="0" step="0.01" value={acceptedAmount} onChange={event => setAcceptedAmount(event.target.value)} aria-label="Accepted amount" disabled={update.isPending || feePending} /></Field><Field label="Estimated closing"><input className="field" type="date" value={estimatedCloseDate} onChange={event => setEstimatedCloseDate(event.target.value)} aria-label="Expected closing date" disabled={update.isPending || feePending} /></Field>
+          {isFunded ? <Field label="Funded amount" error={!fundedValid ? "Enter zero or a positive amount." : undefined}><input className="field" type="number" min="0" step="0.01" value={fundedAmount} onChange={event => setFundedAmount(event.target.value)} aria-label="Funded amount" disabled={update.isPending || feePending} /></Field> : null}</div>
+        {metadataDirty ? <p className={styles.note}>Working fee previews continue to use saved file amounts until these changes are saved.</p> : null}
+        <div className={styles.saveWorking}><span /><Btn disabled={!metadataDirty || !acceptedValid || !fundedValid || update.isPending || feePending} onClick={() => void saveMetadata()}>{update.isPending ? "Saving amounts…" : "Save amounts and timing"}</Btn></div>
+      </details>
+    </div>
+    <div id={`${id}-collection`} role="tabpanel" aria-labelledby={`${id}-collection-tab`} hidden={tab !== "collection"} className={styles.collection}>
+      {tab === "collection" ? <FeeAllocationEditor key={saved.profile_id} profileId={saved.profile_id} originationFee={saved.fee_economics?.origination_amount ?? saved.forecast_origination_earnings ?? 0} consultingFee={saved.fee_economics?.consulting_amount ?? saved.forecast_consulting_earnings ?? saved.forecast_consulting_fee ?? 0} authoritative sourceDirty={feeDirty || metadataDirty || feePending || update.isPending} compact /> : null}
+    </div>
   </Drawer>;
 }

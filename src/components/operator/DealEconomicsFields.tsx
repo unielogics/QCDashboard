@@ -18,6 +18,10 @@ export type DealEconomicsFieldsProps = {
   feeEconomics?: FeeEconomics | null; originationMethod?: Method; consultingMethod?: Method;
   onOriginationMethodChange?: (method: Method) => void; onConsultingMethodChange?: (method: Method) => void;
   preview?: { origination: number | null; consulting: number | null; total: number | null; basis: number | null; basisLabel: string };
+  showMetadata?: boolean;
+  showFacts?: boolean;
+  originationDefaultPercent?: number;
+  onUseOriginationDefault?: () => void;
 };
 const valueOf = (value: string) => value.trim() && Number.isFinite(Number(value)) ? Number(value) : null;
 
@@ -37,17 +41,18 @@ export function DealEconomicsFields(props: DealEconomicsFieldsProps) {
   ] as const;
   return <div className={styles.fields}>
     <section className={styles.hero} aria-label="Deal economics summary"><div><span>Projected QC earnings</span><strong>{money(total)}</strong><small>{basisLabel}{basis != null ? ` · ${money(basis)}` : ""}</small></div><div className={styles.breakdown}><span>Origination <b>{money(origination)}</b></span><span>Consulting <b>{money(consulting)}</b></span></div></section>
-    <div className={styles.facts}><div><span>Approved</span><b>{props.approvedAmount == null ? "Not approved" : money(props.approvedAmount)}</b></div><div><span>Accepted</span><b>{accepted == null ? "Not recorded" : money(accepted)}</b></div><div><span>Pricing source</span><b>{props.feeEconomics?.source === "deal_budget" ? "Closing costs" : "File economics"}</b></div></div>
-    <div className={styles.metadata}>
+    {props.showFacts !== false ? <div className={styles.facts}><div><span>Approved</span><b>{props.approvedAmount == null ? "Not approved" : money(props.approvedAmount)}</b></div><div><span>Accepted</span><b>{accepted == null ? "Not recorded" : money(accepted)}</b></div><div><span>Pricing source</span><b>{props.feeEconomics?.source === "deal_budget" ? "Closing costs" : "File economics"}</b></div></div> : null}
+    {props.showMetadata !== false ? <div className={styles.metadata}>
       <Field label="Accepted amount" hint="Record the client’s accepted amount when known." error={props.acceptedAmount.trim() && (accepted == null || accepted < 0) ? "Enter zero or a positive amount." : undefined}><div className="field box file-economics-points"><span className="sub">$</span><input type="number" min="0" step="0.01" value={props.acceptedAmount} onChange={event => props.onAcceptedAmountChange(event.target.value)} aria-label="Accepted amount" autoFocus={props.autoFocus} placeholder="Not recorded" /></div></Field>
       <Field label="Estimated closing" hint={props.closeDateHint ?? "Internal calendar milestone."}><input className="field" type="date" value={props.estimatedCloseDate} onChange={event => props.onEstimatedCloseDateChange(event.target.value)} aria-label="Expected closing date" disabled={props.closeDateDisabled} /></Field>
-    </div>
+    </div> : null}
     <div className={styles.feeHeading}><div><h3>QC closing fees</h3><p>Saved closing fees paid to QC, in percentage or flat dollars.</p></div>{props.onEditFees ? <ActionIcon icon="pencil" label="Edit itemized closing costs" onClick={props.onEditFees} /> : null}</div>
     <div className={styles.pricing}>
       {feeControls.map(fee => { const readonly = props.feesReadOnly || fee.control?.editable === false || Boolean(props.feeEconomics && !fee.control); const label = fee.key === "origination" ? fee.method === "percent" ? "Origination fee percentage" : "Origination flat fee" : fee.method === "percent" ? "Consulting fee percentage" : "Consulting fee"; return <section key={fee.key} className={styles.price} aria-label={fee.title}>
         <div className={styles.priceHead}><b>{fee.title}</b><strong>{money(fee.amount)}</strong></div>
         <div role="group" aria-label={`${fee.key === "origination" ? "Origination" : "Consulting"} fee method`} className={styles.method}><button type="button" aria-pressed={fee.method === "percent"} disabled={readonly || !fee.onMethod} onClick={() => fee.onMethod?.("percent")}>Percentage</button><button type="button" aria-pressed={fee.method === "fixed"} disabled={readonly || !fee.onMethod} onClick={() => fee.onMethod?.("fixed")}>Flat fee</button></div>
         <div className="field box file-economics-points">{fee.method === "fixed" ? <span className="sub">$</span> : null}<input type="number" min="0" max={fee.method === "percent" ? 100 : undefined} step="0.01" value={fee.value} disabled={readonly} onChange={event => fee.onValue(event.target.value)} aria-label={label} placeholder={readonly ? "Itemized in closing costs" : "Not set"} />{fee.method === "percent" ? <span className="sub">%</span> : null}</div>
+        {fee.key === "origination" && props.onUseOriginationDefault && props.originationDefaultPercent != null ? <button className={styles.defaultAction} type="button" disabled={readonly} onClick={props.onUseOriginationDefault}>Use program default ({props.originationDefaultPercent}%)</button> : null}
         {readonly ? <small>Review the individual rows in closing costs.</small> : fee.method === "percent" && basis == null ? <small>Enter an amount to preview this percentage.</small> : null}
       </section>; })}
     </div>

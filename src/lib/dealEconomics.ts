@@ -4,6 +4,8 @@ export type FeePricingControl = {
   method: "fixed" | "percent";
   value: number | null;
   editable: boolean;
+  origin?: string | null;
+  source_ref?: string | null;
 };
 export type FeeEconomicsRow = {
   id: string;
@@ -24,7 +26,7 @@ export type FeeEconomics = {
   source: "deal_budget" | "legacy";
   budget_revision: number;
   currency: string | null;
-  amount_basis: "accepted_amount" | "proposal_amount" | "unavailable";
+  amount_basis: "accepted_amount" | "proposal_amount" | "requested_amount" | "unavailable";
   basis_amount: number | null;
   /** Current contractual gross principal used by pricing caps, independent of accepted earnings basis. */
   pricing_loan_amount?: number | null;
@@ -42,6 +44,16 @@ export type FeePricingPatch = {
   origination?: Pick<FeePricingControl, "method" | "value"> & { row_id?: string | null };
   consulting?: Pick<FeePricingControl, "method" | "value"> & { row_id?: string | null };
 };
+export type FeePricingRead = {
+  fee_economics: FeeEconomics;
+  default_origination_percent: number;
+  default_program_key: string | null;
+  qc_fee_cap_percent: number | null;
+};
+
+export function feeBasisLabel(basis: FeeEconomics["amount_basis"]): string {
+  return basis === "accepted_amount" ? "Accepted amount" : basis === "proposal_amount" ? "Proposed amount · estimate" : basis === "requested_amount" ? "Requested amount · estimate" : "Amount not established";
+}
 export type FeeEconomicsSource = {
   fee_economics?: FeeEconomics | null;
   accepted_amount?: number | null;
@@ -87,15 +99,19 @@ function finiteAmount(value: number | null | undefined): number | null {
 export function feeEconomicsPresentation(source: FeeEconomicsSource) {
   const economics = source.fee_economics;
   const earnings = expectedDealEarnings(source);
+  const preview = economics?.amount_basis === "proposal_amount" || economics?.amount_basis === "requested_amount";
   if (economics) return {
     earnings,
     currency: economics.currency,
-    origination: finiteAmount(source.forecast_origination_earnings) ?? (economics.amount_basis !== "proposal_amount" ? finiteAmount(economics.origination_amount) : null),
-    consulting: finiteAmount(source.forecast_consulting_earnings) ?? (economics.amount_basis !== "proposal_amount" ? finiteAmount(economics.consulting_amount) : null),
+    origination: finiteAmount(source.forecast_origination_earnings) ?? (!preview ? finiteAmount(economics.origination_amount) : null),
+    consulting: finiteAmount(source.forecast_consulting_earnings) ?? (!preview ? finiteAmount(economics.consulting_amount) : null),
     originationPricing: feePricingLabel(economics, "origination"),
     consultingPricing: feePricingLabel(economics, "consulting"),
-    preview: economics.amount_basis === "proposal_amount",
-    previewTotal: economics.amount_basis === "proposal_amount" ? finiteAmount(economics.total_amount) : null,
+    preview,
+    previewTotal: preview ? finiteAmount(economics.total_amount) : null,
+    previewOrigination: preview ? finiteAmount(economics.origination_amount) : null,
+    previewConsulting: preview ? finiteAmount(economics.consulting_amount) : null,
+    previewLabel: feeBasisLabel(economics.amount_basis),
     complete: economics.complete,
     knownSubtotal: finiteAmount(economics.known_subtotal),
     basis: economics.amount_basis,
@@ -110,6 +126,9 @@ export function feeEconomicsPresentation(source: FeeEconomicsSource) {
     consultingPricing: source.forecast_consulting_fee == null ? "Not set" : `${formatFeeMoney(source.forecast_consulting_fee)} fixed`,
     preview: false,
     previewTotal: null,
+    previewOrigination: null,
+    previewConsulting: null,
+    previewLabel: "Accepted amount",
     complete: earnings != null,
     knownSubtotal: earnings,
     basis: "accepted_amount" as const,
