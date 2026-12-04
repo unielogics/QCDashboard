@@ -79,6 +79,20 @@ function rawSummary(): PaymentSummaryWire {
 }
 
 describe("payment API normalization", () => {
+  it("retains canonical fee pricing without recalculating issued obligations from current settings", () => {
+    const raw = rawSummary();
+    raw.economics.fee_economics = {
+      source: "deal_budget", budget_revision: 9, currency: "USD", amount_basis: "accepted_amount", basis_amount: 500_000,
+      origination_amount: 6_500, consulting_amount: 0, total_amount: 6_500, known_subtotal: 6_500, complete: true,
+      origination_pricing: { row_id: "fixed", method: "fixed", value: 6_500, editable: true },
+      consulting_pricing: { row_id: "zero", method: "percent", value: 0, editable: true }, rows: [],
+    };
+    const summary = normalizePaymentSummary(raw);
+    expect(summary.fee_economics).toEqual(raw.economics.fee_economics);
+    expect(summary.allocation?.gross_fee).toBe(13_500);
+    expect(raw.current_obligation?.origination_fee_cents).toBe(1_250_000);
+  });
+
   it("converts cents once and preserves a balanced split allocation", () => {
     const summary = normalizePaymentSummary(rawSummary());
     expect(summary.gross_expected_fee).toBe(13_500);

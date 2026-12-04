@@ -15,6 +15,7 @@ import { semanticStatusTone } from "@/lib/semanticStatus";
 import { apiErrorMessage } from "@/components/email/EmailComposer";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
+import { feePricingLabel, formatFeeMoney } from "@/lib/dealEconomics";
 import type {
   AppointmentWorkspace,
   CalendarWorkspace,
@@ -458,13 +459,14 @@ export default function CalendarV2Page() {
 function renderEventContent(info: EventContentArg) {
   const record = info.event.extendedProps as CalendarWorkspaceEvent;
   if (record.event_type === "estimated_closing") {
-    const accepted = formatForecastMoney(record.accepted_amount);
-    const earnings = formatForecastMoney(record.forecast_earnings);
+    const canonical = record.fee_economics;
+    const accepted = canonical && record.accepted_amount != null ? formatFeeMoney(record.accepted_amount, canonical.currency) : formatForecastMoney(record.accepted_amount);
+    const earnings = canonical && record.forecast_earnings != null ? formatFeeMoney(record.forecast_earnings, canonical.currency) : formatForecastMoney(record.forecast_earnings);
     const details = [
       accepted ? `${accepted} accepted` : "Accepted amount not recorded",
-      (record.origination_fee_points ?? record.forecast_fee_points) != null ? `${(record.origination_fee_points ?? record.forecast_fee_points)?.toLocaleString()}% origination` : null,
-      record.forecast_consulting_fee != null ? `${formatForecastMoney(record.forecast_consulting_fee)} consulting` : null,
-      earnings ? `${earnings} expected earnings` : null,
+      canonical ? `${feePricingLabel(canonical, "origination")} origination` : (record.origination_fee_points ?? record.forecast_fee_points) != null ? `${(record.origination_fee_points ?? record.forecast_fee_points)?.toLocaleString()}% origination` : null,
+      canonical ? `${feePricingLabel(canonical, "consulting")} consulting` : record.forecast_consulting_fee != null ? `${formatForecastMoney(record.forecast_consulting_fee)} consulting` : null,
+      earnings ? `${earnings} expected earnings` : canonical ? "Expected earnings unavailable" : null,
     ].filter(Boolean).join(" · ");
     return (
       <div className="calendar-v2-event-content">

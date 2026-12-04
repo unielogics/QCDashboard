@@ -1,3 +1,121 @@
+export type FeeCategory = "origination" | "consulting";
+export type FeePricingControl = {
+  row_id: string | null;
+  method: "fixed" | "percent";
+  value: number | null;
+  editable: boolean;
+};
+export type FeeEconomicsRow = {
+  id: string;
+  label: string;
+  category: FeeCategory;
+  method: "fixed" | "percent";
+  value: number | null;
+  basis: string;
+  amount: number | null;
+  enabled: boolean;
+  payer: string;
+  recipient_role: string;
+  applicability: string;
+  applies: boolean | null;
+};
+/** Server-calculated QC closing fees; never add these to legacy fee scalars. */
+export type FeeEconomics = {
+  source: "deal_budget" | "legacy";
+  budget_revision: number;
+  currency: string | null;
+  amount_basis: "accepted_amount" | "proposal_amount" | "unavailable";
+  basis_amount: number | null;
+  /** Current contractual gross principal used by pricing caps, independent of accepted earnings basis. */
+  pricing_loan_amount?: number | null;
+  origination_amount: number | null;
+  consulting_amount: number | null;
+  total_amount: number | null;
+  known_subtotal: number;
+  complete: boolean;
+  rows: FeeEconomicsRow[];
+  origination_pricing: FeePricingControl | null;
+  consulting_pricing: FeePricingControl | null;
+};
+export type FeePricingPatch = {
+  expected_budget_revision: number;
+  origination?: Pick<FeePricingControl, "method" | "value"> & { row_id?: string | null };
+  consulting?: Pick<FeePricingControl, "method" | "value"> & { row_id?: string | null };
+};
+export type FeeEconomicsSource = {
+  fee_economics?: FeeEconomics | null;
+  accepted_amount?: number | null;
+  forecast_fee_points?: number | null;
+  origination_fee_points?: number | null;
+  forecast_consulting_fee?: number | null;
+  forecast_origination_earnings?: number | null;
+  forecast_consulting_earnings?: number | null;
+  forecast_earnings?: number | null;
+};
+
+export function formatFeeMoney(amount: number | null | undefined, currency: string | null = "USD"): string {
+  if (amount == null || !Number.isFinite(amount)) return "Not available";
+  const digits = Number.isInteger(amount) ? 0 : 2;
+  if (currency && /^[A-Z]{3}$/.test(currency)) {
+    try { return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: digits }).format(amount); } catch { /* Show the amount without inventing a currency. */ }
+  }
+  return `${amount.toLocaleString("en-US", { maximumFractionDigits: digits })} (currency unconfirmed)`;
+}
+
+/** Show the saved method, including itemized rows; labels never determine payee. */
+export function feePricingLabel(economics: FeeEconomics, category: FeeCategory): string {
+  const rows = economics.rows.filter(row => row.category === category && row.enabled);
+  const pricing = economics[`${category}_pricing`];
+  const label = (method: "fixed" | "percent", value: number | null) => value == null || !Number.isFinite(value)
+    ? "Amount not set"
+    : method === "percent" ? `${value.toLocaleString("en-US", { maximumFractionDigits: 4 })}%` : `${formatFeeMoney(value, economics.currency)} fixed`;
+  if (rows.length > 1) return `${rows.length} itemized fees`;
+  if (rows.length === 1) return label(rows[0].method, rows[0].value);
+  return pricing?.value != null ? label(pricing.method, pricing.value) : "Not set";
+}
+
+/** Missing canonical earnings stay missing, even if obsolete scalars are present. */
+export function expectedDealEarnings(source: FeeEconomicsSource): number | null {
+  if (source.fee_economics != null) return finiteAmount(source.forecast_earnings);
+  return finiteAmount(source.forecast_earnings) ?? calculateDealEarnings(source.accepted_amount, source.forecast_fee_points ?? source.origination_fee_points, source.forecast_consulting_fee);
+}
+
+function finiteAmount(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) ? value : null;
+}
+
+export function feeEconomicsPresentation(source: FeeEconomicsSource) {
+  const economics = source.fee_economics;
+  const earnings = expectedDealEarnings(source);
+  if (economics) return {
+    earnings,
+    currency: economics.currency,
+    origination: finiteAmount(source.forecast_origination_earnings) ?? (economics.amount_basis !== "proposal_amount" ? finiteAmount(economics.origination_amount) : null),
+    consulting: finiteAmount(source.forecast_consulting_earnings) ?? (economics.amount_basis !== "proposal_amount" ? finiteAmount(economics.consulting_amount) : null),
+    originationPricing: feePricingLabel(economics, "origination"),
+    consultingPricing: feePricingLabel(economics, "consulting"),
+    preview: economics.amount_basis === "proposal_amount",
+    previewTotal: economics.amount_basis === "proposal_amount" ? finiteAmount(economics.total_amount) : null,
+    complete: economics.complete,
+    knownSubtotal: finiteAmount(economics.known_subtotal),
+    basis: economics.amount_basis,
+  };
+  const points = source.forecast_fee_points ?? source.origination_fee_points;
+  return {
+    earnings,
+    currency: "USD",
+    origination: finiteAmount(source.forecast_origination_earnings) ?? (source.accepted_amount != null && points != null ? source.accepted_amount * points / 100 : null),
+    consulting: finiteAmount(source.forecast_consulting_fee),
+    originationPricing: points == null ? "Not set" : `${points.toLocaleString("en-US", { maximumFractionDigits: 4 })}%`,
+    consultingPricing: source.forecast_consulting_fee == null ? "Not set" : `${formatFeeMoney(source.forecast_consulting_fee)} fixed`,
+    preview: false,
+    previewTotal: null,
+    complete: earnings != null,
+    knownSubtotal: earnings,
+    basis: "accepted_amount" as const,
+  };
+}
+
 export type DealEconomicsDraftValues = {
   acceptedAmount: string;
   originationFeePoints: string;
@@ -61,4 +179,10 @@ export function parseDealEconomicsDraft(
     valid: acceptedAmountValid && originationFeePointsValid && consultingFeeValid,
     earnings: calculateDealEarnings(acceptedAmount, originationFeePoints, consultingFee),
   };
+}
+
+/** Human-readable review copy; policy reason codes stay out of the editor. */
+export function feeReviewMessage(reason?: string | null, cap?: number | null): string {
+  if (reason && reason !== "legacy_qc_fee_above_published_cap") return reason;
+  return cap == null ? "Review the saved origination pricing against the selected program’s fee policy." : `Saved origination pricing exceeds the configured ${cap}% program limit. Review the closing fees.`;
 }

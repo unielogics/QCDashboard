@@ -53,6 +53,8 @@ import { usePinnedRows } from "@/lib/tablePinning";
 import { UnifiedFundingAmounts } from "@/components/file/FundingAmounts";
 import { FundingOpportunityCell } from "./FundingOpportunity";
 import opportunityStyles from "./FundingOpportunity.module.css";
+import { FileFeeEconomics } from "./FileFeeEconomics";
+import { expectedDealEarnings } from "@/lib/dealEconomics";
 import { FUNDING_OPPORTUNITY_FILTERS, fundingOpportunityStaff, type FundingOpportunityFilter, type FundingOpportunityTarget } from "@/lib/fundingOpportunity";
 
 export type UnifiedFilterState = {
@@ -199,7 +201,7 @@ export function UnifiedFilesTable({
         { label: "Vertical", width: 120 },
         { label: "Source", width: 120 },
         { label: "Stage", width: "15%" },
-        { label: "Deal economics", width: 200 },
+        { label: "Deal economics", width: 230 },
         { label: "Program" },
         { label: "Agent", width: 140 },
         { label: "Underwriter", width: 150 },
@@ -219,7 +221,7 @@ export function UnifiedFilesTable({
           <Td><UnifiedStageMeter row={row} /></Td>
           <Td>
             <div className="file-forecast-cell">
-              <b className="num">{row.forecast_earnings == null ? "Not configured" : `${formatUnifiedAmount(row.forecast_earnings)} earnings`}</b>
+              <FileFeeEconomics row={row} />
               <span className="sub">{row.accepted_amount == null ? "Accepted not recorded" : `${formatUnifiedAmount(row.accepted_amount)} accepted`} · {formatEstimatedClose(row.estimated_close_date)}</span>
             </div>
           </Td>
@@ -256,10 +258,8 @@ export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomic
           <UnifiedFundingAmounts row={row} />
           <CellChip tone={row.health_tone}>{row.health}</CellChip>
         </div>
-        <div className="file-forecast-card">
-          <span><small>Expected earnings</small><b className="num">{row.forecast_earnings == null ? "Not set" : formatUnifiedAmount(row.forecast_earnings)}</b></span>
-          <span><small>Closing</small><b>{formatEstimatedClose(row.estimated_close_date, true)}</b></span>
-        </div>
+        <div style={{ marginTop: 10 }}><FileFeeEconomics row={row} /></div>
+        <div className="sub" style={{ marginTop: 7 }}>Closing · {formatEstimatedClose(row.estimated_close_date, true)}</div>
       </Link>
       <FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} />
     </div>
@@ -315,7 +315,7 @@ export function UnifiedKanbanBoard({
               id={column.key}
               label={column.label}
               sub={column.rows.length
-                ? `${formatUnifiedAmount(column.rows.reduce((sum, row) => sum + Number(row.forecast_amount ?? row.amount ?? 0), 0))} value · ${formatUnifiedAmount(column.rows.reduce((sum, row) => sum + Number(row.forecast_earnings || 0), 0))} earnings`
+                ? `${formatUnifiedAmount(column.rows.reduce((sum, row) => sum + Number(row.forecast_amount ?? row.amount ?? 0), 0))} value · ${formatUnifiedAmount(column.rows.reduce((sum, row) => sum + (expectedDealEarnings(row) ?? 0), 0))} earnings`
                 : column.sub}
               rows={column.rows}
               onLinkBucketIntake={onLinkBucketIntake}

@@ -7991,12 +7991,14 @@ export function useUpdateOperatorFileEconomics() {
   const apiCall = useAuthedApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ sourceKind, sourceId, body }: {
+    mutationFn: ({ sourceKind, sourceId, body, signal }: {
       sourceKind: UnifiedSourceKind;
       sourceId: string;
       body: OperatorFileForecastPatch;
+      signal?: AbortSignal;
     }) => apiCall<OperatorFileForecastResult>(`/operator-files/${sourceKind}/${sourceId}/economics`, {
       method: "PATCH",
+      signal,
       body: JSON.stringify(body),
     }),
     onSuccess: (result, vars) => {

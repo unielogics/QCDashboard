@@ -1,3 +1,5 @@
+import type { FeeEconomics } from "./dealEconomics";
+
 export type RepAppointmentOutcome = "not_converted" | "did_not_show" | "converted";
 export type ClientRsvpStatus = "needs_action" | "accepted" | "tentative" | "declined" | "unknown";
 export type AppointmentCrmStatus =
@@ -260,6 +262,8 @@ export interface CalendarWorkspaceEvent {
   origination_fee_points: number | null;
   forecast_consulting_fee: number | null;
   forecast_origination_earnings: number | null;
+  forecast_consulting_earnings?: number | null;
+  fee_economics?: FeeEconomics | null;
   forecast_earnings: number | null;
 }
 

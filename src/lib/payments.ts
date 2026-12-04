@@ -1,3 +1,5 @@
+import type { FeeEconomics } from "./dealEconomics";
+
 /**
  * Operator Payments API contract.
  *
@@ -288,6 +290,7 @@ export type AgreementDocumentCandidate = {
 };
 
 export type PaymentSummary = {
+  fee_economics?: FeeEconomics | null;
   profile_id: string;
   intake_id: string | null;
   client_id: string | null;
@@ -406,6 +409,7 @@ export type PaymentSummaryWire = {
   client_id?: string | null;
   loan_id?: string | null;
   economics: {
+    fee_economics?: FeeEconomics | null;
     approved_amount?: number | string | null;
     accepted_amount?: number | string | null;
     funded_amount?: number | string | null;
@@ -637,6 +641,7 @@ export function normalizePaymentSummary(wire: PaymentSummaryWire): PaymentSummar
     accepted_amount: numberOrNull(economics.accepted_amount),
     funded_amount: numberOrNull(economics.funded_amount),
     origination_fee_points: numberOrNull(economics.origination_points),
+    fee_economics: economics.fee_economics ?? null,
     qc_fee_cap_percent: numberOrNull(economics.qc_fee_cap_percent),
     qc_fee_review_required: Boolean(economics.qc_fee_review_required),
     qc_fee_review_reason: economics.qc_fee_review_reason ?? null,

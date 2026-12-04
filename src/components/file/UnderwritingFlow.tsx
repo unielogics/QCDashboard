@@ -9,6 +9,7 @@ import { Btn, Callout, CellChip, cx } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { ClosingStipulationsPanel } from "@/components/file/ClosingStipulationsPanel";
 import { CoverageClosingPanel } from "@/components/file/CoverageClosingPanel";
+import { feePricingLabel, feeReviewMessage } from "@/lib/dealEconomics";
 import { FeeAllocationEditor } from "@/components/payments/FeeAllocationEditor";
 import { OfferDeliveryHistory } from "@/components/communications/OfferDeliveryHistory";
 import { useClosingStipulations } from "@/hooks/useApi";
@@ -111,8 +112,10 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
     if (offer.termsSelection && offer.selectedKeys.length === 0) offer.onSelectedKeys([offer.termsSelection.key]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offer.termsSelection?.key]);
-  const points = underwriting?.forecast_fee_points ?? null, consulting = underwriting?.forecast_consulting_fee ?? null;
-  const originationFee = underwriting?.accepted_amount != null && points != null ? underwriting.accepted_amount * points / 100 : null;
+  const feeEconomics = underwriting?.fee_economics;
+  const points = underwriting?.forecast_fee_points ?? null;
+  const consulting = feeEconomics ? underwriting?.forecast_consulting_earnings ?? (feeEconomics.amount_basis !== "proposal_amount" ? feeEconomics.consulting_amount : null) : underwriting?.forecast_consulting_fee ?? null;
+  const originationFee = feeEconomics ? underwriting?.forecast_origination_earnings ?? (feeEconomics.amount_basis !== "proposal_amount" ? feeEconomics.origination_amount : null) : underwriting?.accepted_amount != null && points != null ? underwriting.accepted_amount * points / 100 : null;
   const rail = [
     { key: "terms", title: "Client terms", summary: terms ? `v${terms.version} · ${money(terms.amount)} · ${responseLabel}` : "Set up financing and record a decision" },
     { key: "close", title: "Closing", summary: closed ? "Closed / funded" : closingStatus === "scheduled" ? "Closing scheduled" : currentAccepted ? (openStips == null ? "Review closing conditions" : readyToClose ? "Ready to close" : `${openStips} conditions open`) : "After terms approval" },
@@ -190,10 +193,10 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
         profileId={profileId} kind={terms.kind} termSheetId={terms.id} version={terms.version}
         canEdit={canUnderwrite} disabled={saving || Boolean(financing?.dirty)} showDecision={false} onSaved={onResponseRecorded} />}
       {currentAccepted ? <>
-        <div className="uw-accept-grid"><div><span className="sub">{feeInfo.label || "Origination fee"}{points != null ? ` · ${points}%` : ""}</span><strong>{money(originationFee)}</strong></div><div><span className="sub">Consulting fee</span><strong>{money(consulting ?? 0)}</strong></div><div><span className="sub">Accepted-basis earnings</span><strong>{money(forecastEarnings)}</strong></div></div>
-        {feeInfo.reviewRequired ? <Callout tone="bad">{feeInfo.reviewReason || "The proposed fees require review."}</Callout> : null}
+        <div className="uw-accept-grid"><div><span className="sub">{feeInfo.label || "Origination fee"}{feeEconomics ? ` · ${feePricingLabel(feeEconomics, "origination")}` : points != null ? ` · ${points}%` : ""}</span><strong>{money(originationFee)}</strong></div><div><span className="sub">Consulting fee</span><strong>{money(consulting ?? 0)}</strong></div><div><span className="sub">Accepted-basis earnings</span><strong>{money(forecastEarnings)}</strong></div></div>
+        {feeInfo.reviewRequired ? <Callout tone="bad">{feeReviewMessage(feeInfo.reviewReason, feeInfo.capPercent)}</Callout> : null}
         <div className="uw-actions"><Btn size="sm" onClick={() => setAchOpen(value => !value)}>{achOpen ? "Hide fee collection" : "Fee collection (ACH)"}</Btn>{fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="terms">Review costs in full terms</FileWorkspaceLink> : <Btn size="sm" onClick={onEditTerms}>Review costs in full terms</Btn>}</div>
-        {achOpen ? <div className="uw-sub"><FeeAllocationEditor profileId={profileId} originationFee={originationFee ?? 0} consultingFee={consulting ?? 0} compact /></div> : null}
+        {achOpen ? <div className="uw-sub"><FeeAllocationEditor profileId={profileId} originationFee={originationFee ?? 0} consultingFee={consulting ?? 0} authoritative compact /></div> : null}
         <div className="uw-actions">{loanId ? <a className="btn" href={`/loans/${loanId}`}>Open funding file</a> : null}{!closed && <Btn onClick={() => onStatusChange("closed_lost")} disabled={saving || !canUnderwrite}>Closed lost</Btn>}</div>
       </> : null}
     </Step>

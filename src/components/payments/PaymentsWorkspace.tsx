@@ -1,5 +1,7 @@
 "use client";
 
+import { feePricingLabel } from "@/lib/dealEconomics";
+
 import { ActionIcon } from "@/components/ds/ActionIcon";
 
 
@@ -139,7 +141,7 @@ export function PaymentsWorkspace({ profileId, sourceLabel, compact = false }: {
               <StepHeading number="1" stepKey={compact ? "qc:file:payment-steps" : undefined} title="Prepare the Success Fee Agreement" detail="Create the deal-specific agreement from the current accepted economics before any ACH authorization is requested." complete={signedSuccessFeeAgreement} />
               <div className="payment-agreement-summary">
                 <div><span>Accepted amount</span><strong>{paymentMoney(summary.accepted_amount)}</strong></div>
-                <div><span>Origination fee</span><strong>{paymentMoney(summary.origination_fee)}</strong><small>{summary.origination_fee_points == null ? "No points saved" : `${summary.origination_fee_points.toFixed(2)} points`}</small></div>
+                <div><span>Origination fee</span><strong>{paymentMoney(summary.origination_fee)}</strong><small>{summary.fee_economics ? feePricingLabel(summary.fee_economics, "origination") : summary.origination_fee_points == null ? "No points saved" : `${summary.origination_fee_points.toFixed(2)} points`}</small></div>
                 <div><span>Consulting fee</span><strong>{paymentMoney(summary.consulting_fee)}</strong><small>{consultingEarned ? "Include after earned milestone and signed addendum" : "Not included unless earned"}</small></div>
               </div>
               {summary.fee_agreement ? <div className="payment-agreement-record">

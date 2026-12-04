@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -49,6 +49,7 @@ test.beforeAll(async () => {
     stdin: { resolveDir: root, loader: "tsx", contents: `import React from 'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{FinancialCockpit}from'@/components/file/cockpit/FinancialCockpit';import{FileWorkspaceProvider}from'@/components/file/FileWorkspaceContext';import{initialize}from'@/hooks/useApi';import{harborCockpit,harborPlanSummary,emptyCockpit}from'@/lib/__tests__/fixtures/financialsOverviewFixture';
       const empty=location.search.includes('empty');
       const cockpit=empty?emptyCockpit():harborCockpit();
+      if(!empty)cockpit.bank.accounts=[{key:'operating',label:'operating',months:cockpit.bank.months.map(row=>row.month),accepted_months:cockpit.bank.months.map(row=>row.month),series:cockpit.bank.months,summary:cockpit.bank.summary,counted:true}];
       // A file with tax returns and bank months but no statements yet: two cards of the detail are empty beside a full one.
       if(location.search.includes('nostatements')){cockpit.profit_and_loss=null;cockpit.balance_sheet=null}
       window.__planSummary=empty?{has_plan:false,expense_count:0,action_count:0,reviewed_action_count:0,missing_count:0,cost_mix:[],evaluation:null}:harborPlanSummary();
@@ -129,6 +130,9 @@ test("the Financials tab opens on the six metrics and the card grid", async ({ p
   await expect(strip.locator('[data-metric="free_cash_flow"]')).toContainText("$5,297 with plan and terms");
   await expect(strip.locator('[data-metric="operating_margin"]')).toContainText("11.6% with plan");
   await expect(strip.locator('[data-metric="debt_service"]')).toContainText("$177,600 with terms");
+  const bank = page.getByRole("region", { name: "Bank trends and cash flow", exact: true });
+  await expect(bank.getByRole("img", { name: "Monthly statement activity and balance trends", exact: true }).locator('path[data-series="average"]')).toHaveAttribute("d", /M/);
+  await expect(bank.locator('circle[data-series="ending-point"]')).toHaveCount(6);
 
   // Every card of the design, in its order.
   const order = await page.locator('[class*="overview"] section[aria-label]').evaluateAll((sections) => sections.map((section) => section.getAttribute("aria-label")));
@@ -152,7 +156,7 @@ test("the Financials tab opens on the six metrics and the card grid", async ({ p
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       container: Math.round(root.getBoundingClientRect().width),
       outside: cards.filter((card) => card.getBoundingClientRect().right > root.getBoundingClientRect().right + 1).map((card) => card.getAttribute("aria-label")),
-      scrolling: [...root.querySelectorAll("table")].filter((table) => table.parentElement!.scrollWidth > table.parentElement!.clientWidth + 1).map((table) => table.getAttribute("aria-label")),
+      scrolling: [...root.querySelectorAll("table")].filter((table) => table.checkVisibility() && table.parentElement!.scrollWidth > table.parentElement!.clientWidth + 1).map((table) => table.getAttribute("aria-label")),
       clipped: [...root.querySelectorAll("section[aria-label] h3")].filter((heading) => heading.scrollWidth > heading.clientWidth + 1).map((heading) => heading.textContent),
     };
   });
@@ -185,6 +189,8 @@ test("the Financials tab opens on the six metrics and the card grid", async ({ p
   await expect(page.locator("#financials-package")).not.toHaveAttribute("open", "");
   await expect(page.getByRole("heading", { name: "Financial cockpit", exact: true })).toHaveCount(1);
   await page.screenshot({ path: info.outputPath(`financials-overview-${width}.png`), fullPage: true });
+  const shotDirectory = process.env.QC_BANK_TREND_SHOT_DIR;
+  if (shotDirectory) { await mkdir(shotDirectory, { recursive: true }); await bank.screenshot({ path: path.join(shotDirectory, `monthly-balances-overview-${info.project.name}.png`) }); }
   info.annotations.push({ type: "container", description: `${layout.container}px wide at a ${width}px viewport` });
   expect(errors).toEqual([]);
 });
@@ -254,12 +260,12 @@ test("statement detail is two bands of equal cards with no empty side", async ({
   expectFullRows(detail);
   if (width >= 1280) {
     // About 980px of room: two cards across. The balance sheet has its row to itself and sets its figures in columns.
-    expect(detail.titles).toEqual([["Tax returns", "Profit and loss"], ["Balance sheet"], ["Deposits and withdrawals", "Balances"], ["Net cash flow", "Statement patterns"]]);
+    expect(detail.titles).toEqual([["Tax returns", "Profit and loss"], ["Balance sheet"], ["Monthly statement activity and balances", "Balances"], ["Net cash flow", "Statement patterns"]]);
     // Its six figures fit on one line; the patterns, in half the width, stay a list.
     expect(detail.rows[1][0].figureColumns).toBe(6);
     expect(detail.rows[3][1].figureColumns).toBe(1);
   } else {
-    expect(detail.titles).toEqual([["Tax returns"], ["Profit and loss"], ["Balance sheet"], ["Deposits and withdrawals"], ["Balances"], ["Net cash flow"], ["Statement patterns"]]);
+    expect(detail.titles).toEqual([["Tax returns"], ["Profit and loss"], ["Balance sheet"], ["Monthly statement activity and balances"], ["Balances"], ["Net cash flow"], ["Statement patterns"]]);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await detail.fold.screenshot({ path: info.outputPath(`statement-detail-${width}.png`) });
@@ -273,7 +279,7 @@ test("on a wide screen statement detail goes three across and the patterns take 
   const errors = await open(page);
   const detail = await statementDetail(page);
   expectFullRows(detail);
-  expect(detail.titles).toEqual([["Tax returns", "Profit and loss", "Balance sheet"], ["Deposits and withdrawals", "Balances", "Net cash flow"], ["Statement patterns"]]);
+  expect(detail.titles).toEqual([["Tax returns", "Profit and loss", "Balance sheet"], ["Monthly statement activity and balances", "Balances", "Net cash flow"], ["Statement patterns"]]);
   expect(Math.abs(detail.rows[1][0].width - 480)).toBeLessThanOrEqual(12);
   // In a row of three the balance sheet lists its figures in one column; the patterns, alone on their row, all on one line.
   expect(detail.rows[0][2].figureColumns).toBe(1);
@@ -282,7 +288,7 @@ test("on a wide screen statement detail goes three across and the patterns take 
 
   // A chart switched to its table keeps the row whole: the three cards stay one height, every month is one
   // line, and all seven columns fit the card. (Narrower than this, the table scrolls inside its own card.)
-  const deposits = detail.fold.locator("section.fc-card", { has: page.getByRole("heading", { name: "Deposits and withdrawals", exact: true }) });
+  const deposits = detail.fold.locator("section.fc-card", { has: page.getByRole("heading", { name: "Monthly statement activity and balances", exact: true }) });
   await deposits.getByRole("tab", { name: "Table", exact: true }).click();
   const table = deposits.getByRole("table", { name: "Deposits and withdrawals by month" });
   await expect(table).toBeVisible();

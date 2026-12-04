@@ -52,6 +52,11 @@ jobs:
           pnpm exec vitest run
           src/lib/__tests__/financialStatementRequests.test.ts
           src/lib/__tests__/financialIntelligence.test.ts
+          src/lib/__tests__/statementTrends.test.ts
+          src/lib/__tests__/scopedRoomRequest.test.ts
+          src/lib/__tests__/dealEconomics.test.ts
+          src/lib/__tests__/payments.test.ts
+          src/components/application/__tests__/PlaidRequestBar.test.ts
           src/lib/__tests__/leadCockpitDocuments.test.ts
           src/components/application/__tests__/EvidenceOverview.test.ts
           src/lib/__tests__/evidenceTriage.test.ts
@@ -137,6 +142,8 @@ jobs:
           src/lib/financialStatementRequests.ts
           tests/file-request-modes.spec.ts
           src/components/admin/FinancialIntelligence.tsx
+          src/components/file/financials/MonthlyStatementChart.tsx
+          src/lib/statementTrends.ts
           src/components/admin/LeadCockpit.tsx
           src/lib/__tests__/financialIntelligence.test.ts
           src/lib/__tests__/leadCockpitDocuments.test.ts
@@ -242,6 +249,11 @@ jobs:
           src/components/loans/LoanAch.tsx
           src/components/loans/LoanCommunications.tsx
           src/components/operator/DealEconomicsFields.tsx
+          src/components/operator/FileEconomicsDrawer.tsx
+          src/components/operator/FileFeeEconomics.tsx
+          src/components/payments/FeeAllocationEditor.tsx
+          src/lib/dealEconomics.ts
+          tests/deal-economics.spec.ts
           src/components/payments/PaymentsWorkspace.tsx
           src/components/room/ContractSigner.tsx
           src/components/room/EnvelopeSigner.tsx
@@ -367,6 +379,11 @@ jobs:
           src/components/file/FundingPackageWorkspace.tsx
           src/components/buckets/BucketFileReviewPanel.tsx
           src/hooks/usePackageArtifacts.ts
+          src/hooks/useRoomInvitationStatus.ts
+          src/lib/scopedRoomRequest.ts
+          src/lib/__tests__/scopedRoomRequest.test.ts
+          tests/room-invitation-actions.spec.ts
+          tests/room-share-link-scope.spec.ts
           src/lib/packageArtifacts.ts
           src/lib/__tests__/packageArtifacts.test.ts
           src/lib/financialWorkspaceApi.ts

@@ -119,6 +119,7 @@ export function DealCostLedger({ rows, calculation, pending, confirmed, currency
             </div></td>
             <td role="cell"><div className={styles.stack}>
               <Choice label="Paid by" name={`${prefix} payer`} value={row.payer} options={payers} disabled={disabled || !!row.legacy_field} onChange={payer => change({ payer })} />
+              <Choice label="Paid to" name={`${prefix} recipient role`} value={role} options={{ platform: "QC", lender: "Lender", third_party: "Third party", escrow: "Escrow custodian" }} disabled={disabled} onChange={recipient_role => change({ recipient_role })} />
               <Choice label="When charged" name={`${prefix} timing`} value={row.timing} options={{ closing: "At closing", monthly: "Monthly", annual: "Annually" }} disabled={disabled || fixedTiming} onChange={timing => change({ timing })} />
             </div></td>
             <td role="cell"><div className={styles.stack}>
@@ -143,7 +144,6 @@ export function DealCostLedger({ rows, calculation, pending, confirmed, currency
           </tr>
           {isOpen && <tr className={styles.detailRow} role="row"><td role="cell" colSpan={5} id={detailsId}>
             <div className={styles.detailFields}>
-              <Choice label="Recipient role" name={`${prefix} recipient role`} value={role} options={{ platform: "Platform", lender: "Lender", third_party: "Third party", escrow: "Escrow custodian" }} disabled={disabled} onChange={recipient_role => change({ recipient_role })} />
               <label className={styles.field}><span>Private recipient</span><Input aria-label={`${prefix} recipient`} value={row.recipient ?? ""} maxLength={180} disabled={disabled} onChange={event => change({ recipient: event.target.value })} /></label>
               {row.category === "escrow_reserve" && <Choice label="Reserve release" name={`${prefix} reserve return`} value={row.reserve_release} options={{ unknown: "Unconfirmed", maturity: "At maturity" }} disabled={disabled} onChange={reserve_release => change({ reserve_release })} />}
               {!atClosing && row.category !== "escrow_reserve" && <>

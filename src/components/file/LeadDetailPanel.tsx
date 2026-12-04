@@ -62,9 +62,10 @@ import type { ApplicationProfile, ApplicationProgramReadiness, ApplicationTermSh
 import { pipelineApprovalDraft, validatePipelineApprovalDraft, type PipelineApprovalDraft } from "@/lib/pipelineApproval";
 import { compactMissingItems, intelligenceActionDestination, reviewDestination, type ReviewDestination } from "@/lib/reviewNavigation";
 import { creditStepProgress } from "@/lib/creditStepSync";
-import { calculateDealEarnings } from "@/lib/dealEconomics";
+import { expectedDealEarnings, feePricingLabel } from "@/lib/dealEconomics";
 import { useFileWorkspace, FileWorkspaceLink } from "@/components/file/FileWorkspaceContext";
 import { useConsoleAuth } from "@/lib/consoleAuth";
+import { useRoomInvitationStatus } from "@/hooks/useRoomInvitationStatus";
 import { usePackageArtifacts } from "@/hooks/usePackageArtifacts";
 import { mergeSavedPackageArtifacts, packageVerificationMatches, selectPackageArtifacts, sortedPackageArtifacts } from "@/lib/packageArtifacts";
 import { PackageDocumentActions } from "./PackageDocumentActions";
@@ -829,27 +830,41 @@ export function LeadDetailPanel({
   const [requestOpen, setRequestOpen] = useState(false);
   const [requestSaving, setRequestSaving] = useState(false);
   const [requestResult, setRequestResult] = useState<RoomRequestResult | null>(null);
-  const [invitationStatus, setInvitationStatus] = useState<{ profileId: string; can_resend: boolean; recipient_email: string | null } | null>(null);
-  const [resendInvitationOpen, setResendInvitationOpen] = useState(false);
-  const [resendInvitationSaving, setResendInvitationSaving] = useState(false);
-  const [resendInvitationResult, setResendInvitationResult] = useState<RoomRequestResult | null>(null);
-  const invitationProfileId = detail?.application_profile_id ?? profileId;
+  const invitationProfileId = detail?.application_profile_id
+    ?? (detail && initializedLeadIdRef.current === detail.intake.id ? profileId : null);
+  const invitationRead = useRoomInvitationStatus({
+    profileId: invitationProfileId, enabled: canUnderwrite,
+    authScope: currentUserState.authScope ?? null, authReady: currentUserState.authReady === true,
+  });
+  const invitationStatus = invitationRead.data;
+  const invitationScope = canUnderwrite && currentUserState.authReady && currentUserState.authScope && invitationProfileId && detail
+    ? `${currentUserState.authScope}:${invitationProfileId}:${detail.intake.id}` : null;
+  const invitationActiveScope = useRef(invitationScope); invitationActiveScope.current = invitationScope;
+  const invitationCurrentStatus = useRef(invitationStatus); invitationCurrentStatus.current = invitationStatus;
+  const [invitationDialogScope, setInvitationDialogScope] = useState<string | null>(null);
+  const resendInvitationOpen = invitationScope !== null && invitationDialogScope === invitationScope;
+  const [invitationSavingScope, setInvitationSavingScope] = useState<string | null>(null);
+  const invitationSend = useRef<{ scope: string; sequence: number } | null>(null);
+  const invitationSequence = useRef(0);
+  const resendInvitationSaving = invitationScope !== null && invitationSavingScope === invitationScope;
+  const [invitationReceipt, setInvitationReceipt] = useState<{ scope: string; result: RoomRequestResult } | null>(null);
+  const resendInvitationResult = invitationReceipt?.scope === invitationScope ? invitationReceipt.result : null;
+  const [invitationError, setInvitationError] = useState<{ scope: string; message: string } | null>(null);
+  const resendInvitationError = invitationError?.scope === invitationScope ? invitationError.message : null;
+  const setResendInvitationOpen = (open: boolean) => setInvitationDialogScope(open ? invitationScope : null);
+  const openResendInvitation = () => {
+    setInvitationReceipt(null); setInvitationError(null);
+    setResendInvitationOpen(true);
+  };
   useEffect(() => {
-    setInvitationStatus(null);
-    if (!invitationProfileId || !canUnderwrite) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const authToken = await getToken();
-        const result = await api<{ can_resend: boolean; recipient_email: string | null }>(`/application-profiles/${invitationProfileId}/room/invitation`, { authToken: authToken ?? undefined });
-        if (!cancelled) setInvitationStatus({ ...result, profileId: invitationProfileId });
-      } catch {
-        // An unavailable access check must never offer a speculative send.
-        if (!cancelled) setInvitationStatus(null);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [invitationProfileId, canUnderwrite, getToken]);
+    invitationActiveScope.current = invitationScope;
+    invitationSend.current = null; setInvitationSavingScope(null);
+    setInvitationDialogScope(null); setInvitationReceipt(null); setInvitationError(null);
+    return () => {
+      if (invitationActiveScope.current === invitationScope) invitationActiveScope.current = null;
+      if (invitationSend.current?.scope === invitationScope) invitationSend.current = null;
+    };
+  }, [invitationScope]);
   const [rotatePinOpen, setRotatePinOpen] = useState(false);
   const [rotatePinSaving, setRotatePinSaving] = useState(false);
   const [rotatePinDone, setRotatePinDone] = useState(false);
@@ -891,11 +906,7 @@ export function LeadDetailPanel({
   const mcaReview = mcaRefinanceReviewState(detail);
   const mcaAutoReviewBlocked = Boolean(mcaReview && mcaReview.mode !== "automated_review");
   const result = detail ? preferredIntakeReviewResult(detail) : null;
-  const forecastEarnings = underwriting?.forecast_earnings ?? calculateDealEarnings(
-    underwriting?.accepted_amount,
-    underwriting?.forecast_fee_points,
-    underwriting?.forecast_consulting_fee,
-  );
+  const forecastEarnings = underwriting ? expectedDealEarnings(underwriting) : null;
   const dealEconomicsVertical = programVerticalForVariant(detail?.intake.variant);
   const evidence = asRecord(result?.document_evidence_map);
   const missing = arrayOfRecords(result?.missing_or_incomplete_items);
@@ -1885,20 +1896,38 @@ export function LeadDetailPanel({
   }
 
   async function resendClientInvitation() {
-    if (!invitationStatus?.can_resend || resendInvitationSaving) return;
-    setResendInvitationSaving(true);
+    const scope = invitationScope;
+    const eligibility = invitationStatus;
+    if (!scope || !resendInvitationOpen || !eligibility?.can_resend || eligibility.profileId !== invitationProfileId
+      || invitationSend.current?.scope === scope) return;
+    const operation = { scope, sequence: ++invitationSequence.current };
+    invitationSend.current = operation;
+    setInvitationSavingScope(scope); setInvitationError(null);
+    const current = () => invitationActiveScope.current === scope && invitationSend.current === operation;
     try {
       const authToken = await getToken();
-      const result = await api<RoomRequestResult>(`/application-profiles/${invitationStatus.profileId}/room/reminders`, {
+      if (!current()) return;
+      const latest = invitationCurrentStatus.current;
+      if (!latest?.can_resend || latest.profileId !== eligibility.profileId || latest.recipient_email !== eligibility.recipient_email) {
+        throw new Error("Invitation access changed. Review the current client before sending.");
+      }
+      const result = await api<RoomRequestResult>(`/application-profiles/${eligibility.profileId}/room/reminders`, {
         method: "POST", authToken: authToken ?? undefined,
-        body: JSON.stringify({ purpose: "invitation", email_room_link: true, sms_reminder: false }),
+        body: JSON.stringify({ purpose: "invitation", recipient_email: eligibility.recipient_email, email_room_link: true, sms_reminder: false }),
       });
-      setResendInvitationResult(result);
+      if (!current()) return;
+      setInvitationReceipt({ scope, result });
       toast.show(result.overall_status === "success" ? "Invitation accepted for email delivery" : "The invitation email was not accepted. Review the delivery result.");
     } catch (reason) {
-      toast.show(apiErrorMessage(reason, "The invitation could not be resent."));
+      if (!current()) return;
+      const message = apiErrorMessage(reason, "The invitation could not be resent.");
+      setInvitationError({ scope, message });
+      if (reason instanceof ApiError && [403, 409, 422].includes(reason.status)) void invitationRead.refetch();
     } finally {
-      setResendInvitationSaving(false);
+      if (invitationSend.current === operation) {
+        invitationSend.current = null;
+        if (invitationActiveScope.current === scope) setInvitationSavingScope(value => value === scope ? null : value);
+      }
     }
   }
 
@@ -2030,7 +2059,8 @@ export function LeadDetailPanel({
         ) : null}
         {detail && detail.intake.preferred_language === "es" ? <CellChip tone="acc" title="This client is written to in Spanish">Spanish client</CellChip> : null}
         <PageActionMenu label="More actions for this file" items={[
-          { label: "Resend invitation", onSelect: () => { setResendInvitationResult(null); setResendInvitationOpen(true); }, hidden: !detail || !invitationStatus?.can_resend || invitationStatus.profileId !== invitationProfileId },
+          { label: "Resend invitation", onSelect: openResendInvitation, hidden: !detail || !invitationStatus?.can_resend || invitationStatus.profileId !== invitationProfileId },
+          { label: "Check invitation status", onSelect: openResendInvitation, hidden: !detail || !canUnderwrite || !invitationRead.isError },
           { label: detail?.intake.preferred_language === "es" ? "Write to this client in English" : "Write to this client in Español", onSelect: () => changeLanguage(detail?.intake.preferred_language === "es" ? "en" : "es"), hidden: !detail || languageBusy },
           { label: "Open underwriting chat", onSelect: () => navigateCommunication("underwriter"), hidden: !detail },
           { label: "View client conversation", onSelect: () => navigateCommunication("client"), hidden: !detail },
@@ -2428,8 +2458,8 @@ export function LeadDetailPanel({
                   <FundingRequestControl profileId={profileId} role={currentUser?.role} fallbackAmount={detail.intake.requested_loan_amount} onSaved={async () => { await onFundingRequestSaved?.(); await refreshProgramReadiness(); }} />
                   <Line label="Approved" value={underwriting?.approved_amount == null ? "Not approved" : formatMoney(underwriting.approved_amount)} />
                   <Line label="Accepted" value={underwriting?.accepted_amount == null ? "Not recorded" : formatMoney(underwriting.accepted_amount)} />
-                  <Line label="Origination fee" value={underwriting?.forecast_fee_points == null ? "Not configured" : `${underwriting.forecast_fee_points.toFixed(2)}%`} />
-                  <Line label="Consulting fee" value={underwriting?.forecast_consulting_fee == null ? "None" : formatMoney(underwriting.forecast_consulting_fee)} />
+                  <Line label="Origination fee" value={underwriting?.fee_economics ? feePricingLabel(underwriting.fee_economics, "origination") : underwriting?.forecast_fee_points == null ? "Not configured" : `${underwriting.forecast_fee_points.toFixed(2)}%`} />
+                  <Line label="Consulting fee" value={underwriting?.fee_economics ? feePricingLabel(underwriting.fee_economics, "consulting") : underwriting?.forecast_consulting_fee == null ? "None" : formatMoney(underwriting.forecast_consulting_fee)} />
                   <Line label="Accepted-basis fee projection" value={formatMoney(forecastEarnings)} />
                   <Line label="Estimated closing" value={underwriting?.estimated_close_date ? new Date(`${underwriting.estimated_close_date}T12:00:00`).toLocaleDateString() : "Not scheduled"} />
                   <Line label="Purpose" value={detail.intake.loan_purpose || "-"} />
@@ -2454,11 +2484,14 @@ export function LeadDetailPanel({
         closeOnBackdrop={!resendInvitationSaving}
         onClose={() => { if (!resendInvitationSaving) setResendInvitationOpen(false); }}
         title="Resend invitation"
-        footer={<><span className="sp" /><Btn disabled={resendInvitationSaving} onClick={() => setResendInvitationOpen(false)}>{resendInvitationResult ? "Done" : "Cancel"}</Btn>{!resendInvitationResult ? <Btn variant="pri" disabled={resendInvitationSaving || !invitationStatus?.can_resend} onClick={() => void resendClientInvitation()}>{resendInvitationSaving ? "Sending…" : "Resend invitation"}</Btn> : null}</>}
+        headerActions={<ActionIcon icon="refresh" label={invitationRead.isError ? "Retry invitation status" : "Refresh invitation status"} onClick={() => void invitationRead.refetch()} busy={invitationRead.isFetching} disabled={resendInvitationSaving} />}
+        footer={<><span className="sp" /><Btn disabled={resendInvitationSaving} onClick={() => setResendInvitationOpen(false)}>{resendInvitationResult ? "Done" : "Cancel"}</Btn>{!resendInvitationResult && invitationStatus?.can_resend ? <Btn variant="pri" disabled={resendInvitationSaving || invitationRead.isFetching} onClick={() => void resendClientInvitation()}>{resendInvitationSaving ? "Sending…" : "Resend invitation"}</Btn> : null}</>}
       >
         <div className="grid g12">
-          <p>This client has never signed in. Email their secure application invitation to <strong>{invitationStatus?.recipient_email}</strong>.</p>
-          <p className="sub">Their existing room link and PIN stay valid. Share the PIN separately.</p>
+          {invitationRead.isFetching ? <p role="status">Checking invitation access…</p> : null}
+          {invitationRead.isError ? <Callout tone="warn">Invitation access could not be checked. No invitation has been sent.</Callout> : null}
+          {invitationStatus?.can_resend ? <><p>This client has never signed in. Email their secure application invitation to <strong>{invitationStatus.recipient_email}</strong>.</p><p className="sub">Their existing room link and PIN stay valid. Share the PIN separately.</p></> : invitationStatus ? <p>{invitationStatus.unavailable_reason || (invitationStatus.client_has_signed_in ? "This client has already signed in. Use a room reminder instead." : "An invitation cannot be resent for this file.")}</p> : null}
+          {resendInvitationError ? <Callout tone="warn">{resendInvitationError}</Callout> : null}
           {resendInvitationResult ? <Callout tone={resendInvitationResult.overall_status === "success" ? "ok" : "warn"}>{resendInvitationResult.overall_status === "success" ? "The email provider accepted the invitation." : "The invitation was not accepted for delivery."}{resendInvitationResult.deliveries.map((receipt) => <div key={receipt.id}>{receipt.recipient_masked}: {receipt.detail}</div>)}</Callout> : null}
         </div>
       </Drawer>

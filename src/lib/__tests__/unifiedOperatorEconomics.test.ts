@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { derivePipelineEconomics, isOpenFileRow, type UnifiedFileRow } from "@/lib/unifiedOperator";
+import type { FeeEconomics } from "@/lib/dealEconomics";
 
 function row(fields: Partial<UnifiedFileRow>): UnifiedFileRow {
   return {
@@ -69,6 +70,20 @@ describe("derivePipelineEconomics", () => {
     ]);
 
     expect(result.underwriting).toMatchObject({ count: 1, value: 300_000, forecasted_count: 1, forecast_earnings: 4_500 });
+  });
+
+  it("uses accepted canonical earnings including fixed fees and never proposal preview totals", () => {
+    const fee_economics: FeeEconomics = {
+      source: "deal_budget", budget_revision: 2, currency: "USD", amount_basis: "proposal_amount", basis_amount: 100_000,
+      origination_amount: 6_500, consulting_amount: 2_000, total_amount: 8_500, known_subtotal: 8_500, complete: true,
+      rows: [], origination_pricing: null, consulting_pricing: null,
+    };
+    const result = derivePipelineEconomics([
+      row({ id: "fixed", pipeline_status: "submitted", fee_economics, forecast_earnings: 6_500 }),
+      row({ id: "unaccepted", pipeline_status: "submitted", fee_economics, forecast_earnings: null, forecast_fee_points: 3, accepted_amount: 100_000, forecast_consulting_fee: 5_000 }),
+      row({ id: "zero", pipeline_status: "submitted", fee_economics, forecast_earnings: 0 }),
+    ]);
+    expect(result.requested).toMatchObject({ count: 3, forecasted_count: 2, forecast_earnings: 6_500, forecast_coverage_pct: 67 });
   });
 });
 

@@ -21,6 +21,7 @@ const FIXTURES = String.raw`
     ebitda:{headline:earnings,candidates:[earnings],reason:null},baseline,dscr:{headline:{key:'profit_and_loss',label:'P&L coverage',numerator:180000,numerator_label:'Annualized EBITDA',annual_debt_service:96000,value:1.875,currency_comparable:true,currency_status:'comparable',numerator_currency:'USD',denominator_currency:'USD',period:'Jan–Jun 2026',status:'healthy',confidence:'statement'},candidates:[],annual_debt_service:96000,no_debt:false,thresholds:{acceptable:1,healthy:1.25,very_strong:1.5}},
     plan:{record:{retire:[],exclude:[],add_backs:[],overrides:null,updated_at:'2026-12-03T12:00:00Z'},evaluation:{active:false},levers:[]},metric_review:{source_stamp:'saved-source',revision:1,inputs:[{key:'profit_and_loss.owner_salaries',label:'Owner salary',value:24000,original_value:24000,source_refs:[source],unit:'currency',period:'Jan–Jun 2026',missing:false,correction:null}],calculations:[],history:[],stale_corrections:[]},expenses:{lines:[{key:'owner_salaries',label:'Officer compensation',amount:24000,annualized:48000,source:'profit_and_loss',period:'Jan–Jun 2026'}]},net_profit:{candidates:[],conclusion:null,note:null},notes:[]};
   const summary={has_plan:false,state:'working_draft',expense_count:0,action_count:0,reviewed_action_count:0,missing_count:0,version_number:null,cost_mix:[],evaluation:null,form_presence:{kind:'operating_plan',state:'working_draft',family_id:'earnings-family',draft_revision:4,draft_updated_at:'2026-12-03T12:00:00Z',published_version_id:null,published_saved_at:null,has_saved_draft:true,has_published_version:false}};
+  cockpit.bank.accounts=[{key:'operating',label:'Operating •1234',months:months.map(row=>row.month),accepted_months:months.map(row=>row.month),series:months,summary:cockpit.bank.summary,counted:true}];
   cockpit.operating_plan={available:false,form_presence:summary.form_presence};
   cockpit.financial_forms={debt_schedule:[{state:'published',has_saved_draft:true,has_published_version:true}],p_and_l:[{state:'published',has_saved_draft:true,has_published_version:true}],balance_sheet:[{state:'published',has_saved_draft:true,has_published_version:true}],operating_plan:[summary.form_presence]};
   cockpit.debt.rows=obligations.map(o=>({id:o.id.slice(4),lender:o.lender,category:o.category,category_label:o.category==='term_loan'?'Term loan':'Equipment lease',is_mca:o.is_mca,balance:o.balance,monthly_payment:o.monthly,count_in_dscr:o.count_in_dscr,balance_as_of:o.balance_as_of,source:'debt_schedule_row',origin:'accepted'}));
@@ -113,8 +114,10 @@ test("current saved financials display without an AI review and include obligati
   await expect(page.getByRole("region", { name: "Debt schedule overview" })).toContainText("Sample Equipment Lease");
   await expect(page.getByRole("region", { name: "Debt schedule overview" })).toContainText("outside coverage");
   const activity = page.getByRole("region", { name: "Monthly bank activity" });
-  await activity.getByText("Activity figures · 3 months", { exact: true }).click();
-  await expect(activity.getByRole("row", { name: "2026-06 $120,000 $90,000 $30,000" })).toBeVisible();
+  await activity.getByText("Statement figures · 3 months", { exact: true }).click();
+  const june = activity.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "2026-06", exact: true }) });
+  await expect(june.getByRole("cell").nth(0)).toHaveText("$120,000.00"); await expect(june.getByRole("cell").nth(1)).toHaveText("$90,000.00"); await expect(june.getByRole("cell").nth(2)).toHaveText("$30,000.00");
+  await expect(activity.locator('path[data-series="average"]')).toHaveAttribute("d", /M/); await expect(activity.locator('circle[data-series="ending-point"]')).toHaveCount(3);
   await expect(activity).toContainText("not a revenue or EBITDA measure");
   expect(f.requests).toEqual([]); expect(f.errors).toEqual([]); await noOverflow(page);
   await snapshot(page, "financials", info.project.name);
@@ -203,14 +206,15 @@ test("broker fallback makes no admin financial calls and denied source reads exp
 
 test("bank review charts preserve signed activity and unconfirmed currency without clipping", async ({ page }, info) => {
   const f = await start(page, "?view&bank-review&dark"), bank = page.getByRole("region", { name: "Monthly bank activity", exact: true });
-  await expect(bank).toContainText("Source currency is unconfirmed"); await bank.getByText("Activity figures · 3 months", { exact: true }).click();
-  await expect(bank.getByRole("row", { name: "2026-04 · in review 100,000 300,000 -200,000", exact: true })).toBeVisible();
+  await expect(bank).toContainText("Source currency unconfirmed"); await bank.getByText("Statement figures · 3 months", { exact: true }).click();
+  const april = bank.getByRole("row").filter({ has: page.getByRole("rowheader", { name: /^2026-04/ }) });
+  await expect(april.getByRole("cell").nth(0)).toHaveText("100,000"); await expect(april.getByRole("cell").nth(1)).toHaveText("300,000"); await expect(april.getByRole("cell").nth(2)).toHaveText("-200,000"); await expect(april.getByRole("cell").nth(5)).toHaveText("—");
   await expect(bank.getByRole("table")).not.toContainText("$");
   const dots = await bank.locator("svg circle").evaluateAll(nodes => nodes.map(node => Number(node.getAttribute("cy"))));
-  expect(dots).toHaveLength(3); expect(dots.every(y => y >= 0 && y <= 160)).toBe(true);
-  const typeSize = await bank.locator("svg text").first().evaluate(element => Number.parseFloat(getComputedStyle(element).fontSize) * ((element as SVGTextElement).getScreenCTM()?.a ?? 0));
+  expect(dots).toHaveLength(6); expect(dots.every(y => y >= 0 && y <= 235)).toBe(true);
+  const typeSize = await bank.getByRole("img", { name: "Monthly statement activity and balance trends", exact: true }).getByText("Activity", { exact: true }).evaluate(element => Number.parseFloat(getComputedStyle(element).fontSize) * ((element as SVGTextElement).getScreenCTM()?.a ?? 0));
   expect(typeSize).toBeGreaterThanOrEqual(9);
-  expect(await bank.locator("svg g").first().getAttribute("opacity")).toBe("0.5");
+  expect(await bank.locator('rect[data-series="deposits"][data-value="100000"]').locator("..").getAttribute("opacity")).toBe("0.5");
   expect(f.errors).toEqual([]); await noOverflow(page); await snapshot(page, "bank-review-dark", info.project.name);
 });
 
