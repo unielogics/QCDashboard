@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -108,7 +109,7 @@ function ClosingRecord(props: Props) {
         <IconBtn type="button" aria-label="Refresh closing status" disabled={query.isFetching || mutation.isPending} onClick={() => void query.refetch()}><Icon name="refresh" size={15} /></IconBtn></div>}
     </header>
     {query.isLoading ? <p role="status">Loading closing details…</p> : null}
-    {query.isError ? <Callout tone="bad"><span role="alert">{query.error.message}</span> <Btn size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh closing details</Btn></Callout> : null}
+    {query.isError ? <Callout tone="bad"><span role="alert">{query.error.message}</span> <ActionIcon icon="refresh" label={"Refresh closing details"} onClick={() => void query.refetch()} disabled={query.isFetching} /></Callout> : null}
     {mutation.isError && record?.status !== "closed" ? <Callout tone="bad"><span role="alert">{mutation.error.message}</span></Callout> : null}
     {record && <>
       {record.status === "awaiting_decision" ? <p>Record the client’s decision on this saved version to open closing. You can also deliver the terms for the client to respond directly.</p> : null}

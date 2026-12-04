@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import type { CSSProperties } from "react";
 import { uploadFile } from "@/lib/fileUpload";
 import { V, type CssVars } from "@/components/design-system/cssVars";
@@ -335,9 +338,7 @@ export default function ClientDealerIntakesPage() {
                       </div>
                     ))}
                   </div>
-                  <button style={primary()} disabled={busy || !queuedFiles.some(clientQueuedUploadCanSubmit)} onClick={() => uploadQueued().catch((error) => setNotice(errorMessage(error)))}>
-                    Upload files
-                  </button>
+                  <ActionIcon icon={"upload"} label="Upload files" style={primary()} disabled={busy || !queuedFiles.some(clientQueuedUploadCanSubmit)} onClick={() => uploadQueued().catch((error) => setNotice(errorMessage(error)))} />
                 </div>
               </div>
               <div style={box()}>

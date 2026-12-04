@@ -1,9 +1,9 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Btn, Callout } from "@/components/ds";
-import { Icon } from "@/components/design-system/Icon";
+import { Callout } from "@/components/ds";
 import { useAuthedApi } from "@/hooks/useApi";
 import type { InvestorCollateral } from "@/lib/investorCollateral";
 import { InvestorCollateralEditor } from "./InvestorCollateralEditor";
@@ -29,8 +29,8 @@ export function FileCollateralSection({ profileId, disabled, onSaved, compact = 
   return <>
     {!inline ? <section className={styles.summary} aria-label={title} data-compact={compact || undefined}>
       <div><strong>{title}</strong><small>{query.isPending ? "Loading saved details…" : collateral ? label : "Collateral details are unavailable"}</small>{!compact && collateral ? <small>Shared with Coverage plan and Underwriting. Saved terms PDFs retain their recorded collateral.</small> : null}</div>
-      <div className={styles.summaryActions}>{collateral ? <><label className={styles.toggle}><input type="checkbox" aria-label="Collateral available" checked={collateral.enabled} disabled={disabled || query.isPending || !collateral.can_edit} onChange={event => edit(event.target.checked)} />Available</label><Btn size="sm" disabled={disabled || query.isPending} onClick={() => edit()}><Icon name="bldg" size={14} />{collateral.can_edit ? "Manage collateral" : "View collateral"}</Btn></> : <Btn size="sm" disabled={query.isFetching || disabled} onClick={() => void query.refetch()}>{query.isFetching ? "Loading…" : "Retry collateral"}</Btn>}{actions}</div>
-    </section> : query.isPending ? <p className="sub">Loading the saved collateral…</p> : !collateral ? <Callout tone="warn">Collateral could not be loaded.<Btn onClick={() => void query.refetch()}>Retry collateral</Btn></Callout> : null}
+      <div className={styles.summaryActions}>{collateral ? <><label className={styles.toggle}><input type="checkbox" aria-label="Collateral available" checked={collateral.enabled} disabled={disabled || query.isPending || !collateral.can_edit} onChange={event => edit(event.target.checked)} />Available</label><ActionIcon icon={collateral.can_edit ? "pencil" : "eye"} label={collateral.can_edit ? "Manage collateral" : "View collateral"} disabled={disabled || query.isPending} onClick={() => edit()} /></> : <ActionIcon icon="refresh" label={query.isFetching ? "Loading…" : "Retry collateral"} busy={query.isFetching} disabled={disabled} onClick={() => void query.refetch()} />}{actions}</div>
+    </section> : query.isPending ? <p className="sub">Loading the saved collateral…</p> : !collateral ? <Callout tone="warn">Collateral could not be loaded.<ActionIcon icon="refresh" label={"Retry collateral"} onClick={() => void query.refetch()} /></Callout> : null}
     {query.error ? <Callout tone="warn">{query.error instanceof Error ? query.error.message : "Collateral details are unavailable."}</Callout> : null}
     {collateral ? <InvestorCollateralEditor loanAmount={loanAmount} loanCurrency={loanCurrency} key={profileId} open={inline || open} inline={inline} disabled={disabled} onPending={onPending} draftCache={queryClient} data={collateral} initialEnabled={initialEnabled} load={load} save={input => api<InvestorCollateral>(`/application-profiles/${profileId}/collateral`, { method: "PATCH", body: JSON.stringify(input) })} onSaved={async next => {
       queryClient.setQueryData(["file-collateral", profileId], next);

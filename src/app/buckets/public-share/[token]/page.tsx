@@ -14,7 +14,8 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { useParams } from "next/navigation";
-import { Btn, Callout, Card, CellChip, Kpi, Panel, StatusLine, type ChipTone } from "@/components/ds";
+import { Callout, Card, CellChip, Kpi, Panel, StatusLine, type ChipTone } from "@/components/ds";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { QCMark } from "@/components/QCMark";
 import { Icon } from "@/components/design-system/Icon";
 import { apiBase } from "@/lib/api";
@@ -142,20 +143,16 @@ export default function BucketPublicSharePage() {
                   </div>
                   <div className="row" style={{ gridColumn: "1 / -1" }}>
                     {file.preview_url ? (
-                      <Btn onClick={() => previewFile(file)}>
-                        <Icon name="eye" size={14} />
-                        Preview
-                      </Btn>
+                      <ActionIcon icon="eye" label={`Preview ${file.file_name}`} onClick={() => previewFile(file)} />
                     ) : null}
                     {access.share.can_download ? (
-                      <Btn
-                        variant="pri"
+                      <ActionIcon
+                        icon="download"
+                        label={`Download ${file.file_name}`}
+                        tone="pri"
                         onClick={() => downloadSharedFile(file).catch(() => setStatus("Download is not available for this file."))}
-                        disabled={downloadingId === file.id}
-                      >
-                        <Icon name="download" size={14} />
-                        {downloadingId === file.id ? "Preparing..." : "Download"}
-                      </Btn>
+                        busy={downloadingId === file.id}
+                      />
                     ) : (
                       <span className="sub">Download disabled</span>
                     )}

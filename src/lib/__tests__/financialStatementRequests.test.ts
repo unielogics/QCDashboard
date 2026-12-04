@@ -31,4 +31,12 @@ describe("financial statement request entry points", () => {
     expect(queueFileRequestPrefill(combined, pl, blank)).toBe(combined);
     expect(edited).toEqual([{ ...pl, quantity: 2, instructions: "Two reporting periods" }]);
   });
+  it("preserves explicit form intent while deduplicating the same automatic form default", () => {
+    const document = financialStatementRequest("profit_and_loss", "Sample Therapy");
+    const form = { ...document, collection_mode: "form" as const };
+    expect(queueFileRequestPrefill([document], form, blank)).toEqual([document, form]);
+    const operating = { ...form, document_type: "operating_plan", name: "Earnings plan", collection_mode: undefined };
+    const existing = [operating];
+    expect(queueFileRequestPrefill(existing, { ...operating, collection_mode: "form" }, blank)).toBe(existing);
+  });
 });

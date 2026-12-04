@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 // Step 2 — The loan. What the dealer will owe, and the cushion the agreement
 // puts on top of it when the loan is carried by the policies. Stage one is
 // indicative: the desk keeps a working rate and term so the spread can be
@@ -53,7 +54,7 @@ function PlanPanel({ ctx, client, onPackage }: { ctx: StepCtx; client?: PackageC
     <PPanel
       title="The business after the plan"
       sub={has ? "Underwriting's plan on the file: what changes at funding and what it does to the figures. Original is the file as read; the plan is an assumption until funding, and it prints on the presentation as such." : "No plan on the file yet. The desk builds it on the file's Financials tab (payoffs, add-backs, overrides, the new loan); once saved there it prints here and on the presentation."}
-      right={uw && client?.prefill && !readOnly ? <PBtn size="sm" onClick={() => void refresh()} busy={busy} disabled={busy}>Refresh from the file</PBtn> : <PChip tone="mut">Set by underwriting</PChip>}
+      right={uw && client?.prefill && !readOnly ? <ActionIcon icon="refresh" label={"Refresh from the file"} onClick={() => void refresh()} busy={busy} disabled={busy} /> : <PChip tone="mut">Set by underwriting</PChip>}
     >
       {has ? (
         <>

@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Btn, Callout, Input, Textarea } from "@/components/ds";
@@ -64,7 +65,7 @@ function PayoffEditor({ profileId, obligation, onClose, onSaved, onOpenSchedule 
     <div className={styles.content}>
       {!rowId ? <Callout tone="warn"><p>This line is read from a document or statement. Open the debt schedule and adopt its canonical loan row before entering a closing payoff.</p>{onOpenSchedule ? <Btn size="sm" onClick={() => { onClose(); onOpenSchedule(); }}>Open debt schedule</Btn> : null}</Callout> : null}
       {(query.isLoading || query.isFetching) && rowId ? <p role="status">Reading the saved payoff…</p> : null}
-      {denied ? <Callout tone="bad">This loan is no longer available for payoff editing.</Callout> : query.isError ? <Callout tone="bad"><p>The payoff could not be loaded.</p><Btn size="sm" onClick={() => void query.refetch()}>Retry payoff</Btn></Callout> : null}
+      {denied ? <Callout tone="bad">This loan is no longer available for payoff editing.</Callout> : query.isError ? <Callout tone="bad"><p>The payoff could not be loaded.</p><ActionIcon icon="refresh" label={"Retry payoff"} onClick={() => void query.refetch()} /></Callout> : null}
       {error ? <div role="alert"><Callout tone="bad">{error}</Callout></div> : null}
       {read ? <>
         <div className={styles.summary} aria-label="Current saved payoff"><div><small>Recorded payoff{read.payoff_requires_review ? " · needs review" : ""}</small><b>{payoffRangeMoney(read.payoff_amount, read.currency)}</b></div><div><small>Entered balance · separate</small><b>{payoffRangeMoney(read.balance, read.currency)}</b></div></div>

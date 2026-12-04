@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Admin-only "prepare banker submission" modal on a dealer AI Underwriter
 // Lead — the final step before an admin hands a normalized JSON payload to
 // the banker's own intake system. Collects SSN / personal Tax ID
@@ -138,7 +141,7 @@ export function BankerSubmissionModal({
             <div className="row">
               <Lbl className="grow">Assembled payload</Lbl>
               {copied ? <CellChip tone="ok">Copied</CellChip> : null}
-              <Btn onClick={onCopy}>Copy JSON</Btn>
+              <ActionIcon icon={"copy"} label="Copy JSON" onClick={onCopy} />
             </div>
             {/* Bespoke surface (rule 3): a scrolling JSON preview. The
                 vocabulary has no code-block word, and every property here is

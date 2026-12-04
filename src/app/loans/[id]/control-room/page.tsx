@@ -7,6 +7,7 @@
 // tracker and the chat bubble alignment stay inline: they are bespoke layout,
 // not vocabulary. Everything with a name in globals.css/app-extras.css uses it.
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -398,9 +399,7 @@ function DocVault({ loan, docs, canEdit }: { loan: Loan; docs: Document[]; canEd
           </div>
         </div>
       ))}
-      <Btn variant="pri" style={{ marginTop: "auto", width: "100%", justifyContent: "center" }}>
-        <Icon name="download" size={13} /> Download lender package
-      </Btn>
+      <ActionIcon icon="download" label="Download lender package" tone="pri" style={{ marginTop: "auto", alignSelf: "flex-end" }} />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Btn, BtnLink, CellChip } from "@/components/ds";
+import { CellChip } from "@/components/ds";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { marketplacePublicationLabel, marketplacePublicationState, type MarketplaceOfferReference } from "@/lib/marketplacePublication";
 
 /** Authenticated member URL only. Copying a link does not publish or deliver an offer. */
@@ -32,10 +33,8 @@ export function MarketplaceOfferLink({ listing, compact = false, showStatus = tr
       <div className="row" style={{ gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         {showStatus ? <CellChip tone={publication.isPublished ? "ok" : "mut"}>{marketplacePublicationLabel(listing.status)}</CellChip> : null}
         {refreshAction}
-        <Btn size="sm" disabled={!publication.memberUrl || copyState === "copying"} title={publication.memberUrl ? "Investor sign-in, approval and waiting-period access still apply." : unavailable} onClick={() => void copy()}>
-          {copyState === "copied" ? "Investor link copied" : copyState === "copying" ? "Copying…" : "Copy investor link"}
-        </Btn>
-        {publication.memberUrl && !compact ? <BtnLink size="sm" href={publication.memberUrl} target="_blank" rel="noopener noreferrer">Open investor view</BtnLink> : null}
+        <ActionIcon icon={copyState === "copied" ? "check" : "copy"} label={copyState === "copied" ? "Investor link copied" : copyState === "copying" ? "Copying…" : "Copy investor link"} disabled={!publication.memberUrl} busy={copyState === "copying"} title={publication.memberUrl ? "Investor sign-in, approval and waiting-period access still apply." : unavailable} onClick={() => void copy()} />
+        {publication.memberUrl && !compact ? <ActionIcon icon="external" label="Open investor view" href={publication.memberUrl} target="_blank" rel="noopener noreferrer" /> : null}
       </div>
       {!compact ? <span className="sub">{publication.isPublished ? "Investor access requires sign-in and member approval. Client delivery and acceptance are tracked separately." : unavailable}</span> : null}
       {copyState === "copied" ? <span className="sub" role="status">Link copied. Share it with an approved capital partner.</span> : null}

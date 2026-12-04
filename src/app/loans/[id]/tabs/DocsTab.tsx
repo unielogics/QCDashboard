@@ -6,6 +6,7 @@
 // read-only list row); the empty state is `.hintbox`, which is the sheet's
 // "a placeholder with a reason" surface rather than an error or a warning.
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/design-system/Icon";
@@ -98,12 +99,7 @@ export function DocsTab({
       actions={
         canRequest ? (
           <>
-            <Btn onClick={() => setUploadOpen(true)}>
-              {/* The download glyph, turned over — there is no upload glyph in
-                  the icon set, and the rotation is geometry, not palette. */}
-              <Icon name="download" size={13} style={{ transform: "rotate(180deg)" }} />
-              Upload on behalf
-            </Btn>
+            <ActionIcon icon="upload" label="Upload on behalf" onClick={() => setUploadOpen(true)} />
             <Btn variant="pri" onClick={() => setRequestOpen(true)}>
               <Icon name="plus" size={13} /> Request doc
             </Btn>

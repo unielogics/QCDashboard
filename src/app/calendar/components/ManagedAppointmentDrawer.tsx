@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useMemo, useState } from "react";
 import { fileHref } from "@/lib/fileRoutes";
 import Link from "next/link";
@@ -394,7 +397,7 @@ function AppointmentWorkspaceDrawer({
       ) : (
         <Btn variant="pri" disabled title="No meeting link is stored for this appointment">Join meeting</Btn>
       )}
-      {workspace?.capabilities.can_edit && onModeChange ? <Btn onClick={() => onModeChange("edit")}>Edit</Btn> : null}
+      {workspace?.capabilities.can_edit && onModeChange ? <ActionIcon icon={"pencil"} label="Edit" onClick={() => onModeChange("edit")} /> : null}
       {workspace?.capabilities.can_edit && onModeChange ? <Btn onClick={() => onModeChange("reschedule")}>Reschedule</Btn> : null}
       {applicationHref ? <Link className="btn" href={applicationHref}>Open application</Link> : null}
     </>
@@ -459,7 +462,7 @@ function AppointmentWorkspaceDrawer({
               <Detail label="Booking notes" value={active.notes} />
             </div>
             <div className="appointment-workspace-actions">
-              {onModeChange && workspace?.capabilities.can_edit ? <Btn onClick={() => onModeChange("edit")}>Edit appointment</Btn> : null}
+              {onModeChange && workspace?.capabilities.can_edit ? <ActionIcon icon={"pencil"} label="Edit appointment" onClick={() => onModeChange("edit")} /> : null}
               {onModeChange && workspace?.capabilities.can_edit ? <Btn onClick={() => onModeChange("reschedule")}>Reschedule</Btn> : null}
               {active.dealer_id ? <a className="btn" href={`https://rep.qualifiedcommercial.com/applications/${active.dealer_id}`}>Open Field Desk file</a> : null}
             </div>

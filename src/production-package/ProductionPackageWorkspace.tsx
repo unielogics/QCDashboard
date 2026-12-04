@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { PackageClient } from "./client";
 import { provisional as computeProvisional } from "./compute";
@@ -324,7 +325,7 @@ export const ProductionPackageWorkspace = forwardRef<WorkspaceHandle, WorkspaceP
       {conflict ? (
         <div className="pp-conflict" role="alert">
           <span>{conflict}</span>
-          <PBtn variant="pri" size="sm" onClick={reload} busy={busy === "reload"}>Reload</PBtn>
+          <ActionIcon icon="refresh" label={"Reload"} tone="pri" onClick={reload} busy={busy === "reload"} />
         </div>
       ) : null}
       {notice ? (

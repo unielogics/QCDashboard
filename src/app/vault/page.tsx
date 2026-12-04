@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Vault — borrower's personal document vault. Mirrors qcmobile's Vault tab:
 // two sections by Document.category:
 //   • Experience      — proof of past deals (HUDs, closings, deeds, prior leases)
@@ -211,9 +214,7 @@ function OperatorVaultPage({ user }: { user: User }) {
         lede={<CellChip tone="acc">Funding evidence</CellChip>}
         actions={
           <>
-            <Btn variant="pri" onClick={() => setUploadOpen(true)} disabled={!canUpload}>
-              <Icon name="plus" size={14} /> Upload to loan
-            </Btn>
+            <ActionIcon icon={"plus"} label="Upload to loan" tone="pri" onClick={() => setUploadOpen(true)} disabled={!canUpload} />
             <PageActionMenu items={[{ label: "Prequalifications", href: "/admin/prequal-requests" }, { label: "Calendar", href: "/calendar" }]} />
           </>
         }
@@ -575,9 +576,7 @@ function PersonalVaultPage({ user }: { user: User }) {
         lede={<CellChip tone="acc">Funding</CellChip>}
         actions={
           <>
-            <Btn variant="pri" onClick={() => setUploadOpen(true)}>
-              <Icon name="plus" size={14} /> Upload
-            </Btn>
+            <ActionIcon icon={"plus"} label="Upload" tone="pri" onClick={() => setUploadOpen(true)} />
             <PageActionMenu items={[{ label: "Prequalifications", href: "/admin/prequal-requests", hidden: isClient }, { label: "Calendar", href: "/calendar" }]} />
           </>
         }

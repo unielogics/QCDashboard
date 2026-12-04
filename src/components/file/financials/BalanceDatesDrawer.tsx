@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 // When each balance is from.
@@ -95,7 +96,7 @@ export function BalanceDatesDrawer({ open, profileId, loanWords, onClose, onSave
       {dates.isError ? (
         <WarnLine>
           The balances could not be read.{" "}
-          <button type="button" className="linky" onClick={() => void dates.refetch()}>Try again</button>
+          <ActionIcon icon="refresh" label={"Try again"} type="button" className="linky" onClick={() => void dates.refetch()} />
         </WarnLine>
       ) : null}
       {save.isError ? <StatusLine tone="bad">{errorMessage(save.error, "The dates could not be saved.")}</StatusLine> : null}

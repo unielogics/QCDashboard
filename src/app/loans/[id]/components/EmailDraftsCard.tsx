@@ -6,6 +6,7 @@
 // hairlines rather than nested cards, which is what the design system asks
 // for: one flat container, not card-in-card.
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useState } from "react";
 import { Btn, CellChip, Input, Panel, Sub, Textarea } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
@@ -124,9 +125,7 @@ export function EmailDraftsCard({ loanId }: { loanId: string }) {
                 Dismiss
               </Btn>
               {!editing ? (
-                <Btn onClick={() => beginEdit(d)}>
-                  <Icon name="gear" size={12} /> Edit
-                </Btn>
+                <ActionIcon icon="pencil" label="Edit" onClick={() => beginEdit(d)} />
               ) : (
                 <Btn onClick={() => setEditingId(null)}>Cancel edit</Btn>
               )}

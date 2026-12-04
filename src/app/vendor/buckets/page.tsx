@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BucketFileReviewPanel, type BucketFileAnnotation, type BucketFileReview } from "@/components/buckets/BucketFileReviewPanel";
@@ -267,16 +269,10 @@ export default function VendorBucketsPage() {
                                 label={file.file_name}
                               />
                               {file.preview_url ? (
-                                <Btn size="sm" onClick={() => setReviewFile(file)}>
-                                  <Icon name="eye" size={13} />
-                                  Preview
-                                </Btn>
+                                <ActionIcon icon="eye" label={`Preview ${file.file_name}`} onClick={() => setReviewFile(file)} />
                               ) : null}
                               {room.vendor_access.can_download ? (
-                                <Btn size="sm" variant="pri" onClick={() => downloadFile(file)} disabled={downloadingId === file.id}>
-                                  <Icon name="download" size={13} />
-                                  {downloadingId === file.id ? "Preparing..." : "Download"}
-                                </Btn>
+                                <ActionIcon icon="download" tone="pri" label={downloadingId === file.id ? "Preparing download..." : `Download ${file.file_name}`} onClick={() => downloadFile(file)} busy={downloadingId === file.id} />
                               ) : (
                                 <span className="sub">Download disabled</span>
                               )}

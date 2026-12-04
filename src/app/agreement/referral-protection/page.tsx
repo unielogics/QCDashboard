@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AgreementPageStyles } from "@/components/agreements/AgreementPageStyles";
 import { DisclosureRowsEditor, type DisclosureRow } from "@/components/DisclosureRowsEditor";
@@ -238,7 +241,7 @@ export default function ReferralProtectionSignPage() {
           <section className="nda-review" aria-labelledby="referral-review-title">
             <div className="nda-review-head">
               <div><span>Step 2 of 3</span><h2 id="referral-review-title">Review the complete agreement</h2></div>
-              <button type="button" onClick={() => { setStep("details"); setError(""); setDocumentReviewed(false); }}>Edit details</button>
+              <ActionIcon icon={"pencil"} label="Edit details" type="button" onClick={() => { setStep("details"); setError(""); setDocumentReviewed(false); }} />
             </div>
             <DocumentView document={render.data?.document} />
             <div ref={agreementEndRef} className="nda-document-end" tabIndex={-1}>
@@ -286,7 +289,7 @@ export default function ReferralProtectionSignPage() {
             <h2 id="referral-signed-title">Agreement signed</h2>
             <p>Your executed agreement is recorded as <strong>{sign.data.contract_number}</strong>. {sign.data.email_delivery_status === "sent" ? <>A signed PDF has been sent to <strong>{form.noticeEmail}</strong>.</> : <>Email delivery was unavailable, but the signed PDF remains available below.</>}</p>
             {downloadStarted ? <p className="nda-download-note">Your signed PDF download has started automatically.</p> : null}
-            {sign.data.certificate_download_url ? <a className="nda-primary" href={sign.data.certificate_download_url} download={`${sign.data.contract_number}.pdf`}>Download signed PDF</a> : null}
+            {sign.data.certificate_download_url ? <ActionIcon icon={"download"} label="Download signed PDF" className="nda-primary" href={sign.data.certificate_download_url} download={`${sign.data.contract_number}.pdf`} /> : null}
           </section>
         ) : null}
       </section>

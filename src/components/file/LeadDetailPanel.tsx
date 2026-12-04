@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { FileSection, useSectionState } from "./FileSection";
+import { FileSubmissionNavigation } from "./FileSubmissionNavigation";
 import panelStyles from "./LeadDetailPanel.module.css";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -91,7 +92,7 @@ const AIIntakeEmailWorkspace = dynamic(() => import("@/components/communications
 const OfferDeliveryComposer = dynamic(() => import("@/components/communications/OfferDeliveryComposer").then(m => m.OfferDeliveryComposer));
 const OfferDeliveryHistory = dynamic(() => import("@/components/communications/OfferDeliveryHistory").then(m => m.OfferDeliveryHistory), { loading: sectionLoading });
 const LeadNotesPanel = dynamic(() => import("@/components/broker/LeadNotesPanel").then(m => m.LeadNotesPanel), { loading: sectionLoading });
-const FileInternalNotesPanel = dynamic(() => import("@/components/file/FileInternalNotesPanel").then(m => m.FileInternalNotesPanel), { loading: sectionLoading });
+const FileInternalNotesDock = dynamic(() => import("@/components/file/FileInternalNotesPanel").then(m => m.FileInternalNotesDock), { loading: () => null });
 const BucketWorkspaceOverlay = dynamic(() => import("@/components/buckets/BucketWorkspaceOverlay").then(m => m.BucketWorkspaceOverlay));
 const PaymentsWorkspace = dynamic(() => import("@/components/payments/PaymentsWorkspace").then(m => m.PaymentsWorkspace), { loading: sectionLoading });
 const FinancialCockpit = dynamic(() => import("@/components/file/cockpit/FinancialCockpit").then(m => m.FinancialCockpit), { loading: sectionLoading });
@@ -328,7 +329,7 @@ export function DriveFilePicker({
       ) : isError ? (
         <div className="grid g8">
           <span className="sub">Couldn’t reach Google Drive. Make sure your Google account is connected in Settings → Connections.</span>
-          <div><Btn onClick={() => refetch()}>Retry</Btn></div>
+          <div><ActionIcon icon="refresh" label={"Retry"} onClick={() => refetch()} /></div>
         </div>
       ) : files.length === 0 ? (
         <span className="sub">
@@ -884,7 +885,7 @@ export function LeadDetailPanel({
     target_property_address: "",
   });
   const needsUnderwriting = prototypeView === "underwriting" || prototypeView === "financials" || prototypeView === "reviewer" || prototypeView === "production" || productionTermSheetOpen || offerComposerOpen;
-  const needsProgramReadiness = prototypeView === "financials" || prototypeView === "reviewer" || prototypeView === "production";
+  const needsProgramReadiness = prototypeView === "financials" || prototypeView === "reviewer" || prototypeView === "production" || prototypeView === "communications";
   const needsSavedTerms = needsUnderwriting || contactPopup !== null;
   useEffect(() => { if (needsUnderwriting) setFinancialWorkspaceActivated(true); }, [needsUnderwriting]);
   const mcaReview = mcaRefinanceReviewState(detail);
@@ -1970,7 +1971,7 @@ export function LeadDetailPanel({
                       <PackageVersionList label="Lender package" artifacts={packetHistory} currentId={packet?.id} />
                     </div>
                   </div>}
-    deliveryContent={<div className="package-delivery"><Callout tone={packageInSync ? "acc" : "warn"}>{packageInSync && packet ? `Synchronized package version ${artifactVersion(packet, packetHistory.length)} is ready to send.` : "Refresh required: rebuild the presentation and supporting PDFs from the latest evidence and program conditions before delivery."}</Callout><p className="sub">{condensedInvestorReport ? "The condensed investor report is the primary delivery PDF. The detailed underwriting packet and full ZIP remain available as supporting files." : "The current lender packet is the primary delivery PDF. Refresh the package to create the condensed investor report."}</p><div className="fldgrid two"><Field label="To"><Input value={toEmails} onChange={(event) => setToEmails(event.target.value)} placeholder="lender@bank.com" /></Field><Field label="Cc"><Input value={ccEmails} onChange={(event) => setCcEmails(event.target.value)} placeholder="optional" /></Field></div><Field label="Subject"><Input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Prepare a lender submission" /></Field><Field label="Message"><Textarea value={body} onChange={(event) => setBody(event.target.value)} rows={7} placeholder="Draft the reviewed submission message" /></Field><Row><Btn onClick={previewEmail} disabled={!packageInSync || busy !== ""}><Icon name="spark" size={14} />{busy === "preview" ? "Drafting..." : "Draft with Elara"}</Btn><Btn variant="pri" disabled={!toEmails.trim() || !subject.trim() || !body.trim() || !packageInSync || busy !== ""} onClick={() => setSendReviewOpen(true)}><Icon name="send" size={14} />Review and send</Btn><Btn onClick={downloadZip} disabled={zipBusy || !packageInSync || busy !== ""}>{zipBusy ? "Building..." : "Download package"}</Btn></Row>{artifactOperation === "zip" && artifactPreparation ? <PreparationProgress {...artifactPreparation} compact /> : null}</div>}
+    deliveryContent={<div className="package-delivery"><Callout tone={packageInSync ? "acc" : "warn"}>{packageInSync && packet ? `Synchronized package version ${artifactVersion(packet, packetHistory.length)} is ready to send.` : "Refresh required: rebuild the presentation and supporting PDFs from the latest evidence and program conditions before delivery."}</Callout><p className="sub">{condensedInvestorReport ? "The condensed investor report is the primary delivery PDF. The detailed underwriting packet and full ZIP remain available as supporting files." : "The current lender packet is the primary delivery PDF. Refresh the package to create the condensed investor report."}</p><div className="fldgrid two"><Field label="To"><Input value={toEmails} onChange={(event) => setToEmails(event.target.value)} placeholder="lender@bank.com" /></Field><Field label="Cc"><Input value={ccEmails} onChange={(event) => setCcEmails(event.target.value)} placeholder="optional" /></Field></div><Field label="Subject"><Input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Prepare a lender submission" /></Field><Field label="Message"><Textarea value={body} onChange={(event) => setBody(event.target.value)} rows={7} placeholder="Draft the reviewed submission message" /></Field><Row><Btn onClick={previewEmail} disabled={!packageInSync || busy !== ""}><Icon name="spark" size={14} />{busy === "preview" ? "Drafting..." : "Draft with Elara"}</Btn><Btn variant="pri" disabled={!toEmails.trim() || !subject.trim() || !body.trim() || !packageInSync || busy !== ""} onClick={() => setSendReviewOpen(true)}><Icon name="send" size={14} />Review and send</Btn><ActionIcon icon="download" label={(zipBusy ? "Building..." : "Download package")} onClick={downloadZip} disabled={zipBusy || !packageInSync || busy !== ""} /></Row>{artifactOperation === "zip" && artifactPreparation ? <PreparationProgress {...artifactPreparation} compact /> : null}</div>}
   /> : null;
 
   const prototypeDetailEnabled = Boolean(workflowSteps.length);
@@ -2057,7 +2058,7 @@ export function LeadDetailPanel({
       {detail?.application_source ? <div className="intake-source-links" aria-label="Application source">
         <b>{detail.application_source.recorded ? "Application source" : "MCA application page"}</b>
         {detail.application_source.marketing_url ? <a href={detail.application_source.marketing_url} target="_blank" rel="noopener noreferrer">{detail.application_source.marketing_url}<Icon name="arrowR" size={12} /></a> : null}
-        {detail.application_source.entry_url ? <a href={detail.application_source.entry_url} target="_blank" rel="noopener noreferrer">Open original application entry<Icon name="arrowR" size={12} /></a> : null}
+        {detail.application_source.entry_url ? <ActionIcon icon="eye" label={"Open original application entry"} href={detail.application_source.entry_url} target="_blank" rel="noopener noreferrer" /> : null}
         {!detail.application_source.recorded ? <span className="sub">The original source was not captured for this older file.</span> : null}
       </div> : null}
       {mcaAutoReviewBlocked && mcaReview ? <Callout tone="warn"><strong>{mcaReview.title}</strong><p className="m-0">{mcaReview.description}</p></Callout> : null}
@@ -2094,23 +2095,10 @@ export function LeadDetailPanel({
             // The submission sequence belongs to the file workspace. Every other tab drops
             // it and takes the freed 260px, so its own components get the room.
             prototypeView === "workspace" && "with-sequence",
-            !(contextRailOpen || internalNotesOpen) && "context-collapsed",
-            internalNotesOpen && panelStyles.notesExpanded,
+            !contextRailOpen && "context-collapsed",
           )}>
             {prototypeView === "workspace" ? (
-              <aside className="submission-rail">
-                <Panel title="Submission sequence" sub={`Step ${Math.max(1, workflowSteps.findIndex((step) => step.id === submissionStep) + 1)} of ${workflowSteps.length}`}>
-                  <div className="submission-steps submission-steps-rail">
-                    {workflowSteps.map((step) => (
-                      <button key={step.id} type="button" className={cx("submission-step", `status-${step.status}`, submissionStep === step.id && "on")} onClick={() => { setSubmissionStep(step.id); setPrototypeView("workspace"); }}>
-                        <span>{step.status === "complete" ? <Icon name="check" size={12} /> : step.status === "not-started" ? <Icon name="x" size={11} /> : "-"}</span>
-                        <b>{step.label}</b>
-                        <small>{step.status === "complete" ? "Complete" : step.status === "partial" ? "In progress" : "Not started"} · {step.sub}</small>
-                      </button>
-                    ))}
-                  </div>
-                </Panel>
-              </aside>
+              <FileSubmissionNavigation steps={workflowSteps} value={submissionStep} onChange={id => { setSubmissionStep(id); setPrototypeView("workspace"); }} />
             ) : null}
 
             <main className="grid intake-file-primary">
@@ -2394,7 +2382,7 @@ export function LeadDetailPanel({
                     {([['updates', 'Updates'], ['underwriter', 'Underwriter AI'], ['client', 'Client conversation'], ['email', 'Email'], ['partner', 'Partner channel'], ['internal', 'Internal notes']] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={communicationChannel === id} className={communicationChannel === id ? "on" : undefined} onClick={() => navigateCommunication(id)}>{label}{id === "client" ? <CommunicationUnreadBadge count={smsUnread} channel="SMS" /> : id === "email" ? <CommunicationUnreadBadge count={emailUnread} channel="email" /> : null}</button>)}
                   </div>
                   {communicationChannel === "updates" ? <FileTimeline profileId={profileId} tier="desk" refreshKey={fileRevision} /> : null}
-                  {communicationChannel === "underwriter" ? (cockpitResponse && cockpitAdapter ? <div className="intake-underwriter-stage"><LeadCockpit hideFinancialForms reviewStanding={reviewStanding} response={cockpitResponse} adapter={cockpitAdapter} variant={detail.intake.variant} initialMessages={detail.messages} onResponse={handleCockpitResponse} onRequestRerun={onRerun} programReadiness={programReadiness} /></div> : <div className="empty">Loading the private underwriting conversation...</div>) : null}
+                  {communicationChannel === "underwriter" ? (cockpitResponse && cockpitAdapter ? <div className="intake-underwriter-stage"><LeadCockpit financialProfileId={canUnderwrite ? profileId : null} canEditFinancials={canUnderwrite} onOpenFinancialAction={() => { setPrototypeView("financials"); requestSharedCoverage(); }} onOpenEvidence={openEvidenceFiles} hideFinancialForms reviewStanding={reviewStanding} response={cockpitResponse} adapter={cockpitAdapter} variant={detail.intake.variant} initialMessages={detail.messages} onResponse={handleCockpitResponse} onRequestRerun={onRerun} programReadiness={programReadiness} /></div> : <div className="empty">Loading the private underwriting conversation...</div>) : null}
                   {communicationChannel === "client" && cockpitAdapter ? <AIIntakeClientConversation adapter={cockpitAdapter} intakeId={detail.intake.id} profileId={underwriting?.profile_id ?? profileId} clientName={detail.intake.full_name} /> : null}
                   {communicationChannel === "email" ? communicationProfileId ? <AIIntakeEmailWorkspace key={communicationProfileId} profileId={communicationProfileId} intakeId={detail.intake.id} initialThreadId={initialEmailThreadId} onThreadNavigate={onEmailThreadNavigate} clientName={detail.intake.full_name} contactSuppressed={Boolean(detail.intake.client_contact_suppressed)} offerSelectionCount={availableOfferSelections.length} onComposeOffer={openCurrentOffersComposer} /> : <div className="empty">Email is unavailable until this file’s communication profile can be loaded.</div> : null}
                   {communicationChannel === "partner" ? <UnifiedThreadConversation threadId={`intake:${detail.intake.id}:partner`} emptyLabel="No dealer-partner messages yet." /> : null}
@@ -2414,18 +2402,12 @@ export function LeadDetailPanel({
                 </Panel>
               ) : null}
             </main>
-            <aside className={cx(contextRailOpen || internalNotesOpen ? "grid intake-file-context" : "intake-file-context-collapsed", panelStyles.contextRail)} aria-label={canUnderwrite ? "File contact and internal notes" : "File contact details"}>
+            <aside className={cx(contextRailOpen ? "grid intake-file-context" : "intake-file-context-collapsed", panelStyles.contextRail)} aria-label="File contact details">
               <div className={panelStyles.railActions}>
                 <button type="button" className="context-rail-expand" onClick={() => setContextRailOpen(open => !open)} aria-expanded={contextRailOpen} aria-label={contextRailOpen ? "Collapse file details" : "Expand file details"} title={contextRailOpen ? "Collapse file details" : "Expand file details"}>
                   <Icon name={contextRailOpen ? "chevR" : "chevL"} size={15} /><span>Contact</span>
                 </button>
-                {canUnderwrite ? <button type="button" className="context-rail-expand" onClick={() => setInternalNotesOpen(!internalNotesOpen)} aria-expanded={internalNotesOpen} aria-controls={`internal-notes-${detail.intake.id}`} aria-label={internalNotesOpen ? "Collapse internal notes" : "Expand internal notes"} title={internalNotesOpen ? "Collapse internal notes" : "Expand internal notes"}>
-                  <Icon name="chat" size={15} /><span>Internal notes</span>
-                </button> : null}
               </div>
-              {canUnderwrite ? <div id={`internal-notes-${detail.intake.id}`} className={panelStyles.notesSlot} hidden={!internalNotesOpen}>
-                <FileInternalNotesPanel key={internalNotesScope} intakeId={detail.intake.id} open={internalNotesOpen} />
-              </div> : null}
               {contextRailOpen ? <div className={panelStyles.contactContents}>
                 <Panel
                   title="Contact"
@@ -2462,6 +2444,7 @@ export function LeadDetailPanel({
               </div> : null}
             </aside>
           </div>
+          {canUnderwrite ? <FileInternalNotesDock key={internalNotesScope} intakeId={detail.intake.id} open={internalNotesOpen} onOpenChange={setInternalNotesOpen} /> : null}
         </>
       )}
 
@@ -2601,7 +2584,7 @@ export function LeadDetailPanel({
             {requestResult.overall_status === "success" ? "The request was created and the provider accepted every selected delivery." : requestResult.overall_status === "partial" ? "The request was created, but one selected channel did not send." : requestResult.overall_status === "failed" ? "The request is in the room, but delivery was not accepted." : "The request is in the room and was not sent."}
           </Callout>
           <div className="request-delivery-results">{requestResult.deliveries.map((receipt) => <div key={receipt.id}><span className="request-delivery-icon"><Icon name={receipt.provider_accepted ? "check" : receipt.channel === "none" ? "link" : "alert"} size={14} /></span><div className="grow"><b>{receipt.channel === "none" ? "Created without sending" : receipt.channel.toUpperCase()} {receipt.recipient_masked ? `· ${receipt.recipient_masked}` : ""}</b><span className="sub">{receipt.detail || receipt.status} · {formatDateTime(receipt.created_at)}</span></div><CellChip tone={receipt.provider_accepted ? "ok" : receipt.channel === "none" ? "mut" : "bad"}>{receipt.status}</CellChip></div>)}</div>
-          <Row><Btn onClick={() => void navigator.clipboard.writeText(requestResult.room_url)}><Icon name="copy" size={14} />Copy room link</Btn>{requestResult.deliveries.some((receipt) => receipt.channel !== "none" && !receipt.provider_accepted) ? <Btn onClick={() => void retryRequestDelivery()} disabled={requestSaving}><Icon name="refresh" size={14} />{requestSaving ? "Retrying..." : "Retry failed delivery"}</Btn> : null}</Row>
+          <Row><ActionIcon icon="copy" label={"Copy room link"} onClick={() => void navigator.clipboard.writeText(requestResult.room_url)} />{requestResult.deliveries.some((receipt) => receipt.channel !== "none" && !receipt.provider_accepted) ? <Btn onClick={() => void retryRequestDelivery()} disabled={requestSaving}><Icon name="refresh" size={14} />{requestSaving ? "Retrying..." : "Retry failed delivery"}</Btn> : null}</Row>
           <Callout tone="warn">The room PIN is never included in this email. Share it separately.</Callout>
         </div> : <div className="grid g12">
           <Field label="Document or information needed"><Input autoFocus value={requestDraft.name} onChange={(event) => setRequestDraft({ ...requestDraft, name: event.target.value })} placeholder="Current year profit and loss statement" /></Field>
@@ -2626,7 +2609,7 @@ export function LeadDetailPanel({
         closeOnBackdrop={!rotatePinSaving}
         footer={<><span className="sp" />{rotatePinDone ? <Btn variant="pri" onClick={() => setRotatePinOpen(false)}>Done</Btn> : <><Btn onClick={() => setRotatePinOpen(false)} disabled={rotatePinSaving}>Cancel</Btn><Btn variant="pri" onClick={() => void rotateApplicationRoomPin()} disabled={rotatePinSaving || !/^\d{6}$/.test(rotatePin) || rotatePin !== rotatePinConfirm}>{rotatePinSaving ? "Rotating..." : "Rotate room PIN"}</Btn></>}</>}
       >
-        {rotatePinDone ? <div className="grid g12"><Callout tone="ok" icon={<Icon name="check" size={16} />}>The new PIN is active. Share it separately from the room link.</Callout><div className="secure-room-created-grid"><div><span className="lbl">New room PIN</span><b className="secure-room-pin num">{rotatePin}</b><Btn onClick={() => void navigator.clipboard.writeText(rotatePin)}><Icon name="copy" size={14} />Copy PIN</Btn></div></div></div> : <div className="grid g12"><Callout tone="warn" icon={<Icon name="alert" size={16} />}>This immediately invalidates the current PIN. Existing room URLs remain valid, but the client must use the new PIN.</Callout><div className="fldgrid two"><Field label="New six-digit PIN"><Input value={rotatePin} onChange={(event) => setRotatePin(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} autoComplete="off" /></Field><Field label="Confirm PIN"><Input value={rotatePinConfirm} onChange={(event) => setRotatePinConfirm(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} autoComplete="off" /></Field></div>{rotatePin && rotatePin.length < 6 ? <div className="sub" role="status">Enter all 6 digits.</div> : rotatePinConfirm.length === 6 && rotatePin !== rotatePinConfirm ? <div className="sub" role="status">The two PINs do not match.</div> : null}<div className="review-effects"><div><span>Actor</span><b>Current operator</b></div><div><span>Execution</span><b>Immediately</b></div><div><span>Reversible</span><b>Rotate again</b></div></div></div>}
+        {rotatePinDone ? <div className="grid g12"><Callout tone="ok" icon={<Icon name="check" size={16} />}>The new PIN is active. Share it separately from the room link.</Callout><div className="secure-room-created-grid"><div><span className="lbl">New room PIN</span><b className="secure-room-pin num">{rotatePin}</b><ActionIcon icon="copy" label={"Copy PIN"} onClick={() => void navigator.clipboard.writeText(rotatePin)} /></div></div></div> : <div className="grid g12"><Callout tone="warn" icon={<Icon name="alert" size={16} />}>This immediately invalidates the current PIN. Existing room URLs remain valid, but the client must use the new PIN.</Callout><div className="fldgrid two"><Field label="New six-digit PIN"><Input value={rotatePin} onChange={(event) => setRotatePin(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} autoComplete="off" /></Field><Field label="Confirm PIN"><Input value={rotatePinConfirm} onChange={(event) => setRotatePinConfirm(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" maxLength={6} autoComplete="off" /></Field></div>{rotatePin && rotatePin.length < 6 ? <div className="sub" role="status">Enter all 6 digits.</div> : rotatePinConfirm.length === 6 && rotatePin !== rotatePinConfirm ? <div className="sub" role="status">The two PINs do not match.</div> : null}<div className="review-effects"><div><span>Actor</span><b>Current operator</b></div><div><span>Execution</span><b>Immediately</b></div><div><span>Reversible</span><b>Rotate again</b></div></div></div>}
       </Drawer>
       <OpenedWorkspace open={Boolean(openBucketId)}><BucketWorkspaceOverlay bucketId={openBucketId} onClose={() => setOpenBucketId(null)} /></OpenedWorkspace>
     </div>
@@ -2737,6 +2720,10 @@ export function LeadDetailPanel({
             cockpitResponse && cockpitAdapter ? (
               <div style={{ flex: 1, minHeight: 460, position: "relative", overflow: "hidden" }}>
                 <LeadCockpit
+                  financialProfileId={canUnderwrite ? profileId : null}
+                  canEditFinancials={canUnderwrite}
+                  onOpenFinancialAction={() => { setPrototypeView("financials"); requestSharedCoverage(); }}
+                  onOpenEvidence={openEvidenceFiles}
                   hideFinancialForms
                   response={cockpitResponse}
                   adapter={cockpitAdapter}
@@ -2812,13 +2799,10 @@ export function LeadDetailPanel({
                   <Btn variant="pri" onClick={onRerun} disabled={rerunning || mcaAutoReviewBlocked}>
                     {mcaAutoReviewBlocked ? "Automatic review disabled" : rerunning ? "Re-running AI review…" : "Re-run AI review on latest uploads"}
                   </Btn>
-                  <Btn disabled={busy !== "" || zipBusy} onClick={() => void prepareArtifact("export", "Preparing intelligence PDF", "Rendering the file’s intelligence report for download.", "Intelligence PDF download started", onExport)}>Export intelligence PDF</Btn>
+                  <ActionIcon icon="download" label={"Export intelligence PDF"} disabled={busy !== "" || zipBusy} onClick={() => void prepareArtifact("export", "Preparing intelligence PDF", "Rendering the file’s intelligence report for download.", "Intelligence PDF download started", onExport)} />
                   <Btn onClick={() => setOpenBucketId(detail.intake.bucket_id)}>Open documents</Btn>
-                  <Btn onClick={onLinkBucketIntake}>
-                    <Icon name="link" size={14} />
-                    Link room
-                  </Btn>
-                  <Btn onClick={() => navigator.clipboard.writeText(detail.intake.bucket_id)}>Copy room ID</Btn>
+                  <ActionIcon icon="link" label={"Link room"} onClick={onLinkBucketIntake} />
+                  <ActionIcon icon="copy" label={"Copy room ID"} onClick={() => navigator.clipboard.writeText(detail.intake.bucket_id)} />
                 </Row>
                 {detail.latest_review?.status ? (
                   <StatusLine className="mt" tone={detail.latest_review.status === "failed" ? "bad" : "mut"}>
@@ -2908,7 +2892,7 @@ export function LeadDetailPanel({
                         {busy === "prequal" ? <><Spinner /> Drafting…</> : prequalification ? "Redraft prequalification" : "Draft prequalification"}
                       </Btn>
                       <CellChip tone={prequalification ? "ok" : "mut"}>{prequalification ? "Ready" : "Not started"}</CellChip>
-                      {prequalification ? <Btn onClick={() => copyText("Prequalification", prequalification.body_text || String(prequalification.body_json?.prequalification_summary || ""))}>Copy text</Btn> : null}
+                      {prequalification ? <ActionIcon icon="copy" label={"Copy text"} onClick={() => copyText("Prequalification", prequalification.body_text || String(prequalification.body_json?.prequalification_summary || ""))} /> : null}
                     </Row>
                     {prequalification ? (
                       <div className="card grid g6" style={{ maxHeight: 260, overflowY: "auto" }}>
@@ -2932,8 +2916,8 @@ export function LeadDetailPanel({
                       {busy === "summary" ? <><Spinner /> Generating…</> : summary ? "Regenerate summary" : "Generate executive summary"}
                     </Btn>
                     <CellChip tone={summary ? "ok" : "mut"}>{summary ? "Ready" : "Not started"}</CellChip>
-                    {summary ? <Btn onClick={() => copyText("Summary", summary.body_text || String(summary.body_json?.executive_summary || ""))}>Copy summary</Btn> : null}
-                    {summary?.title ? <Btn onClick={() => copyText("Title", summary.title)}>Copy title</Btn> : null}
+                    {summary ? <ActionIcon icon="copy" label={"Copy summary"} onClick={() => copyText("Summary", summary.body_text || String(summary.body_json?.executive_summary || ""))} /> : null}
+                    {summary?.title ? <ActionIcon icon="copy" label={"Copy title"} onClick={() => copyText("Title", summary.title)} /> : null}
                   </Row>
                   {summary ? (
                     <div className="card grid g6" style={{ maxHeight: 260, overflowY: "auto" }}>
@@ -2956,7 +2940,7 @@ export function LeadDetailPanel({
                       {busy === "packet" ? <><Spinner /> Generating…</> : packet ? "Regenerate packet" : "Generate lender packet PDF"}
                     </Btn>
                     <CellChip tone={packet ? "ok" : "mut"}>{packet ? "Ready" : "Not started"}</CellChip>
-                    {packet?.download_url ? <a href={packet.download_url} target="_blank" rel="noreferrer" className="btn">Download / preview PDF</a> : null}
+                    {packet?.download_url ? <ActionIcon icon="download" label={"Download / preview PDF"} href={packet.download_url} target="_blank" rel="noreferrer" className="btn" /> : null}
                     {packet ? <span className="sub">{formatDateTime(packet.created_at)}</span> : null}
                   </Row>
                 </div>
@@ -2966,14 +2950,9 @@ export function LeadDetailPanel({
               <InfoBlock title="3 · Ship the package">
                 <div className="grid g10">
                   <Row>
-                    <Btn variant="pri" onClick={downloadZip} disabled={zipBusy || busy !== ""}>
-                      {zipBusy ? <><Spinner /> Building ZIP…</> : "Download full package (.zip)"}
-                    </Btn>
-                    <Btn onClick={onLinkBucketIntake}>
-                      <Icon name="link" size={14} />
-                      Link room
-                    </Btn>
-                    <Btn onClick={() => copyText("Room ID", detail.intake.bucket_id)}>Copy room ID</Btn>
+                    <ActionIcon icon="download" tone="pri" label={zipBusy ? "Building ZIP…" : "Download full package (.zip)"} busy={zipBusy} onClick={downloadZip} disabled={busy !== ""} />
+                    <ActionIcon icon="link" label={"Link room"} onClick={onLinkBucketIntake} />
+                    <ActionIcon icon="copy" label={"Copy room ID"} onClick={() => copyText("Room ID", detail.intake.bucket_id)} />
                   </Row>
                   <p className="sub">
                     The ZIP bundles every uploaded document, the lender packet PDF, the executive summary, and an editable email template — ready to attach, upload, or archive anywhere.

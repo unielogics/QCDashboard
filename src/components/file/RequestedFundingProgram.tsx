@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthedApi } from "@/hooks/useApi";
@@ -35,7 +36,7 @@ export function RequestedFundingProgram({ intakeId, actorId, canOpenCatalog }: {
   });
   if (query.isError) {
     if (query.error instanceof ApiError && [401, 403, 404].includes(query.error.status)) return null;
-    return <div className="sub" role="alert">Requested program could not be loaded. <button type="button" className="linky" onClick={() => void query.refetch()}>Try again</button></div>;
+    return <div className="sub" role="alert">Requested program could not be loaded. <ActionIcon icon="refresh" label={"Try again"} type="button" className="linky" onClick={() => void query.refetch()} /></div>;
   }
   if (!query.data || query.data.intake_id !== intakeId) return null;
   return <RequestedFundingProgramDetails review={query.data} canOpenCatalog={canOpenCatalog} />;

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // The strip above the grid: what this is, whether it is saved, who else is
 // here, and the two things a person does when they have finished — take a copy
 // and send it.
@@ -95,9 +98,7 @@ export function SheetToolbar({
         <div className="sg-toolbar-actions">
           {actions}
           {onDownload ? (
-            <Btn size="sm" onClick={onDownload} title="Download these four sheets as one Excel workbook">
-              Download
-            </Btn>
+            <ActionIcon icon={"download"} label="Download" onClick={onDownload} title="Download these four sheets as one Excel workbook" />
           ) : null}
           {onSubmit && canEdit ? (
             <Btn size="sm" variant="pri" onClick={onSubmit} disabled={!!submitting}>

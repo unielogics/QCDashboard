@@ -17,6 +17,7 @@
 // ds/Drawer, which carries Escape, backdrop click, body-scroll lock and focus
 // restore — none of which the hand-rolled overlay this replaced had.
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useMemo, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { QC_FMT } from "@/lib/fmt";
@@ -88,9 +89,7 @@ export function HudTab({ loan }: { loan: Loan }) {
         sub={<Tag>{lines.length} line{lines.length === 1 ? "" : "s"}</Tag>}
         actions={
           <>
-            <Btn onClick={() => setShareOpen(true)}>
-              <Icon name="send" size={12} /> Share / invite
-            </Btn>
+            <ActionIcon icon="send" label="Share / invite" onClick={() => setShareOpen(true)} />
             <Btn variant="pri" onClick={addNewLine} disabled={create.isPending}>
               <Icon name="add" size={12} /> Add row
             </Btn>

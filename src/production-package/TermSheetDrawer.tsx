@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 import { FinancialEditorSurface } from "@/components/file/FinancialEditorSurface";
 import actionStyles from "@/components/file/FinancialActions.module.css";
@@ -797,7 +798,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
       <PrincipalBudgetNotice automatic calculation={principalCalculation} currentAmount={fundedPrincipal} pending={principalPending} budgetDirty={budgetDirty} canApply={canEdit && !busy && !supportingPending && !principalUnresolved && !partialNeedsReview && !partialLimitExceeded} onApply={applyCalculatedPrincipal} onReview={reviewPrincipalBudget} fallback={principalError || principalUnresolved} />
       {versionConflict ? <Callout tone="warn">A newer terms version is available. Your working loan was preserved.<div className={actionStyles.calloutActions}><PBtn onClick={() => { queryClient.removeQueries({ queryKey: draftKey }); void load(); }}>Discard draft and load current terms</PBtn></div></Callout> : null}
       <div role="tabpanel" id={`${viewId}-schedule-panel`} aria-labelledby={`${viewId}-schedule-tab`} hidden={view !== "schedule"}>
-        {view === "schedule" && (loadError ? <Callout tone="warn">{loadError} <PBtn size="sm" onClick={() => void load()}>Try again</PBtn></Callout>
+        {view === "schedule" && (loadError ? <Callout tone="warn">{loadError} <ActionIcon icon="refresh" label={"Try again"} onClick={() => void load()} /></Callout>
           : loadedProfileId !== profileId || !form || !summary ? <p className="pp-sub" role="status">Loading terms…</p>
           : schedule ? <LoanScheduleReview
             schedule={schedule}
@@ -820,7 +821,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
           </section>)}
       </div>
       <div role="tabpanel" id={`${viewId}-terms-panel`} aria-labelledby={`${viewId}-terms-tab`} hidden={view !== "terms"}>
-      {loadError ? <div className="pp-notice t-warn"><span>{loadError}</span><PBtn size="sm" onClick={() => load()}>Try again</PBtn></div> : null}
+      {loadError ? <div className="pp-notice t-warn"><span>{loadError}</span><ActionIcon icon="refresh" label={"Try again"} onClick={() => load()} /></div> : null}
       {loadedProfileId !== profileId || !state || !form || !summary ? (!loadError ? <p className="pp-sub">Loading…</p> : null) : (
         <div className="pp-ts-form">
           <p className="pp-sub">

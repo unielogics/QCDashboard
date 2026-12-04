@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Btn, CellChip } from "@/components/ds";
@@ -123,7 +124,7 @@ export function AccountMovementsCard({ data, accountKey, onOpenEvidence }: Props
       </dl>
       <p className={styles.note}>{coverageLabel(selectedNode.facts?.coverage_status)}. This bridge uses statement balances and read transactions; it does not estimate daily balances.</p>
       {selectedNode.facts?.reason_codes.length ? <ul className={styles.reasons}>{selectedNode.facts.reason_codes.map((reason) => <li key={reason}>{reasonLabel(reason)}</li>)}</ul> : null}
-      <div className={styles.sources}>{selectedNode.facts?.source_file_ids.map((fileId, index) => <button key={fileId} type="button" className={styles.source} disabled={!onOpenEvidence} onClick={() => onOpenEvidence?.(fileId)}>Open source statement {index + 1}</button>)}</div>
+      <div className={styles.sources}>{selectedNode.facts?.source_file_ids.map((fileId, index) => <ActionIcon icon="eye" label={"Open source statement " + (index + 1)} key={fileId} type="button" className={styles.source} disabled={!onOpenEvidence} onClick={() => onOpenEvidence?.(fileId)} />)}</div>
       <EvidenceRows rows={uniqueMovementEvidence((view?.movements ?? []).filter((movement) => [movement.account_key, movement.from_account, movement.to_account].includes(selectedNode.key)))} onOpenEvidence={onOpenEvidence} />
     </> : <>
       <div className={styles.detailAmount}><strong>{movementMoney((selectedLink ?? selectedMovement)?.amount, currency)}</strong><span>{selectedLink ? `${selectedLink.transaction_count} transaction pair${selectedLink.transaction_count === 1 ? "" : "s"}` : "Single movement"}</span></div>

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // The 11 builder-step panels for an AI Agent.
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -310,9 +313,7 @@ export function KnowledgePanel({ agent }: PanelProps) {
         style={{ display: "none" }}
         onChange={(e) => onUpload(e.target.files?.[0] ?? undefined)}
       />
-      <Btn variant="primary" onClick={() => fileRef.current?.click()} disabled={upload.isPending}>
-        <Icon name="upload" size={14} /> {upload.isPending ? "Uploading…" : "Upload a file"}
-      </Btn>
+      <ActionIcon icon={"upload"} label={upload.isPending ? "Uploading…" : "Upload a file"} onClick={() => fileRef.current?.click()} disabled={upload.isPending} />
       {uploadError ? <StatusLine tone="bad" className="mt">{uploadError}</StatusLine> : null}
 
       {/* Paste a note inline — no file needed */}
@@ -351,9 +352,7 @@ export function KnowledgePanel({ agent }: PanelProps) {
                 {l.summary ? ` — ${l.summary.slice(0, 90)}` : ""}
               </div>
             </div>
-            <Btn variant="danger" onClick={() => removeLink.mutate({ id: agent.id, linkId: l.id })}>
-              Remove
-            </Btn>
+            <ActionIcon icon={"trash"} label="Remove" onClick={() => removeLink.mutate({ id: agent.id, linkId: l.id })} />
           </div>
         ))}
       </Panel>
@@ -646,9 +645,7 @@ export function TargetingPanel({ agent }: PanelProps) {
         />
       </FieldRow>
       <div className="row mt">
-        <Btn onClick={() => preview.mutate(agent.id)} disabled={preview.isPending}>
-          Preview matches
-        </Btn>
+        <ActionIcon icon={"eye"} label="Preview matches" onClick={() => preview.mutate(agent.id)} disabled={preview.isPending} />
         <Btn onClick={() => runNow.mutate({ id: agent.id })} disabled={runNow.isPending}>
           Enroll matches now
         </Btn>
@@ -1086,7 +1083,7 @@ export function FollowupsPanel({ agent }: PanelProps) {
               </div>
             </div>
             <span className="spacer" />
-            <Btn onClick={() => startEdit(linked)}>Edit</Btn>
+            <ActionIcon icon={"pencil"} label="Edit" onClick={() => startEdit(linked)} />
           </div>
         </Card>
       ) : (
@@ -1166,9 +1163,7 @@ export function FollowupsPanel({ agent }: PanelProps) {
             </Btn>
             <Btn onClick={cancelEdit}>Cancel</Btn>
             {editingId !== "new" && editingId && (
-              <Btn
-                variant="danger"
-                onClick={async () => {
+              <ActionIcon icon={"trash"} label="Delete profile" onClick={async () => {
                   const confirmed = await confirmAction({
                     title: `Delete ${draftName || "voice profile"}`,
                     body: "Agents using this profile will lose their tonality reference.",
@@ -1179,10 +1174,7 @@ export function FollowupsPanel({ agent }: PanelProps) {
                   if (!confirmed) return;
                   await deleteProfile.mutateAsync(editingId);
                   setEditingId(null);
-                }}
-              >
-                Delete profile
-              </Btn>
+                }} />
             )}
           </div>
         </Card>

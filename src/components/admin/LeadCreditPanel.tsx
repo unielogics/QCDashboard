@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Admin "Credit" workspace tab on an AI Underwriter Lead — request the
 // client's signed credit-authorization, then run the bureau soft pull once
 // signed. Identical component for dealer and real-estate leads: the only
@@ -129,7 +132,7 @@ export function LeadCreditPanel({ intakeId }: { intakeId: string }) {
               {templateFile ? (
                 <div className="row">
                   <span>{templateFile.name}</span>
-                  <Btn onClick={() => setTemplateFile(null)}>Remove</Btn>
+                  <ActionIcon icon={"trash"} label="Remove" onClick={() => setTemplateFile(null)} />
                 </div>
               ) : (
                 <FileDropzone key={fileInputKey.current} multiple={false} onFiles={(files) => setTemplateFile(files[0] ?? null)} title="Upload a signable template (PDF)" />

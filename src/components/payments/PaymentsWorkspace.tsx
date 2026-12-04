@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useState } from "react";
 import { Btn, Callout, CellChip, Empty, Field, Input, Loading, Panel, Select, Textarea, WarnLine, cx } from "@/components/ds";
 import { FileSection, useSectionState } from "@/components/file/FileSection";
@@ -255,7 +258,7 @@ export function PaymentsWorkspace({ profileId, sourceLabel, compact = false }: {
               {signedMandateProof && summary.mandate ? <div className="payment-mandate-proof">
                 <div><b>Executed one-time ACH authorization</b><span>{summary.mandate.payer_name} · {paymentMoney(summary.mandate.authorized_amount)} · {summary.mandate.sec_code} · {activeMandate ? "active" : humanize(summary.mandate.status)}</span><small>{summary.mandate.proof_email_status ? `Customer copy: ${humanize(summary.mandate.proof_email_status)}` : "Customer proof copy is retained with the file."} {!activeMandate ? "The signed proof remains retained, but it no longer authorizes a debit." : ""}</small></div>
                 <div className="payment-private-actions">
-                  {summary.mandate.artifact?.download_url ? <a className="btn" href={summary.mandate.artifact.download_url} target="_blank" rel="noreferrer">Download proof</a> : null}
+                  {summary.mandate.artifact?.download_url ? <ActionIcon icon={"download"} label="Download proof" className="btn" href={summary.mandate.artifact.download_url} target="_blank" rel="noreferrer" /> : null}
                   {summary.permissions.can_manage_mandate_proof && summary.mandate.can_resend_proof !== false ? <Btn disabled={command.isPending} onClick={() => run(paymentPaths.resendMandateProof(summary.mandate!.id), "resend-mandate-proof", summary.mandate!.id, undefined, "Executed authorization copy queued for email delivery.")}>Resend proof copy</Btn> : null}
                   {activeMandate && summary.permissions.can_revoke_mandate && summary.mandate.can_revoke !== false ? <Btn className="danger" disabled={command.isPending || Boolean(transfer?.submitted_at)} onClick={() => setConfirmMandateRevoke(true)}>Revoke authorization</Btn> : null}
                 </div>
@@ -462,7 +465,7 @@ function ProtectedArtifactView({ artifact }: { artifact: ProtectedPaymentArtifac
   return <div className="payment-protected-artifact">
     <Icon name="lock" size={16} />
     <div><b>{artifact.name}</b><span>Protected bucket record · {artifact.retention_class === "ach_poa" || artifact.retention_class === "ach_authorization_proof" ? "ACH proof of authorization" : artifact.retention_class === "ach_debit_notice" ? "ACH debit notice" : "payment agreement"}</span><small>{artifact.legal_hold ? "Legal hold — retained until released" : artifact.protected_until ? `Protected through ${new Date(artifact.protected_until).toLocaleDateString()}` : "Retention protection active"}{artifact.sha256 ? ` · integrity ${artifact.sha256.slice(0, 12)}…` : ""}</small></div>
-    {artifact.download_url ? <a className="btn" href={artifact.download_url} target="_blank" rel="noreferrer">View copy</a> : null}
+    {artifact.download_url ? <ActionIcon icon="eye" href={artifact.download_url} target="_blank" rel="noreferrer" label="View copy" tooltip={`View ${artifact.name}`} /> : null}
   </div>;
 }
 

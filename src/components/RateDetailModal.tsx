@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Expanded rate detail — 30-day chart + estimated-rate breakdown +
 // (super-admin only) inline editor for the lender spread on this series.
 //
@@ -166,9 +169,7 @@ export function RateDetailModal({ seriesId, productLabel, onClose }: Props) {
                 title="Lender spread"
                 actions={
                   !editing && (
-                    <Btn size="sm" onClick={() => setEditing(true)}>
-                      <Icon name="pencil" size={12} /> Edit spread
-                    </Btn>
+                    <ActionIcon icon={"pencil"} label="Edit spread" onClick={() => setEditing(true)} />
                   )
                 }
               >

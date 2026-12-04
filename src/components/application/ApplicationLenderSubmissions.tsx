@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -87,12 +88,12 @@ export function ApplicationLenderSubmissions({ profileId }: { profileId: string 
           {submission.blockers.length ? <Callout tone="warn">{submission.blockers.map((blocker) => blocker.message).join(" · ")}</Callout> : null}
           {submission.last_error ? <Callout tone="bad">{submission.last_error}</Callout> : null}
           <details><summary>Files and requirements ({submission.manifest.files.length} files)</summary><ul>{submission.manifest.files.map((file) => <li key={file.id}>{file.name}</li>)}</ul>{submission.requirements_snapshot.map((item) => <p key={item.key}>{item.label} · {label(item.status)}</p>)}</details>
-          <Row><Btn size="sm" disabled={busy} onClick={() => void act(async () => {
+          <Row><ActionIcon icon="download" label={"Export " + (submission.blockers.length ? "internal preview" : "ZIP")} disabled={busy} onClick={() => void act(async () => {
             const token = await getToken();
             const response = await fetch(`${apiBase}/api/v1/application-profiles/${profileId}/submission-batches/${current.id}/${submission.id}/export`, { headers: token ? { Authorization: `Bearer ${token}` } : { "X-Dev-User": visualQaUser(user?.email ?? "") } });
             if (!response.ok) { const failure = await response.json().catch(() => null); throw new Error(typeof failure?.detail === "string" ? failure.detail : "Package export failed"); }
             const url = URL.createObjectURL(await response.blob()); const anchor = document.createElement("a"); anchor.href = url; anchor.download = `lender-package-${submission.id}.zip`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
-          })}>Export {submission.blockers.length ? "internal preview" : "ZIP"}</Btn>
+          })} />
           <Btn size="sm" disabled={busy || submission.status === "revoked"} onClick={() => void act(async () => { await api(`/application-profiles/${profileId}/submission-batches/${current.id}/${submission.id}/revoke`, { method: "POST" }); await refresh(); })}>Revoke this recipient</Btn></Row>
         </div>)}
         <Btn variant="pri" disabled={busy || !current.submissions.some(canDispatchSubmission)} onClick={() => void act(async () => { const next = await api<SubmissionBatch>(`/application-profiles/${profileId}/submission-batches/${current.id}/approve`, { method: "POST", body: JSON.stringify({ confirmed: true, submission_ids: current.submissions.filter(canDispatchSubmission).map((submission) => submission.id) }) }); setPreview(next); await refresh(); setNotice("Ready packages were queued for separate delivery. Other recipients remain unsent."); })}>Approve and send ready packages</Btn>

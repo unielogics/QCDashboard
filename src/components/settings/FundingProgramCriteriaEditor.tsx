@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useState } from "react";
 import { Btn, Callout, Input, Select, Textarea } from "@/components/ds";
 import { ValidatedField as Field, ValidationTarget } from "./FundingProgramValidation";
@@ -78,7 +81,7 @@ function DocumentChecks({ requirement, index, onChange }: { requirement: Record<
         <Field label="Check name"><Input aria-label={`Requirement ${index + 1} check ${checkIndex + 1} name`} maxLength={160} value={check.label} placeholder="e.g. No unexplained related-party transfers" onChange={(event) => update(check.key, { label: event.target.value })} /></Field>
         <Field label="What should trigger a concern?"><Textarea aria-label={`Requirement ${index + 1} check ${checkIndex + 1} instructions`} rows={2} maxLength={2000} value={check.instructions} placeholder="Specify the evidence, figures, or pattern staff should verify." onChange={(event) => update(check.key, { instructions: event.target.value })} /></Field>
         <Field label="Review policy"><Select aria-label={`Requirement ${index + 1} check ${checkIndex + 1} severity`} value={check.severity} onChange={(event) => update(check.key, { severity: event.target.value as "review" | "block" })}><option value="review">Flag for staff review</option><option value="block">Must resolve before staff approval</option></Select></Field>
-        <Btn aria-label={`Remove document check ${checkIndex + 1} from requirement ${index + 1}`} onClick={() => onChange(checks.filter((row) => row.key !== check.key))}><Icon name="x" size={15} />Remove check</Btn>
+        <ActionIcon icon={"x"} label={`Remove document check ${checkIndex + 1} from requirement ${index + 1}`} onClick={() => onChange(checks.filter((row) => row.key !== check.key))} />
       </div>
     </details>)}</div> : <p className={documentStyles.help}>No extra restrictions. Add a check only when this document needs one.</p>}
     <div className={documentStyles.addChecks}>

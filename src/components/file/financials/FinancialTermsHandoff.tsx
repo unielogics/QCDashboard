@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { Btn, Callout, CellChip } from "@/components/ds";
 import { closingStatusLabel, useCoverageClosing, type CoverageClosing } from "@/hooks/useCoverageClosing";
@@ -28,11 +29,11 @@ export function FinancialTermsHandoff(props: Props) {
       <h3>Client terms and closing</h3>
       {terms && <span className={styles.note}>Saved term sheet v{terms.version}</span>}
     </div>
-    {props.termsError ? <Callout tone="bad">The saved client terms could not be loaded. <Btn size="sm" onClick={props.onRetryTerms}>Retry</Btn></Callout>
+    {props.termsError ? <Callout tone="bad">The saved client terms could not be loaded. <ActionIcon icon="refresh" label={"Retry"} onClick={props.onRetryTerms} /></Callout>
       : props.termsLoading ? <p className={styles.note} role="status">Loading the saved client terms.</p>
       : !terms ? <div className={styles.cardFoot}><p className={styles.note}>Set the loan amount, repayment terms, and debts to pay off before recording the client’s decision.</p>
         <Btn size="sm" onClick={() => props.onOpenStep("terms")}>Set client terms</Btn></div>
-      : closing.isError ? <Callout tone="warn">The closing record for these terms could not be verified. <Btn size="sm" onClick={() => void closing.refetch()}>Retry</Btn></Callout>
+      : closing.isError ? <Callout tone="warn">The closing record for these terms could not be verified. <ActionIcon icon="refresh" label={"Retry"} onClick={() => void closing.refetch()} /></Callout>
       : !closing.data ? <p className={styles.note} role="status">Checking the saved decision and payoffs.</p>
       : <FinancialTermsReceipt terms={terms} record={closing.data} intakeId={props.intakeId} dirty={props.dirty} onOpenStep={props.onOpenStep} />}
   </section>;

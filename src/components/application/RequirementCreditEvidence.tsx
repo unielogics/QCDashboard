@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,7 +70,7 @@ export function RequirementCreditEvidence({ profileId, credit, requirementKey, p
     <div className={styles.actions}>
       {canReview && requirementKey ? <Btn variant="pri" size="sm" disabled={!credit.review_fingerprint} onClick={() => setReviewSnapshot(credit)}>Review program credit conditions</Btn> : null}
       {onOpenPrograms ? <Btn size="sm" onClick={onOpenPrograms}>Review selected program</Btn> : null}
-      <Btn size="sm" disabled={owners.isFetching} onClick={() => { setRefreshError(""); void refresh().catch((problem) => setRefreshError(problem instanceof Error ? problem.message : "The current review could not refresh.")); }}>Refresh review</Btn>
+      <ActionIcon icon="refresh" label={"Refresh review"} disabled={owners.isFetching} onClick={() => { setRefreshError(""); void refresh().catch((problem) => setRefreshError(problem instanceof Error ? problem.message : "The current review could not refresh.")); }} />
     </div>
     {currentReview ? <p className={styles.reviewNote}><strong>Last review · {creditReviewLabel(currentReview.decision)}:</strong> {currentReview.reason}</p> : credit.last_review ? <p className={styles.reviewNote}>The previous review predates the current owner or report evidence. Review the current details again.</p> : null}
     {shownReasons.length ? <details><summary className="sub">Program and owner review details</summary><ul className={styles.reasons}>{shownReasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul></details> : null}

@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -80,9 +81,9 @@ export function LenderOfferingEditor({ lenderId }: { lenderId: string }) {
         {requirement.requirement_kind === "form" ? <Field label="Form kind" hint="pfs, debt_schedule, pnl or balance_sheet uses the existing secure financial forms."><Input value={String(requirement.collection_config.form_kind ?? "")} onChange={(event) => change(index, { collection_config: { ...requirement.collection_config, form_kind: event.target.value } })} /></Field> : null}
         {requirement.requirement_kind === "consent" ? <><Field label="Disclosure text"><Textarea value={String(requirement.collection_config.disclosure_text ?? "")} onChange={(event) => change(index, { collection_config: { ...requirement.collection_config, disclosure_text: event.target.value } })} /></Field><Field label="Disclosure version"><Input value={String(requirement.collection_config.disclosure_version ?? "")} onChange={(event) => change(index, { collection_config: { ...requirement.collection_config, disclosure_version: event.target.value } })} /></Field></> : null}
         <label><input type="checkbox" checked={Boolean(requirement.verification_required)} onChange={(event) => change(index, { verification_required: event.target.checked })} /> Staff verification is required before this item is complete.</label>
-        <Row><label><input type="checkbox" checked={requirement.waivable} onChange={(event) => change(index, { waivable: event.target.checked })} /> Institution permits a documented waiver</label><Btn size="sm" onClick={() => { setRequirements((old) => old.filter((_, position) => position !== index)); setConfigurationErrors({}); }}>Remove</Btn></Row>
+        <Row><label><input type="checkbox" checked={requirement.waivable} onChange={(event) => change(index, { waivable: event.target.checked })} /> Institution permits a documented waiver</label><ActionIcon icon="trash" label={"Remove"} onClick={() => { setRequirements((old) => old.filter((_, position) => position !== index)); setConfigurationErrors({}); }} /></Row>
       </fieldset>)}
-      <Btn onClick={() => setRequirements((old) => [...old, { requirement_key: "", label: "", requirement_kind: "document", required_level: "required", waivable: false, visibility: "client", collection_config: {} }])}>Add requirement</Btn>
+      <ActionIcon icon="plus" label={"Add requirement"} onClick={() => setRequirements((old) => [...old, { requirement_key: "", label: "", requirement_kind: "document", required_level: "required", waivable: false, visibility: "client", collection_config: {} }])} />
       <label><input type="checkbox" checked={formsRequired} onChange={(event) => setFormsRequired(event.target.checked)} /> Official institution forms must be included.</label>
       <Field label="Official form file IDs" hint="Use files already uploaded to the private document store; separate IDs with commas."><Input value={formIds} onChange={(event) => setFormIds(event.target.value)} /></Field>
       <details><summary>Published fit criteria</summary><Sub>Use the existing catalog rule format. Empty criteria produces a clarification result and still allows selection.</Sub><Textarea rows={6} value={rules} onChange={(event) => setRules(event.target.value)} /></details>

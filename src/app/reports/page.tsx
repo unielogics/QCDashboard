@@ -1,22 +1,17 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useMemo, useState, type ReactNode } from "react";
 import { V } from "@/components/design-system/cssVars";
 import { Sparkline } from "@/components/design-system/primitives";
-import {
-  CG,
-  Btn,
-  CellChip,
-  KpiRow,
-  Note,
-  PageHeader,
-  Panel,
-} from "@/components/ds";
+import { CG, CellChip, KpiRow, Note, PageHeader, Panel } from "@/components/ds";
 import { useDashboardReport, useLoans } from "@/hooks/useApi";
 import { QC_FMT } from "@/lib/fmt";
 import { LoanType } from "@/lib/enums.generated";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
-import { Icon } from "@/components/design-system/Icon";
+
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 
 const STAGE_LABELS = ["Prequalified", "Collecting Docs", "Lender Connected", "Processing", "Closing", "Funded"];
@@ -114,7 +109,7 @@ export default function ReportsPage() {
 
   return (
     <>
-      <PageHeader title="Reports" lede={`${loans.length} loans`} actions={<><Btn variant="pri" onClick={() => setExportReviewOpen(true)}><Icon name="download" size={13} /> Export</Btn><PageActionMenu items={[{ label: "Open pipeline", href: "/pipeline" }, { label: "Rate sheet", href: "/rates" }]} /></>} />
+      <PageHeader title="Reports" lede={`${loans.length} loans`} actions={<><ActionIcon icon={"download"} label="Export" tone="pri" onClick={() => setExportReviewOpen(true)} /><PageActionMenu items={[{ label: "Open pipeline", href: "/pipeline" }, { label: "Rate sheet", href: "/rates" }]} /></>} />
 
       <KpiRow className="mt">
         <Stat

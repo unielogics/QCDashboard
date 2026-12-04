@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 // The Personal Financial Statement, laid out as SBA Form 413.
 //
@@ -329,15 +330,9 @@ function ScheduleTable({
           </table>
         </div>
       )}
-      <Btn
-        size="sm"
-        disabled={disabled}
-        onClick={() =>
+      <ActionIcon icon="plus" label={"Add row"} disabled={disabled} onClick={() =>
           onChange([...rows, Object.fromEntries(fields.map((field) => [field.label, ""]))])
-        }
-      >
-        <Icon name="plus" size={12} /> Add row
-      </Btn>
+        } />
     </div>
   );
 }

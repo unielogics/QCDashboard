@@ -19,7 +19,7 @@ import type { WorkingFinancing } from "@/lib/workingFinancing";
 import type { CpSourceLookup } from "@/hooks/useCapitalPartners";
 import { marketplaceReviewHref } from "@/lib/marketplacePublication";
 import { WorkspaceTabs } from "@/components/ds/WorkspaceTabs";
-import { FileInternalNotesPanel } from "@/components/file/FileInternalNotesPanel";
+import { FileInternalNotesDock } from "@/components/file/FileInternalNotesPanel";
 
 const loading = () => <p role="status">Opening editor…</p>;
 const FinancialWorkspace = dynamic(() => import("@/components/application/FinancialWorkspace").then(module => module.FinancialWorkspace), { ssr: false, loading });
@@ -107,10 +107,6 @@ function Workspace({ intakeId, request: incomingRequest, canPublish, authScope }
   const financialVisible = !["forms", "operating-plan"].includes(request.tool) && !(request.tool === "terms" && dealer);
   const cockpitTool = financialTool === "terms" && dealer ? "coverage" : financialTool;
   return <FileWorkspaceProvider value={{ intakeId, profileId, pageMode: true, tool: request.tool }} onNavigate={selectWorkspace}><main className={styles.root}>
-    <aside className={styles.notesDock} aria-label="File internal notes access">
-      <FileInternalNotesPanel intakeId={intakeId} open={notesOpen} onOpenChange={setNotesOpen} className={styles.notesPanel} />
-      <button className={styles.notesToggle} type="button" aria-expanded={notesOpen} onClick={() => setNotesOpen(open => !open)}>{notesOpen ? "Close internal notes" : "Internal notes"}</button>
-    </aside>
     <header className={styles.workspaceHeader}>
       <div className={styles.identity}><FileWorkspaceBackLink /><div><p className={styles.eyebrow}>Financing workspace</p>{request.tool === "operating-plan" ? <strong className={styles.company} title={title}>{title}</strong> : <h1 className={styles.company} title={title}>{title}</h1>}</div></div>
       <div className={styles.headerActions}><WorkspaceSupportTools active={request.tool} /></div>
@@ -136,6 +132,7 @@ function Workspace({ intakeId, request: incomingRequest, canPublish, authScope }
         <FinancialCockpit key={profileId} onWorkingFinancingChange={workingFinancingChanged} workspaceTool={cockpitTool} profileId={profileId} businessName={title} canPublish={canPublish} canRecordTerms={dealer} canUnderwrite programReadiness={readiness.data ?? null} onProgramReadinessChange={value => cache.setQueryData(readinessKey, value)} onRefreshProgramReadiness={() => readiness.refetch()} canCreatePrograms={canPublish} intakeVariant={file.detail.intake.variant} termSheet={dealerTerms.data ?? null} packageState={packageState} focus={null} onFocusHandled={() => undefined} onRecordTerms={() => selectWorkspace({ tool: "terms" })} onOpenEvidence={() => window.location.assign(`/files/${encodeURIComponent(intakeId)}?section=evidence`)} onOpenPackage={() => window.location.assign(`/files/${encodeURIComponent(intakeId)}`)} termsKind={dealer ? "production" : "client"} />
       </section> : null}
     </section> : !error ? <p role="status">Resolving the linked application...</p> : null}
+    <FileInternalNotesDock intakeId={intakeId} open={notesOpen} onOpenChange={setNotesOpen} />
   </main></FileWorkspaceProvider>;
 }
 

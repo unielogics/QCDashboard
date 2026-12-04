@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, Loading, Select, StatusLine } from "@/components/ds";
@@ -124,7 +127,7 @@ export function FollowUpTasks({scope}:{scope:string}) {
   return <details className={styles.disclosure} onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>Permission follow-up tasks</summary>
     {open && <div className={styles.detail}>
-      <div><Btn size="sm" disabled={tasks.isFetching} onClick={()=>void tasks.refetch()}>Refresh tasks</Btn></div>
+      <div><ActionIcon icon={"refresh"} label="Refresh tasks" disabled={tasks.isFetching} onClick={()=>void tasks.refetch()} /></div>
       {tasks.isLoading ? <Loading/> : tasks.isError ? <StatusLine tone="bad">Follow-up tasks could not be loaded.</StatusLine>
         : !tasks.data?.rows.length ? <small>No permission follow-ups have been created.</small> : <ul className={styles.taskList}>{tasks.data.rows.map(task=>
           <li key={task.id}><b>{task.email}</b><span>{statusLabel(task.status)}{task.task_status ? " · Task "+statusLabel(task.task_status) : ""}</span>

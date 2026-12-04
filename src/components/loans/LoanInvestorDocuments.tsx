@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Btn, Callout, Loading, Panel, Sub } from "@/components/ds";
@@ -53,7 +54,7 @@ function DocumentDownload({ document }: { document: InvestorLoanDocument }) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : "The document could not be opened.");
     } finally { if (mounted.current) setBusy(false); }
   }
-  return <span><Btn size="sm" disabled={busy} aria-label={`Open investor document ${document.title}`} onClick={() => void download()}>{busy ? "Preparing…" : "Open document"}</Btn>{error && <small role="alert">{error}</small>}</span>;
+  return <span><ActionIcon icon="eye" label={`Open investor document ${document.title}`} disabled={busy} busy={busy} tooltip={busy ? "Preparing document…" : "Open document"} onClick={() => void download()} />{error && <small role="alert">{error}</small>}</span>;
 }
 
 export function LoanInvestorDocuments({ loanId }: { loanId: string }) {
@@ -132,17 +133,17 @@ function DocumentEditor({ loanId, scope }: { loanId: string; scope: string }) {
   return <div className={styles.stack}>
     <Panel title="Investor documents" sub="One shared document set for this funded loan">
       <p className="sub">Accepted terms, exact loan contracts and payment receipts appear automatically. Linked and newly uploaded files are shared with every investor assigned to this loan.</p>
-      {documents.isPending ? <Loading>Loading investor documents.</Loading> : documents.isError ? <div role="alert"><Callout tone="bad">Investor documents could not be loaded. <Btn size="sm" onClick={() => void documents.refetch()}>Retry investor documents</Btn></Callout></div>
+      {documents.isPending ? <Loading>Loading investor documents.</Loading> : documents.isError ? <div role="alert"><Callout tone="bad">Investor documents could not be loaded. <ActionIcon icon="refresh" label="Retry investor documents" onClick={() => void documents.refetch()} /></Callout></div>
         : documents.data.items.length ? <div className={styles.resources}>{documents.data.items.map(item => <div className={styles.resource} key={item.id}>
           <span><b>{item.title || item.file_name}</b><small>{documentLabels[item.kind]}{item.created_at ? ` · ${calendarDate(item.created_at)}` : ""}{!item.can_unlink ? " · included automatically" : ""}</small></span>
-          <div className={styles.actions}><DocumentDownload document={item} />{item.can_unlink && item.bucket_file_id && <Btn size="sm" disabled={busy} aria-label={`Unlink investor document ${item.title}`} onClick={() => void link(item.bucket_file_id!, false)}>Unlink file</Btn>}</div>
+          <div className={styles.actions}><DocumentDownload document={item} />{item.can_unlink && item.bucket_file_id && <ActionIcon icon="x" label={`Unlink investor document ${item.title}`} disabled={busy} onClick={() => void link(item.bucket_file_id!, false)} />}</div>
         </div>)}</div> : <Sub>No investor documents are available for this loan yet.</Sub>}
     </Panel>
     {documents.data && !documents.data.bucket ? <Callout>Attach a document bucket to this loan’s file before linking or uploading investor documents.</Callout> : null}
     {documents.data?.bucket && <div className={styles.layout}>
       <Panel title="Link a file" sub={documents.data.bucket.name}>
         <form className={styles.form} aria-label="Link a bucket file to investor documents" onSubmit={event => { event.preventDefault(); if (choice) void link(choice, true); }}>
-          {candidates.isError ? <div role="alert"><Callout tone="bad">Bucket files could not be loaded. <Btn type="button" size="sm" onClick={() => void candidates.refetch()}>Retry bucket files</Btn></Callout></div> : null}
+          {candidates.isError ? <div role="alert"><Callout tone="bad">Bucket files could not be loaded. <ActionIcon icon="refresh" label="Retry bucket files" onClick={() => void candidates.refetch()} /></Callout></div> : null}
           <label>Bucket file<DocumentFileSelect ariaLabel="Bucket file" value={choice} disabled={busy || candidates.isError} loading={candidates.isPending}
             scopeKey={`${scope}:${loanId}:${documents.data.bucket.id}`} placeholder="Choose a file to share"
             options={availableFiles.map(item => ({ id: item.id, fileName: item.file_name, uploadedAt: item.created_at, contentType: item.content_type, sizeBytes: item.size_bytes, previewPath: item.preview_path, disabled: item.linked, meta: item.linked ? "Already shared" : null }))}

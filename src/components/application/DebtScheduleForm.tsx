@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 // The business debt schedule: one card per obligation.
 //
@@ -478,14 +479,7 @@ export function DebtScheduleForm({
         );
       })}
 
-      {!singleRow ? <button
-        type="button"
-        className="fp-add"
-        disabled={disabled}
-        onClick={() => setRows([...rows, {}])}
-      >
-        <Icon name="plus" size={14} /> Add an obligation
-      </button> : null}
+      {!singleRow ? <ActionIcon icon="plus" label={"Add an obligation"} type="button" className="fp-add" disabled={disabled} onClick={() => setRows([...rows, {}])} /> : null}
 
       {!singleRow && rows.length > 0 ? (
         <div className="fp-totals">

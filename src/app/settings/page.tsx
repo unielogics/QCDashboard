@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -2007,13 +2010,7 @@ function LetterheadSection({ draft, setDraft, canEdit, dirty, onSave, saving }: 
             <div>
               {/* `.c-bad` is declared after `.btn` in the sheet, so it wins the
                   tint and the text colour without an inline override. */}
-              <Btn
-                className="c-bad"
-                onClick={() => { set({ signature_s3_key: null }); setPreviewUrl(null); setUploadStatus({ kind: "ok", msg: "Will revert to underline on save." }); }}
-                disabled={!canEdit}
-              >
-                Remove saved signature
-              </Btn>
+              <ActionIcon icon={"trash"} label="Remove saved signature" className="c-bad" onClick={() => { set({ signature_s3_key: null }); setPreviewUrl(null); setUploadStatus({ kind: "ok", msg: "Will revert to underline on save." }); }} disabled={!canEdit} />
             </div>
           ) : null}
           <div className="sub">

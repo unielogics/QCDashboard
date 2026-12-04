@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { Spinner } from "./LeadDetailPanel";
 import { useRef, useState } from "react";
@@ -201,15 +202,15 @@ export function CreateLeadModal({
           {created.room_deliveries?.map((receipt) => <div className="line" key={receipt.id}><div><b>{receipt.channel.toUpperCase()}{receipt.recipient_masked ? ` · ${receipt.recipient_masked}` : ""}</b><div className="sub">{receipt.detail || receipt.status}</div></div><span>{receipt.provider_accepted ? "Accepted by provider" : receipt.status}</span></div>)}
           {created.creation_warning ? <Callout tone="warn">{created.creation_warning}</Callout> : null}
           <div className="secure-room-created-grid">
-            <div><span className="lbl">Direct application link</span><Input aria-label="Direct application link" readOnly value={roomUrl} onFocus={(event) => event.target.select()} /><Btn disabled={!roomUrl} onClick={() => void copy(roomUrl, "Link")}><Icon name="copy" size={14} />Copy link</Btn></div>
-            <div><span className="lbl">Room PIN</span><b className="secure-room-pin num">{roomPin}</b><Btn onClick={() => void copy(roomPin, "PIN")}><Icon name="copy" size={14} />Copy PIN</Btn></div>
+            <div><span className="lbl">Direct application link</span><Input aria-label="Direct application link" readOnly value={roomUrl} onFocus={(event) => event.target.select()} /><ActionIcon icon="copy" label={"Copy link"} disabled={!roomUrl} onClick={() => void copy(roomUrl, "Link")} /></div>
+            <div><span className="lbl">Room PIN</span><b className="secure-room-pin num">{roomPin}</b><ActionIcon icon="copy" label={"Copy PIN"} onClick={() => void copy(roomPin, "PIN")} /></div>
           </div>
           {isRE ? (
             <div className="grid g4">
               <span className="lbl">Real estate loan application link</span>
               <span className="sub">Leads straight to the loan application, with what this file already knows filled in. The client opens it with a code we email them, so it needs no PIN.</span>
               {applicationLink ? <Input aria-label="Real estate loan application link" readOnly value={applicationLink} onFocus={(event) => event.target.select()} /> : null}
-              <div><Btn disabled={applicationLinkBusy} onClick={() => void copyApplicationLink(created.intake.id)}><Icon name="copy" size={14} />{applicationLinkBusy ? "Copying..." : "Copy application link"}</Btn></div>
+              <div><ActionIcon icon="copy" label={(applicationLinkBusy ? "Copying..." : "Copy application link")} busy={applicationLinkBusy} onClick={() => void copyApplicationLink(created.intake.id)} /></div>
             </div>
           ) : null}
           {copied ? <div role="status">{copied}</div> : null}

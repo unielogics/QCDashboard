@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // The client's real-estate loan application. Opened from an emailed link (a
 // one-time code sent to their email unlocks it) or from their room (the room
 // hands over a session in the URL fragment, so no code). Everything the file
@@ -352,7 +355,7 @@ export default function ReApplicationPage() {
           )}
           <span className="fp-autosave" aria-live="polite">{draft.saving ? "Saving…" : draft.error || (stage === "fill" && !view.completion.complete ? `${left} answers left` : stage === "fill" && view.please_check.length ? `${view.please_check.length} to check` : "All changes saved")}</span>
           {message ? <p className="fp-error" role="alert">{message}</p> : null}
-          <button type="button" className="fp-link-btn" onClick={() => void openPreview()}>Preview PDF</button>
+          <ActionIcon icon={"eye"} label="Preview PDF" type="button" className="fp-link-btn" onClick={() => void openPreview()} />
         </div>
       </div>
     </main>

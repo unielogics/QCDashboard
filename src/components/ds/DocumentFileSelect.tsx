@@ -1,5 +1,7 @@
 "use client";
 
+import { ActionIcon } from "./ActionIcon";
+
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { BucketFileReviewPanel, type BucketFileReview } from "@/components/buckets/BucketFileReviewPanel";
 import { Icon } from "@/components/design-system/Icon";
@@ -106,7 +108,7 @@ function FilePicker({ value, options, onChange, ariaLabel, clearLabel = "No file
       </section>
       <section className={cx(styles.preview, !mobilePreview && styles.mobileHiddenPreview)} aria-label="Document preview">
         <div className={styles.previewHeading}><strong>{activeFile?.fileName || (draftId ? "Selected file · unavailable" : "Document preview")}</strong>{activeFile ? <small>{documentFileUploadLabel(activeFile.uploadedAt)}</small> : null}</div>
-        {unavailable ? <Callout tone="warn">This file is unavailable. Choose an available file or cancel to keep the current selection.</Callout> : !activeFile ? <p className={styles.message}>Choose a file to preview it here.</p> : !loadPreview ? <p className={styles.message}>Preview is unavailable here. Open the source document to review it.</p> : activePreview?.error ? <div className={styles.message} role="alert"><p>{activePreview.error}</p><Btn size="sm" onClick={() => setAttempt(value => value + 1)}>Retry preview</Btn></div> : activePreview?.review ? <BucketFileReviewPanel key={key} embedded annotationsEnabled={false} reviewKey={key} loadReview={async () => activePreview.review!} onClose={() => {}} title="Document preview" /> : <p className={styles.message} role="status">Loading preview…</p>}
+        {unavailable ? <Callout tone="warn">This file is unavailable. Choose an available file or cancel to keep the current selection.</Callout> : !activeFile ? <p className={styles.message}>Choose a file to preview it here.</p> : !loadPreview ? <p className={styles.message}>Preview is unavailable here. Open the source document to review it.</p> : activePreview?.error ? <div className={styles.message} role="alert"><p>{activePreview.error}</p><ActionIcon icon="refresh" label="Retry preview" onClick={() => setAttempt(value => value + 1)} /></div> : activePreview?.review ? <BucketFileReviewPanel key={key} embedded annotationsEnabled={false} reviewKey={key} loadReview={async () => activePreview.review!} onClose={() => {}} title="Document preview" /> : <p className={styles.message} role="status">Loading preview…</p>}
       </section>
     </div>
   </Drawer>;

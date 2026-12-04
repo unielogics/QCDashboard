@@ -14,8 +14,9 @@ describe("retained package document actions", () => {
     const markup = renderToStaticMarkup(createElement(PackageDocumentActions, { artifact, label: "Investor report" }));
     expect(markup).toContain('aria-label="Preview Investor report version 7"');
     expect(markup).toContain('aria-label="Download Investor report version 7"');
-    expect(markup).toContain('title="Preview Investor report version 7"');
-    expect(markup).toContain('title="Download Investor report version 7"');
+    // ActionIcon binds these labels to its focus/hover tooltip, rather than native title.
+    expect(markup).toContain('data-action-label="Preview Investor report version 7"');
+    expect(markup).toContain('data-action-label="Download Investor report version 7"');
     expect(markup).not.toContain(">Preview<"); expect(markup).not.toContain(">Download<");
     expect(markup).toContain("<button"); expect(markup).not.toContain("expired-cached"); expect(markup).not.toContain("<a ");
   });

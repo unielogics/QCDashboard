@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Lender portal — one secure package: download the documents, then quote it
 // (or mark no-quote).
 //
@@ -212,14 +215,7 @@ export default function LenderPackageDetailPage() {
                 {doc.status ?? "document"}
               </span>
             </span>
-            <Btn
-              variant="pri"
-              size="sm"
-              disabled={!!disabled || download.isPending}
-              onClick={() => handleDownload(doc.document_id)}
-            >
-              <Icon name="download" size={13} /> Download
-            </Btn>
+            <ActionIcon icon={"download"} label="Download" tone="pri" disabled={!!disabled || download.isPending} onClick={() => handleDownload(doc.document_id)} />
           </div>
         ))}
       </Panel>

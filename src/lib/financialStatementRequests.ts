@@ -1,5 +1,5 @@
 import type { FinancialCockpit } from "./financialCockpit";
-import type { FileRequestItem } from "./fileRequestsApi";
+import { fileRequestCollectionMode, fileRequestFormKind, type FileRequestItem } from "./fileRequestsApi";
 
 export type FinancialStatementRequestKind = "profit_and_loss" | "balance_sheet";
 const known = (value: unknown) => typeof value === "number" && Number.isFinite(value);
@@ -30,7 +30,7 @@ const normalized = (value: string) => value.trim().toLowerCase();
 /** Add a card's request to an unsent batch without losing staff edits or adding duplicates. */
 export function queueFileRequestPrefill(current: FileRequestItem[], incoming: FileRequestItem, untouchedDefault: FileRequestItem): FileRequestItem[] {
   if (current.length === 1 && JSON.stringify(current[0]) === JSON.stringify(untouchedDefault)) return [{ ...incoming }];
-  if (current.some((item) => item.document_type === incoming.document_type && item.unit === incoming.unit
+  if (current.some((item) => fileRequestFormKind(item.document_type) === fileRequestFormKind(incoming.document_type) && item.unit === incoming.unit && fileRequestCollectionMode(item) === fileRequestCollectionMode(incoming)
     && normalized(item.subject) === normalized(incoming.subject) && normalized(item.period) === normalized(incoming.period)
     && normalized(item.name) === normalized(incoming.name))) return current;
   return [...current, { ...incoming }];

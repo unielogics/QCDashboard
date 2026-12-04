@@ -23,6 +23,7 @@ export function evidenceRequirementIdentity(value: unknown): string {
   const normalized = normalizedLabel(value);
   if (!normalized) return "";
   if (/\bdebt\b.*\bschedule\b/.test(normalized)) return "debt schedule";
+  if (/\b(?:operating|earnings)\b.*\bplan\b/.test(normalized)) return "earnings plan";
   if (/\bpersonal\b.*\bfinancial\b.*\bstatement\b/.test(normalized)) return "personal financial statement";
   if (/\bbank\b.*\bstatement\b/.test(normalized)) {
     if (normalized.includes("personal")) return "personal bank statement";

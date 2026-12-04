@@ -61,18 +61,7 @@
   gap: 6px;
   min-width: 0;
 }
-.notesSlot { min-width: 0; }
-.notesSlot[hidden] { display: none; }
-.notesExpanded:global(.intake-file-body) {
-  grid-template-columns: minmax(0, 1fr) 340px;
-}
-.notesExpanded:global(.intake-file-body.with-sequence) {
-  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) 340px;
-}
 @media (max-width: 1000px) {
-  .notesExpanded:global(.intake-file-body), .notesExpanded:global(.intake-file-body.with-sequence) {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .contextRail {
     grid-row: 1;
     position: static;

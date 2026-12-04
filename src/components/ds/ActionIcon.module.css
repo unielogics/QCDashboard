@@ -1,0 +1,5 @@
+.wrap { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; max-width: 100%; vertical-align: middle; }
+.wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+.trigger.trigger { width: 32px; height: 32px; min-width: 32px; min-height: 32px; padding: 0; flex-shrink: 0; }
+.tooltip { position: fixed; z-index: 10000; display: block; max-width: min(280px, calc(100vw - 16px)); padding: 7px 10px; border: 1px solid var(--line2); border-radius: 7px; background: var(--ink); color: var(--surface); box-shadow: var(--sh2); font: 500 11px/1.5 var(--fb, system-ui); white-space: normal; overflow-wrap: anywhere; pointer-events: none; }
+@media (max-width: 600px), (pointer: coarse) { .trigger.trigger { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } }

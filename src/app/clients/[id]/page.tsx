@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -276,9 +279,7 @@ export default function ClientDetailPage() {
             </CellChip>
           )}
           {canEdit && !editing && (
-            <Btn onClick={() => setEditing(true)}>
-              <Icon name="gear" size={12} /> Edit
-            </Btn>
+            <ActionIcon icon={"gear"} label="Edit" onClick={() => setEditing(true)} />
           )}
           <IconBtn aria-label="Close" title="Close" onClick={() => router.push("/clients")}>
             <Icon name="x" size={16} />

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Super Admin → Lending AI Settings → AI Identity & Global Rules
 // Firm-wide AI persona configuration: the AI's name, voice, and the
 // hard rules that apply across every customer conversation.
@@ -164,9 +167,7 @@ export default function AIIdentityPage() {
                   value={rule}
                   onChange={e => setRule(i, e.target.value)}
                 />
-                <Btn className="danger" onClick={() => removeRule(i)}>
-                  Remove
-                </Btn>
+                <ActionIcon icon={"trash"} label="Remove" className="danger" onClick={() => removeRule(i)} />
               </Row>
             ))}
 

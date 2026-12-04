@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Investor publication and package freshness are different facts. A package
 // push updates offering documents; only the listing's lifecycle publishes it.
 
@@ -88,7 +91,7 @@ export function MarketplacePublishStrip({ profileId, listing, packageInSync, can
           <Btn size="sm" disabled={act.isPending || !packageInSync} title={packageInSync ? undefined : "Refresh the investor package before updating its listing documents."} onClick={() => void run(`/capital/admin/listings/${listingId}/publish-package`, "The listing package and financial figures were updated. A draft still needs Publish offer in the listing editor before members can see it.")}>
             {act.isPending ? "Updating…" : "Update listing package"}
           </Btn>
-          <Btn size="sm" disabled={act.isPending} onClick={() => void run(`/capital/admin/listings/${listingId}/refresh-snapshot`, "The listing figures now match the file. Its publication status has not changed.")}>Refresh figures only</Btn>
+          <ActionIcon icon={"refresh"} label="Refresh figures only" disabled={act.isPending} onClick={() => void run(`/capital/admin/listings/${listingId}/refresh-snapshot`, "The listing figures now match the file. Its publication status has not changed.")} />
   </> : null;
   return (
     <div className="grid g8" data-testid="marketplace-publish-strip">

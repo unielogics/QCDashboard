@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCurrentUser } from "@/hooks/useApi";
@@ -56,7 +57,7 @@ export function FileWorkspaceProvider({ value, children, onNavigate }: { value: 
   const href = useCallback((request: FileWorkspaceRequest) => fileWorkspaceHref(value.intakeId, request), [value.intakeId]);
   const context = useMemo(() => ({ intakeId: value.intakeId, profileId: value.profileId, pageMode: value.pageMode, tool: value.tool, href, saved, registerExit, exit,
     navigate: value.pageMode && onNavigate ? navigate : undefined, navigating }), [value.intakeId, value.profileId, value.pageMode, value.tool, href, saved, registerExit, exit, navigate, navigating, onNavigate]);
-  return <WorkspaceContext.Provider value={context}>{notice?.scope === scope ? <div className={styles.notice} role="status"><strong>Changes were saved in another tab.</strong><p>This tab and its drafts are unchanged. Available in Alerts.</p><div className={styles.actions}><a className="btn btn-sm" href={"/files/" + encodeURIComponent(value.intakeId)} target="_blank" rel="noopener noreferrer">Refresh file in a new tab</a><button type="button" className="btn btn-sm" onClick={() => setNotice(null)}>Dismiss</button></div></div> : null}{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={context}>{notice?.scope === scope ? <div className={styles.notice} role="status"><strong>Changes were saved in another tab.</strong><p>This tab and its drafts are unchanged. Available in Alerts.</p><div className={styles.actions}><ActionIcon icon="refresh" label={"Refresh file in a new tab"} className="btn btn-sm" href={"/files/" + encodeURIComponent(value.intakeId)} target="_blank" rel="noopener noreferrer" /><button type="button" className="btn btn-sm" onClick={() => setNotice(null)}>Dismiss</button></div></div> : null}{children}</WorkspaceContext.Provider>;
 }
 export const useFileWorkspace = () => useContext(WorkspaceContext);
 export function useFileWorkspaceDirty(dirty: boolean, busy = false) {

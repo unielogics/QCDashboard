@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -112,7 +113,7 @@ export function RecurringCard({ profileId, cockpit, canEdit, onRefresh, accountL
   return <section className={cx(compact ? styles.section : "fc-card fc-wide")} aria-label="Statement payment review">
     <div className={styles.sectionHead}>
       <div><h4>Statement payments</h4><p className="sub">Observed activity stays separate from the debt schedule. Add or disable candidates explicitly; Save version publishes schedule changes.</p></div>
-      {onOpenDebt ? <Btn size="sm" onClick={() => onOpenDebt()}>Edit debt schedule</Btn> : null}
+      {onOpenDebt ? <ActionIcon icon="pencil" label={"Edit debt schedule"} onClick={() => onOpenDebt()} /> : null}
     </div>
     {review ? <div className={styles.summaryStrip}>
       <span><small>Saved debt service</small><strong>{review.published.complete ? `${money(review.published.monthly)} / month` : "No completed saved schedule"}</strong></span>
@@ -128,7 +129,7 @@ export function RecurringCard({ profileId, cockpit, canEdit, onRefresh, accountL
     </div>
     <p className={styles.note}>{accountLabel || "All selected accounts"} · {months.length} statement months. {side === "debits" && canEdit ? "Right-click a candidate or use its visible Actions menu." : "Deposits are source observations and cannot be added as debt payments."}</p>
     {reviewQuery.isLoading && side === "debits" ? <StatusLine tone="mut">Loading candidate decisions…</StatusLine> : null}
-    {reviewQuery.error && side === "debits" ? <StatusLine tone="warn">Review controls could not be refreshed. <button type="button" className={styles.textAction} onClick={() => void reviewQuery.refetch()}>Retry</button></StatusLine> : null}
+    {reviewQuery.error && side === "debits" ? <StatusLine tone="warn">Review controls could not be refreshed. <ActionIcon icon="refresh" label={"Retry"} type="button" className={styles.textAction} onClick={() => void reviewQuery.refetch()} /></StatusLine> : null}
     {error ? <StatusLine tone="bad">{error}</StatusLine> : null}
     {notice ? <StatusLine tone="acc">{notice}</StatusLine> : null}
     <div className={inspected ? styles.statementSplit : undefined}><div>

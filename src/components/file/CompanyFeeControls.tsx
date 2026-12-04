@@ -1,7 +1,8 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import type { Ref } from "react";
-import { Btn, Input, Select, Textarea } from "@/components/ds";
+import { Input, Select, Textarea } from "@/components/ds";
 import { DEAL_COST_BASES, DEAL_COST_CATEGORIES, type DealBudgetCalculation, type DealBudgetWrite, type DealCostRow, type DealInvestorScenarioRow, type DealSoftwareMonitoring } from "@/lib/dealBudget";
 import { COMPANY_FEE_CATEGORIES, investorFeeStatus, investorMoney, isCompanyFee, newCompanyFee } from "@/lib/investorEconomics";
 import styles from "./InvestorEconomicsPanel.module.css";
@@ -13,7 +14,7 @@ export function CompanyFeeControls({ value, calculation, pending, disabled, onCh
   return <section className={styles.section} aria-label="Company fees and loan setup">
     <div><h3 ref={headingRef} tabIndex={-1}>Company fees and loan setup</h3><p className={styles.note}>Choose who manages servicing, then enter the actual fees. Percentage fees use the selected basis and timing; investor-paid charges reduce investor net profit.</p></div>
     <label className={styles.field}>Servicing arrangement<Select aria-label="Servicing arrangement" value={value.servicing_mode ?? "not_set"} disabled={disabled} onChange={event => onChange({ servicing_mode: event.target.value as DealBudgetWrite["servicing_mode"] })}><option value="not_set">Choose servicing arrangement</option><option value="company_managed">Company-managed servicing</option><option value="transferred">Servicing transferred</option></Select></label>
-    <div className={styles.actions}>{COMPANY_FEE_CATEGORIES.map(category => <Btn key={category} size="sm" disabled={disabled} onClick={() => onChange({ rows: [...value.rows, newCompanyFee(category)] })}>Add {DEAL_COST_CATEGORIES[category].toLowerCase()} fee</Btn>)}</div>
+    <div className={styles.actions}>{COMPANY_FEE_CATEGORIES.map(category => <ActionIcon icon="plus" label={"Add " + (DEAL_COST_CATEGORIES[category].toLowerCase()) + " fee"} key={category} disabled={disabled} onClick={() => onChange({ rows: [...value.rows, newCompanyFee(category)] })} />)}</div>
     {!rows.length ? <p className={styles.note}>No company fees entered. Add the applicable charges, or confirm no additional fees under Costs reviewed below.</p> : rows.map((row, index) => {
       const calculated = calculatedRows.find(item => item.id === row.id), status = investorFeeStatus(row, calculated, pending);
       const label = `Company fee ${index + 1}`;

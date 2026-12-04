@@ -252,7 +252,7 @@ test("internal notes stay available in every standalone file workspace and prese
   for (const tool of ["forms", "operating-plan", "coverage", "terms", "use-of-funds", "marketplace"]) {
     await page.goto(`${ORIGIN}/files/${INTAKE}/workspace?tool=${tool}`);
     const access = page.getByRole("complementary", { name: "File internal notes access", exact: true });
-    const toggle = access.getByRole("button", { name: "Internal notes", exact: true });
+    const toggle = access.getByRole("button", { name: "Expand internal notes", exact: true });
     await expect(toggle).toBeVisible();
     await toggle.click();
     const panel = access.getByRole("region", { name: "Internal file notes", exact: true });
@@ -273,7 +273,7 @@ test("internal notes stay available in every standalone file workspace and prese
     if (tool === "coverage") await page.screenshot({ path: info.outputPath("internal-notes-workspace.png") });
     await panel.getByRole("button", { name: "Collapse internal notes", exact: true }).click();
     await expect(panel).toBeHidden();
-    await access.getByRole("button", { name: "Internal notes", exact: true }).click();
+    await access.getByRole("button", { name: "Expand internal notes", exact: true }).click();
     await expect(draft).toHaveValue(`Example unsent ${tool} note.`);
   }
   expect(f.requests.filter(row => row.method === "POST" && row.path.startsWith("/communications/"))).toHaveLength(0);

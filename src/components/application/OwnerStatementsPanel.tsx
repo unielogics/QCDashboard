@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 // A personal financial statement for each owner: who owes one, where each one
 // stands, a private link per owner, and every saved version under the owner it
@@ -235,7 +236,7 @@ export function OwnerStatementsPanel({ profileId, variant = "section", onChanged
                     {statement.figures?.net_worth != null ? ` · net worth ${moneyWords(statement.figures.net_worth)}` : ""}
                   </small>
                 </div>
-                {statement.received_version?.has_pdf ? <Btn size="sm" disabled={Boolean(busy)} onClick={() => void openPdf(statement.received_version!.id)}><Icon name="doc" size={13} />View</Btn> : null}
+                {statement.received_version?.has_pdf ? <ActionIcon icon="eye" label={"View"} disabled={Boolean(busy)} onClick={() => void openPdf(statement.received_version!.id)} /> : null}
                 {canDecide ? (
                   <>
                     <Select aria-label={`Owner for ${statement.applicant_name || "this statement"}`} value={chosen} disabled={Boolean(busy)} onChange={(event) => setAssignTo((current) => ({ ...current, [statement.family_id]: event.target.value }))}>
@@ -261,7 +262,7 @@ export function OwnerStatementsPanel({ profileId, variant = "section", onChanged
                     {file.figures?.net_worth != null ? ` · net worth ${moneyWords(file.figures.net_worth)}` : ""}
                   </small>
                 </div>
-                {onPreviewFile ? <Btn size="sm" disabled={Boolean(busy)} onClick={() => onPreviewFile(file.file_id)}><Icon name="doc" size={13} />View</Btn> : null}
+                {onPreviewFile ? <ActionIcon icon="eye" label={"View"} disabled={Boolean(busy)} onClick={() => onPreviewFile(file.file_id)} /> : null}
                 {canDecide ? (
                   <>
                     <Select aria-label={`Owner for ${file.file_name}`} value={chosen} disabled={Boolean(busy)} onChange={(event) => setAssignTo((current) => ({ ...current, [file.file_id]: event.target.value }))}>

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import Link from "next/link";
 import { fileHref as fileRouteHref } from "@/lib/fileRoutes";
 import { useEffect, useMemo, useState } from "react";
@@ -582,7 +585,7 @@ function PreparationTab({ workspace, apiCall, refresh }: {
           {readiness?.missing.length ? <div className="calendar-v2-preparation-missing"><span className="lbl">Still needed</span>{readiness.missing.map((item) => <span key={item}>{item}</span>)}</div> : null}
           <div className="calendar-v2-preparation-links">
             {precall.room_url ? <a className="btn pri" href={precall.room_url} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Open client room</a> : null}
-            {precall.room_url ? <Btn onClick={() => void copyValue(precall.room_url!)}><Icon name="copy" size={14} />Copy room link</Btn> : null}
+            {precall.room_url ? <ActionIcon icon={"copy"} label="Copy room link" onClick={() => void copyValue(precall.room_url!)} /> : null}
             {fileHref ? <Link className="btn" href={fileHref}><Icon name="file" size={14} />Open draft file</Link> : null}
           </div>
         </Panel>
@@ -637,7 +640,7 @@ function PreparationTab({ workspace, apiCall, refresh }: {
         {result ? <StatusLine tone={result.ok ? "ok" : "bad"}>{result.detail}</StatusLine> : null}
         {result?.room_passcode ? (
           <Panel title="New room PIN" sub="This is the only time the plaintext PIN is displayed. Share it separately from the room-link email.">
-            <div className="calendar-v2-room-pin"><strong>{result.room_passcode}</strong><Btn size="sm" onClick={() => void copyValue(result.room_passcode!)}><Icon name="copy" size={13} />Copy PIN</Btn></div>
+            <div className="calendar-v2-room-pin"><strong>{result.room_passcode}</strong><ActionIcon icon={"copy"} label="Copy PIN" onClick={() => void copyValue(result.room_passcode!)} /></div>
           </Panel>
         ) : null}
         {error ? <StatusLine tone="bad">{error}</StatusLine> : null}

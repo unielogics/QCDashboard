@@ -913,8 +913,22 @@ export type FinancialBaseline = {
   notes: string[];
 };
 
+export type FinancialFormPresence = {
+  kind: "pfs" | "debt_schedule" | "p_and_l" | "balance_sheet" | "real_estate_schedule" | "operating_plan";
+  state: "not_started" | "working_draft" | "published" | "client_submitted";
+  family_id: string | null;
+  draft_revision: number | null;
+  draft_updated_at: string | null;
+  published_version_id: string | null;
+  published_saved_at: string | null;
+  has_saved_draft: boolean;
+  has_published_version: boolean;
+};
+
 export type FinancialCockpit = {
-  operating_plan?: { available: boolean; state?: string; version_number?: number; saved_at?: string; family_id?: string; version_id?: string; pdf_file_id?: string | null; evaluation?: import("./operatingPlan").OperatingEvaluation | null };
+  /** Presence receipts are not accepted financial operands or reviewed adjustments. */
+  financial_forms?: Partial<Record<FinancialFormPresence["kind"], FinancialFormPresence[]>>;
+  operating_plan?: { form_presence?: FinancialFormPresence; available: boolean; state?: string; version_number?: number; saved_at?: string; family_id?: string; version_id?: string; pdf_file_id?: string | null; evaluation?: import("./operatingPlan").OperatingEvaluation | null };
   profile_id: string;
   generated_at: string;
   requested_amount: number | null;

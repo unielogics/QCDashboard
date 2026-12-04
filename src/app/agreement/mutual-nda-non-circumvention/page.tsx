@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DisclosureRowsEditor, type DisclosureRow } from "@/components/DisclosureRowsEditor";
 import { AgreementPageStyles } from "@/components/agreements/AgreementPageStyles";
@@ -310,7 +313,7 @@ export default function MutualNdaSignPage() {
           <section className="nda-review" aria-labelledby="review-title">
             <div className="nda-review-head">
               <div><span>Step 2 of 3</span><h2 id="review-title">Review the complete agreement</h2></div>
-              <button type="button" onClick={() => { setStep("details"); setError(""); setDocumentReviewed(false); }}>Edit details</button>
+              <ActionIcon icon={"pencil"} label="Edit details" type="button" onClick={() => { setStep("details"); setError(""); setDocumentReviewed(false); }} />
             </div>
             <DocumentView document={render.data?.document} />
             <div ref={agreementEndRef} className="nda-document-end" tabIndex={-1}>
@@ -379,7 +382,7 @@ export default function MutualNdaSignPage() {
             </p>
             {downloadStarted ? <p className="nda-download-note">Your signed PDF download has started automatically.</p> : null}
             {sign.data.certificate_download_url ? (
-              <a className="nda-primary" href={sign.data.certificate_download_url} download={`${sign.data.contract_number}.pdf`}>Download signed PDF</a>
+              <ActionIcon icon={"download"} label="Download signed PDF" className="nda-primary" href={sign.data.certificate_download_url} download={`${sign.data.contract_number}.pdf`} />
             ) : null}
           </section>
         ) : null}

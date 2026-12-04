@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Btn, Callout, Input } from "@/components/ds";
@@ -71,7 +72,7 @@ function FilingForm({ loanId, onFiled, close }: Props & { close: () => void }) {
   }
   return <form onSubmit={submit} aria-label="File an executed contract" style={{ display: "grid", gap: 12 }}>
     {files.isError ? <div role="alert"><Callout tone="bad">The bucket files could not be loaded.</Callout>
-      <Btn type="button" size="sm" onClick={() => void files.refetch()}>Retry</Btn></div>
+      <ActionIcon icon="refresh" label={"Retry"} type="button" onClick={() => void files.refetch()} /></div>
       : null}
     <label>Executed PDF<DocumentFileSelect ariaLabel="Executed PDF" value={source} disabled={saving} loading={files.isPending}
       scopeKey={`${staff.authScope ?? staff.data?.id ?? ""}:${loanId}`} placeholder="Choose a PDF"

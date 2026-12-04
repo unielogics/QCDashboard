@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Loan Overview tab — appears on /deals/[id] once the deal has been
 // promoted to a Loan. Read-mostly surface for the agent that mirrors
 // the funding workbench at /loans/[id]:
@@ -521,9 +524,7 @@ function PrequalListCard({
               icon={<Icon name="docCheck" size={15} />}
               right={
                 p.pdf_url ? (
-                  <BtnLink href={p.pdf_url} target="_blank" rel="noopener noreferrer" size="sm">
-                    <Icon name="doc" size={11} /> Download PDF
-                  </BtnLink>
+                  <ActionIcon icon={"doc"} label="Download PDF" href={p.pdf_url} target="_blank" rel="noopener noreferrer" />
                 ) : (
                   <Sub>
                     <i>No PDF yet</i>

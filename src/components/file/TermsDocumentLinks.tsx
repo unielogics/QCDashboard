@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Btn } from "@/components/ds";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useAuthedApi } from "@/hooks/useApi";
 import type { SavedTermsKind } from "@/lib/savedTermsDownload";
 import { fileTermsDocumentsPath, sheetTermsDocumentsPath, termsDocumentTitles, type TermsDocumentKind, type TermsDocumentPage } from "@/lib/termsDocuments";
@@ -23,7 +24,7 @@ export function SavedSchedule({ profileId, termKind, sheetId, version, kind }: {
     <div><strong>{termsDocumentTitles[kind]}</strong><small>{!sheetId || !version ? "Save a terms version to file this PDF." :
       query.isError ? "The saved document could not be loaded." : record ? `Filed with saved terms v${version}` :
       query.isLoading ? "Loading saved document…" : `No schedule was recorded with terms v${version}.`}</small></div>
-    {query.isError ? <Btn size="sm" onClick={() => void query.refetch()}>Retry</Btn> : record && <TermsDocumentDownload document={record} />}
+    {query.isError ? <ActionIcon icon="refresh" label="Retry" onClick={() => void query.refetch()} /> : record && <TermsDocumentDownload document={record} />}
   </div>;
 }
 
@@ -41,7 +42,7 @@ export function TermsDocumentArchive({ profileId }: { profileId: string }) {
   return <details className="terms-schedule-archive" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Saved financing schedules</summary>
     {open && <div>
-      {query.isLoading ? <p role="status">Loading schedules…</p> : query.isError ? <p role="alert">Schedules could not be loaded. <Btn size="sm" onClick={() => void query.refetch()}>Retry</Btn></p> :
+      {query.isLoading ? <p role="status">Loading schedules…</p> : query.isError ? <p role="alert">Schedules could not be loaded. <ActionIcon icon="refresh" label={"Retry"} onClick={() => void query.refetch()} /></p> :
         query.data?.items.length ? query.data.items.map(item => <div className="terms-schedule-download" key={item.term_kind + item.term_sheet_id + item.kind}>
           <div><strong>{termsDocumentTitles[item.kind]}</strong><small>{item.term_kind === "production_term_sheet" ? "Dealer terms" : "Client terms"} · v{item.version}{item.saved_at && <> · {new Date(item.saved_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</>}</small></div>
           <TermsDocumentDownload document={item} />

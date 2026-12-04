@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import React from "react";
 import type { ApplicationRequirement } from "@/lib/applicationProfile";
 import { validPdfSourcePage } from "@/lib/pdfSourceNavigation";
@@ -36,7 +37,7 @@ export function DocumentReviewChecks({ checks, verified = false, staffRequired =
           const page = validPdfSourcePage(citation.page);
           if (typeof citation.file_id !== "string" || !citation.file_id || page === null || typeof citation.quote !== "string") return null;
           const expectedHash = typeof citation.content_hash === "string" && /^[a-f0-9]{64}$/i.test(citation.content_hash) ? citation.content_hash : undefined;
-          return <div key={citationIndex}><blockquote>{citation.quote}</blockquote>{onPreview ? <button type="button" className={styles.source} onClick={() => onPreview(citation.file_id as string, page, expectedHash)}>Open source · page {page}</button> : <small>Source page {page}</small>}</div>;
+          return <div key={citationIndex}><blockquote>{citation.quote}</blockquote>{onPreview ? <ActionIcon icon="eye" label={"Open source · page " + (page)} type="button" className={styles.source} onClick={() => onPreview(citation.file_id as string, page, expectedHash)} /> : <small>Source page {page}</small>}</div>;
         }) : null}
       </li>)}</ul></details> : null}
     </div>

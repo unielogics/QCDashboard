@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 // The desk's view of a file's real-estate loan application: what onboarding
 // already answered (with where each answer came from), what is still needed,
@@ -104,8 +105,8 @@ function PartnerShare({ relay, busy, onShare }: { relay: RelayView; busy: boolea
       {made ? (
         <Callout tone="ok">
           <div>Link for {made.recipient}, open until {shortDate(made.expires_at)}. Send the link and the code separately. The code is not shown again.</div>
-          <div className="ra-relay-secret"><span className="ra-relay-url">{made.share_url}</span><Btn size="sm" onClick={() => copyText(made.share_url)}><Icon name="copy" size={13} />Copy link</Btn></div>
-          <div className="ra-relay-secret"><span>Code <strong>{made.passcode}</strong></span><Btn size="sm" onClick={() => copyText(made.passcode)}><Icon name="copy" size={13} />Copy code</Btn></div>
+          <div className="ra-relay-secret"><span className="ra-relay-url">{made.share_url}</span><ActionIcon icon="copy" label={"Copy link"} onClick={() => copyText(made.share_url)} /></div>
+          <div className="ra-relay-secret"><span>Code <strong>{made.passcode}</strong></span><ActionIcon icon="copy" label={"Copy code"} onClick={() => copyText(made.passcode)} /></div>
         </Callout>
       ) : null}
       {open ? (
@@ -119,7 +120,7 @@ function PartnerShare({ relay, busy, onShare }: { relay: RelayView; busy: boolea
           </div>
         </div>
       ) : (
-        <div><Btn size="sm" disabled={busy} onClick={() => { setOpen(true); setMade(null); }}><Icon name="link" size={13} />Share with a partner</Btn></div>
+        <div><ActionIcon icon="link" label={"Share with a partner"} disabled={busy} onClick={() => { setOpen(true); setMade(null); }} /></div>
       )}
     </section>
   );
@@ -145,14 +146,14 @@ function ApplicationLinkSection({ link, waitingOnCoborrower, busy, onCopy, onRes
         <span className="sub">One address for this file, the same every time you copy it. The client opens it with a code we email them, so the link alone opens nothing.</span>
       </div>
       {link ? (
-        <div className="ra-relay-secret"><span className="ra-relay-url">{link.url}</span><Btn size="sm" variant="pri" disabled={busy} onClick={onCopy}><Icon name="copy" size={13} />Copy link</Btn></div>
+        <div className="ra-relay-secret"><span className="ra-relay-url">{link.url}</span><ActionIcon icon="copy" label={"Copy link"} tone="pri" disabled={busy} onClick={onCopy} /></div>
       ) : (
-        <div><Btn size="sm" variant="pri" disabled={busy} onClick={onCopy}><Icon name="link" size={13} />Copy the link</Btn></div>
+        <div><ActionIcon icon="copy" label={"Copy the link"} tone="pri" disabled={busy} onClick={onCopy} /></div>
       )}
       {link?.expires_at ? <span className="sub">Open until {shortDate(link.expires_at)}. Copying it again keeps it open for another 30 days.</span> : null}
       {waitingOnCoborrower ? (
         <div className="ra-relay-actions">
-          <Btn size="sm" disabled={busy} onClick={() => onCoborrower(false)}><Icon name="copy" size={13} />Copy the co-borrower&apos;s signing link</Btn>
+          <ActionIcon icon="copy" label={"Copy the co-borrower's signing link"} disabled={busy} onClick={() => onCoborrower(false)} />
           <Btn size="sm" disabled={busy} onClick={() => onCoborrower(true)}><Icon name="send" size={13} />Email it to the co-borrower</Btn>
         </div>
       ) : null}
@@ -279,9 +280,9 @@ export function ReApplicationPanel({ profileId, open, onClose }: { profileId: st
   const footer = view ? (
     <div className="row" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
       <Btn variant="pri" disabled={Boolean(busy)} onClick={() => void makeLink({ sendEmail: true }, "email")}><Icon name="send" size={14} />{busy === "email" ? "Sending…" : "Email the client a link"}</Btn>
-      <Btn disabled={Boolean(busy)} onClick={() => void makeLink({}, "copy")}><Icon name="copy" size={14} />Copy link</Btn>
-      <Btn disabled={Boolean(busy)} onClick={() => void openPdf(`${PATH(profileId)}/preview.pdf`)}><Icon name="eye" size={14} />Preview PDF</Btn>
-      {view.version?.pdf_available ? <Btn disabled={Boolean(busy)} onClick={() => void openPdf(`${PATH(profileId)}/versions/${view.version?.id}/pdf`)}><Icon name="download" size={14} />Version {view.version.number}</Btn> : null}
+      <ActionIcon icon="copy" label={"Copy link"} disabled={Boolean(busy)} onClick={() => void makeLink({}, "copy")} />
+      <ActionIcon icon="eye" label={"Preview PDF"} disabled={Boolean(busy)} onClick={() => void openPdf(`${PATH(profileId)}/preview.pdf`)} />
+      {view.version?.pdf_available ? <><span className="sub">v{view.version.number}</span><ActionIcon icon="history" label={"Version " + (view.version.number)} disabled={Boolean(busy)} onClick={() => void openPdf(`${PATH(profileId)}/versions/${view.version?.id}/pdf`)} /></> : null}
       <span className="sub">{draft.saving ? "Saving…" : draft.error || ""}</span>
     </div>
   ) : null;

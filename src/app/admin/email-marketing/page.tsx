@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Btn, Loading, PageHeader, Panel, StatusLine } from "@/components/ds";
@@ -151,7 +154,7 @@ function CampaignWorkspace({ scope }: { scope: string; }) {
     {options.data?.sequence?.length ? <details className={styles.disclosure}><summary>Automatic enrollment follow-up</summary>
       <ol className={styles.sequence}>{options.data.sequence.map(s => <li key={s.day}><b>{s.day ? "Day " + s.day : "At enrollment"}</b>{s.subject}</li>)}</ol></details> : null}
     <FollowUpTasks scope={scope}/>
-    <Panel title="Campaign history" actions={<Btn size="sm" disabled={history.isFetching} onClick={() => void history.refetch()}>Refresh</Btn>}>
+    <Panel title="Campaign history" actions={<ActionIcon icon={"refresh"} label="Refresh" disabled={history.isFetching} onClick={() => void history.refetch()} />}>
       {history.isLoading ? <Loading /> : history.isError ? <StatusLine tone="bad">Campaign history is unavailable. Use Refresh to try again.</StatusLine>
         : !history.data?.length ? <span className="sub">Scheduled and sent campaigns will appear here.</span>
           : <div className={styles.history}>{history.data.map(c => <details key={c.id}><summary><b>{c.name}</b><span>{recipients(c.recipient_count)}</span>

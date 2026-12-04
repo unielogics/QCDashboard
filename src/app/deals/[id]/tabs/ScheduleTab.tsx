@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Schedule tab — full 30-day calendar grid with event chips per day,
 // plus a "Next 7 days" task list to the side. Unified view across
 // showings, open houses, listing prep, CMA, and photography.
@@ -356,9 +359,7 @@ function UpcomingCard({
                 Complete
               </Btn>
             ) : null}
-            <Btn size="sm" onClick={onDelete} className="danger">
-              Delete
-            </Btn>
+            <ActionIcon icon={"trash"} label="Delete" onClick={onDelete} className="danger" />
           </div>
         </div>
       </div>

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Borrower-side list of their pre-qualification requests. Status badges:
 //   pending          — amber "Under review"
 //   approved         — green "Ready" + Download Letter + report-back buttons
@@ -19,19 +22,7 @@
 import { useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { QC_FMT } from "@/lib/fmt";
-import {
-  Btn,
-  BtnLink,
-  Callout,
-  CellChip,
-  Panel,
-  StatusLine,
-  Sub,
-  Tag,
-  Textarea,
-  WarnLine,
-  type ChipTone,
-} from "@/components/ds";
+import { Btn, Callout, CellChip, Panel, StatusLine, Sub, Tag, Textarea, WarnLine, type ChipTone } from "@/components/ds";
 import { useAcceptPrequalOffer, useDeclinePrequalOffer } from "@/hooks/useApi";
 import { PREQUAL_LOAN_TYPE_LABELS, type PrequalRequest } from "@/lib/types";
 
@@ -241,14 +232,7 @@ function RequestRow({ req }: { req: PrequalRequest }) {
         </div>
 
         {(req.status === "approved" || req.status === "offer_accepted") && req.pdf_url ? (
-          <BtnLink
-            variant="pri"
-            href={req.pdf_url}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Icon name="docCheck" size={13} /> Download Letter
-          </BtnLink>
+          <ActionIcon icon={"docCheck"} label="Download Letter" tone="pri" href={req.pdf_url} target="_blank" rel="noopener noreferrer" />
         ) : null}
       </div>
     </div>

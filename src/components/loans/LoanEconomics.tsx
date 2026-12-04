@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, BtnLink, Callout, CellChip, Empty, Field, Input, Loading, Panel, Select, Table, Td, Textarea, Tr } from "@/components/ds";
@@ -86,7 +87,7 @@ function FeeEditor({ data, endpoint, queryKey, active }: { data: LoanEconomicsRe
   const valid = !conflicted && effectiveFrom >= tomorrow && reason.trim().length >= 3 && reason.trim().length <= 500 && rows.every(row => row.label.trim() && (!row.enabled || row.value != null && Number.isFinite(row.value) && row.value >= 0));
   function update(id: string, patch: Partial<DealCostRow>) { setRows(current => current.map(row => row.id === id ? updateDealCost(row, patch) : row)); }
   return <Panel title="Recurring fee controls" sub={data.policy.source === "staff_override" ? `Staff policy · revision ${data.policy.revision}` : "Starts from the approved loan's fee rows"}
-    actions={!editing && <Btn size="sm" disabled={!active} onClick={() => startEditing()}>Edit future fees</Btn>} bodyClass={styles.stack}>
+    actions={!editing && <ActionIcon icon="pencil" label="Edit future fees" disabled={!active} onClick={() => startEditing()} />} bodyClass={styles.stack}>
     {notice && <div role="status"><Callout tone="ok">{notice}</Callout></div>}
     {!active && <Callout>This loan is no longer active. Its fee history remains available.</Callout>}
     {!editing ? <>
@@ -97,7 +98,7 @@ function FeeEditor({ data, endpoint, queryKey, active }: { data: LoanEconomicsRe
       <div className={styles.fields}><Field label="Effective from"><Input type="date" aria-label="Future fees effective from" min={tomorrow} value={effectiveFrom} onChange={event => setEffectiveFrom(event.target.value)} /></Field>
         <Field label="Reason for change"><Input aria-label="Future fee change reason" value={reason} minLength={3} maxLength={500} onChange={event => setReason(event.target.value)} /></Field></div>
       {rows.map((row, index) => <div key={row.id} className={styles.feeEdit}>
-        <div className={styles.feeEditHeader}><label><input type="checkbox" aria-label={`Include recurring fee ${index + 1}`} checked={row.enabled} onChange={event => update(row.id, { enabled: event.target.checked })} />Include fee</label><Btn size="sm" onClick={() => setRows(current => current.filter(item => item.id !== row.id))}>Remove fee {index + 1}</Btn></div>
+        <div className={styles.feeEditHeader}><label><input type="checkbox" aria-label={`Include recurring fee ${index + 1}`} checked={row.enabled} onChange={event => update(row.id, { enabled: event.target.checked })} />Include fee</label><ActionIcon icon="trash" label={`Remove fee ${index + 1}`} onClick={() => setRows(current => current.filter(item => item.id !== row.id))} /></div>
         <div className={styles.fields}>
           <Field label="Fee name"><Input aria-label={`Recurring fee ${index + 1} name`} value={row.label} maxLength={160} onChange={event => update(row.id, { label: event.target.value })} /></Field>
           <Field label="Category"><Select aria-label={`Recurring fee ${index + 1} category`} value={row.category} onChange={event => update(row.id, { category: event.target.value as DealCostRow["category"] })}>{Object.entries(DEAL_COST_CATEGORIES).filter(([value]) => !["closing_cost", "origination", "escrow_reserve"].includes(value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>

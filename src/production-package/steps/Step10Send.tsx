@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useEffect, useState } from "react";
 import type { ManualSignatureBody, PackageClient } from "../client";
 import { dateLabel, errorDetail, errorMessage, money, openSignedUrl, pct, toNumber, whenLabel } from "../format";
@@ -285,7 +286,7 @@ export function Step10Send({ ctx, client, onPackage, onPresentation }: { ctx: St
             <div className="pp-row" style={{ marginTop: 12 }}>
               {caps.can_remind ? <PBtn onClick={remind} busy={busy === "remind"} disabled={dealer?.status === "signed"}>Send a reminder</PBtn> : null}
               {caps.can_reopen ? <PBtn onClick={() => setAskReason("reopen")}>Reopen to edit</PBtn> : null}
-              {pkg.execution_pending && caps.can_execute ? <PBtn variant="pri" onClick={retryExecute} busy={busy === "execute"}>Retry the executed bundle</PBtn> : null}
+              {pkg.execution_pending && caps.can_execute ? <ActionIcon icon="refresh" label={"Retry the executed bundle"} tone="pri" onClick={retryExecute} busy={busy === "execute"} /> : null}
               {caps.can_void ? <PBtn variant="danger" onClick={() => setAskReason("void")}>Void</PBtn> : null}
               {rev?.current_url ? <PBtn onClick={() => openSignedUrl(rev.current_url)}>Current PDF</PBtn> : null}
             </div>
@@ -293,7 +294,7 @@ export function Step10Send({ ctx, client, onPackage, onPresentation }: { ctx: St
         ) : null}
         {pkg.status === "executed" ? (
           <div className="pp-row" style={{ marginTop: 12 }}>
-            {pkg.executed_url ? <PBtn variant="pri" onClick={() => openSignedUrl(pkg.executed_url)}>Download the executed bundle</PBtn> : null}
+            {pkg.executed_url ? <ActionIcon icon="download" label={"Download the executed bundle"} tone="pri" onClick={() => openSignedUrl(pkg.executed_url)} /> : null}
             {pkg.executed_at ? <span className="pp-sub">Executed {whenLabel(pkg.executed_at)}{pkg.sent_by_name ? ` · sent by ${pkg.sent_by_name}` : ""}</span> : null}
           </div>
         ) : null}

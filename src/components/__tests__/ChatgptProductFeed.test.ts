@@ -17,7 +17,7 @@ describe("ChatGPT feed settings presentation", () => {
     const html = renderToStaticMarkup(createElement(FeedDeliveryControls, { problem: "Record OpenAI’s acceptance first.", busy: false, dirty: false, hasEligible: false, onPreview: vi.fn(), onDownload: vi.fn(), onSync: vi.fn() }));
     expect(html).toContain("Record OpenAI’s acceptance first.");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Sync now/s);
-    expect(html).toMatch(/<button[^>]*>.*?Preview catalog/s);
+    expect(html).toMatch(/<button[^>]*aria-label="Preview catalog"[^>]*>/);
   });
   it("shows failed runs and unverified processing without implying products are live", () => {
     const base: ChatgptFeedRun = { id: "1", status: "uploaded", trigger: "manual", attempt_count: 1, created_at: "2026-11-12T15:00:00Z", eligible_count: 2, excluded_count: 3, processing_status: "not_verified" };

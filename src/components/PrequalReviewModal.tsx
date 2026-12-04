@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Underwriter-side review of a borrower's pre-qualification request.
 // Full-screen overlay (not a side panel) — the underwriter needs room
 // to run a calculator scenario alongside the borrower's submission.
@@ -858,9 +861,7 @@ export function PrequalReviewModal({ open, onClose, request: requestProp, borrow
               </span>
               <span className="sp" />
               {issuedPdfDownloadUrl ? (
-                <Btn variant="pri" onClick={() => downloadPrequalPdf(request)}>
-                  <Icon name="download" size={14} /> Download PDF
-                </Btn>
+                <ActionIcon icon={"download"} label="Download PDF" tone="pri" onClick={() => downloadPrequalPdf(request)} />
               ) : null}
               {issuedPdfUrl ? (
                 <a className="btn" href={issuedPdfUrl} target="_blank" rel="noopener noreferrer">

@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useCallback, useEffect, useState } from "react";
 import { Btn, Callout, CellChip, Panel, Select } from "@/components/ds";
@@ -24,7 +25,7 @@ export function ApplicationDebtPayees({ profileId, refreshKey, onChanged }: { pr
     catch (reason) { setError(reason instanceof Error ? reason.message : "This bank payee could not be linked."); }
     finally { setBusy(""); }
   }
-  return <Panel title="Link loans to bank payees" sub="Match each obligation with the payee shown in bank transactions to review its payment evidence." actions={<Btn size="sm" disabled={Boolean(busy)} onClick={() => { setError(""); void load().catch((reason) => setError(reason instanceof Error ? reason.message : "Bank payees could not be refreshed.")); }}>Refresh payees</Btn>} bodyClass="grid g10">
+  return <Panel title="Link loans to bank payees" sub="Match each obligation with the payee shown in bank transactions to review its payment evidence." actions={<ActionIcon icon="refresh" label={"Refresh payees"} disabled={Boolean(busy)} onClick={() => { setError(""); void load().catch((reason) => setError(reason instanceof Error ? reason.message : "Bank payees could not be refreshed.")); }} />} bodyClass="grid g10">
     {error ? <Callout tone="bad">{error}</Callout> : null}
     {notice ? <Callout tone="ok">{notice}</Callout> : null}
     {inventory?.schedule_complete ? <CellChip tone="ok">Saved debt schedule complete</CellChip> : null}

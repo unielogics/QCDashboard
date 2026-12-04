@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useRef, useState } from "react";
 import { Btn, Callout, CellChip, Field, Input, Panel, Select, Sub, Textarea } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
@@ -23,8 +26,8 @@ export function FeedDeliveryControls({ problem, busy, dirty, hasEligible, onPrev
   onPreview: () => void; onDownload: () => void; onSync: () => void;
 }) {
   return <div className={styles.actions}>
-    <Btn disabled={busy} onClick={onPreview}><Icon name="eye" size={14} />Preview catalog</Btn>
-    <Btn disabled={busy || dirty || !hasEligible} onClick={onDownload} title={dirty ? "Save and preview the catalog before downloading." : "Download the validated saved snapshot."}><Icon name="download" size={14} />Download feed</Btn>
+    <ActionIcon icon={"eye"} label="Preview catalog" disabled={busy} onClick={onPreview} />
+    <ActionIcon icon={"download"} label="Download feed" disabled={busy || dirty || !hasEligible} onClick={onDownload} title={dirty ? "Save and preview the catalog before downloading." : "Download the validated saved snapshot."} />
     <Btn variant="pri" disabled={busy || Boolean(problem)} onClick={onSync} title={problem || "Upload the saved, validated catalog to OpenAI."}><Icon name="arrowR" size={14} />Sync now</Btn>
     {problem ? <Sub>{problem}</Sub> : null}
   </div>;
@@ -149,7 +152,7 @@ function ChatgptProductFeedEditor({ userId }: { userId: string }) {
     <Panel title="1. Register the dedicated public key" sub="The private key stays encrypted on the server.">
       <div className={styles.keyRow}>
         <Textarea aria-label="SSH public key" readOnly value={draft.public_key || "Create a key, then paste the public key shown here into OpenAI’s Configure SFTP screen."} rows={3} className={styles.publicKey} />
-        {draft.public_key ? <Btn disabled={busy} onClick={() => { void navigator.clipboard.writeText(draft.public_key!).then(() => setFeedback({ error: false, text: "Public key copied." })).catch(() => setFeedback({ error: true, text: "Copy was unavailable. Select and copy the public key above." })); }}><Icon name="copy" size={14} />Copy public key</Btn> : <Btn disabled={busy} onClick={() => { void createKey(); }}>{service.generateKey.isPending ? "Creating…" : "Create dedicated key"}</Btn>}
+        {draft.public_key ? <ActionIcon icon={"copy"} label="Copy public key" disabled={busy} onClick={() => { void navigator.clipboard.writeText(draft.public_key!).then(() => setFeedback({ error: false, text: "Public key copied." })).catch(() => setFeedback({ error: true, text: "Copy was unavailable. Select and copy the public key above." })); }} /> : <Btn disabled={busy} onClick={() => { void createKey(); }}>{service.generateKey.isPending ? "Creating…" : "Create dedicated key"}</Btn>}
       </div>
       <Sub>After you register this public key with OpenAI, enter the connection details they provide below.</Sub>
     </Panel>

@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 // Self-contained primitives on the shared design tokens (no app imports).
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DESK_ONLY_KEYS, FIELD_BY_KEY, REQUIRED_HINT, SPONSOR_KEYS, TERM_SHEET_KEYS, fieldRequiredNow, isBlank, optionPairs, type FieldDef, type FieldOptions } from "./schema";
@@ -433,7 +434,7 @@ export function RowsEditor<T extends Record<string, unknown>>({ id, rows, column
                     </td>
                   );
                 })}
-                {mutable ? <td className="n"><button type="button" className="pp-btn v-link s-sm" onClick={() => remove(i)} title="Remove this row">Remove</button></td> : null}
+                {mutable ? <td className="n"><ActionIcon icon="trash" label={"Remove"} type="button" className="pp-btn v-link s-sm" onClick={() => remove(i)} title="Remove this row" /></td> : null}
               </tr>
             )) : (
               <tr><td colSpan={columns.length + (mutable ? 1 : 0)} className="muted">{disabled ? "None recorded." : "Nothing yet."}</td></tr>
@@ -444,7 +445,7 @@ export function RowsEditor<T extends Record<string, unknown>>({ id, rows, column
       </div>
       {mutable ? (
         <div className="pp-row" style={{ marginTop: 6 }}>
-          <PBtn size="sm" onClick={add} disabled={shown.length >= max} title={shown.length >= max ? `At most ${max} rows print on the agreement` : undefined}>{addLabel}</PBtn>
+          <ActionIcon icon="plus" label={addLabel} onClick={add} disabled={shown.length >= max} title={shown.length >= max ? `At most ${max} rows print on the agreement` : undefined} />
           <span className="pp-sub">{shown.length} of {max}</span>
         </div>
       ) : null}

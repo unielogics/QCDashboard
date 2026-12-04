@@ -18,21 +18,11 @@ import {
   type IntelligenceModel,
   type IntelligenceValue,
 } from "@/lib/intake";
-import {
-  CashFlowBars,
-  chartCard,
-  chartCardWide,
-  chartGrid,
-  chartHeader,
-  EquityChart,
-  EvidenceCoverageTable,
-  GaugeChart,
-  IntelligenceKpi,
-  intelligenceTables,
-  MiniBarChart,
-  MissingTable,
-  RiskStrengthTable,
-} from "@/components/intake/IntelligenceCharts";
+import { chartCard, chartHeader } from "@/components/intake/IntelligenceCharts";
+import { FinancialIntelligence, FinancialIntelligenceView } from "@/components/admin/FinancialIntelligence";
+import { buildFinancialIntelligence } from "@/lib/financialIntelligence";
+import type { FileWorkspaceRequest } from "@/lib/fileWorkspace";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { ReviewStandingNote } from "@/components/admin/ReviewStandingNote";
 import type { ReviewStanding } from "@/lib/reviewStanding";
 import { isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
@@ -42,7 +32,6 @@ import { assertPdfUploadUnlocked, documentUploadErrorMessage, isPasswordProtecte
 import {
   evidenceRequirementIdentity,
   leadCockpitMissingDocumentUploadTarget,
-  leadCockpitNonDocumentMissingRows,
   leadCockpitOutstandingDocuments,
   preferredIntakeReviewResult,
   type LeadCockpitReadiness,
@@ -113,6 +102,10 @@ export function LeadCockpit({
   reviewStanding = null,
   programReadiness = null,
   hideFinancialForms = false,
+  financialProfileId = null,
+  canEditFinancials = false,
+  onOpenFinancialAction,
+  onOpenEvidence,
 }: {
   response: IntakeResponse;
   adapter: LeadCockpitAdapter;
@@ -133,6 +126,11 @@ export function LeadCockpit({
    *  would otherwise appear twice on the same file. The broker screen has no
    *  replacement yet, so it keeps this. */
   hideFinancialForms?: boolean;
+  /** Supplied only by a parent authorized to read the application financial workspace. */
+  financialProfileId?: string | null;
+  canEditFinancials?: boolean;
+  onOpenFinancialAction?: (action: FileWorkspaceRequest) => void;
+  onOpenEvidence?: () => void;
 }) {
   const confirmAction = useConfirmAction();
   const [current, setCurrent] = useState<IntakeResponse>(response);
@@ -240,10 +238,6 @@ export function LeadCockpit({
           : model.oneNextStep,
     };
   }, [current, result, missingDocs, fundability, programReadiness]);
-  const nonDocumentMissingRows = useMemo(
-    () => leadCockpitNonDocumentMissingRows(intelligence?.missing ?? [], programReadiness),
-    [intelligence?.missing, programReadiness],
-  );
   const evidenceByFile = useMemo(() => evidenceMapByFileId(result), [result]);
 
   function applyResponse(r: IntakeResponse) {
@@ -588,178 +582,24 @@ export function LeadCockpit({
         </div>
       </section>
 
-      {/* INTELLIGENCE */}
-      <section className={cx("panel", intelligence?.lendingReady && "ring-ok")} style={{ minHeight: 0 }}>
+      {/* Current, evidence-grounded financials stay available even when AI review is held for the desk. */}
+      <section className="panel" style={{ minHeight: 0 }} aria-label="Live intelligence">
         <div className="panel-h">
           <Icon name="spark" size={14} />
           <strong>Live intelligence</strong>
-          {intelligence?.lendingReady ? (
-            <CellChip tone="ok">
-              <Icon name="check" size={11} /> Ready for lending
-            </CellChip>
-          ) : null}
           <span className="grow" />
-          {/* Where the review cannot run (held for the desk, or waiting on an answer), a button that only explains so is noise. */}
           {reviewStanding?.state === "blocked" || reviewStanding?.state === "needs_answers" ? null : (
-            <Btn onClick={onRequestRerun ?? handleRunReview} disabled={reviewing || reviewStanding?.state === "running"}>
-              {reviewing ? "Re-running…" : reviewStanding?.state === "running" ? "Updating…" : "Re-run review"}
-            </Btn>
+            <ActionIcon icon="refresh" label={reviewing ? "Re-running review…" : reviewStanding?.state === "running" ? "Review updating…" : "Re-run review"} onClick={onRequestRerun ?? handleRunReview} disabled={reviewing || reviewStanding?.state === "running"} />
           )}
         </div>
         <ReviewStandingNote standing={reviewStanding} />
-
         <div className="panel-b" style={{ minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 14 }}>
-          {missingDocs.length ? (
-            <div style={chartCard()}>
-              <div style={chartHeader}>
-                <strong>Still needed</strong>
-                <span className="sub">{missingDocs.length} item{missingDocs.length === 1 ? "" : "s"}</span>
-              </div>
-              <div className="grid g6">
-                {missingDocs.map((doc) => {
-                  // `missingDocs` has already reconciled canonical readiness.
-                  // An old intake row may say "uploaded" even when its evidence
-                  // was rejected, so re-running the legacy status helper here
-                  // would incorrectly make this row non-clickable.
-                  const uploadTarget = leadCockpitMissingDocumentUploadTarget(doc);
-                  return uploadTarget ? (
-                    <label
-                      key={doc.id}
-                      className="row"
-                      style={{
-                        justifyContent: "space-between",
-                        padding: "9px 10px",
-                        border: "1px solid var(--line)",
-                        borderRadius: 10,
-                        cursor: uploading || busy ? "not-allowed" : "pointer",
-                        opacity: uploading || busy ? 0.65 : 1,
-                      }}
-                    >
-                      <span className="grid g2 truncate">
-                        <span className="truncate">{doc.request_kind === "unlocked_copy" ? "🔒 Upload unlocked copy" : "Upload"}: {doc.name}</span>
-                        {doc.description ? <small className="sub truncate">{doc.description}</small> : null}
-                      </span>
-                      <Icon name="upload" size={14} />
-                      <input
-                        type="file"
-                        multiple
-                        hidden
-                        disabled={uploading || busy}
-                        onChange={(event) => {
-                          if (event.currentTarget.files) addFiles(Array.from(event.currentTarget.files), uploadTarget);
-                          event.currentTarget.value = "";
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <div key={doc.id} className="row" style={{ padding: "9px 10px", border: "1px solid var(--line)", borderRadius: 10 }}>
-                      <span className="truncate">{doc.name}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-          {!intelligence ? (
-            <div className="thr-empty" style={{ margin: "auto", maxWidth: 300, textAlign: "center" }}>
-              No AI screen yet. Attach the baseline documents and run the review to see the underwriting breakdown.
-            </div>
-          ) : (
-            <>
-              {intelligence.status ? (
-                <Callout tone={chipTone(intelligence.status.tone)}>
-                  <div className="grid g4">
-                    <strong>{intelligence.status.label}</strong>
-                    {intelligence.status.detail ? <span className="sub">{intelligence.status.detail}</span> : null}
-                  </div>
-                </Callout>
-              ) : null}
-
-              <div className="kpis">
-                {[intelligence.requestedAmount, intelligence.annualizedRevenue, intelligence.dscr, intelligence.ltv, intelligence.equity, intelligence.debtBurden].map((m, i) => (
-                  <IntelligenceKpi key={i} metric={m} />
-                ))}
-              </div>
-
-              {intelligence.oneNextStep ? (
-                <Callout tone="acc">
-                  <div className="grid g6">
-                    <Lbl>Next best action</Lbl>
-                    <p className="sub">{intelligence.oneNextStep}</p>
-                  </div>
-                </Callout>
-              ) : null}
-
-              <div style={chartGrid}>
-                <div style={chartCard()}>
-                  <div style={chartHeader}>
-                    <strong>Debt service coverage</strong>
-                  </div>
-                  <GaugeChart value={intelligence.dscr.raw} />
-                </div>
-
-                <div style={chartCard()}>
-                  <div style={chartHeader}>
-                    <strong>Real estate equity / LTV</strong>
-                  </div>
-                  <EquityChart equity={intelligence.equity.raw} ltv={intelligence.ltv.raw} />
-                </div>
-
-                <div style={chartCardWide()}>
-                  <div style={chartHeader}>
-                    <strong>Cash flow stack</strong>
-                    <span className="sub">Revenue / cash flow / debt service</span>
-                  </div>
-                  <CashFlowBars bars={intelligence.cashFlowBars} />
-                </div>
-
-                <div style={chartCard()}>
-                  <div style={chartHeader}>
-                    <strong>Year-to-year performance</strong>
-                    <span className="sub">Tax / P&amp;L trend</span>
-                  </div>
-                  <MiniBarChart series={intelligence.yearlySeries} emptyLabel="Awaiting tax returns and YTD P&L figures." />
-                </div>
-
-                <div style={chartCard()}>
-                  <div style={chartHeader}>
-                    <strong>Month-to-month cash flow</strong>
-                    <span className="sub">Bank statement trend</span>
-                  </div>
-                  <MiniBarChart series={intelligence.monthlySeries} emptyLabel="Awaiting six months of main operating bank statements." />
-                </div>
-              </div>
-
-              <div style={intelligenceTables}>
-                <div style={chartCard()}>
-                  <div style={chartHeader}>
-                    <strong>Evidence coverage</strong>
-                    <span className="sub">{current.files.length} files</span>
-                  </div>
-                  <EvidenceCoverageTable rows={intelligence.coverage} />
-                </div>
-                {nonDocumentMissingRows.length && (programReadiness || !missingDocs.length) ? (
-                  <div style={chartCard()}>
-                    <div style={chartHeader}>
-                      <strong>Clarifications</strong>
-                      <span className="sub">{nonDocumentMissingRows.length} items</span>
-                    </div>
-                    <MissingTable rows={nonDocumentMissingRows} />
-                  </div>
-                ) : null}
-              </div>
-
-              <div style={intelligenceTables}>
-                <RiskStrengthTable title="Strengths" rows={intelligence.strengths} tone="green" />
-                <RiskStrengthTable title="Risks" rows={intelligence.risks} tone="amber" />
-              </div>
-            </>
-          )}
+          {financialProfileId ? <FinancialIntelligence key={financialProfileId} profileId={financialProfileId} onOpenEvidence={onOpenEvidence} onOpenFinancialAction={onOpenFinancialAction} canEdit={canEditFinancials} response={current} legacy={intelligence} readiness={programReadiness} onReload={() => { void adapter.reload().then(applyResponse).catch(() => setStatus("The financials refreshed, but the file checklist could not be refreshed.")); }} /> : <FinancialIntelligenceView model={buildFinancialIntelligence(null, { legacy: intelligence, response: current, readiness: programReadiness })} />}
 
           {/* Always visible, independent of whether an AI review has run yet —
               a brand-new lead with no documents should still let admin/broker
               request or fill out a PFS/debt-schedule immediately. */}
-          {!hideFinancialForms && variant !== "real_estate_dscr_v1" && (adapter.requestPfs || adapter.requestDebtSchedule) ? (
+          {!hideFinancialForms && !financialProfileId && variant !== "real_estate_dscr_v1" && (adapter.requestPfs || adapter.requestDebtSchedule) ? (
             <div style={chartCard()}>
               <div style={chartHeader}>
                 <strong>Financial forms</strong>

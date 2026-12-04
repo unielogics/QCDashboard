@@ -26,6 +26,7 @@ import {
   cx,
 } from "@/components/ds";
 import { Drawer, DrawerSteps } from "@/components/ds/Drawer";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { PinRowButton, TableWorkspace } from "@/components/ds/TableWorkspace";
 import { BucketFileReviewPanel, type BucketFileAnnotation, type BucketFileReview } from "@/components/buckets/BucketFileReviewPanel";
@@ -2361,7 +2362,7 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
           {embeddedLoading ? <PanelBox>Loading bucket...</PanelBox> : <div className="grid g12">
             <Callout tone="warn">{embeddedError || "This room is not available. Your file remains open."}</Callout>
             <div className="row">
-              {me?.role === Role.SUPER_ADMIN && embeddedBucketId ? <Btn onClick={() => setEmbeddedRetry((value) => value + 1)}>Retry</Btn> : null}
+              {me?.role === Role.SUPER_ADMIN && embeddedBucketId ? <ActionIcon icon="refresh" label="Retry opening this room" onClick={() => setEmbeddedRetry((value) => value + 1)} /> : null}
               <Btn onClick={closeBucketDetail}>Return to intake</Btn>
             </div>
           </div>}
@@ -2681,7 +2682,7 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
           createResult ? (
             <>
               <span className="sp" />
-              <Btn onClick={() => copyText(createResult.links.map((link) => `${link.name}: ${link.url}\nAccess code: ${link.passcode}`).join("\n\n"))}>Copy all</Btn>
+              <ActionIcon icon="copy" label="Copy all upload links and access codes" onClick={() => copyText(createResult.links.map((link) => `${link.name}: ${link.url}\nAccess code: ${link.passcode}`).join("\n\n"))} />
               <Btn variant="pri" onClick={() => setCreateOpen(false)}>Done</Btn>
             </>
           ) : (
@@ -2721,7 +2722,7 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                       <div style={{ marginTop: 4 }}>Upload access code: <strong>{link.passcode}</strong></div>
                       <code className="sub" style={{ display: "block", overflowWrap: "anywhere", marginTop: 4 }}>{link.url}</code>
                     </div>
-                    <Btn onClick={() => copyText(`Upload link: ${link.url}\nAccess code: ${link.passcode}`)}>Copy</Btn>
+                    <ActionIcon icon="copy" label={`Copy upload link and access code for ${link.name}`} onClick={() => copyText(`Upload link: ${link.url}\nAccess code: ${link.passcode}`)} />
                   </div>
                 ))}
               </div>
@@ -2949,59 +2950,46 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
               >
                 <Icon name="user" size={16} />
               </IconBtn> : (
-                <Btn
-                  size="sm"
-                  variant="pri"
+                <ActionIcon
+                  icon="refresh"
+                  label={`Restore room ${detail.name}`}
+                  tone="pri"
                   onClick={() => restoreBucket(detail)}
-                  disabled={restoringBucketId === detail.id}
-                >
-                  <Icon name="refresh" size={15} />
-                  {restoringBucketId === detail.id ? "Restoring..." : "Restore room"}
-                </Btn>
+                  busy={restoringBucketId === detail.id}
+                />
               )}
-              {!embedded && !detailArchived ? <><Btn
-                size="sm"
+              {!embedded && !detailArchived ? <><ActionIcon
+                icon="bolt"
                 onClick={() => detail && setConvertLeadBucket(detail)}
-                aria-label="Convert to AI Underwriter Lead"
-                title="Create a file from this room"
-              >
-                <Icon name="bolt" size={16} />
-                AI Lead
-              </Btn>
-              <Btn
-                size="sm"
+                label="Convert to AI Underwriter Lead"
+                tooltip="Create a file from this room"
+              />
+              <ActionIcon
+                icon="link"
                 onClick={() => detail && setLinkBucket(detail)}
-                aria-label="Link room to file"
-                title="Link this room to an existing file"
-              >
-                <Icon name="link" size={16} />
-                Link intake
-              </Btn></> : null}
+                label="Link room to file"
+                tooltip="Link this room to an existing file"
+              /></> : null}
               {detail.linked_files?.[0] ? (
-                <Btn
-                  size="sm"
-                  variant="pri"
+                <ActionIcon
+                  icon="external"
+                  tone="pri"
+                  label={embedded ? "Return to intake" : `Open linked ${detail.linked_files[0].label}`}
                   onClick={() => openLinkedFile(detail.linked_files![0])}
-                  title={embedded ? "Return to intake" : `Open ${detail.linked_files[0].kind}`}
-                >
-                  <Icon name="external" size={16} />
-                  {embedded ? "Return to intake" : "Open file"}
-                </Btn>
+                  tooltip={embedded ? "Return to intake" : `Open ${detail.linked_files[0].kind}`}
+                />
               ) : null}
               {!detailArchived ? <div ref={shareMenuRef} className="popwrap">
-                <Btn
-                  size="sm"
-                  variant={sharePopupOpen ? "pri" : "default"}
+                <ActionIcon
+                  icon="link"
+                  tone={sharePopupOpen ? "pri" : "default"}
                   aria-expanded={sharePopupOpen}
                   onClick={() => {
                     setSharePopupOpen((value) => !value);
                   }}
-                  aria-label="Create no-login share link"
-                  title="Third-party share link - no login"
-                >
-                  <Icon name="link" size={16} />
-                  Bank share
-                </Btn>
+                  label="Create no-login share link"
+                  tooltip="Third-party share link - no login"
+                />
                 {sharePopupOpen ? (
                   <div
                     className="panel"
@@ -3044,9 +3032,9 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                                 {share.files?.length ?? 0} files | {share.can_download ? "download allowed" : "view only"} | no login required
                               </div>
                               <div className="row">
-                                <Btn size="sm" onClick={() => copyShareLink(share)}>Copy link</Btn>
-                                <Btn size="sm" onClick={() => copyShareInvite(share)}>Copy link + access code</Btn>
-                                <Btn size="sm" onClick={() => openEmailShare(share)}>Email from my Gmail</Btn>
+                                <ActionIcon icon="link" label={`Copy share link for ${share.recipient_name}`} onClick={() => copyShareLink(share)} />
+                                <ActionIcon icon="copy" label={`Copy share link and access code for ${share.recipient_name}`} onClick={() => copyShareInvite(share)} />
+                                <ActionIcon icon="mail" label={`Email share link for ${share.recipient_name} from my Gmail`} onClick={() => openEmailShare(share)} />
                               </div>
                             </div>
                           ))}
@@ -3129,19 +3117,16 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                 ) : null}
               </div> : null}
               {!detailArchived ? <div ref={publicShareMenuRef} className="popwrap">
-                <Btn
-                  size="sm"
-                  variant={publicSharePopupOpen ? "pri" : "default"}
+                <ActionIcon
+                  icon="external"
+                  tone={publicSharePopupOpen ? "pri" : "default"}
                   aria-expanded={publicSharePopupOpen}
                   onClick={() => {
                     setPublicSharePopupOpen((value) => !value);
                   }}
-                  aria-label="Create public link, no login or code"
-                  title="Public link - no login, no code"
-                >
-                  <Icon name="link" size={16} />
-                  Public link
-                </Btn>
+                  label="Create public link, no login or code"
+                  tooltip="Public link - no login, no code"
+                />
                 {publicSharePopupOpen ? (
                   <div
                     className="panel"
@@ -3193,16 +3178,7 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                                 </a>
                               ) : null}
                               <div className="row">
-                                <Btn size="sm" onClick={() => copyPublicShareLink(share).catch(() => undefined)}>
-                                  {copiedPublicShareId === share.id ? (
-                                    <>
-                                      <Icon name="check" size={13} />
-                                      Copied
-                                    </>
-                                  ) : (
-                                    "Copy link"
-                                  )}
-                                </Btn>
+                                <ActionIcon icon={copiedPublicShareId === share.id ? "check" : "copy"} label={`${copiedPublicShareId === share.id ? "Copied public link" : "Copy public link"} for ${share.recipient_name || "recipient"}`} onClick={() => copyPublicShareLink(share).catch(() => undefined)} />
                               </div>
                             </div>
                           ))}
@@ -3300,23 +3276,20 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                       <option value="newest">Newest upload first</option>
                       <option value="oldest">Oldest upload first</option>
                     </Select>
-                    <Btn
-                      size="sm"
+                    <ActionIcon
+                      icon="trash"
+                      label={showDeletedFiles ? "Hide removed files" : `Show removed files (${deletedFiles.length})`}
                       onClick={() => setShowDeletedFiles((current) => !current)}
                       aria-expanded={showDeletedFiles}
-                    >
-                      {showDeletedFiles ? "Hide removed" : `Removed (${deletedFiles.length})`}
-                    </Btn>
-                    {!detailArchived ? <Btn
-                      size="sm"
+                    />
+                    {!detailArchived ? <ActionIcon
+                      icon="upload"
+                      label="Add files"
                       onClick={() => {
                         setBucketSectionsOpen((current) => ({ ...current, upload: true }));
                         window.setTimeout(() => adminFileInputRef.current?.click(), 0);
                       }}
-                    >
-                      <Icon name="upload" size={13} />
-                      Add files
-                    </Btn> : null}
+                    /> : null}
                   </div>
                 }
               >
@@ -3375,23 +3348,18 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                       <>
                         <strong>{selectedFiles.length} checked</strong>
                         <span className="sub trunc grow">{fileNamesPreview(selectedFiles.map((file) => file.file_name))}</span>
-                        <Btn size="sm" onClick={() => downloadSelectedFiles().catch(() => undefined)} disabled={archivingSelection} title="Download the checked files as one zip">
-                          <Icon name="download" size={13} />
-                          {archivingSelection ? "Preparing zip..." : "Download zip"}
-                        </Btn>
+                        <ActionIcon icon="download" label="Download checked files as a zip" onClick={() => downloadSelectedFiles().catch(() => undefined)} busy={archivingSelection} />
                         {!detailArchived ? (
-                          <Btn
-                            size="sm"
-                            className="danger"
+                          <ActionIcon
+                            icon="trash"
+                            label="Remove checked files"
+                            tone="danger"
                             onClick={() => removeSelectedFiles().catch(() => undefined)}
-                            disabled={removingSelection}
-                            title="Move the checked files to Removed files; the stored documents are kept"
-                          >
-                            <Icon name="trash" size={13} />
-                            {removingSelection ? "Removing..." : "Remove"}
-                          </Btn>
+                            busy={removingSelection}
+                            tooltip="Move the checked files to Removed files; the stored documents are kept"
+                          />
                         ) : null}
-                        <Btn size="sm" onClick={() => setShareFiles({})}>Clear</Btn>
+                        <ActionIcon icon="x" label="Clear checked files" onClick={() => setShareFiles({})} />
                       </>
                     ) : (
                       <span className="sub grow">Check files to download them as one zip, share them, or remove them together.</span>
@@ -3442,24 +3410,18 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                           const signed = await call<{ url: string }>(`/buckets/admin/${detail.id}/files/${fileId}/url?download=${download}`);
                           return signed.url;
                         } })} onChanged={async () => { await loadBucket(detail.id); await loadBuckets(); setNotice("New document version received. The latest version is being checked; previous uploads remain in history."); }} />
-                        <Btn size="sm" onClick={() => openFile(file, false)}>
-                          <Icon name="eye" size={13} />
-                          Preview
-                        </Btn>
-                        <Btn size="sm" onClick={() => openFile(file, true)}>
-                          <Icon name="download" size={13} />
-                          Download
-                        </Btn>
-                        {!detailArchived ? <Btn
-                          size="sm"
-                          className="danger"
+                        <ActionIcon icon="eye" label={`Preview ${file.file_name}`} onClick={() => openFile(file, false)} />
+                        <ActionIcon icon="download" label={`Download ${file.file_name}`} onClick={() => openFile(file, true)} />
+                        {!detailArchived ? <ActionIcon
+                          icon={retention?.isRemovalBlocked ? "lock" : "trash"}
+                          label={`Remove ${file.file_name}`}
+                          tone="danger"
                           onClick={() => deleteFile(file).catch(() => undefined)}
                           disabled={deletingFileId === file.id || Boolean(retention?.isRemovalBlocked)}
-                          title={retention?.isRemovalBlocked ? retention.detail : "Remove from active evidence; the retained file can be restored"}
-                        >
-                          <Icon name={retention?.isRemovalBlocked ? "lock" : "x"} size={13} />
-                          {deletingFileId === file.id ? "Removing..." : retention?.isRemovalBlocked ? "Protected" : "Remove"}
-                        </Btn> : <CellChip tone="mut">Read only</CellChip>}
+                          busy={deletingFileId === file.id}
+                          disabledReason={retention?.isRemovalBlocked ? retention.detail : undefined}
+                          tooltip="Remove from active evidence; the retained file can be restored"
+                        /> : <CellChip tone="mut">Read only</CellChip>}
                       </div>
                     </div>
                   );
@@ -3489,15 +3451,16 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                           </span>
                           {retention ? <CellChip tone={retention.isRemovalBlocked ? "warn" : retention.isRetained ? "acc" : "mut"}>{retention.badge}</CellChip> : null}
                           <CellChip tone={recoverable ? "ok" : "warn"}>{recoverable ? "retained" : "historical"}</CellChip>
-                          {!detailArchived ? <Btn
-                            size="sm"
-                            variant="pri"
+                          {!detailArchived ? <ActionIcon
+                            icon="refresh"
+                            label={`Restore ${file.file_name}`}
+                            tone="pri"
                             disabled={!recoverable || restoringFileId === file.id}
-                            title={recoverable ? "Restore this file to active evidence" : "The stored bytes were removed before recovery retention was enabled"}
+                            busy={restoringFileId === file.id}
+                            disabledReason={!recoverable ? "The stored bytes were removed before recovery retention was enabled" : undefined}
+                            tooltip="Restore this file to active evidence"
                             onClick={() => restoreFile(file).catch(() => undefined)}
-                          >
-                            {restoringFileId === file.id ? "Restoring..." : "Restore"}
-                          </Btn> : <CellChip tone="mut">Restore bucket to change</CellChip>}
+                          /> : <CellChip tone="mut">Restore bucket to change</CellChip>}
                         </div>
                       );
                     }) : <EmptyInline icon="file" title="No removed files" body="Files removed from active evidence will appear here when their stored record is recoverable." />}
@@ -3527,10 +3490,7 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                     value={adminUploadForm.uploader_email}
                     onChange={(event) => setAdminUploadForm({ ...adminUploadForm, uploader_email: event.target.value })}
                   />
-                  <Btn onClick={() => adminFileInputRef.current?.click()} disabled={adminUploading}>
-                    <Icon name="upload" size={14} />
-                    Choose files
-                  </Btn>
+                  <ActionIcon icon="upload" label="Choose files for upload" onClick={() => adminFileInputRef.current?.click()} disabled={adminUploading} />
                   <Textarea
                     style={{ gridColumn: "1 / -1", minHeight: 62 }}
                     placeholder="Internal note optional"
@@ -3591,9 +3551,7 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                             return <option key={doc.id} value={doc.id} disabled={disabled}>{doc.name}{disabled ? " - already used" : ""}</option>;
                           })}
                         </Select>
-                        <IconBtn onClick={() => removeAdminUploadFile(item.id)} disabled={adminUploading || item.status === "uploaded"} aria-label={`Remove ${item.file.name}`} title="Remove file">
-                          <Icon name="x" size={14} />
-                        </IconBtn>
+                        <ActionIcon icon="x" label={`Remove queued ${item.file.name}`} onClick={() => removeAdminUploadFile(item.id)} disabled={adminUploading || item.status === "uploaded"} />
                       </div>
                     ))}
                   </div>
@@ -3633,15 +3591,13 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                             </Btn>
                           ) : null}
                           {adminUploadNeedsRefresh ? (
-                            <Btn
-                              variant="pri"
-                              style={{ minHeight: 44, justifyContent: "center" }}
+                            <ActionIcon
+                              icon="refresh"
+                              label="Refresh file list"
+                              tone="pri"
                               onClick={refreshAdminUploadList}
                               disabled={adminUploading}
-                            >
-                              <Icon name="refresh" size={14} />
-                              Refresh file list
-                            </Btn>
+                            />
                           ) : null}
                         </div>
                       </div>
@@ -3829,9 +3785,9 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                             </div>
                           ) : null}
                           <div className="row">
-                            <Btn size="sm" onClick={() => copyUploadLink(link)}>Copy link</Btn>
-                            <Btn size="sm" onClick={() => regenerateUploadLinkPasscode(link).catch((e) => setNotice(String(e)))}>Regenerate code</Btn>
-                            <Btn size="sm" onClick={() => copyUploadInvite(link)} disabled={!passcodeAvailable}>Copy invite</Btn>
+                            <ActionIcon icon="link" label={`Copy upload link for ${link.recipient_name}`} onClick={() => copyUploadLink(link)} />
+                            <ActionIcon icon="refresh" label={`Regenerate access code for ${link.recipient_name}`} onClick={() => regenerateUploadLinkPasscode(link).catch((e) => setNotice(String(e)))} />
+                            <ActionIcon icon="copy" label={`Copy upload invite for ${link.recipient_name}`} onClick={() => copyUploadInvite(link)} disabled={!passcodeAvailable} disabledReason="Regenerate the access code to copy this invitation" />
                           </div>
                         </div>
                       ) : null}
@@ -3997,8 +3953,8 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                                 Vendor login link is reusable. Vendor access uses their app email login; there is no bucket password to retrieve.
                               </div>
                               <div className="row mt">
-                                <Btn size="sm" onClick={() => copyVendorLoginLink(access)}>Copy login link</Btn>
-                                <Btn size="sm" onClick={() => copyVendorInvite(access)}>Copy invite</Btn>
+                                <ActionIcon icon="link" label={`Copy login link for ${access.vendor_name || access.vendor_email || "vendor"}`} onClick={() => copyVendorLoginLink(access)} />
+                                <ActionIcon icon="copy" label={`Copy invite for ${access.vendor_name || access.vendor_email || "vendor"}`} onClick={() => copyVendorInvite(access)} />
                               </div>
                             </Callout>
                             {files.length ? (
@@ -4007,13 +3963,13 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                               </div>
                             ) : null}
                             <div className="row">
-                              <Btn size="sm" onClick={() => resendVendorInvite(access).catch((e) => setNotice(readableError(e)))}>Resend invite</Btn>
-                              <Btn size="sm" onClick={() => openEditVendorFiles(access)}>Edit files</Btn>
-                              <Btn size="sm" onClick={() => patchVendorAccess(access, { file_scope: "all_active", file_ids: [] }).then(() => setNotice("Vendor now sees all active files.")).catch((e) => setNotice(readableError(e)))}>Use all files</Btn>
+                              <ActionIcon icon="mail" label={`Resend invite to ${access.vendor_name || access.vendor_email || "vendor"}`} onClick={() => resendVendorInvite(access).catch((e) => setNotice(readableError(e)))} />
+                              <ActionIcon icon="pencil" label={`Edit files for ${access.vendor_name || access.vendor_email || "vendor"}`} onClick={() => openEditVendorFiles(access)} />
+                              <ActionIcon icon="layers" label={`Share all active files with ${access.vendor_name || access.vendor_email || "vendor"}`} onClick={() => patchVendorAccess(access, { file_scope: "all_active", file_ids: [] }).then(() => setNotice("Vendor now sees all active files.")).catch((e) => setNotice(readableError(e)))} />
                               {isRevoked ? (
-                                <Btn size="sm" onClick={() => setVendorStatus(access, "active").catch((e) => setNotice(readableError(e)))} disabled={isExpired}>Reactivate</Btn>
+                                <ActionIcon icon="refresh" label={`Reactivate access for ${access.vendor_name || access.vendor_email || "vendor"}`} onClick={() => setVendorStatus(access, "active").catch((e) => setNotice(readableError(e)))} disabled={isExpired} disabledReason="Extend expired access before reactivating it" />
                               ) : (
-                                <Btn size="sm" className="danger" onClick={() => setVendorStatus(access, "revoked").catch((e) => setNotice(readableError(e)))}>Revoke</Btn>
+                                <ActionIcon icon="x" tone="danger" label={`Revoke access for ${access.vendor_name || access.vendor_email || "vendor"}`} onClick={() => setVendorStatus(access, "revoked").catch((e) => setNotice(readableError(e)))} />
                               )}
                             </div>
                             {/* Live vendor-access matrix: the same five flags,
@@ -4116,11 +4072,11 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                             </div>
                           ) : null}
                           <div className="row">
-                            <Btn size="sm" onClick={() => copyShareLink(share)}>Copy link</Btn>
-                            <Btn size="sm" onClick={() => regenerateSharePasscode(share)}>Regenerate code</Btn>
-                            <Btn size="sm" onClick={() => copyShareInvite(share)} disabled={!passcodeAvailable}>Copy invite</Btn>
-                            <Btn size="sm" onClick={() => openEmailShare(share)} disabled={!passcodeAvailable}>Email from my Gmail</Btn>
-                            <Btn size="sm" onClick={() => openEditShareFiles(share)}>Edit files</Btn>
+                            <ActionIcon icon="link" label={`Copy share link for ${share.recipient_name}`} onClick={() => copyShareLink(share)} />
+                            <ActionIcon icon="refresh" label={`Regenerate access code for ${share.recipient_name}`} onClick={() => regenerateSharePasscode(share)} />
+                            <ActionIcon icon="copy" label={`Copy share invite for ${share.recipient_name}`} onClick={() => copyShareInvite(share)} disabled={!passcodeAvailable} disabledReason="Regenerate the access code to copy this invitation" />
+                            <ActionIcon icon="mail" label={`Email share link for ${share.recipient_name} from my Gmail`} onClick={() => openEmailShare(share)} disabled={!passcodeAvailable} disabledReason="Regenerate the access code before sharing this invitation" />
+                            <ActionIcon icon="pencil" label={`Edit shared files for ${share.recipient_name}`} onClick={() => openEditShareFiles(share)} />
                             <Select
                               style={{ width: 118 }}
                               defaultValue=""
@@ -4138,9 +4094,9 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                               <option value={30}>30 days</option>
                             </Select>
                             {isRevoked ? (
-                              <Btn size="sm" onClick={() => setShareStatus(share, "active")} disabled={isExpired}>Reactivate</Btn>
+                              <ActionIcon icon="refresh" label={`Reactivate share for ${share.recipient_name}`} onClick={() => setShareStatus(share, "active")} disabled={isExpired} disabledReason="Extend the expired share before reactivating it" />
                             ) : (
-                              <Btn size="sm" className="danger" onClick={() => setShareStatus(share, "revoked")}>Revoke</Btn>
+                              <ActionIcon icon="x" tone="danger" label={`Revoke share for ${share.recipient_name}`} onClick={() => setShareStatus(share, "revoked")} />
                             )}
                           </div>
                           {editingShareId === share.id ? (
@@ -4330,7 +4286,7 @@ function BucketWorkspaceContent({ initialBucketId, embeddedBucketId, onClose, bu
                 autoFocus
               />
             </Field>
-            {detail.linked_name && detail.name_sync_mode !== "linked" ? <Btn onClick={() => void resetBucketNameToLinkedFile()} disabled={editBucketSaving}><Icon name="refresh" size={14} />Reset to linked file name</Btn> : null}
+            {detail.linked_name && detail.name_sync_mode !== "linked" ? <ActionIcon icon="refresh" label="Reset to linked file name" onClick={() => void resetBucketNameToLinkedFile()} disabled={editBucketSaving} /> : null}
             <div className="fldgrid two">
               <Field label="Client / borrower label">
                 <Input

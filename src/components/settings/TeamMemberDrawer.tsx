@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Btn, Callout, CellChip, Field, Input, Panel, Row, Select } from "@/components/ds";
@@ -367,7 +370,7 @@ export function TeamMemberDrawer({
       </Panel>
 
       {!isSelf ? <Panel title="Remove member" sub="Use suspension for a reversible access block. Removal preserves history but deletes the Clerk identity.">
-        {confirmRemove ? <Row><Btn className="c-bad" onClick={() => void run(async () => { await remove.mutateAsync({ userId: user.id }); onClose(); return { message: "Member removed." }; })} disabled={busy}>Confirm removal</Btn><Btn onClick={() => setConfirmRemove(false)} disabled={busy}>Cancel</Btn></Row> : <Btn onClick={() => setConfirmRemove(true)} disabled={busy}>Remove member…</Btn>}
+        {confirmRemove ? <Row><Btn className="c-bad" onClick={() => void run(async () => { await remove.mutateAsync({ userId: user.id }); onClose(); return { message: "Member removed." }; })} disabled={busy}>Confirm removal</Btn><Btn onClick={() => setConfirmRemove(false)} disabled={busy}>Cancel</Btn></Row> : <ActionIcon icon={"trash"} label="Remove member…" onClick={() => setConfirmRemove(true)} disabled={busy} />}
       </Panel> : null}
     </div>
   </Drawer>;

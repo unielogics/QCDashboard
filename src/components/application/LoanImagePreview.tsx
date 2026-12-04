@@ -1,7 +1,8 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Btn } from "@/components/ds";
+
 import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
 import { useDocumentFilePreview } from "@/hooks/useDocumentFilePreview";
 import { Icon } from "@/components/design-system/Icon";
@@ -99,8 +100,8 @@ export function LoanImagePreviewProvider({ profileId, contextKey, onOpenSource, 
   const current = result?.key === key ? result : null;
   return <Context.Provider value={value}>{children}{target?.scope === scope ? <div id={previewId} ref={panel} popover="manual" role="dialog" aria-label={`Image preview: ${target.file.file_name}`} data-loan-image-preview className={styles.preview} style={position} onPointerEnter={cancelLeave} onPointerLeave={leave} onFocus={cancelLeave}>
     <div className={styles.previewHeading}><strong>{target.file.file_name}</strong><button type="button" aria-label="Close image preview" onClick={() => { const restore = panel.current?.contains(document.activeElement); hide(); if (restore) restoreFocus(target.focusTarget); }}><Icon name="x" size={15} /></button></div>
-    {current?.error ? <div className={styles.failure} role="status"><p>{current.error}</p><Btn size="sm" onClick={() => { panel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); setRetry((attempt) => attempt + 1); }}>Retry preview</Btn></div> : current?.url ? <img src={current.url} alt={target.file.file_name} onError={() => setResult({ key, error: "This image could not be displayed. Retry the preview or open its original source." })} /> : <p className={styles.loading} role="status">Loading image preview…</p>}
-    <div className={styles.previewFooter}><small>Preview only · no changes</small><Btn size="sm" onClick={() => { const file = target.file; hide(); onOpenSource(file.file_id, file.content_hash ?? undefined); }}>Open source</Btn></div>
+    {current?.error ? <div className={styles.failure} role="status"><p>{current.error}</p><ActionIcon icon="refresh" label={"Retry preview"} onClick={() => { panel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); setRetry((attempt) => attempt + 1); }} /></div> : current?.url ? <img src={current.url} alt={target.file.file_name} onError={() => setResult({ key, error: "This image could not be displayed. Retry the preview or open its original source." })} /> : <p className={styles.loading} role="status">Loading image preview…</p>}
+    <div className={styles.previewFooter}><small>Preview only · no changes</small><ActionIcon icon="eye" label={"Open source"} onClick={() => { const file = target.file; hide(); onOpenSource(file.file_id, file.content_hash ?? undefined); }} /></div>
   </div> : null}</Context.Provider>;
 }
 
