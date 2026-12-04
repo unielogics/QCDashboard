@@ -254,6 +254,15 @@ jobs:
           src/components/payments/FeeAllocationEditor.tsx
           src/lib/dealEconomics.ts
           tests/deal-economics.spec.ts
+          src/app/calendar-v2/CalendarV2Page.tsx
+          src/components/operator/PipelineEconomicsStrip.tsx
+          src/lib/applicationProfile.ts
+          src/lib/payments.ts
+          src/lib/repAppointments.ts
+          src/lib/__tests__/dealEconomics.test.ts
+          src/lib/__tests__/payments.test.ts
+          src/lib/__tests__/statementTrends.test.ts
+          tests/monthly-bank-chart.spec.ts
           src/components/payments/PaymentsWorkspace.tsx
           src/components/room/ContractSigner.tsx
           src/components/room/EnvelopeSigner.tsx
