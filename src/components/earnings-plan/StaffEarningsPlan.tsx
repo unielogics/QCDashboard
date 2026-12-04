@@ -59,7 +59,7 @@ export function StaffEarningsPlan({ profileId, businessName, inline = false, ope
     </>
   );
   // On its own page the way back is the file's link; in a panel the panel has its own close.
-  const lead = fileWorkspace?.pageMode ? <FileWorkspaceBackLink /> : inline && onClose ? <button type="button" className={styles.btn} onClick={() => leave(onClose)}>Back to file</button> : null;
+  const lead = fileWorkspace?.pageMode ? fileWorkspace.navigate ? null : <FileWorkspaceBackLink /> : inline && onClose ? <button type="button" className={styles.btn} onClick={() => leave(onClose)}>Back to file</button> : null;
   const content = !transport ? <div className={styles.plan}><div className={styles.state} role="status"><p>Opening the earnings plan…</p></div></div> : (
     <>
       {notice ? <div className={styles.plan} style={{ marginBottom: 12 }}><div className={`${styles.notice} ${styles.notice_warn}`} role="status"><span>{notice}</span><button type="button" className={styles.ghost} onClick={() => setNotice("")}>Dismiss</button></div></div> : null}

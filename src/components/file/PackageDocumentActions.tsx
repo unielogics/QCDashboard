@@ -2,8 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Btn } from "@/components/ds";
-import { Icon } from "@/components/design-system/Icon";
+import { ActionIcon } from "@/components/ds/ActionIcon";
+import actionStyles from "@/components/ds/DocumentActions.module.css";
 import { api } from "@/lib/api";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { fileAuthScope } from "@/lib/fileOpening";
@@ -64,11 +64,13 @@ export function PackageDocumentActions({ artifact, label, previewRequest }: { ar
     void external.open(signal => readUrl(selected, false, signal)).catch(reason => setError(reason instanceof Error ? reason.message : "The PDF could not be opened."));
   };
   return <>
-    <Btn size="sm" disabled={!auth.isLoaded || !auth.isSignedIn} onClick={() => { selectionScope.current = scope; setError(""); setSelected({ ...artifact }); setAttempt(value => value + 1); }} aria-label={`Preview ${label} version ${artifact.version ?? 1}`}><Icon name="eye" size={13} />Preview</Btn>
-    <Btn size="sm" disabled={downloading || !auth.isLoaded || !auth.isSignedIn} onClick={() => void download(artifact)} aria-label={`Download ${label} version ${artifact.version ?? 1}`}><Icon name="download" size={13} />{downloading ? "Preparing…" : "Download"}</Btn>
-    {error && !selected ? <span role="alert">{error}</span> : null}
+    <div className={actionStyles.group} role="group" aria-label={`${label} document actions`}>
+    <ActionIcon className={actionStyles.action} icon="eye" label={`Preview ${label} version ${artifact.version ?? 1}`} disabled={!auth.isLoaded || !auth.isSignedIn} onClick={() => { selectionScope.current = scope; setError(""); setSelected({ ...artifact }); setAttempt(value => value + 1); }} />
+    <ActionIcon className={actionStyles.action} icon="download" label={`Download ${label} version ${artifact.version ?? 1}`} busy={downloading} disabled={!auth.isLoaded || !auth.isSignedIn} onClick={() => void download(artifact)} />
+    {error && !selected ? <span className={actionStyles.error} role="alert">{error}</span> : null}
+    </div>
     {selected && selectionScope.current === scope ? <PdfReader title="Package PDF preview" reviewKey={`${scope}:${selected.id}:${attempt}`} loadReview={loadReview} onClose={close} annotationsEnabled={false} onDownload={() => void download(selected)} onOpenOriginal={openExternal}
-      headerActions={<Btn size="sm" onClick={() => { setError(""); setAttempt(value => value + 1); }}>Retry preview</Btn>}
+      headerActions={<ActionIcon className={actionStyles.action} icon="refresh" label="Retry preview" onClick={() => { setError(""); setAttempt(value => value + 1); }} />}
       reviewContext={<div className="sub" style={{ padding: "8px 16px" }}>Saved v{selected.version ?? 1} · {selected.id === artifact.id ? "This saved PDF is kept unchanged." : "A newer saved PDF is available. Close this preview to open it."}{error ? <span role="alert"> {error}</span> : null}</div>} /> : null}
   </>;
 }

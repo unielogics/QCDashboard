@@ -38,6 +38,7 @@ export interface InvestorDocumentCandidate {
   size_bytes: number;
   created_at: string | null;
   linked: boolean;
+  preview_path?: string | null;
 }
 
 export function investorEligibility(status: string, cleared: boolean): string {

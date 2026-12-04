@@ -12,7 +12,7 @@ export type FinancialVersion = {
   source: string; source_file_id: string | null; pdf_file_id: string | null; status: string; source_content_type?: string | null;
   report_schema?: string | null;
 };
-export type FinancialEvidence = import("./documentVersions").DocumentVersionMetadata & { file_id: string; file_name: string; classification?: string | null; content_type?: string | null };
+export type FinancialEvidence = import("./documentVersions").DocumentVersionMetadata & { file_id: string; file_name: string; created_at?: string | null; classification?: string | null; content_type?: string | null };
 export type FinancialWorkspaceSnapshot = {
   kind: SheetKind; family_id: string; label: string; body: FinancialBody; schema: unknown;
   worksheet: { layout: SheetLayout; values: SheetValues; computed: Record<string, number | null> };

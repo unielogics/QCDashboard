@@ -11,24 +11,25 @@ import { canDraftDebtIntake, hasPendingDebtIntakeReview } from "@/lib/financialD
 
 /** The requirement shows the draft directly; edits use the one shared workspace. */
 export type DebtScheduleEditorTarget = { view: "form" | "pdf" | "history"; rowId?: string };
-export function DebtScheduleReviewPanel({ profileId, compact = false, inDrawer = false, onSaved, onClose, onOpenEditor }: {
-  profileId: string; compact?: boolean; inDrawer?: boolean; onSaved?: () => void; onClose?: () => void;
+export function DebtScheduleReviewPanel({ profileId, compact = false, inDrawer = false, canEdit = true, onSaved, onClose, onOpenEditor }: {
+  profileId: string; compact?: boolean; inDrawer?: boolean; canEdit?: boolean; onSaved?: () => void; onClose?: () => void;
   onOpenEditor?: (target: DebtScheduleEditorTarget) => void;
 }) {
   const workspace = useDebtScheduleWorkspace(profileId, !inDrawer);
   const queryClient = useQueryClient();
   const [editor, setEditor] = useState<DebtScheduleEditorTarget | null>(null);
-  const openEditor = (target: DebtScheduleEditorTarget) => onOpenEditor ? onOpenEditor(target) : setEditor(target);
+  const openEditor = (target: DebtScheduleEditorTarget) => { if (!canEdit) return; if (onOpenEditor) onOpenEditor(target); else setEditor(target); };
   const closeEditor = () => { setEditor(null); void workspace.refetch(); onSaved?.(); };
+  if (inDrawer && !canEdit) return <Sub>Financial source editing is temporarily unavailable.</Sub>;
   if (inDrawer) return <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" initialView="form" onClose={onClose ?? (() => undefined)} onPublished={onSaved} />;
   return <div className={compact ? "grid g8" : "grid g12"}>
     {workspace.isLoading ? <Sub>Loading the working debt schedule…</Sub> : workspace.error || !workspace.data ? <Callout tone="warn">The debt schedule could not be loaded. <Btn size="sm" onClick={() => void workspace.refetch()}>Retry</Btn></Callout> : <DebtScheduleReadback
-      workspace={workspace.data}
+      workspace={workspace.data} canEdit={canEdit}
       onEdit={(rowId) => openEditor({ view: "form", rowId })}
       onFiles={(rowId) => openEditor({ view: "pdf", rowId })}
       onHistory={() => openEditor({ view: "history" })}
     />}
-    {workspace.data && (canDraftDebtIntake(workspace.data) || hasPendingDebtIntakeReview(workspace.data)) ? <DebtScheduleIntakeActions profileId={profileId} workspace={workspace.data} onApplied={(next) => { queryClient.setQueryData(["financial-workspace-summary", profileId], next); onSaved?.(); }} onReload={() => workspace.refetch()} onEdit={() => openEditor({ view: "form" })} /> : null}
-    {editor ? <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" initialView={editor.view} initialDebtId={editor.rowId} onClose={closeEditor} onPublished={async () => { await workspace.refetch(); onSaved?.(); }} /> : null}
+    {canEdit && workspace.data && (canDraftDebtIntake(workspace.data) || hasPendingDebtIntakeReview(workspace.data)) ? <DebtScheduleIntakeActions profileId={profileId} workspace={workspace.data} onApplied={(next) => { queryClient.setQueryData(["financial-workspace-summary", profileId], next); onSaved?.(); }} onReload={() => workspace.refetch()} onEdit={() => openEditor({ view: "form" })} /> : null}
+    {canEdit && editor ? <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" initialView={editor.view} initialDebtId={editor.rowId} onClose={closeEditor} onPublished={async () => { await workspace.refetch(); onSaved?.(); }} /> : null}
   </div>;
 }

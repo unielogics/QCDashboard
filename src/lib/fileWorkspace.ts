@@ -25,3 +25,22 @@ export function isFileWorkspaceSaved(value: unknown): value is FileWorkspaceSave
   const row = value as Record<string, unknown>;
   return row.version === 1 && row.type === "saved" && ["eventId", "intakeId", "profileId", "authScope"].every(key => typeof row[key] === "string" && row[key].length > 0 && row[key].length <= 256) && (FILE_WORKSPACE_TOOLS as readonly unknown[]).includes(row.tool) && Object.keys(row).every(key => ["version", "type", "eventId", "intakeId", "profileId", "authScope", "tool"].includes(key));
 }
+
+/** Each mounted tool owns its flush guard; hiding another tool cannot replace it. */
+export class FileWorkspaceExitGuards {
+  private guards = new Set<{ scope: string; flush: () => Promise<void> }>();
+  register(scope: string, flush: () => Promise<void>) {
+    const entry = { scope, flush }; this.guards.add(entry);
+    return () => { this.guards.delete(entry); };
+  }
+  clear(scope: string) { for (const entry of this.guards) if (entry.scope === scope) this.guards.delete(entry); }
+  async exit(scope: string, current: () => boolean): Promise<boolean> {
+    let valid = true;
+    for (const entry of [...this.guards].filter(entry => entry.scope === scope)) {
+      if (!current()) return false;
+      try { await entry.flush(); } catch { valid = false; }
+      if (!current()) return false;
+    }
+    return valid && current();
+  }
+}

@@ -18,7 +18,7 @@ test.beforeAll(async () => {
     "@/hooks/useApi": `import{useQuery}from'@tanstack/react-query';const call=(...args)=>window.fixtureApi(...args);${names.map(name => name === "useAuthedApi" ? "export const useAuthedApi=()=>call;" : name === "useCurrentUser" ? "export const useCurrentUser=()=>({authScope:'session:qa',data:{id:'qa',role:'loan_exec'}});" : name === "useClientTermsSummary" ? "export const useClientTermsSummary=id=>useQuery({queryKey:['application-client-terms',id],queryFn:()=>call('/application-profiles/'+id+'/client-terms')});" : name === "useClosingStipulations" ? "export const useClosingStipulations=()=>({data:{open_count:0,ready_to_close:true}});" : `export const ${name}=()=>({});`).join("\n")}`,
     "@/lib/consoleAuth": "export const useConsoleAuth=()=>({isLoaded:true,isSignedIn:true,getToken:async()=> 'synthetic-staff-token'});export const visualQaUser=()=>null;",
     "@/store/role": "export const useActiveProfile=()=>({email:'synthetic@example.test'});",
-    "@/hooks/useDealBudgetPreview": "export const useDealBudgetPreview=()=>({data:window.fixtureBudget,budget:{data:window.fixtureBudget,isPending:false,isError:false},value:window.fixtureBudgetWrite,fingerprint:'fixed-readonly-preview',pending:false,isFetching:false,isError:false,refetch:async()=>({data:window.fixtureBudget}),updateBudget:()=>window.forbidden.push('budget-edit')});",
+    "@/hooks/useDealBudgetPreview": "export const useDealBudgetPreview=()=>({data:window.fixtureBudget,budget:{data:window.fixtureBudget,isPending:false,isError:false},value:window.fixtureBudgetWrite,fingerprint:'fixed-readonly-preview',pending:false,isFetching:false,isError:false,refetch:async()=>({data:window.fixtureBudget}),updateBudget:patch=>{window.localBudgetEdits.push(patch);window.fixtureBudgetWrite={...window.fixtureBudgetWrite,...patch}}});",
     "@/components/file/ClosingStipulationsPanel": "export const ClosingStipulationsPanel=()=>null;",
     "@/components/payments/FeeAllocationEditor": "export const FeeAllocationEditor=()=>null;",
     "@/components/communications/OfferDeliveryHistory": "export const OfferDeliveryHistory=()=>null;",
@@ -27,7 +27,7 @@ test.beforeAll(async () => {
     import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider,useQuery}from'@tanstack/react-query';
     import{UnderwritingFlow}from'@/components/file/UnderwritingFlow';import{ClientTermsDrawer}from'@/components/file/cockpit/ClientTermsStrip';import{TermSheetDrawer}from'@/production-package/TermSheetDrawer';import{savedTermsOnFile}from'./tests/fixtures/savedTermsDownload';import'@/app/globals.css';import'@/app/app-extras.css';
     const profile='${PROFILE}',dealer=location.search.includes('dealer'),client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-    window.forbidden=[];window.fixtureApi=async(path,options={})=>{if(options.method&&options.method!=='GET'){window.forbidden.push(options.method+' '+path);throw Error('Writes prohibited')}const r=await fetch('${ORIGIN}/api/v1'+path,{...options,headers:{Authorization:'Bearer synthetic-staff-token'}});const data=await r.json();if(!r.ok)throw Error(data.detail||'Read failed');return data};
+    window.forbidden=[];window.localBudgetEdits=[];window.fixtureApi=async(path,options={})=>{if(options.method&&options.method!=='GET'){window.forbidden.push(options.method+' '+path);throw Error('Writes prohibited')}const r=await fetch('${ORIGIN}/api/v1'+path,{...options,headers:{Authorization:'Bearer synthetic-staff-token'}});const data=await r.json();if(!r.ok)throw Error(data.detail||'Read failed');return data};
     window.fixtureBudgetWrite={expected_revision:1,funding_mode:'single_investor',costs_confirmed:true,loan_amount_mode:'gross_loan',base_loan_amount:null,target_net_amount:null,investor_funding_amount:225000,minimum_investor_contribution:225000,currency:'USD',rows:[],note:null};window.fixtureBudget={...window.fixtureBudgetWrite,profile_id:profile,revision:1,can_edit:true,calculation:{gross_loan_amount:225000,investor_funding_amount:225000,minimum_investor_contribution:225000,net_client_cash:225000}};
     const loan={amount:225000,ratePct:18,termMonths:36,structure:'amortizing',interestOnlyMonths:0,repaymentConfig:{amortization_months:36,balloons:[]},paymentsPerYear:12};
     const plan={retire:[],exclude:[],new_loan_amount:225000,new_loan_rate_pct:18,new_loan_term_months:36,new_loan_structure:'amortizing',new_loan_interest_only_months:0,new_loan_repayment_config:loan.repaymentConfig,new_loan_payments_per_year:12,new_payment_source:'manual_terms',add_backs:[],overrides:null,note:'Unsaved synthetic225k'};
@@ -78,9 +78,13 @@ async function fixture(page: Page, options: { dealer?: boolean; noSaved?: boolea
   return { requests, errors, downloads, releasePdf, newer: () => { version = 5; } };
 }
 async function downloadAndCheck(page: Page, button: ReturnType<Page["getByRole"]>, version: number, dealer = false) {
+  // Editing the explicit gross amount updates the shared LOCAL amount-mode draft.
+  // A saved PDF download must not alter that draft or write any server records.
+  const editsBefore=await page.evaluate(()=>(window as unknown as {localBudgetEdits:unknown[]}).localBudgetEdits.length);
   const pending = page.waitForEvent("download"); await button.click(); const download = await pending;
   expect(download.url()).toMatch(/^blob:/); expect(download.suggestedFilename()).toBe(`Example-Studio-${dealer ? "Loan" : "Financing"}-Terms-v${version}.pdf`);
   const file = await download.path(); expect(file).toBeTruthy(); expect(await readFile(file!)).toEqual(savedTermsTransportPdf(version, dealer));
+  expect(await page.evaluate(()=>(window as unknown as {localBudgetEdits:unknown[]}).localBudgetEdits.length)).toBe(editsBefore);
 }
 async function assertReadOnly(page: Page, errors: string[]) { expect(errors).toEqual([]); expect(await page.evaluate(() => (window as unknown as { forbidden: string[] }).forbidden)).toEqual([]); }
 async function openEditor(page: Page, dealer = false) {

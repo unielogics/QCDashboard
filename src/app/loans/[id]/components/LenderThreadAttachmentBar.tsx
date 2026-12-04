@@ -15,14 +15,17 @@
 // Restyled onto the plain-CSS design system; the document picker moved onto
 // `Drawer`, which brings Escape-to-close, focus return and a scroll lock.
 
-import { useState } from "react";
-import { Btn, CellChip, Empty, StatusLine, Sub } from "@/components/ds";
-import { Drawer } from "@/components/ds/Drawer";
+import { useEffect, useRef, useState } from "react";
+import { CellChip, StatusLine, Sub } from "@/components/ds";
+import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
+import { loadDocumentPickerPreview } from "@/lib/documentPickerPreview";
 import { Icon } from "@/components/design-system/Icon";
 import {
   useDocuments,
   useLenderAttachmentFromDoc,
   useUploadLenderAttachment,
+  useAuthedApi,
+  useCurrentUser,
 } from "@/hooks/useApi";
 import type { LenderAttachmentRef } from "@/lib/types";
 
@@ -35,7 +38,14 @@ interface Props {
 export function LenderThreadAttachmentBar({ loanId, attachments, onChange }: Props) {
   const upload = useUploadLenderAttachment(loanId);
   const fromDoc = useLenderAttachmentFromDoc();
-  const [docPickerOpen, setDocPickerOpen] = useState(false);
+  const api = useAuthedApi();
+  const user = useCurrentUser();
+  const scopeKey = `${user.authScope ?? user.data?.id ?? ""}:${loanId}`;
+  const live = useRef({ scopeKey, attachments, onChange }); live.current = { scopeKey, attachments, onChange };
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const { data: docs = [], isLoading } = useDocuments(loanId);
+  const usable = docs.filter(document => !!document.s3_key);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,10 +104,17 @@ export function LenderThreadAttachmentBar({ loanId, attachments, onChange }: Pro
             style={{ display: "none" }}
           />
         </label>
-        <Btn size="sm" onClick={() => setDocPickerOpen(true)}>
-          <Icon name="doc" size={11} stroke={2.5} />
-          Pick from loan files
-        </Btn>
+        <DocumentFileSelect value="" ariaLabel="Pick from loan files" placeholder="Pick from loan files" allowClear={false}
+          scopeKey={scopeKey} loading={isLoading} disabled={uploading || fromDoc.isPending}
+          options={usable.map(document => ({ id: document.id, fileName: document.file_name || document.name, uploadedAt: document.uploaded_at, contentType: document.content_type, previewPath: document.preview_path, meta: document.category }))}
+          loadPreview={(option, signal) => loadDocumentPickerPreview(api, option, signal)}
+          onChange={documentId => {
+            if (!usable.some(document => document.id === documentId)) return;
+            setError(null);
+            void fromDoc.mutateAsync({ loanId, documentId }).then(ref => {
+              if (mounted.current && live.current.scopeKey === scopeKey) live.current.onChange([...live.current.attachments, ref]);
+            }).catch(err => { if (mounted.current && live.current.scopeKey === scopeKey) setError(err instanceof Error ? err.message : "Failed to attach loan document."); });
+          }} />
         {attachments.length > 0 && (
           <Sub>
             {attachments.length} attachment{attachments.length === 1 ? "" : "s"}
@@ -117,21 +134,6 @@ export function LenderThreadAttachmentBar({ loanId, attachments, onChange }: Pro
         </div>
       )}
 
-      <DocPickerModal
-        open={docPickerOpen}
-        loanId={loanId}
-        onClose={() => setDocPickerOpen(false)}
-        onPicked={async (documentId) => {
-          setError(null);
-          try {
-            const ref = await fromDoc.mutateAsync({ loanId, documentId });
-            onChange([...attachments, ref]);
-            setDocPickerOpen(false);
-          } catch (err) {
-            setError((err as Error).message ?? "Failed to attach loan document.");
-          }
-        }}
-      />
     </div>
   );
 }
@@ -163,45 +165,6 @@ function AttachmentChip({
         <Icon name="close" size={9} stroke={3} />
       </button>
     </CellChip>
-  );
-}
-
-function DocPickerModal({
-  open,
-  loanId,
-  onClose,
-  onPicked,
-}: {
-  open: boolean;
-  loanId: string;
-  onClose: () => void;
-  onPicked: (documentId: string) => Promise<void> | void;
-}) {
-  const { data: docs = [], isLoading } = useDocuments(loanId);
-  // Only show docs that have actually been uploaded (have s3_key).
-  // Skipping is_other? No — those are legitimate files too.
-  const usable = docs.filter((d) => !!d.s3_key);
-
-  if (!open) return null;
-  return (
-    <Drawer open={open} onClose={onClose} title="Attach an existing loan file" width="md">
-      {isLoading ? (
-        <Sub>Loading…</Sub>
-      ) : usable.length === 0 ? (
-        <Empty>
-          No uploaded files on this loan yet.
-        </Empty>
-      ) : (
-        <div className="picklist">
-          {usable.map((d) => (
-            <button key={d.id} type="button" className="pick" onClick={() => onPicked(d.id)}>
-              <span className="grow trunc">{d.name}</span>
-              {d.category && <CellChip>{d.category}</CellChip>}
-            </button>
-          ))}
-        </div>
-      )}
-    </Drawer>
   );
 }
 

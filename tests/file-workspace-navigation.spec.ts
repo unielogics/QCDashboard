@@ -1,11 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { SheetKind } from "../src/components/sheet/types";
-import { WORKSPACE_INTAKE as INTAKE, WORKSPACE_PROFILE as PROFILE, WORKSPACE_BUSINESS as BUSINESS, workspaceDetail, workspaceFinancial, workspaceForms, marketplaceBudget, marketplaceCockpit, marketplacePlan } from "./fixtures/fileWorkspaceNavigation";
+import { WORKSPACE_INTAKE as INTAKE, WORKSPACE_PROFILE as PROFILE, WORKSPACE_BUSINESS as BUSINESS, workspaceDetail, workspaceFinancial, workspaceForms, workspaceCockpit, marketplaceBudget, marketplaceCockpit, marketplacePlan } from "./fixtures/fileWorkspaceNavigation";
 import { marketplaceProduct, marketplaceListing } from "./fixtures/marketplacePanel";
+import { packagePreviewPdf } from "./fixtures/packagePreviewSync";
 
 const ORIGIN = "https://file-workspaces.test";
 let script: Buffer, css: Buffer;
@@ -37,8 +39,11 @@ test.beforeAll(async () => {
   const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
   const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
   const directory = await mkdtemp(path.join(os.tmpdir(), "qc-file-workspaces-"));
+  execFileSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   const names = [...(await readFile(path.join(root, "src/hooks/useApi.ts"), "utf8")).matchAll(/export (?:async )?(?:function|const|class) (\w+)/g)].map(match => match[1]);
   const mocks: Record<string, string> = {
+    // The dealer case probes only the page's handoff boundary. Other cases retain the actual editor.
+    "@/production-package/TermSheetDrawer": `import{useState}from'react';import{TermSheetDrawer as Actual}from'${path.join(root, "src/production-package/TermSheetDrawer").replaceAll("\\", "/")}';function Probe(props){const[value,setValue]=useState('');return<section aria-label='Dealer terms handoff probe'><output data-testid='dealer-plan-probe'>{JSON.stringify({profileId:props.profileId,plan:props.financialPlanDraft})}</output><label>Dealer local terms draft<input aria-label='Dealer local terms draft' value={value} onChange={event=>setValue(event.target.value)}/></label></section>}export function TermSheetDrawer(props){return window.fixtureDealerTermsProbe?<Probe {...props}/>:<Actual {...props}/>}`,
     "@/hooks/useApi": `import{useQuery,useMutation,useQueryClient}from'@tanstack/react-query';const call=(...args)=>window.fixtureApi(...args);${names.map(name => name === "useAuthedApi" ? "export const useAuthedApi=()=>call;" : name === "useCurrentUser" ? "export const useCurrentUser=()=>({data:{id:'example-staff',role:window.fixtureRole},isLoading:false,authReady:true,authScope:'example-staff:session-1'});" : name === "useFinancialCockpit" ? "export const useFinancialCockpit=id=>useQuery({queryKey:['financial-cockpit',id],queryFn:()=>call('/application-profiles/'+id+'/financial-cockpit')});" : name === "useSaveFinancialPlan" ? "export function useSaveFinancialPlan(id){const q=useQueryClient();return useMutation({mutationFn:body=>call('/application-profiles/'+id+'/financial-plan',{method:'PUT',body:JSON.stringify(body)}),onSuccess:()=>q.invalidateQueries({queryKey:['financial-cockpit',id]})})}" : name === "useClientTermsSummary" ? "export const useClientTermsSummary=id=>useQuery({queryKey:['application-client-terms',id],queryFn:()=>call('/application-profiles/'+id+'/client-terms')});" : name === "useDevUser" ? "export const useDevUser=()=>null;" : `export const ${name}=()=>({isPending:false,data:null,mutateAsync:async()=>({}),refetch:async()=>({})});`).join("\n")}`,
     "@/lib/consoleAuth": "export const isVisualQa=false;export const visualQaUser=()=>null;export const useConsoleAuth=()=>({isLoaded:true,isSignedIn:true,userId:'example-staff',sessionId:'session-1',getToken:async()=> 'synthetic-staff-token'});",
     "@/components/file/useLeadFile": `import{useQuery}from'@tanstack/react-query';export const useLeadFile=({leadId})=>{const q=useQuery({queryKey:['lead-file',leadId],queryFn:()=>window.fixtureApi('/admin/ai-underwriter-leads/'+leadId+'?include_derived=false'),enabled:!!leadId});return{detail:q.data??null,loading:q.isPending,refreshing:q.isFetching,reload:()=>q.refetch(),requestDerived:()=>{}}};`,
@@ -59,20 +64,34 @@ test.beforeAll(async () => {
     "./CockpitCharts": "export const SERIES={};export const ChartCard=()=>null;export const ColumnChart=()=>null;export const LineChart=()=>null;export const Meter=()=>null;export const HBarList=()=>null;export const Sparkline=()=>null;",
   };
   mocks["./useApi"] = mocks["@/hooks/useApi"];
-  await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `import React from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import FilePage from'@/app/files/[id]/page';import WorkspacePage from'@/app/files/[id]/workspace/page';import{EarningsPlanCard,usePlanSummary}from'@/components/file/financials/EarningsPlanCard';import{marketplaceCockpit}from'./tests/fixtures/marketplacePanel';function LegacyPlanEntry(){const summary=usePlanSummary('${PROFILE}');return<EarningsPlanCard cockpit={marketplaceCockpit()} summary={summary} profileId='${PROFILE}' businessName='${BUSINESS}' onRefresh={()=>{}} onRequested={()=>{}} canEdit/>}import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';import'@/app/globals.css';import'@/app/app-extras.css';const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});window.fixtureApi=async(path,options={})=>{const response=await fetch('${ORIGIN}/api/v1'+path,{...options,headers:{Authorization:'Bearer synthetic-staff-token','Content-Type':'application/json'}});const data=await response.json();if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:data.detail?.message||'Synthetic API failure');error.status=response.status;error.body=data;throw error}return data};const Page=location.pathname.endsWith('/workspace')?WorkspacePage:FilePage;createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><main style={{padding:16,maxWidth:1320,margin:'auto',minHeight:2200}}><ConfirmationProvider>{location.pathname==='/legacy'?<LegacyPlanEntry/>:<Page/>}</ConfirmationProvider></main></QueryClientProvider>);` }, outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) }, external: ["node:module", "node:fs", "node:fs/promises", "node:url", "node:path", "@napi-rs/canvas"], loader: { ".module.css": "local-css" }, logLevel: "silent", plugins: [{ name: "synthetic-file-services", setup(build: { onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (options: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, args => args.path in mocks ? { path: args.path === "./useApi" ? "@/hooks/useApi" : args.path, namespace: "synthetic" } : undefined); build.onLoad({ filter: /.*/, namespace: "synthetic" }, args => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
+  await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `import React from'react';import{createRoot}from'react-dom/client';import{BackgroundSaveProvider}from'@/components/shell/BackgroundSaveProvider';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import FilePage from'@/app/files/[id]/page';import WorkspacePage from'@/app/files/[id]/workspace/page';import{EarningsPlanCard,usePlanSummary}from'@/components/file/financials/EarningsPlanCard';import{marketplaceCockpit}from'./tests/fixtures/marketplacePanel';function LegacyPlanEntry(){const summary=usePlanSummary('${PROFILE}');return<EarningsPlanCard cockpit={marketplaceCockpit()} summary={summary} profileId='${PROFILE}' businessName='${BUSINESS}' onRefresh={()=>{}} onRequested={()=>{}} canEdit/>}import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';import'@/app/globals.css';import'@/app/app-extras.css';const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});window.fixtureApi=async(path,options={})=>{const response=await fetch('${ORIGIN}/api/v1'+path,{...options,headers:{Authorization:'Bearer synthetic-staff-token','Content-Type':'application/json'}});const data=await response.json();if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:data.detail?.message||'Synthetic API failure');error.status=response.status;error.body=data;throw error}return data};const Page=location.pathname.endsWith('/workspace')?WorkspacePage:FilePage;createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><BackgroundSaveProvider><main style={{padding:16,maxWidth:1320,margin:'auto',minHeight:2200}}><ConfirmationProvider>{location.pathname==='/legacy'?<LegacyPlanEntry/>:<Page/>}</ConfirmationProvider></main></BackgroundSaveProvider></QueryClientProvider>);` }, outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@/app/globals.css": path.join(directory, "globals.css"), "@": path.join(root, "src") }, define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) }, external: ["node:module", "node:fs", "node:fs/promises", "node:url", "node:path", "@napi-rs/canvas"], loader: { ".module.css": "local-css" }, logLevel: "silent", plugins: [{ name: "synthetic-file-services", setup(build: { onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (options: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, args => args.path in mocks ? { path: args.path === "./useApi" ? "@/hooks/useApi" : args.path, namespace: "synthetic" } : undefined); build.onLoad({ filter: /.*/, namespace: "synthetic" }, args => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
   [script, css] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css"))]);
 });
 
-async function fixture(page: Page, options: { role?: string; notesLayout?: boolean; missingProfile?: boolean; conflict?: boolean; holdPlan?: boolean; existingListing?: boolean; lookupFailure?: boolean; simpleParent?: boolean; requirementActions?: boolean; linkedDebt?: boolean; url?: string } = {}) {
+test("saved financial PDF icons retain preview, download, copy and primary version actions", async ({ page }, info) => {
+  const f = await fixture(page, { savedFinancial: true, url: "/files/" + INTAKE + "/workspace?tool=forms&kind=debt_schedule&view=history" });
+  const preview = page.getByRole("button", { name: "View PDF", exact: true }); await expect(preview.locator("..")).toHaveAttribute("title", "View PDF"); expect(await preview.innerText()).toBe("");
+  await expect(page.getByRole("button", { name: "Restore to draft", exact: true })).toHaveText("Restore to draft");
+  await preview.click(); await expect(page.getByRole("button", { name: "Download PDF", exact: true })).toBeEnabled();
+  for (const name of ["Download PDF", "Copy PDF share link"]) { const action = page.getByRole("button", { name, exact: true }); await expect(action.locator("..")).toHaveAttribute("title", name); expect(await action.innerText()).toBe(""); const box = await action.boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 36); expect(box!.height).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 36); }
+  const download = page.waitForEvent("download"); await page.getByRole("button", { name: "Download PDF", exact: true }).click(); const saved = await download; expect(saved.suggestedFilename()).toBe("financial-statement-v2.pdf"); expect(await readFile((await saved.path())!)).toEqual(packagePreviewPdf);
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } }); });
+  await page.getByRole("button", { name: "Copy PDF share link", exact: true }).click(); await expect(page.getByRole("textbox", { name: /Read-only PDF/ })).toHaveValue(ORIGIN + "/saved-financial-v2"); await expect(page.getByRole("button", { name: "Save version", exact: true })).toHaveText("Save version");
+  expect(f.requests.filter(row => row.method !== "GET").map(row => row.path)).toEqual(["/application-profiles/" + PROFILE + "/financial-workspace/versions/99000000-0000-4000-8000-000000000020/share"]); expect(f.errors).toEqual([]);
+});
+
+async function fixture(page: Page, options: { role?: string; notesLayout?: boolean; missingProfile?: boolean; conflict?: boolean; holdPlan?: boolean; existingListing?: boolean; lookupFailure?: boolean; simpleParent?: boolean; requirementActions?: boolean; linkedDebt?: boolean; savedFinancial?: boolean; withObligations?: boolean; dealerTermsProbe?: boolean; url?: string } = {}) {
   const requests: Array<{ method: string; path: string; body: Json }> = [], errors: string[] = [];
   let record = marketplacePlan(), current = workspaceFinancial(), plan = earningsPlan(), created = 0, lookupFailed = false, savedName = "Example workspace financing", savedSummary = "Operator summary retained";
+  const financials = new Map<SheetKind, typeof current>();
   let releasePlan = () => {}; const planGate = options.holdPlan ? new Promise<void>(resolve => { releasePlan = resolve; }) : Promise.resolve();
   page.context().on("page", child => child.on("pageerror", error => errors.push(error.message))); page.on("pageerror", error => errors.push(error.message));
   await page.context().route("**/*", async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method();
+    if (options.savedFinancial && ["data:", "blob:", "about:", "chrome-extension:", "chrome:"].includes(url.protocol)) return route.continue();
     if (url.origin !== ORIGIN) throw new Error(`Unexpected workspace traffic: ${url.origin}`);
     if (url.pathname.startsWith("/admin/marketplace/")) return route.fulfill({ contentType: "text/html", body: "<!doctype html><html><head><meta name=viewport content=width=device-width></head><body>Intercepted synthetic marketplace editor destination</body></html>" });
-    if (!url.pathname.startsWith("/api/v1/")) return route.fulfill(url.pathname === "/app.js" ? { contentType: "text/javascript", body: script } : url.pathname === "/app.css" ? { contentType: "text/css", body: css } : { contentType: "text/html", body: `<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div>${options.notesLayout ? '<nav class="mobile-bottom-nav" aria-label="Primary mobile navigation"><div class="mobile-bottom-nav-scroll"><button type="button">Files</button><button type="button">Messages</button></div></nav>' : ""}<script>window.fixtureSimpleParent=${JSON.stringify(Boolean(options.simpleParent))};window.fixtureRequirementActions=${JSON.stringify(Boolean(options.requirementActions))};window.fixtureMessages=[];window.fixtureDeliveries=0;const RealChannel=window.BroadcastChannel;window.BroadcastChannel=class extends RealChannel{constructor(...args){super(...args);this.addEventListener('message',()=>window.fixtureDeliveries++)}postMessage(data){window.fixtureMessages.push(structuredClone(data));super.postMessage(data)}};window.fixtureRole=${JSON.stringify(options.role ?? "super_admin")};window.fixtureReadiness=${JSON.stringify({ profile_id: PROFILE, lending_applicable: true, selections: [], candidates: [], requirements: [], programs: [], evidence_policies: [], available_evidence_files: [], evidence_summary: {}, can_advance: false, automation: {} })};</script><script src="/app.js"></script></body></html>` });
+    if (!url.pathname.startsWith("/api/v1/")) return route.fulfill(url.pathname === "/app.js" ? { contentType: "text/javascript", body: script } : url.pathname === "/app.css" ? { contentType: "text/css", body: css } : { contentType: "text/html", body: `<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div>${options.notesLayout ? '<nav class="mobile-bottom-nav" aria-label="Primary mobile navigation"><div class="mobile-bottom-nav-scroll"><button type="button">Files</button><button type="button">Messages</button></div></nav>' : ""}<script>window.fixtureDealerTermsProbe=${JSON.stringify(Boolean(options.dealerTermsProbe))};window.fixtureSimpleParent=${JSON.stringify(Boolean(options.simpleParent))};window.fixtureRequirementActions=${JSON.stringify(Boolean(options.requirementActions))};window.fixtureMessages=[];window.fixtureDeliveries=0;const RealChannel=window.BroadcastChannel;window.BroadcastChannel=class extends RealChannel{constructor(...args){super(...args);this.addEventListener('message',()=>window.fixtureDeliveries++)}postMessage(data){window.fixtureMessages.push(structuredClone(data));super.postMessage(data)}};window.fixtureRole=${JSON.stringify(options.role ?? "super_admin")};window.fixtureReadiness=${JSON.stringify({ profile_id: PROFILE, lending_applicable: true, selections: [], candidates: [], requirements: [], programs: [], evidence_policies: [], available_evidence_files: [], evidence_summary: {}, can_advance: false, automation: {} })};</script><script src="/app.js"></script></body></html>` });
     const p = url.pathname.slice(7), body = request.postData() ? request.postDataJSON() as Json : {}; requests.push({ method, path: p + url.search, body });
     expect(request.headers().authorization).toBe("Bearer synthetic-staff-token");
     const json = (value: unknown, status = 200) => route.fulfill({ status, json: value });
@@ -81,10 +100,10 @@ async function fixture(page: Page, options: { role?: string; notesLayout?: boole
         participant_type: "client", source_kind: "intake", source_id: INTAKE, source_ref: null, source_label: BUSINESS, channel: "internal", transport: "internal",
         unread_count: 0, message_count: 0, latest_snippet: null, latest_at: "2026-11-25T12:00:00Z", assigned_desk: null, href: `/files/${INTAKE}`, can_reply: true }, messages: [],
     });
-    if (p.startsWith("/admin/ai-underwriter-leads/")) return json(workspaceDetail(options.missingProfile ? null : PROFILE));
+    if (p.startsWith("/admin/ai-underwriter-leads/")) { const detail = workspaceDetail(options.missingProfile ? null : PROFILE); return json(options.dealerTermsProbe ? { ...detail, intake: { ...detail.intake, variant: "dealer_gatekeeper_v1" } } : detail); }
     if (p === "/application-profiles/resolve") return json({ id: PROFILE, intake_id: INTAKE, vertical: "mca", program_selections: [] });
     if (p.endsWith("/financial-forms")) return json({ forms: workspaceForms, packets: [] });
-    if (p.endsWith("/financial-cockpit")) return json(marketplaceCockpit(record));
+    if (p.endsWith("/financial-cockpit")) return json(workspaceCockpit(record, options.withObligations));
     if (p.endsWith("/program-readiness")) return json({ profile_id: PROFILE, lending_applicable: true, selection_mode: "auto", selections: [], evidence_policies: [], candidates: [], programs: [], requirements: [], available_evidence_files: [], evidence_summary: {}, can_advance: false, automatic_stage_status: "not_ready", automation: {} });
     if (p.endsWith("/operating-plan/summary")) return json({ has_plan: false, expense_count: 0, action_count: 0, reviewed_action_count: 0, missing_count: 0, cost_mix: [], evaluation: null });
     // The earnings plan: read in the current model, drafts checked against the revision, a version cut from the stored draft.
@@ -100,10 +119,13 @@ async function fixture(page: Page, options: { role?: string; notesLayout?: boole
       plan = { ...plan, versions: [version], current_version_id: version.id, draft: { ...plan.draft, base_version_id: version.id, dirty: false } };
       return json({ kind: "operating_plan", family_id: plan.family_id, draft: plan.draft, versions: plan.versions, current_version_id: version.id, saved_version: version });
     }
-    if (p.endsWith("/financial-workspace")) { current = workspaceFinancial((url.searchParams.get("kind") ?? "debt_schedule") as SheetKind, 4, false, options.linkedDebt); return json(current); }
+    if (p.endsWith("/financial-workspace")) { const kind = (url.searchParams.get("kind") ?? "debt_schedule") as SheetKind; current = financials.get(kind) ?? workspaceFinancial(kind, 4, options.savedFinancial, options.linkedDebt); financials.set(kind, current); return json(current); }
+    if (/\/financial-workspace\/versions\/[^/]+\/pdf$/.test(p)) return route.fulfill({ contentType: "application/pdf", headers: { "Content-Disposition": 'attachment; filename="financial-statement-v2.pdf"' }, body: packagePreviewPdf });
+    if (/\/financial-workspace\/versions\/[^/]+\/share$/.test(p)) return json({ url: `${ORIGIN}/saved-financial-v2`, expires_at: "2026-12-10T12:00:00Z" });
     if (p.endsWith("/financial-workspace/draft")) {
       if (options.conflict) return json({ detail: { code: "financial_draft_conflict", message: "Financial draft changed; reload before saving" } }, 409);
-      expect(body.expected_revision).toBe(current.draft.revision); current = { ...current, body: body.body as Json, draft: { ...current.draft, revision: current.draft.revision + 1 } }; return json(current);
+      current = financials.get(body.kind as SheetKind) ?? current;
+      expect(body.expected_revision).toBe(current.draft.revision); current = { ...current, body: body.body as Json, draft: { ...current.draft, revision: current.draft.revision + 1 } }; financials.set(current.kind, current); return json(current);
     }
     if (p.endsWith("/financial-workspace/versions")) { const saved = workspaceFinancial(current.kind, current.draft.revision, true); current = { ...saved, body: current.body }; return json(current); }
     if (p.endsWith("/financial-workspace/debt-batch-imports")) return json({ items: [] });
@@ -130,9 +152,76 @@ async function fixture(page: Page, options: { role?: string; notesLayout?: boole
 }
 const mutations = (f: Awaited<ReturnType<typeof fixture>>) => f.requests.filter(row => row.method !== "GET" && !/\/preview|\/evaluate|\/resolve|\/ai-draft/.test(row.path));
 async function popup(page: Page, linkName: string) { const ready = page.waitForEvent("popup"); await page.getByRole("link", { name: linkName, exact: true }).click(); const child = await ready; await child.waitForLoadState(); expect(await child.evaluate(() => window.opener === null)).toBe(true); return child; }
+async function openWorkspaceTool(page: Page, name: "Financial forms" | "Earnings plan") {
+  await page.getByRole("button", { name: "Workspace tools", exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+test("workspace defaults to Coverage with three ordered steps and a separate criteria-only step", async ({ page }, info) => {
+  const f = await fixture(page, { withObligations: true, url: `/files/${INTAKE}/workspace` });
+  const tabs = page.getByRole("tablist", { name: "File workspace views", exact: true });
+  await expect(page.getByRole("heading", { level: 1, name: BUSINESS, exact: true })).toBeVisible();
+  await expect(tabs.getByRole("tab")).toHaveCount(3);
+  for (const [index, name] of ["Programs & use of funds", "Coverage plan", "Loan terms"].entries()) await expect(tabs.getByRole("tab").nth(index)).toHaveAccessibleName(name);
+  await expect(tabs.getByRole("tab", { name: "Coverage plan", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "Debt obligations", exact: true })).toBeVisible();
+  await expect(page.locator("#fc-programs")).toBeHidden();
+  await expect(page.getByRole("link", { name: "Review and publish offer", exact: true })).toHaveCount(0);
+  const planBounds = (await page.getByRole("region", { name: "Coverage plan workspace", exact: true }).boundingBox())!;
+  for (const action of await page.getByRole("button", { name: "Actions", exact: true }).all()) {
+    const bounds = (await action.boundingBox())!;
+    expect(bounds.x + bounds.width / 2).toBeGreaterThan(planBounds.x + planBounds.width / 2);
+  }
+  await page.screenshot({ path: `C:/dev/QualifiedCommercial/work/coverage-workspace-ux/validation/workspace-revised-default-${info.project.name}.png` });
+  const coverage = tabs.getByRole("tab", { name: "Coverage plan", exact: true }); await coverage.focus(); await page.keyboard.press("ArrowRight");
+  await expect(tabs.getByRole("tab", { name: "Loan terms", exact: true })).toBeFocused();
+  await expect(tabs.getByRole("tab", { name: "Loan terms", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/tool=terms$/); await expect(page.getByRole("region", { name: "Client terms editor", exact: true })).toBeVisible();
+  await page.keyboard.press("Home"); const criteria = tabs.getByRole("tab", { name: "Programs & use of funds", exact: true });
+  await expect(criteria).toBeFocused(); await expect(criteria).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/tool=use-of-funds$/);
+  const criteriaPanel = await criteria.getAttribute("aria-controls"); expect(criteriaPanel).toBeTruthy(); await expect(page.locator(`[id="${criteriaPanel}"]`)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Program criteria and use of funds", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How will the requested funds be used?", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Debt obligations", exact: true })).toHaveCount(0);
+  await expect(page.locator('input[aria-label="New loan amount"]:visible')).toHaveCount(0);
+  await page.screenshot({ path: `C:/dev/QualifiedCommercial/work/coverage-workspace-ux/validation/workspace-revised-programs-${info.project.name}.png` });
+  await page.keyboard.press("ArrowRight"); await expect(coverage).toBeFocused(); await expect(coverage).toHaveAttribute("aria-selected", "true");
+  const tools = page.getByRole("button", { name: "Workspace tools", exact: true });
+  const toolsBox = (await tools.boundingBox())!, tabsBox = (await tabs.boundingBox())!;
+  expect(toolsBox.x + toolsBox.width).toBeGreaterThan(tabsBox.x + tabsBox.width / 2);
+  await tools.click(); await expect(page.getByRole("menuitem")).toHaveText(["Financial forms", "Earnings plan"]); await page.keyboard.press("Escape");
+  await criteria.click(); await tools.focus(); await page.keyboard.press("Enter");
+  const formsTool = page.getByRole("menuitem", { name: "Financial forms", exact: true }); await expect(formsTool).toBeFocused(); await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Financial forms workspace", exact: true })).toBeVisible();
+  await expect(criteria).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Return to programs & use of funds", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Program criteria and use of funds", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Financial forms workspace", exact: true })).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1); expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]);
+});
 
 // Cases below exercise actual page/context/editor trees; only auth/services and
 // the unrelated intake-detail adapter are synthetic. No replacement editor buttons.
+
+test("actual workflow remains readable and navigable in the dark console theme", async ({ page }, info) => {
+  const f = await fixture(page, { withObligations: true, url: `/files/${INTAKE}/workspace` });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.evaluate(() => { const shell = document.querySelector("main")!; shell.classList.add("app"); shell.dataset.dark = "1"; shell.style.display = "block"; });
+  const plan = page.getByRole("region", { name: "Coverage plan workspace", exact: true }); await expect(plan).toBeVisible();
+  const palette = await plan.evaluate(element => { const heading = element.querySelector("h2")!; return { text: getComputedStyle(heading).color, surface: getComputedStyle(element).backgroundColor }; });
+  const luminance = (value: string) => {
+    const rgb = (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(part => { const channel = Number(part) / 255; return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4; });
+    return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  };
+  const text = luminance(palette.text), surface = luminance(palette.surface);
+  expect((Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  await page.screenshot({ path: `C:/dev/QualifiedCommercial/work/coverage-workspace-ux/validation/workspace-revised-dark-${info.project.name}.png` });
+  await page.getByRole("tablist", { name: "File workspace views", exact: true }).getByRole("tab", { name: "Programs & use of funds", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Program criteria and use of funds", exact: true })).toBeVisible();
+  await page.screenshot({ path: `C:/dev/QualifiedCommercial/work/coverage-workspace-ux/validation/workspace-revised-programs-dark-${info.project.name}.png` });
+  expect(page.context().pages()).toHaveLength(1); expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]);
+});
 
 test("the file opens the selected small business program and its intake terms", async ({ page }) => {
   const desk = await fixture(page);
@@ -196,14 +285,13 @@ test("actual file editor links open internal workspaces in new tabs without muta
   for (const tool of ["forms", "operating-plan", "coverage", "terms", "use-of-funds"]) {
     const link = page.locator(`a[href^="/files/${INTAKE}/workspace?tool=${tool}"]`).first(); await expect(link).toHaveAttribute("target", "_blank"); await expect(link).toHaveAttribute("rel", /noopener/);
   }
-  const offer = page.getByRole("link", { name: "Review and publish offer", exact: true }); await expect(offer).toHaveCount(1); await expect(offer).toHaveAttribute("href", "/admin/marketplace/synthetic-listing"); await expect(offer).toHaveAttribute("target", "_blank"); await expect(offer).toHaveAttribute("rel", /noopener/); await expect(page.getByRole("link", { name: /Open marketplace setup|Manage listing|Documents and publish/ })).toHaveCount(0);
-  const contact = page.getByRole("textbox", { name: /Business street address/ }); await contact.fill("Unsaved original file contact detail"); await offer.click({ trial: true }); const parentUrl = page.url(), parentAnchor = (await offer.boundingBox())!.y;
-  const offerReady = page.waitForEvent("popup"); await offer.click(); const offering = await offerReady; await offering.waitForURL(`${ORIGIN}/admin/marketplace/synthetic-listing`);
-  expect(await offering.evaluate(() => window.opener === null)).toBe(true); expect(page.url()).toBe(parentUrl); expect(Math.abs((await offer.boundingBox())!.y - parentAnchor)).toBeLessThan(4); await expect(contact).toHaveValue("Unsaved original file contact detail"); expect(mutations(f)).toEqual([]); await offering.close();
-  const link = page.getByRole("link", { name: "Open worksheet", exact: true }); const ready = page.waitForEvent("popup"); await link.click(); const child = await ready;
+  await expect(page.getByRole("link", { name: /Review and publish offer|Open marketplace setup|Manage listing|Documents and publish/ })).toHaveCount(0);
+  const contact = page.getByRole("textbox", { name: /Business street address/ }); await contact.fill("Unsaved original file contact detail");
+  const link = page.getByRole("link", { name: "Open worksheet", exact: true }); await link.click({ trial: true }); const parentUrl = page.url(), parentAnchor = (await link.boundingBox())!.y;
+  const ready = page.waitForEvent("popup"); await link.click(); const child = await ready;
   await expect(child.getByRole("heading", { name: "Financial forms", exact: true })).toBeVisible(); expect(child.url()).toContain("kind=debt_schedule"); expect(child.url()).toContain("view=worksheet"); expect(await child.evaluate(() => window.opener === null)).toBe(true);
   await expect(child.getByRole("tab", { name: "Worksheet", exact: true })).toHaveAttribute("aria-selected", "true"); await expect(child).toHaveTitle(`Financial forms · ${BUSINESS}`); await expect(child.getByRole("button", { name: "Documents for Example lender: 1 linked", exact: true })).toBeVisible(); await expect(child.getByRole("button", { name: /Restore workspace size|Expand workspace/ })).toHaveCount(0); await expect(child.getByRole("link", { name: "Back to file", exact: true })).toHaveAttribute("href", `/files/${INTAKE}`);
-  expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]); await child.close();
+  expect(page.url()).toBe(parentUrl); expect(Math.abs((await link.boundingBox())!.y - parentAnchor)).toBeLessThan(4); await expect(contact).toHaveValue("Unsaved original file contact detail"); expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]); await child.close();
   const requirement = page.getByRole("link", { name: "Fill in use of proceeds", exact: true }); await expect(requirement).toHaveAttribute("href", `/files/${INTAKE}/workspace?tool=use-of-funds`);
   const budgetChild = await popup(page, "Fill in use of proceeds"); await expect(budgetChild.getByRole("heading", { name: "Program criteria and use of funds", exact: true })).toBeVisible(); expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]); await budgetChild.close();
 });
@@ -228,8 +316,8 @@ test("a child saved version announces IDs only while the original file URL scrol
 });
 
 for (const [tool, label, control] of [
-  ["coverage", "Coverage plan", "New loan amount"], ["terms", "Loan terms", null],
-  ["use-of-funds", "Program criteria and use of funds", null], ["marketplace", "Review and publish offer", null],
+  ["coverage", "Coverage plan", "New loan amount"], ["terms", "Client terms", null],
+  ["use-of-funds", "Program criteria and use of funds", null], ["marketplace", "Coverage plan", null],
 ] as const) test(`direct ${tool} workspace renders the actual owner without passive save create or publication`, async ({ page }, info) => {
   const f = await fixture(page, { url: `/files/${INTAKE}/workspace?tool=${tool}` }); await expect(page.getByRole("heading", { name: label, exact: true }).first()).toBeVisible(); await expect(page.getByRole("link", { name: "Back to file", exact: true })).toHaveAttribute("href", `/files/${INTAKE}`);
   if (control) await expect(page.getByLabel(control, { exact: true })).toBeVisible();
@@ -277,7 +365,9 @@ test("non-file callers retain their existing financial workspace drawer and rest
 test("standalone marketplace reuses the real guarded loan save before creating a draft", async ({ page }) => {
   const f = await fixture(page, { holdPlan: true, url: `/files/${INTAKE}/workspace?tool=marketplace` }); await page.getByLabel("New loan amount", { exact: true }).fill("225000");
   const summary = page.getByLabel("Listing summary", { exact: true }); await summary.fill("Retained first-offer workspace wording"); const original = page.url();
-  for (const [name, expected] of [["Structure loan / Coverage plan", `/files/${INTAKE}/workspace?tool=terms`], ["Package readiness", `/files/${INTAKE}?workspace=package`], ["Open the evidence room", `/files/${INTAKE}?section=evidence`]] as const) {
+  const structure = page.getByRole("link", { name: "Structure loan / Coverage plan", exact: true });
+  await expect(structure).toHaveAttribute("href", `/files/${INTAKE}/workspace?tool=terms`); await expect(structure).not.toHaveAttribute("target", "_blank");
+  for (const [name, expected] of [["Package readiness", `/files/${INTAKE}?workspace=package`], ["Open the evidence room", `/files/${INTAKE}?section=evidence`]] as const) {
     const child = await popup(page, name); const url = new URL(child.url()), destination = new URL(ORIGIN + expected); expect(url.pathname).toBe(destination.pathname); expect(url.search).toBe(destination.search);
     if (name === "Package readiness") { await expect(child.getByRole("heading", { name: "Investor package & capital partners", exact: true })).toBeVisible(); await expect(child.locator("#package-readiness")).toBeInViewport(); }
     await expect(summary).toHaveValue("Retained first-offer workspace wording"); expect(page.url()).toBe(original); await child.close();
@@ -308,12 +398,85 @@ test("the package link holds the package section in view until the person takes 
   expect(f.errors).toEqual([]);
 });
 
-test("coverage cross-tool debt and full-terms links open working owners while preserving its unsaved loan", async ({ page }) => {
-  const f = await fixture(page, { url: `/files/${INTAKE}/workspace?tool=coverage` }); const amount = page.getByLabel("New loan amount", { exact: true }); await amount.fill("225000"); const original = page.url();
-  for (const [name, tool, heading] of [["Open working debt schedule", "forms", "Financial forms"], ["Expand full loan terms", "terms", "Loan terms"]] as const) {
-    const ready = page.waitForEvent("popup"); await page.getByRole("link", { name, exact: true }).click(); const child = await ready; await expect(child.getByRole("heading", { name: heading, exact: true })).toBeVisible(); expect(new URL(child.url()).searchParams.get("tool")).toBe(tool); expect(await child.evaluate(() => window.opener === null)).toBe(true); await expect(amount).toHaveValue("225000"); expect(page.url()).toBe(original); await child.close();
-  }
-  expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]);
+test("same-page tools retain loan selections and financial drafts through Actions and earnings navigation", async ({ page }, info) => {
+  const f = await fixture(page, { withObligations: true, linkedDebt: true, url: `/files/${INTAKE}/workspace?tool=coverage` });
+  const tabs = page.getByRole("tablist", { name: "File workspace views", exact: true });
+  const amount = page.locator('input[aria-label="New loan amount"]:visible'); await amount.fill("225000");
+  const retire = page.getByRole("checkbox", { name: "Pay off Example lender with the new loan", exact: true }); await retire.check();
+  await tabs.getByRole("tab", { name: "Programs & use of funds", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Debt obligations", exact: true })).toHaveCount(0);
+  await tabs.getByRole("tab", { name: "Coverage plan", exact: true }).click(); await expect(retire).toBeChecked(); await expect(amount).toHaveValue("225000");
+  await page.getByRole("region", { name: "Debt obligations", exact: true }).getByRole("button", { name: "Actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit debt schedule", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Financial forms", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/tool=forms&kind=debt_schedule&view=form$/);
+  const lender = page.getByRole("gridcell", { name: "Example lender", exact: true }); await lender.dblclick();
+  await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.type("Retained draft lender"); await page.keyboard.press("Enter");
+  // This local new-statement draft is deliberately not submitted or auto-saved.
+  await page.getByRole("button", { name: "Add reporting period", exact: true }).click();
+  await page.getByRole("textbox", { name: "Statement label", exact: true }).fill("Unsubmitted reporting period");
+  await page.getByRole("complementary", { name: "Financial forms and sections", exact: true }).getByRole("button", { name: "Operating expenses and earnings plan", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Operating expenses and earnings plan", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/tool=operating-plan$/);
+  await page.getByRole("navigation", { name: "Plan steps" }).getByRole("button").nth(3).click();
+  await page.getByLabel("Plan and handoff notes").fill("Retained earnings handoff draft");
+  await page.getByRole("button", { name: "Other financial forms", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Financial forms", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Statement label", exact: true })).toHaveValue("Unsubmitted reporting period");
+  await tabs.getByRole("tab", { name: "Loan terms", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Client terms editor", exact: true })).toBeVisible();
+  await page.getByRole("textbox", { name: "Client note", exact: true }).fill("Retained terms presentation draft");
+  await tabs.getByRole("tab", { name: "Coverage plan", exact: true }).click(); await expect(retire).toBeChecked(); await expect(amount).toHaveValue("225000");
+  await openWorkspaceTool(page, "Financial forms");
+  await expect(page.getByRole("gridcell", { name: "Retained draft lender", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Statement label", exact: true })).toHaveValue("Unsubmitted reporting period");
+  await page.screenshot({ path: `C:/dev/QualifiedCommercial/work/coverage-workspace-ux/validation/workspace-revised-forms-${info.project.name}.png` });
+  await openWorkspaceTool(page, "Earnings plan"); await expect(page.getByLabel("Plan and handoff notes")).toHaveValue("Retained earnings handoff draft");
+  await tabs.getByRole("tab", { name: "Loan terms", exact: true }).click(); await expect(page.getByRole("textbox", { name: "Client note", exact: true })).toHaveValue("Retained terms presentation draft");
+  await tabs.getByRole("tab", { name: "Coverage plan", exact: true }).click(); await expect(retire).toBeChecked(); await expect(amount).toHaveValue("225000");
+  await page.screenshot({ path: `C:/dev/QualifiedCommercial/work/coverage-workspace-ux/validation/workspace-revised-retained-plan-${info.project.name}.png` });
+  expect(page.context().pages()).toHaveLength(1);
+  expect(mutations(f).map(row => row.path)).toEqual([`/application-profiles/${PROFILE}/financial-workspace/draft`, `/application-profiles/${PROFILE}/operating-plan/v2/draft`]);
+  expect(f.errors).toEqual([]);
+});
+
+test("Workspace tools keeps its chosen form and explicit debt Actions return to the debt schedule", async ({ page }) => {
+  const f = await fixture(page, { linkedDebt: true, withObligations: true, url: `/files/${INTAKE}/workspace?tool=forms&kind=debt_schedule` });
+  const tabs = page.getByRole("tablist", { name: "File workspace views", exact: true });
+  const forms = page.getByRole("region", { name: "Financial workspace", exact: true });
+  await page.getByRole("complementary", { name: "Financial forms and sections", exact: true }).getByRole("button", { name: "Profit and loss", exact: true }).click();
+  await expect(forms.locator("p").filter({ hasText: /^Profit and loss$/ })).toBeVisible();
+  await tabs.getByRole("tab", { name: "Coverage plan", exact: true }).click();
+  await openWorkspaceTool(page, "Financial forms");
+  await expect(forms.locator("p").filter({ hasText: /^Profit and loss$/ })).toBeVisible();
+  await tabs.getByRole("tab", { name: "Coverage plan", exact: true }).click();
+  await page.getByRole("region", { name: "Debt obligations", exact: true }).getByRole("button", { name: "Actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit debt schedule", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Financial forms", exact: true })).toBeVisible();
+  await expect(forms.locator("p").filter({ hasText: /^Business debt schedule$/ })).toBeVisible();
+  await expect(page.getByRole("gridcell", { name: "Example lender", exact: true })).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1); expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test("dealer terms receive the unsaved payoff and add-back plan while retaining local editor state", async ({ page }) => {
+  const f = await fixture(page, { dealerTermsProbe: true, withObligations: true, url: `/files/${INTAKE}/workspace?tool=coverage` });
+  const tabs = page.getByRole("tablist", { name: "File workspace views", exact: true });
+  await page.getByRole("checkbox", { name: "Pay off Example lender with the new loan", exact: true }).check();
+  await page.locator('input[aria-label="New loan amount"]:visible').fill("225000");
+  await page.getByRole("tablist", { name: "Coverage plan sections", exact: true }).getByRole("tab", { name: "Adjustments", exact: true }).click();
+  await page.getByRole("button", { name: "Add an add-back", exact: true }).click();
+  await page.getByLabel("Add-back label", { exact: true }).fill("Documented one-time cost");
+  await page.getByLabel("Add-back amount per month", { exact: true }).fill("125");
+  await tabs.getByRole("tab", { name: "Loan terms", exact: true }).click();
+  const expected = { profileId: PROFILE, plan: { retire: ["row:99000000-0000-4000-8000-000000000030"], new_loan_amount: 225000, add_backs: [{ kind: "other", label: "Documented one-time cost", amount_monthly: 125, source: "desk" }] } };
+  await expect.poll(async () => JSON.parse(await page.getByTestId("dealer-plan-probe").innerText())).toMatchObject(expected);
+  const local = page.getByRole("textbox", { name: "Dealer local terms draft", exact: true }); await local.fill("Retained facility-specific draft");
+  await tabs.getByRole("tab", { name: "Coverage plan", exact: true }).click(); await expect(page.getByLabel("Add-back amount per month", { exact: true })).toHaveValue("125");
+  await page.getByRole("tablist", { name: "Coverage plan sections", exact: true }).getByRole("tab", { name: "Refinance plan", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Pay off Example lender with the new loan", exact: true })).toBeChecked();
+  await tabs.getByRole("tab", { name: "Loan terms", exact: true }).click(); await expect(local).toHaveValue("Retained facility-specific draft");
+  await expect.poll(async () => JSON.parse(await page.getByTestId("dealer-plan-probe").innerText())).toMatchObject(expected);
+  expect(page.context().pages()).toHaveLength(1); expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]);
 });
 
 test("legacy marketplace workspace looks up the canonical offer and never treats a failed read as first creation", async ({ page }) => {

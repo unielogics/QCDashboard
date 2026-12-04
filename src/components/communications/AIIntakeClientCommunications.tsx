@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@/components/design-system/Icon";
 import { Btn, Callout, CellChip, Field, Input, Lbl, Select, Sub, Textarea, WarnLine, cx } from "@/components/ds";
 import { ChatComposer } from "@/components/ds/ChatComposer";
+import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
+import { loadDocumentPickerPreview } from "@/lib/documentPickerPreview";
 import { InlineImageStrip } from "@/components/InlineImages";
 import type { InlineImage } from "@/lib/inlineImages";
 import { MESSAGE_IMAGE_ACCEPT, outgoingDeliveryWarning, smsImageDeliveryNotice } from "@/lib/messageImages";
@@ -15,7 +17,7 @@ import { SmsConsentControls, useSmsConsent, type SmsConsentState } from "./SmsCo
 import { MessageDeliveryStatus } from "./MessageDeliveryStatus";
 import { communicationDelivery, isDefiniteDeliveryRejection, type CommunicationDelivery, type CommunicationDeliveryRecovery } from "@/lib/communicationDelivery";
 import { ApiError } from "@/lib/api";
-import { useAuthedApi } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { LIVE_MESSAGE_POLL_MS, LIVE_MESSAGE_QUERY_OPTIONS } from "@/lib/communications";
 import { CommunicationUnreadBadge } from "./CommunicationUnreadBadge";
 import unreadStyles from "./CommunicationUnreadBadge.module.css";
@@ -85,6 +87,8 @@ type EmailAttachmentOption = {
   content_type: string;
   size_bytes: number | null;
   expected_version: number | null;
+  created_at?: string | null;
+  preview_path?: string | null;
 };
 
 type EmailAttachmentOptions = {
@@ -143,6 +147,7 @@ function attachmentKindLabel(kind: EmailAttachmentKind): string {
 }
 
 function EmailAttachmentPicker({
+  profileId,
   context,
   options,
   selected,
@@ -151,6 +156,7 @@ function EmailAttachmentPicker({
   loading = false,
   error = false,
 }: {
+  profileId: string;
   context: "email" | "reply";
   options: EmailAttachmentOption[];
   selected: EmailAttachmentOption[];
@@ -159,6 +165,8 @@ function EmailAttachmentPicker({
   loading?: boolean;
   error?: boolean;
 }) {
+  const api = useAuthedApi();
+  const user = useCurrentUser();
   const selectedKeys = new Set(selected.map(attachmentOptionKey));
   const featured = options.filter((option) => option.kind !== "evidence_file");
   const files = options.filter((option) => option.kind === "evidence_file");
@@ -193,18 +201,21 @@ function EmailAttachmentPicker({
           </button>;
         })}
       </div>
-      <Select
+      <DocumentFileSelect
         value=""
-        aria-label={`Tag a file for this ${contextLabel}`}
+        ariaLabel={`Tag a file for this ${contextLabel}`}
+        scopeKey={`${user.authScope ?? user.data?.id ?? ""}:${profileId}:${context}`}
         disabled={disabled || loading || !availableFiles.length}
-        onChange={(event) => {
-          const option = availableFiles.find((item) => attachmentOptionKey(item) === event.target.value);
+        loading={loading}
+        allowClear={false}
+        placeholder={loading ? "Loading files…" : availableFiles.length ? "Tag a file…" : files.length ? "All files tagged" : "No file-room files"}
+        options={availableFiles.map(option => ({ id: option.id, fileName: option.file_name, uploadedAt: option.created_at, contentType: option.content_type, sizeBytes: option.size_bytes, previewPath: option.preview_path, meta: option.label !== option.file_name ? option.label : null }))}
+        loadPreview={(option, signal) => loadDocumentPickerPreview(api, option, signal)}
+        onChange={(id) => {
+          const option = availableFiles.find((item) => item.id === id);
           if (option) onChange([...selected, option]);
         }}
-      >
-        <option value="">{loading ? "Loading files…" : availableFiles.length ? "Tag a file…" : files.length ? "All files tagged" : "No file-room files"}</option>
-        {availableFiles.map((option) => <option key={attachmentOptionKey(option)} value={attachmentOptionKey(option)}>{option.label || option.file_name}</option>)}
-      </Select>
+      />
     </div>
     {selected.length ? <div className="email-attachment-chips" aria-label={`Selected ${contextLabel} attachments`}>
       {selected.map((option) => <span key={attachmentOptionKey(option)} className="email-attachment-chip">
@@ -813,6 +824,7 @@ export function AIIntakeEmailWorkspace({
         </Field>
         <MessageImagePicker draft={composeImages} disabled={directContactSuppressed || composeLocked} />
         <EmailAttachmentPicker
+          profileId={profileId}
           context="email"
           options={evidenceAttachmentOptions}
           selected={composeAttachments}
@@ -857,7 +869,7 @@ export function AIIntakeEmailWorkspace({
           {detail.data.thread.can_reply ? <div className="ai-intake-email-reply">
             <Textarea rows={4} value={reply} disabled={directContactSuppressed || replyLocked} onPaste={replyImages.onPaste} onChange={(event) => setReply(event.target.value)} placeholder="Reply by email…" aria-label="Email reply" />
             <MessageImagePicker draft={replyImages} disabled={directContactSuppressed || replyLocked} />
-            <EmailAttachmentPicker context="reply" options={evidenceAttachmentOptions} selected={replyAttachments} onChange={setReplyAttachments} disabled={directContactSuppressed || replyLocked} loading={attachmentOptions.isLoading} error={attachmentOptions.isError} />
+            <EmailAttachmentPicker profileId={profileId} context="reply" options={evidenceAttachmentOptions} selected={replyAttachments} onChange={setReplyAttachments} disabled={directContactSuppressed || replyLocked} loading={attachmentOptions.isLoading} error={attachmentOptions.isError} />
             {sendReply.isError && !attempt ? <Callout tone="bad">{sendReply.error instanceof Error ? sendReply.error.message : "Reply failed."}</Callout> : null}
             <div className="row"><span className="sub">Replies sync here when the connected mailbox receives them.</span><span className="sp" /><Btn variant="pri" disabled={directContactSuppressed || replyLocked || (!reply.trim() && !replyImages.images.length)} onClick={() => sendReply.mutate()}><Icon name="send" size={14} />{sendReply.isPending ? "Sending…" : "Send reply"}</Btn></div>
           </div> : <Callout tone="mut">This thread belongs to {detail.data.thread.owner_name || detail.data.thread.owner_email || "another mailbox"}. Start a new email to reply from your mailbox.</Callout>}

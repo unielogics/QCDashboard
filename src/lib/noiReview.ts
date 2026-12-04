@@ -4,6 +4,7 @@ import type { AuthedApi } from "./worksheetApi";
 
 export type NoiReviewMode = "automatic" | "source" | "manual";
 export type NoiReviewSource = {
+  created_at?: string | null;
   file_id: string; file_name: string | null; kind: "profit_and_loss" | "business_tax_return";
   year: number | null; currency: string | null; period_start?: string | null; period_end?: string | null;
   proposed_annual_value: number | null; eligible: boolean; reason: string | null; notes: string[];

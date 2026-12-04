@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Btn, Callout, Input, Select, Textarea } from "@/components/ds";
+import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
+import { useDocumentFilePreview } from "@/hooks/useDocumentFilePreview";
 import { useAuthedApi } from "@/hooks/useApi";
 import { metricAmountLabel, type MetricSourceRef } from "@/lib/financialMetrics";
 import { draftForNoiSource, initialNoiReviewDraft, noiReviewDraftStale, noiReviewIssues, saveNoiReview, type NoiReviewDraft, type NoiReviewMode, type NoiReviewRead } from "@/lib/noiReview";
@@ -16,6 +18,7 @@ export function NoiReviewEditor({ profileId, review, currentSourceFileId, draft:
   onPreviewSource?: (source: MetricSourceRef) => void;
 }) {
   const api = useAuthedApi();
+  const sourcePreview = useDocumentFilePreview({ profileId });
   const validationId = useId();
   const seed = useMemo(() => review ? initialNoiReviewDraft(review, crypto.randomUUID(), currentSourceFileId) : null, [currentSourceFileId, review]);
   const draft = keptDraft ?? seed;
@@ -82,7 +85,7 @@ export function NoiReviewEditor({ profileId, review, currentSourceFileId, draft:
       {stale || conflict ? <Callout tone="warn">Your entries are retained. Review the latest evidence, then acknowledge it before saving.<div className={styles.actions}><Btn size="sm" disabled={disabled} onClick={() => void onReload()}>Reload latest NOI evidence</Btn><Btn size="sm" disabled={disabled} onClick={() => { change({ revision: review.revision, sourceStamp: review.source_stamp }); setConflict(false); }}>Use latest evidence, keep entries</Btn></div></Callout> : null}
       <div className={styles.fields}>
         <label>NOI review method<Select aria-label="NOI review method" value={draft.mode} disabled={disabled} onChange={(event) => chooseMode(event.target.value as NoiReviewMode)}><option value="source">Review tax return or P&amp;L</option><option value="manual">Manual annual NOI</option><option value="automatic">Use automatic calculation</option></Select></label>
-        {draft.mode !== "automatic" ? <label>{draft.mode === "source" ? "NOI source document" : "Supporting NOI document (optional)"}<Select aria-label="NOI source document" value={draft.selectedFileId} disabled={disabled} onChange={(event) => chooseSource(event.target.value)}><option value="">{draft.mode === "source" ? "Choose a business tax return or P&L" : "No document · explain the source in the reason"}</option>{review.sources.map((item) => <option key={item.file_id} value={item.file_id} disabled={!item.eligible}>{item.file_name || "Business source"} · {item.kind === "business_tax_return" ? "Business tax return" : "P&L"}{item.year ? ` · ${item.year}` : ""}{item.eligible ? "" : " · unavailable for this file"}</option>)}</Select></label> : null}
+        {draft.mode !== "automatic" ? <div><span>{draft.mode === "source" ? "NOI source document" : "Supporting NOI document (optional)"}</span><DocumentFileSelect {...sourcePreview} ariaLabel="NOI source document" value={draft.selectedFileId} disabled={disabled} clearLabel={draft.mode === "source" ? "Choose a business tax return or P&L" : "No document · explain the source in the reason"} options={review.sources.map(item => ({ id: item.file_id, fileName: item.file_name || "Business source", uploadedAt: item.created_at, disabled: !item.eligible, meta: [item.kind === "business_tax_return" ? "Business tax return" : "P&L", item.year, item.eligible ? "" : "Unavailable for this file"].filter(Boolean).join(" · ") }))} onChange={chooseSource} /></div> : null}
       </div>
       {draft.mode === "automatic" ? <p className={styles.note}>Saving restores the automatic source calculation. The current figure may be unknown when the required P&amp;L inputs are missing.</p> : <>
         {source ? <div className={styles.source}><strong>{source.kind === "business_tax_return" ? "Tax-return NOI estimate" : "P&L operating-income calculation"}</strong><span>Suggested annual value: {metricAmountLabel(source.proposed_annual_value, source.currency)}</span>{source.kind === "business_tax_return" ? <p>Tax return suggestions are estimates based on ordinary business income plus known interest. Depreciation and amortization remain expenses. Review the amount and year before saving.</p> : null}{source.reason ? <p>{source.reason}</p> : null}{source.notes.map((note, index) => <p key={index}>{note}</p>)}<div className={styles.actions}><Btn size="sm" disabled={disabled || !source.eligible || source.proposed_annual_value == null} onClick={() => change(draftForNoiSource(draft, source))}>Use source calculation</Btn>{onPreviewSource && source.source_refs.length ? <Btn size="sm" disabled={busy || externallyBusy} onClick={() => onPreviewSource(source.source_refs[0])}>Review source inputs</Btn> : null}</div></div> : null}

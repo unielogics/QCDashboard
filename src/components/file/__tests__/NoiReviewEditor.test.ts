@@ -6,7 +6,7 @@ import { NoiBreakdownPanel } from "@/components/file/cockpit/NoiBreakdownPanel";
 import type { FinancialNoi, NoiResult } from "@/lib/financialMetrics";
 import type { NoiReviewRead, NoiReviewReceipt } from "@/lib/noiReview";
 
-vi.mock("@/hooks/useApi", () => ({ useAuthedApi: () => vi.fn() }));
+vi.mock("@/hooks/useApi", () => ({ useAuthedApi: () => vi.fn(), useCurrentUser: () => ({ authReady: true, authScope: "staff:test", data: { role: "super_admin" } }) }));
 
 const review: NoiReviewRead = { revision: 0, source_stamp: "a".repeat(64), mode: "automatic", stale: false, sources: [], current: null, history: [] };
 const props = { profileId: "profile", review, draft: null, onDraft: vi.fn(), canEdit: true, onPending: vi.fn(), onSaved: vi.fn(), onReload: vi.fn() };
@@ -26,7 +26,8 @@ describe("direct annual NOI review", () => {
 
   it("retains last-year tax suggestions and their evidence warnings as an explicit review option", () => {
     const html = renderToStaticMarkup(createElement(NoiReviewEditor, { ...props, review: { ...review, sources: [{ file_id: "tax-2025", file_name: "Synthetic business tax.pdf", kind: "business_tax_return", year: 2025, currency: "USD", proposed_annual_value: 340000, eligible: true, reason: null, notes: ["No validated quotation is available; review the source document"], source_refs: [] }] } }));
-    expect(html).toContain("Business tax return · 2025");
+    expect(html).toContain('aria-label="NOI source document"');
+    expect(html).toContain("Synthetic business tax.pdf");
     expect(html).toContain("Tax-return NOI estimate");
     expect(html).toContain("Depreciation and amortization remain expenses");
     expect(html).toContain("No validated quotation is available");

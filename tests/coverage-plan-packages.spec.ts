@@ -37,12 +37,12 @@ test.beforeAll(async () => {
   };
   mocks["./useApi"] = mocks["@/hooks/useApi"];
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `
-    import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{CoverageCard}from'@/components/file/cockpit/CoverageCard';import BucketSharePage from'@/app/buckets/share/[token]/page';import{marketplaceCockpit,marketplacePlan}from'./tests/fixtures/marketplacePanel';import'@/app/globals.css';import'@/app/app-extras.css';
+    import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{CoverageCard}from'@/components/file/cockpit/CoverageCard';import{BackgroundSaveProvider}from'@/components/shell/BackgroundSaveProvider';import BucketSharePage from'@/app/buckets/share/[token]/page';import{marketplaceCockpit,marketplacePlan}from'./tests/fixtures/marketplacePanel';import'@/app/globals.css';import'@/app/app-extras.css';
     window.fixtureScope='staff-a';window.fixtureOpenedUrls=[];
     function PublicApp(){const[revision,setRevision]=useState(0);window.fixtureChangeToken=token=>{window.fixtureToken=token;setRevision(v=>v+1)};return <div data-revision={revision}><BucketSharePage/></div>}
     function App(){const[record,setRecord]=useState(marketplacePlan()),[profile,setProfile]=useState('file-a'),[workspace,setWorkspace]=useState(false),[revision,setRevision]=useState(0);window.fixtureSaved=setRecord;window.fixtureChangeAccount=()=>{window.fixtureScope='staff-b';setRevision(v=>v+1)};const c=marketplaceCockpit(record);c.profile_id=profile;c.debt.obligations=[{id:'row:advance',kind:'row',lender:'Example Advance',category:'merchant_cash_advance',is_mca:true,monthly:8000,balance:60000,payoff:60000,original_amount:80000,in_debt_service:true,count_in_dscr:true,cadence:'monthly',source:'debt_schedule_row',origin:'admin'},{id:'row:term',kind:'row',lender:'Example Bank',category:'term_loan',is_mca:false,monthly:2000,balance:100000,payoff:100000,original_amount:120000,in_debt_service:true,count_in_dscr:true,cadence:'monthly',source:'debt_schedule_row',origin:'admin'}];c.debt.rows=[];c.debt.service={schedule_authoritative:true,monthly:10000,annual:120000,source:'debt_schedule_rows'};
     return <main style={{maxWidth:1250,margin:'auto',padding:16}} data-revision={revision}><div className='row'><button onClick={()=>setProfile('file-b')}>Change file</button><button onClick={()=>setWorkspace(v=>!v)}>Toggle full plan</button></div><CoverageCard workspaceTool={workspace?'coverage':undefined} cockpit={c} months={[]} summary={c.bank.summary} accountLabel='All accounts' businessName={'Example Fabrication LLC · '+profile} canEdit canReviewDebt profileId={profile} canRecordTerms={false} onRecordTerms={()=>{}} onRefresh={async()=>{}} showSummary={false} entry={!workspace}/></main>}
-    createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}>{location.pathname.startsWith('/buckets/share/')?<PublicApp/>:<App/>}</QueryClientProvider>);
+    createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}><BackgroundSaveProvider>{location.pathname.startsWith('/buckets/share/')?<PublicApp/>:<App/>}</BackgroundSaveProvider></QueryClientProvider>);
   ` }, outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: BASE }) }, loader: { ".module.css": "local-css" }, external: ["node:module", "node:fs", "node:fs/promises", "node:path", "node:url", "@napi-rs/canvas"], logLevel: "silent", plugins: [{ name: "unrelated-services", setup(build: { onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (options: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, args => args.path in mocks ? { path: args.path, namespace: "synthetic" } : undefined); build.onLoad({ filter: /.*/, namespace: "synthetic" }, args => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
   script = await readFile(path.join(directory, "app.js"));
   const config = require("tailwindcss/loadConfig")(path.join(root, "tailwind.config.ts"));
@@ -145,6 +145,27 @@ test("unsaved selections require an explicit save before a new bucket version", 
   await drawer(page).getByRole("button", { name: "Generate new version" }).click(); await expect(selected(page)).toContainText("Version 3");
   const write = f.state.writes.find(row => row.path.endsWith("/packages"))!; expect(write.body.expected_source_digest).toBe(digest); expect(write.body.expected_saved_plan_updated_at).toBe(f.state.stamp); expect(write.body.idempotency_key).toMatch(/^[0-9a-f-]{36}$/);
   await expect(drawer(page).getByRole("button", { name: /Version 1/ })).toBeVisible(); await expect(drawer(page)).toContainText("Earlier PDFs stay unchanged"); expect(f.errors).toEqual([]);
+});
+
+test("document actions use named icon controls with touch targets and exact-version copy", async ({ page }, info) => {
+  const f = await open(page); await packages(page);
+  const toolbar=selected(page).getByRole('group',{name:'Saved PDF actions',exact:true});
+  expect(await toolbar.evaluate(element=>getComputedStyle(element).justifyContent)).toMatch(/^(flex|flow)-end$/);
+  const alignment=await toolbar.evaluate(element=>{const action=element.lastElementChild!.getBoundingClientRect(),box=element.getBoundingClientRect();return{gap:box.right-action.right,overflow:element.scrollWidth-element.clientWidth};});
+  expect(alignment.gap).toBeLessThanOrEqual(2);expect(alignment.overflow).toBeLessThanOrEqual(1);
+  expect(await drawer(page).getByRole('group',{name:'Coverage PDF actions',exact:true}).evaluate(element=>getComputedStyle(element).justifyContent)).toMatch(/^(flex|flow)-end$/);
+  for (const name of ["Preview version 2", "Download version 2", "Share version 2"]) {
+    const action = selected(page).getByRole("button", { name, exact: true }); await expect(action.locator("..")).toHaveAttribute("title", name); expect(await action.innerText()).toBe("");
+    const box = await action.boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 36); expect(box!.height).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 36);
+  }
+  await expect(selected(page).getByRole("link", { name: "Open bucket", exact: true }).locator("..")).toHaveAttribute("title", "Open bucket");
+  await expect(drawer(page).getByRole("button", { name: "Generate new version", exact: true })).toHaveText("Generate new version");
+  await page.evaluate(() => { const fixture = window as unknown as { copied: string[] }; fixture.copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { fixture.copied.push(value); } } }); });
+  await selected(page).getByRole("button", { name: "Share version 2", exact: true }).click(); await drawer(page).getByLabel("Recipient name", { exact: true }).fill("Example client"); await drawer(page).getByRole("button", { name: "Create secure link", exact: true }).click();
+  const share = drawer(page).getByRole("group", { name: "Secure link for version 2", exact: true });
+  for (const name of ["Copy link", "Copy access code"]) { const button = share.getByRole("button", { name, exact: true }); await expect(button.locator("..")).toHaveAttribute("title", name); expect(await button.innerText()).toBe(""); await button.click(); }
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([`${BASE}/buckets/share/exact-2`, "123456"]);
+  await capture(page, "coverage-document-icons", info); expect(f.errors).toEqual([]);
 });
 
 test("an earlier version previews, downloads and shares only that immutable PDF", async ({ page }, info) => {

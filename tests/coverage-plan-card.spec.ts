@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -26,16 +26,16 @@ test.beforeAll(async () => {
     "@/store/role": "export const useActiveProfile=()=>({email:'qa@example.test'});",
     "@/components/application/FinancialWorkspace": "export function FinancialWorkspace(props){return <section role='dialog' aria-label={'Financial workspace: '+props.initialKind}><button type='button' onClick={props.onClose}>Close workspace</button></section>}",
     // The real balance-editor request/scope behavior has its own browser tests.
-    // This stand-in holds its pending callback to exercise the real plan owner.
-    "@/components/file/financials/BalanceEditDrawer": "export function BalanceEditDrawer(p){return p.open?<section role='dialog' aria-label='Synthetic balance save'><button onClick={()=>p.onPending(true)}>Hold balance save</button><button onClick={()=>p.onPending(false)}>Finish balance save</button></section>:null}",
-    "@/components/file/financials/ClosingPayoffDrawer": "export function ClosingPayoffDrawer(p){return p.open?<section role='dialog' aria-label='Synthetic payoff save'><button onClick={()=>p.onPending(true)}>Hold payoff save</button><button onClick={()=>p.onPending(false)}>Finish payoff save</button></section>:null}",
+    // This stand-in holds a session-owned background task to exercise the real plan owner.
+    "@/components/file/financials/BalanceEditDrawer": "import{useBackgroundSaves}from'@/components/shell/BackgroundSaveProvider';export function BalanceEditDrawer(p){const b=useBackgroundSaves();return p.open?<section role='dialog' aria-label='Synthetic balance save'><button onClick={()=>b.start({id:'test-'+p.profileId,entityKey:'synthetic-balance',profileId:p.profileId,label:'Synthetic balance',context:{},save:()=>new Promise(resolve=>{window.fixtureFinishBalance=resolve}),refresh:async()=>{}})}>Hold balance save</button><button onClick={()=>window.fixtureFinishBalance({})}>Finish balance save</button></section>:null}",
+    "@/components/file/financials/ClosingPayoffDrawer": "import{useBackgroundSaves}from'@/components/shell/BackgroundSaveProvider';export function ClosingPayoffDrawer(p){const b=useBackgroundSaves();return p.open?<section role='dialog' aria-label='Synthetic payoff save'><button onClick={()=>b.start({id:'test-'+p.profileId,entityKey:'synthetic-payoff',profileId:p.profileId,label:'Synthetic payoff',context:{},save:()=>new Promise(resolve=>{window.fixtureFinishPayoff=resolve}),refresh:async()=>{}})}>Hold payoff save</button><button onClick={()=>window.fixtureFinishPayoff({})}>Finish payoff save</button></section>:null}",
     "./EbitdaRefinanceComparison": "export const EbitdaRefinanceComparison=()=>null;",
     "./RevenueTrendPanel": "export const RevenueTrendPanel=()=>null;",
-    "./FinancialReviewDrawer": "export function FinancialReviewDrawer(p){return p.open?<section role='dialog' aria-label='Coverage plan review'><p>Tab: {p.tab}</p>{new URLSearchParams(location.search).has('expanded')?p.planContent:null}<button type='button' onClick={p.onClose}>Close review</button></section>:null}",
+    "./FinancialReviewDrawer": "export function FinancialReviewDrawer(p){return p.open?<section role='dialog' aria-label='Coverage plan review'><header>{p.tab==='plan'?p.planActions:null}</header><p>Tab: {p.tab}</p>{new URLSearchParams(location.search).has('expanded')?p.planContent:null}<button type='button' onClick={p.onClose}>Close review</button></section>:null}",
     "./CockpitCharts": "export const SERIES={};export const ChartCard=()=>null;export const ColumnChart=()=>null;export const LineChart=()=>null;export const Meter=()=>null;",
   };
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `
-    import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{CoverageCard}from'@/components/file/cockpit/CoverageCard';import{FileWorkspaceProvider}from'@/components/file/FileWorkspaceContext';import{prepareMarketplaceFinancing}from'@/lib/marketplacePreparation';import{evaluatePlanLocally}from'@/lib/cockpitSimulation';import{coveragePayoffRange}from'@/lib/coveragePayoffRange';import overview from'@/components/file/financials/FinancialsOverview.module.css';
+    import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{CoverageCard}from'@/components/file/cockpit/CoverageCard';import{BackgroundSaveProvider}from'@/components/shell/BackgroundSaveProvider';import{FileWorkspaceProvider}from'@/components/file/FileWorkspaceContext';import{prepareMarketplaceFinancing}from'@/lib/marketplacePreparation';import{evaluatePlanLocally}from'@/lib/cockpitSimulation';import{coveragePayoffRange}from'@/lib/coveragePayoffRange';import overview from'@/components/file/financials/FinancialsOverview.module.css';
     const query=new URLSearchParams(location.search);
     const today=(changes)=>({on:'2026-12-01',as_of:'2026-09-01',days:91,kind:'advance',status:'estimated',stated_balance:60000,balance:28500,payments:63,payment:500,frequency:'daily',paid_since:31500,paid_since_pct:52.5,paid_pct:79.6,paid_pct_basis:'payback',payoff_on:'2027-02-22',months_left:2.7,paid_off:false,matured:false,origination:null,note:null,...changes});
     const loan=(id,lender,changes)=>({id,kind:'row',lender,category:'merchant_cash_advance',is_mca:true,monthly:10500,balance:60000,payoff:60000,original_amount:100000,originated_on:'2026-03-02',in_debt_service:true,count_in_dscr:true,linked_payee_key:null,linked_payee:null,observed_monthly:null,cadence:'daily',source:'debt_schedule_row',origin:'admin',balance_as_of:'2026-09-01',today:today(),...changes});
@@ -63,6 +63,7 @@ test.beforeAll(async () => {
       dscr:{headline:obligations.length?basis:null,candidates:obligations.length?[basis]:[],thresholds:{acceptable:1,healthy:1.25,very_strong:1.5},no_debt:false,annual_debt_service:obligations.length?291020.04:null,debt_service_source:'debt_schedule_rows',reason:null,proposed:null},
       plan:{record,evaluation:{active},levers:[],modifications:active?[{kind:'retire',label:'Pay off'}]:[]},profit_and_loss:null,balance_sheet:null});
     window.__saves=[];
+    window.__statementRequests=[];
     const budget={profile_id:'synthetic-a',revision:1,can_edit:true,funding_mode:'single_investor',costs_confirmed:true,investor_funding_amount:null,minimum_investor_contribution:null,currency:'USD',rows:[],calculation:{}};
     // The server prices the plan with the deal's costs. Here it has nothing to add, so the browser's own evaluation stands.
     window.fixtureApi=async(url)=>{if(window.__failPreview&&String(url).endsWith('/deal-budget/preview'))throw Error('preview unavailable');if(String(url).endsWith('/deal-budget/preview'))return{...budget,financial_plan_evaluation:null};if(String(url).endsWith('/debt-schedule/balance-dates'))return{today:'2026-12-01',earliest:'2016-11-24',rows:[]};if(String(url).endsWith('/deal-budget'))return{profile_id:'synthetic-a',revision:1,can_edit:true,funding_mode:'single_investor',costs_confirmed:true,investor_funding_amount:null,minimum_investor_contribution:null,currency:'USD',rows:[],calculation:{}};if(String(url).endsWith('/collateral'))return{profile_id:'synthetic-a',enabled:false,properties:[],assets:[],revision:1,can_edit:true,property_options:[],source_file_options:[]};throw Error('Unexpected fixture API: '+url)};
@@ -74,11 +75,12 @@ test.beforeAll(async () => {
     window.fixtureMarketplace=async action=>{try{const controls=window.__marketplaceControls;if(action==='prepare'){await prepareMarketplaceFinancing('synthetic-a',{profileId:'synthetic-a',needsSave:false,busy:false,blocker:null,persist:async()=>{throw Error('Unexpected budget save')}},controls,()=>{});window.__listingWrites++}else if(action==='assert'){controls.assertCurrent();window.__listingWrites++}else if(action==='receipt'){await controls.persist({planSaved:true,budget:{financial_plan:{profile_id:'synthetic-a',record:initial,evaluation:{active:false},levers:[],obligations:[]}},submittedPlan:null})}return{error:null,writes:window.__listingWrites}}catch(error){return{error:error.message,writes:window.__listingWrites}}};
     function App(){
       const[cockpit,setCockpit]=useState(()=>make(initial,query.has('refinance')));
+      const[workspaceTool,setWorkspaceTool]=useState('coverage');window.fixtureWorkspaceTool=setWorkspaceTool;
       window.fixtureSetPayoff=value=>{obligations[0]={...obligations[0],payoff:value??obligations[0].balance,published_payoff_amount:value};setCockpit(current=>make(current.plan.record,current.plan.evaluation.active))};
       window.fixtureProbeClosing=()=>{const plan=window.__working?.plan??initial,evaluated=evaluatePlanLocally(cockpit,plan,[]);return{payoffTotal:evaluated.payoffTotal,loanAmountNeeded:evaluated.loanAmountNeeded,balance:obligations[0].balance,estimate:obligations[0].today.balance,range:coveragePayoffRange({obligations,retire:plan.retire,currency:'USD',on:'2026-12-01'}).range}};
       window.fixtureSave=async(value)=>{window.__saves.push(value);if(window.__failSave)throw new Error('The plan changed in another tab. Reload it and try again.');const record={...value,updated_at:'2026-12-01T15:00:00Z'};setCockpit(make(record,true));return{profile_id:'synthetic-a',record}};
-      const card=<CoverageCard profileId='synthetic-a' businessName='Sample Fabrication LLC' cockpit={cockpit} months={months} summary={summary} accountLabel='All accounts' canEdit={!query.has('readonly')} canReviewDebt canRecordTerms={false} onRecordTerms={()=>{}} onMarketplaceSaveControlsChange={captureMarketplace} onWorkingPlanChange={captureWorking} termsKind='client' showSummary={false} entry entryActions={<button type='button' className='btn sm' onClick={()=>{window.__terms=(window.__terms||0)+1}}>Open loan terms</button>} entryEmpty={<button type='button' className='btn sm'>Enter the schedule</button>}/>;
-      return <QueryClientProvider client={client}><main className='content content--wide'><div className={'fin-cockpit '+overview.overview}>{query.has('inpage')?card:<FileWorkspaceProvider value={{intakeId:'intake-1',profileId:'synthetic-a',pageMode:false}}>{card}</FileWorkspaceProvider>}</div></main></QueryClientProvider>}
+      const card=<CoverageCard workspaceTool={query.has('workspace')?workspaceTool:undefined} profileId='synthetic-a' businessName='Sample Fabrication LLC' cockpit={cockpit} months={months} summary={summary} accountLabel='All accounts' canEdit={!query.has('readonly')} canReviewDebt canRecordTerms={false} onRecordTerms={()=>{}} onMarketplaceSaveControlsChange={captureMarketplace} onWorkingPlanChange={captureWorking} onRequestStatement={query.has('workspace')?kind=>window.__statementRequests.push(kind):undefined} termsKind='client' programSelection={query.has('workspace')?<section aria-label='Program selection context'><label><input type='checkbox' aria-label='Keep program selection' disabled={query.has('readonly')}/>Synthetic program review selection</label></section>:undefined} showSummary={false} entry entryActions={<button type='button' className='btn sm' onClick={()=>{window.__terms=(window.__terms||0)+1}}>Open loan terms</button>} entryEmpty={<button type='button' className='btn sm'>Enter the schedule</button>}/>;
+      return <QueryClientProvider client={client}><BackgroundSaveProvider><main className='content content--wide'><div className={'fin-cockpit '+overview.overview}>{query.has('inpage')?card:<FileWorkspaceProvider value={{intakeId:'intake-1',profileId:'synthetic-a',pageMode:false}}>{card}</FileWorkspaceProvider>}</div></main></BackgroundSaveProvider></QueryClientProvider>}
     createRoot(document.getElementById('root')).render(<App/>);
   ` }, outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' }, loader: { ".module.css": "local-css" }, plugins: [{ name: "synthetic-services", setup(build: { onResolve: (filter: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, (args) => args.path in mocks ? { path: args.path, namespace: "fixture" } : undefined); build.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
   [script, css] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css"))]);
@@ -105,7 +107,7 @@ async function open(page: Page, query = "") {
     return route.fulfill({ status: 404, body: "" });
   });
   await page.goto(`http://coverage.test/${query}`);
-  await expect(page.getByRole("region", { name: "Coverage plan", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: new URLSearchParams(query.replace(/^\?/, "")).has("workspace") ? "Coverage plan workspace" : "Coverage plan", exact: true })).toBeVisible();
   return errors;
 }
 
@@ -142,6 +144,15 @@ for (const edit of ["balance", "payoff"]) test(`a clean marketplace plan waits f
   await editor.getByRole("button", { name: `Hold ${edit} save`, exact: true }).click();
   // In particular, dirty:false must not bypass preparation's busy check.
   await expect.poll(state).toEqual({ busy: true, dirty: false });
+  // Working selections remain available while dependent saves and publishing wait.
+  const draftTick = row(page, "Example Bank").getByRole("checkbox");
+  await expect(draftTick).toBeEnabled();
+  // Source schedule/date editing cannot race the pending canonical row write.
+  await expect(tableActions(page)).toHaveCount(0);
+  await draftTick.check();
+  await expect(card(page).getByRole("button", { name: "Save plan", exact: true })).toBeDisabled();
+  await draftTick.uncheck();
+
   const prepared = await attempt("prepare");
   expect(prepared.error).toMatch(/financial save is in progress/i);
   expect(prepared.writes).toBe(1);
@@ -164,6 +175,15 @@ for (const expanded of [false, true]) test(`a saved manual closing payoff change
   const scope = expanded ? page.getByRole("dialog", { name: "Coverage plan review", exact: true }) : card(page);
   const debtRow = scope.getByRole("row").filter({ hasText: "Sample Funding" }).first();
   await debtRow.getByRole("checkbox").check();
+  if (expanded) {
+    const toolbar = scope.getByRole("toolbar", { name: "Coverage plan actions", exact: true });
+    await expect(toolbar).toHaveCount(1);
+    await expect(toolbar.getByRole("button", { name: "Actions", exact: true })).toHaveCount(1);
+    await expect(toolbar.getByRole("button", { name: "Save plan", exact: true })).toHaveCount(1);
+    await expect(scope.getByRole("button", { name: "Save plan", exact: true })).toHaveCount(1);
+    // The other Actions menu belongs to the debt table, not a duplicate drawer bar.
+    await expect(scope.getByRole("button", { name: "Actions", exact: true })).toHaveCount(2);
+  }
   const probe = () => page.evaluate(() => (window as unknown as { fixtureProbeClosing: () => unknown }).fixtureProbeClosing());
   await expect.poll(probe).toMatchObject({ payoffTotal: 60000, loanAmountNeeded: 60000, balance: 60000, estimate: 28500,
     range: { estimate: 28500, entered: 60000 } });
@@ -369,6 +389,8 @@ test("the card lists the loans with where each balance stands today", async ({ p
   await expect(result(page)).toContainText("No loan ticked yet");
   await expect(result(page)).toContainText("Coverage (DSCR)1.24x → 1.24x");
   await expect(card(page).getByRole("button", { name: "Save plan", exact: true })).toBeDisabled();
+  // Source schedule/date controls remain available when no canonical row save is pending.
+  await expect(tableActions(page)).toBeVisible();
 
   expect(await noOverflow(page)).toBeLessThanOrEqual(0);
   await shot(page, "coverage-plan-card", info.project.name);
@@ -406,6 +428,8 @@ test("ticking loans shows the payments that stop, the payoff and the coverage, a
   expect(saves).toHaveLength(1);
   expect(saves[0].retire).toEqual(["row:a", "row:b"]);
   await expect(card(page).getByRole("button", { name: "Save plan", exact: true })).toBeDisabled();
+  // Source schedule/date controls remain available when no canonical row save is pending.
+  await expect(tableActions(page)).toBeVisible();
   await expect(page.getByLabel("Pay off Sample Funding", { exact: true })).toBeChecked();
   expect(await noOverflow(page)).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);
@@ -560,6 +584,8 @@ test("the expanded plan retains readable totals when its selections are read-onl
   const errors = await open(page, "?readonly&inpage&expanded&refinance");
   await page.getByRole("button", { name: "Open coverage plan", exact: true }).click();
   const review = page.getByRole("dialog", { name: "Coverage plan review", exact: true });
+  await expect(review.getByRole("toolbar", { name: "Coverage plan actions", exact: true })).toHaveCount(1);
+  await expect(review.getByRole("button", { name: "Save plan", exact: true })).toHaveCount(0);
   const debts = review.getByRole("region", { name: "Debt obligations", exact: true });
   await expect(debts.getByRole("checkbox", { name: /^Pay off .* with the new loan$/ }).first()).toBeDisabled();
   const footer = debts.getByRole("region", { name: "Debt table plan totals", exact: true });
@@ -608,4 +634,79 @@ test("a loan whose start date has not come yet is shown as stated and says so", 
   await expect(result(page).getByRole("group", { name: "Payoff estimate → entered", exact: true })).toContainText("$90,000");
   await expect(result(page)).not.toContainText("about $");
   expect(errors).toEqual([]);
+});
+
+async function workspaceShot(page: Page, view: string, project: string) {
+  const directory = process.env.QC_COVERAGE_WORKSPACE_SHOT_DIR; if (!directory) return;
+  if (view === "refinance") {
+    await expect(coverageWorkspace(page)).not.toContainText("Calculating");
+    await coverageWorkspace(page).getByRole("region", { name: "Loan obligations, scroll across for origination dates and paid-down percentages", exact: true }).evaluate(node => { node.scrollTop = 0; node.scrollLeft = 0; });
+  }
+  await mkdir(directory, { recursive: true }); await page.screenshot({ path: path.join(directory, "coverage-workspace-" + view + "-" + project + ".png"), fullPage: true });
+}
+const coverageWorkspace = (page: Page) => page.getByRole("region", { name: "Coverage plan workspace", exact: true });
+const planPanel = (page: Page, name: string) => coverageWorkspace(page).getByRole("tabpanel", { name, exact: true, includeHidden: true });
+const setWorkspaceTool = (page: Page, value: "coverage" | "use-of-funds") => page.evaluate(value => (window as unknown as { fixtureWorkspaceTool: (value: string) => void }).fixtureWorkspaceTool(value), value);
+
+async function expectRightAlignedActions(page: Page) {
+  const workspace = coverageWorkspace(page), toolbar = workspace.getByRole("toolbar", { name: "Coverage plan actions", exact: true });
+  const [frame, actions, save, tabs] = await Promise.all([workspace.boundingBox(), toolbar.boundingBox(), toolbar.getByRole("button", { name: "Save plan", exact: true }).boundingBox(), workspace.getByRole("tablist", { name: "Coverage plan sections", exact: true }).boundingBox()]);
+  expect(frame).not.toBeNull(); expect(actions).not.toBeNull(); expect(save).not.toBeNull(); expect(tabs).not.toBeNull();
+  expect(frame!.x + frame!.width - actions!.x - actions!.width).toBeGreaterThanOrEqual(0);
+  expect(frame!.x + frame!.width - actions!.x - actions!.width).toBeLessThanOrEqual(24);
+  expect(actions!.x + actions!.width - save!.x - save!.width).toBeLessThanOrEqual(1);
+  expect(save!.x + save!.width / 2).toBeGreaterThan(frame!.x + frame!.width / 2);
+  expect(actions!.y + actions!.height).toBeLessThanOrEqual(tabs!.y + 1);
+  await expect(page.getByRole("button", { name: "Save plan", exact: true })).toHaveCount(1);
+}
+
+test("coverage workspace tabs retain unsaved loan, payoff, program and adjustment inputs", async ({ page }, info) => {
+  const errors = await open(page, "?workspace&refinance"), workspace = coverageWorkspace(page);
+  const tabs = workspace.getByRole("tablist", { name: "Coverage plan sections", exact: true });
+  await expect(tabs.getByRole("tab", { name: "Refinance plan", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(workspace.getByRole("tabpanel", { includeHidden: true })).toHaveCount(4);
+  await expect(page.getByRole("region", { name: "Program selection context", exact: true })).toHaveCount(0);
+  await setWorkspaceTool(page, "use-of-funds");
+  const programSelection = page.getByRole("checkbox", { name: "Keep program selection", exact: true });
+  await expect(programSelection).toBeVisible(); await programSelection.check();
+  await programSelection.evaluate(node => { (window as unknown as { retainedProgramInput: Element }).retainedProgramInput = node; });
+  await expect(workspace).toBeHidden();
+  await setWorkspaceTool(page, "coverage"); await expect(workspace).toBeVisible(); await expect(programSelection).toBeHidden();
+  const tick = planPanel(page, "Refinance plan").getByRole("checkbox", { name: "Pay off Example Bank with the new loan", exact: true }); await tick.check();
+  const amount = workspace.getByRole("spinbutton", { name: "New loan amount", exact: true }); await expect(amount).toHaveValue("150000"); await amount.fill("175000");
+  await workspace.getByRole("spinbutton", { name: "New loan rate percent", exact: true }).fill("11.75");
+  await amount.evaluate(node => { (window as unknown as { retainedLoanInput: Element }).retainedLoanInput = node; });
+  await expectRightAlignedActions(page); await expect(workspace.getByRole("toolbar", { name: "Coverage plan actions", exact: true })).toContainText("Unsaved plan");
+  await workspaceShot(page, "refinance", info.project.name);
+  await tabs.getByRole("tab", { name: "Financial impact", exact: true }).click();
+  await expect(planPanel(page, "Refinance plan")).toBeHidden(); await expect(workspace.getByRole("region", { name: "Coverage today", exact: true })).toBeVisible(); await expect(workspace.getByRole("region", { name: "Coverage with the plan", exact: true })).toBeVisible(); await expect(workspace.getByRole("region", { name: "Plan financial impact", exact: true })).toBeVisible(); await workspaceShot(page, "impact", info.project.name);
+  await tabs.getByRole("tab", { name: "Loan & closing details", exact: true }).click(); await expect(workspace.getByRole("region", { name: "Loan supporting details", exact: true })).toBeVisible(); await expect(workspace.getByRole("button", { name: "Edit deal budget", exact: true })).toBeVisible(); await workspaceShot(page, "details", info.project.name);
+  await tabs.getByRole("tab", { name: "Adjustments", exact: true }).click(); await workspace.getByRole("spinbutton", { name: "Income override per year", exact: true }).fill("420000"); await workspace.getByRole("textbox", { name: "Income override note", exact: true }).fill("Reviewed working income"); await workspaceShot(page, "adjustments", info.project.name);
+  await tabs.getByRole("tab", { name: "Refinance plan", exact: true }).click(); await expect(amount).toHaveValue("175000"); await expect(workspace.getByRole("spinbutton", { name: "New loan rate percent", exact: true })).toHaveValue("11.75"); await expect(tick).toBeChecked();
+  expect(await amount.evaluate(node => (window as unknown as { retainedLoanInput: Element }).retainedLoanInput === node)).toBe(true);
+  await setWorkspaceTool(page, "use-of-funds"); await expect(programSelection).toBeChecked(); expect(await programSelection.evaluate(node => (window as unknown as { retainedProgramInput: Element }).retainedProgramInput === node)).toBe(true);
+  await setWorkspaceTool(page, "coverage"); await expect(amount).toHaveValue("175000"); await expect(tick).toBeChecked();
+  await tabs.getByRole("tab", { name: "Adjustments", exact: true }).click(); await expect(workspace.getByRole("spinbutton", { name: "Income override per year", exact: true })).toHaveValue("420000"); await expect(workspace.getByRole("textbox", { name: "Income override note", exact: true })).toHaveValue("Reviewed working income");
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]); expect(await noOverflow(page)).toBeLessThanOrEqual(0); expect(errors).toEqual([]);
+});
+
+test("coverage inner tabs support keyboard navigation and debt Actions retains the source route", async ({ page }) => {
+  const errors = await open(page, "?workspace&refinance"), workspace = coverageWorkspace(page), tabs = workspace.getByRole("tablist", { name: "Coverage plan sections", exact: true });
+  const refinance = tabs.getByRole("tab", { name: "Refinance plan", exact: true }); await refinance.focus(); await page.keyboard.press("ArrowRight"); await expect(tabs.getByRole("tab", { name: "Financial impact", exact: true })).toBeFocused(); await expect(planPanel(page, "Financial impact")).toBeVisible();
+  await page.keyboard.press("End"); await expect(tabs.getByRole("tab", { name: "Adjustments", exact: true })).toBeFocused(); await page.keyboard.press("Home"); await expect(refinance).toBeFocused(); await expect(planPanel(page, "Refinance plan")).toBeVisible();
+  await planPanel(page, "Refinance plan").getByRole("button", { name: "Actions", exact: true }).click(); const menu = page.getByRole("menu", { name: "Actions", exact: true }); await expect(menu.getByRole("menuitem", { name: "Edit debt schedule", exact: true })).toHaveAttribute("href", "/files/intake-1/workspace?tool=forms&kind=debt_schedule&view=form"); await expect(menu.getByRole("menuitem", { name: "Balance dates", exact: true })).toBeVisible(); await page.keyboard.press("Escape"); await expect(menu).toBeHidden();
+  const actions = workspace.getByRole("toolbar", { name: "Coverage plan actions", exact: true });
+  await actions.getByRole("button", { name: "Actions", exact: true }).click(); await menu.getByRole("menuitem", { name: "Request P&L", exact: true }).click();
+  await actions.getByRole("button", { name: "Actions", exact: true }).click(); await menu.getByRole("menuitem", { name: "Request balance sheet", exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as { __statementRequests: string[] }).__statementRequests)).toEqual(["profit_and_loss", "balance_sheet"]);
+  expect(errors).toEqual([]);
+});
+
+test("read-only coverage workspace tabs remain navigable while financial inputs stay disabled", async ({ page }) => {
+  const errors = await open(page, "?workspace&readonly&refinance"), workspace = coverageWorkspace(page), tabs = workspace.getByRole("tablist", { name: "Coverage plan sections", exact: true });
+  await expect(workspace.getByRole("spinbutton", { name: "New loan amount", exact: true })).toBeDisabled(); await expect(planPanel(page, "Refinance plan").getByRole("checkbox", { name: "Pay off Sample Funding with the new loan", exact: true })).toBeDisabled();
+  await tabs.getByRole("tab", { name: "Financial impact", exact: true }).click(); await expect(workspace.getByRole("region", { name: "Coverage today", exact: true })).toBeVisible();
+  await tabs.getByRole("tab", { name: "Loan & closing details", exact: true }).click(); await expect(workspace.getByRole("button", { name: "Edit deal budget", exact: true })).toBeDisabled();
+  await tabs.getByRole("tab", { name: "Adjustments", exact: true }).click(); await expect(workspace.getByRole("spinbutton", { name: "Income override per year", exact: true })).toBeDisabled(); await expect(workspace.getByRole("button", { name: "Add an add-back", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]); expect(errors).toEqual([]);
 });

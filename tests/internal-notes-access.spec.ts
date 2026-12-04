@@ -46,7 +46,7 @@ const componentMocks: Record<string,string> = {
   "@/components/admin/ProductionPackageTab": "export const ProductionPackageTab=()=>null;",
   "@/components/application/ApplicationMissingItemCommunications": "export const ApplicationMissingItemCommunications=()=>null;",
   "@/components/application/ApplicationClientTermsPanel": "export const ApplicationClientTermsPanel=()=>null;",
-  "@/components/file/UnderwritingFlow": "export const UnderwritingFlow=()=>null;",
+  "@/components/file/UnderwritingFlow": "export const UnderwritingFlow=props=><output role='status' aria-label='Passive publication status'>{props.publication?.label||'Publication unavailable'}</output>;",
   "@/components/communications/AIIntakeClientCommunications": "export const AIIntakeClientConversation=()=>null;\nexport const AIIntakeEmailWorkspace=()=>null;",
   "@/components/communications/OfferDeliveryComposer": "export const OfferDeliveryComposer=()=>null;",
   "@/components/communications/OfferDeliveryHistory": "export const OfferDeliveryHistory=()=>null;",
@@ -92,6 +92,7 @@ async function fixture(page:Page, role = "super_admin") {
     }
     if(p.endsWith('/room/invitation'))return json({can_resend:false,recipient_email:'operator@example.test'});
     if(p.includes('/underwriting'))return json({profile_id:PROFILE,underwriting_status:'review_pending',approved_amount:null,accepted_amount:null,financing:null});
+    if(p.endsWith('/marketplace-publication'))return json({profile_id:PROFILE,can_manage:true,listing:{id:'synthetic-listing',ref:'CP-TEST',status:'open',published_at:'2026-11-25T12:00:00Z'}});
     if(p.endsWith('/program-readiness'))return json({profile_id:PROFILE,selections:[],programs:[],candidates:[],requirements:[],evidence_policies:[],available_evidence_files:[],evidence_summary:{},automation:{},can_advance:false});
     throw Error('Unexpected notes access read '+p);
   });
@@ -120,6 +121,7 @@ test('internal notes stay available across main file tabs and retain a collapsed
   await expect(composer).toHaveValue('Unsent internal draft');
   for(const name of ['Underwriting','Financials','Payments','Reviewer controls','Communications','Audit trail','File workspace']) {
     await page.getByRole('tab',{name,exact:true}).click();
+    if(name==='Underwriting') await expect(page.getByRole('status',{name:'Passive publication status',exact:true})).toContainText('Offer published');
     await expect(page.getByRole('button',{name:'Collapse internal notes',exact:true})).toBeVisible();
     await expect(notes(page)).toBeVisible();await expect(composer).toHaveValue('Unsent internal draft');
   }
@@ -156,6 +158,7 @@ test('partner users retain Contact access without an internal notes control or r
   await page.getByRole('button',{name:'Collapse file details',exact:true}).click();
   await expect(page.getByRole('button',{name:'Expand file details',exact:true})).toBeVisible();
   expect(f.requests.filter(row=>row.path.includes('/communications/threads/'))).toHaveLength(0);
+  expect(f.requests.filter(row=>row.path.endsWith('/marketplace-publication'))).toHaveLength(0);
   expect(f.errors).toEqual([]);
 });
 

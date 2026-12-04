@@ -22,7 +22,8 @@ import { isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
 import { assertPdfUploadUnlocked, documentUploadErrorMessage, isPasswordProtectedPdfUploadError, passwordProtectedPdfUploadNotice } from "@/lib/documentUpload";
 import { Role } from "@/lib/enums.generated";
 import { MarketplacePublishStrip } from "@/components/marketplace/MarketplacePublishStrip";
-import { marketplaceEntryHref, marketplacePublicationLabel, type MarketplacePublicationState } from "@/lib/marketplacePublication";
+import { marketplacePublicationLabel, marketplacePublicationState } from "@/lib/marketplacePublication";
+import { useCpProfilePublication } from "@/hooks/useCapitalPartners";
 import { useCurrentUser, useBookingLink, useDriveFiles, type DriveFile, useClientTermsSummary, useIntakeCommunicationUnread, useMoveOperatorPipelineFile } from "@/hooks/useApi";
 import { LeadCockpit, type LeadCockpitAdapter, type ClientThreadMessage, type ClientThreadResponse } from "@/components/admin/LeadCockpit";
 import { LeadCreditPanel } from "@/components/admin/LeadCreditPanel";
@@ -788,7 +789,10 @@ export function LeadDetailPanel({
   const [workingFinancing, setWorkingFinancing] = useState<WorkingFinancing | null>(null);
   const [financingRefreshRevision, setFinancingRefreshRevision] = useState(0);
   const [requestedUnderwritingStep, setRequestedUnderwritingStep] = useState<{ profileId: string; step: "terms" | "close" } | null>(null);
-  const [marketplacePublication, setMarketplacePublication] = useState<MarketplacePublicationState | null>(null);
+  // Underwriting keeps its passive publication badge without mounting publish controls.
+  const publicationProfileId = underwriting?.profile_id === profileId ? profileId : null;
+  const publication = useCpProfilePublication(publicationProfileId, canUnderwrite && prototypeView === "underwriting");
+  const marketplacePublication = marketplacePublicationState(publication.data?.profile_id === publicationProfileId ? publication.data?.listing : null, { profileId: publicationProfileId, loading: publication.isLoading, error: publication.isError });
   const [financingTermsRequest, setFinancingTermsRequest] = useState<{ profileId: string; sequence: number } | null>(null);
   const [financingCoverageRequest, setFinancingCoverageRequest] = useState<{ profileId: string; sequence: number } | null>(null);
   const [noiReviewRequest, setNoiReviewRequest] = useState<{ profileId: string; sequence: number } | null>(null);
@@ -2036,7 +2040,6 @@ export function LeadDetailPanel({
           { label: "Referral partner messages", onSelect: () => navigateCommunication("partner"), hidden: !detail },
           { label: "Share production package with a rep", onSelect: () => { setPrototypeView("production"); setProductionShareOpen(true); }, hidden: !detail || !isDealerFile || !canUnderwrite },
           { label: "Record loan terms", href: fileWorkspace?.href({ tool: "terms" }), newTab: Boolean(fileWorkspace), onSelect: openTermSheet, hidden: !detail || !isDealerFile || !canUnderwrite },
-          { label: "Review and publish offer", href: marketplaceEntryHref(marketplacePublication?.profileId === detail?.application_profile_id ? marketplacePublication?.listingId : null, fileWorkspace?.intakeId), newTab: Boolean(fileWorkspace), onSelect: () => { setPrototypeView("financials"); setPackageTab("marketplace"); setCockpitFocus("marketplace"); }, hidden: !detail || currentUser?.role !== Role.SUPER_ADMIN },
           { label: "Archive lead", onSelect: () => setConfirmDeleteOpen(true), hidden: !detail || !canGovern },
         ]} />
         {onMinimize ? <IconBtn aria-label="Minimize file workspace" title="Minimize" onClick={onMinimize}>
@@ -2291,7 +2294,6 @@ export function LeadDetailPanel({
                         label: marketplacePublication.loading ? "Reading publication…" : marketplacePublication.error ? "Publication status unavailable" : marketplacePublicationLabel(marketplacePublication.status),
                       } : undefined}
                       marketplace={<div className="grid g12">
-                        <MarketplacePublishStrip profileId={underwriting.profile_id} packageInSync={packageInSync} canPublish={currentUser?.role === Role.SUPER_ADMIN} onPublicationState={setMarketplacePublication} onStartListing={() => { setPrototypeView("financials"); setPackageTab("marketplace"); setCockpitFocus("marketplace"); }} />
                         <Row><Btn onClick={openPackageWorkspace}><Icon name="file" size={14} />{packageInSync ? "Review investor package" : "Prepare investor package"}</Btn></Row>
                       </div>}
                       underwriting={underwriting}

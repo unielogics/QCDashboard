@@ -35,7 +35,7 @@ test.beforeAll(async () => {
     "@/components/application/FinancialWorkspace": "export function FinancialWorkspace(props){return <section role='dialog' aria-label={'Financial workspace: '+props.initialKind}><button type='button' onClick={props.onClose}>Close workspace</button></section>}",
     "@/components/application/RequestFilesDialog": "export function RequestFilesDialog(props){return props.open?<section role='dialog' aria-label='Request files'><button type='button' onClick={props.onClose}>Close request</button></section>:null}",
     "@/components/earnings-plan/useStaffPlanTransport": "const transport={openPdf:async version=>{window.__planPdf=version.id}};export const useStaffPlanTransport=()=>transport;",
-    // No offer exists for this file, so the offer link opens the marketplace workspace.
+    // No offer exists; ordinary financial review does not expose offer publication.
     "@/hooks/useCapitalPartners": "export const useCpSourceLookup=()=>({data:null});",
     "@/components/application/ApplicationProgramReadiness": "export const ApplicationProgramReadiness=()=>null;",
     "@/components/buckets/BucketFileReviewPanel": "export const BucketFileReviewPanel=()=>null;",
@@ -59,7 +59,8 @@ test.beforeAll(async () => {
       const inPage=location.search.includes('inpage');
       const client=new QueryClient();
       const noticeChanged=notice=>{window.__notice=notice};
-      function App(){const cockpitView=<FinancialCockpit profileId={cockpit.profile_id} businessName="Harbor Auto Detail LLC" canPublish canRecordTerms={false} canUnderwrite programReadiness={readiness} termSheet={null} packageState={{generated:!empty,inSync:!empty,summaryVersion:empty?null:3,packetVersion:empty?null:3}} focus={null} onFocusHandled={()=>{}} onRecordTerms={()=>window.__events.push('record-terms')} onOpenEvidence={()=>window.__events.push('evidence')} onOpenPackage={()=>{}} onOpenUnderwriting={()=>window.__events.push('underwriting')} onCoverageNotice={noticeChanged}/>;
+      function PackageOwnerProbe({marketplace,source}){const[draft,setDraft]=React.useState('');return<section aria-label='Dedicated package owner'><output data-testid='package-owner-input'>{JSON.stringify({profileId:source.profile_id,hasMarketplaceContent:marketplace!==null})}</output><label>Package local draft<input aria-label='Package local draft' value={draft} onChange={event=>setDraft(event.target.value)}/></label></section>}
+      function App(){const cockpitView=<FinancialCockpit profileId={cockpit.profile_id} businessName="Harbor Auto Detail LLC" canPublish canRecordTerms={false} canUnderwrite programReadiness={readiness} termSheet={null} packageState={{generated:!empty,inSync:!empty,summaryVersion:empty?null:3,packetVersion:empty?null:3}} focus={null} onFocusHandled={()=>{}} onRecordTerms={()=>window.__events.push('record-terms')} onOpenEvidence={()=>window.__events.push('evidence')} onOpenPackage={()=>window.__events.push('package')} onOpenUnderwriting={()=>window.__events.push('underwriting')} onCoverageNotice={noticeChanged} renderFundingPackage={location.search.includes('packageowner') ? (marketplace,source)=><PackageOwnerProbe marketplace={marketplace} source={source}/> : undefined}/>;
         return <QueryClientProvider client={client}>{inPage?cockpitView:<FileWorkspaceProvider value={{intakeId:'intake-1',profileId:cockpit.profile_id,pageMode:false}}>{cockpitView}</FileWorkspaceProvider>}</QueryClientProvider>};
       createRoot(document.getElementById('root')).render(<App/>);` },
     outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' }, loader: { ".module.css": "local-css" },
@@ -357,11 +358,12 @@ test("on the file page the tools open in their own tabs and the reviews open in 
     ["Open earnings plan", "/files/intake-1/workspace?tool=operating-plan"],
     ["Programs and use of funds", "/files/intake-1/workspace?tool=use-of-funds"],
     ["Review term sheet and closing", "/files/intake-1/workspace?tool=terms"],
-    ["Review and publish offer", "/files/intake-1/workspace?tool=marketplace"],
   ]) {
     await expect(tool(name)).toHaveAttribute("href", href);
     await expect(tool(name)).toHaveAttribute("target", "_blank");
   }
+  await expect(page.getByRole("link", { name: /Review and publish offer/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Review and publish offer/ })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Balance risk", exact: true }).click();
   await expect.poll(coverage).toMatchObject({ reviewRequest: 1, reviewTab: "risk" });
@@ -380,22 +382,25 @@ test("on the file page the tools open in their own tabs and the reviews open in 
   await expect.poll(() => page.evaluate(() => (window as unknown as { __planPdf?: string }).__planPdf)).toBe("plan-version-1");
   await expect(page.getByRole("dialog", { name: "Financial workspace: operating_plan" })).toHaveCount(0);
 
-  // The package workspace starts folded, unfolds from its card and comes into view.
+  // Document readiness remains available, with publication outside this financial review.
   const fold = page.locator("#financials-package");
   await expect(fold).not.toHaveAttribute("open", "");
-  await expect(page.getByText("Offer panel probe", { exact: true })).toBeHidden();
+  await expect(page.getByText("Offer panel probe", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Review investor package", exact: true }).click();
   await expect(fold).toHaveAttribute("open", "");
-  await expect(page.getByText("Offer panel probe", { exact: true })).toBeInViewport();
+  await expect(fold.getByText("Review the saved investor documents and package readiness in the file package workspace.", { exact: true })).toBeVisible();
+  await fold.getByRole("button", { name: "Review investor package", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __events: string[] }).__events)).toContain("package");
+  await expect(page.getByText("Offer panel probe", { exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test("without the file page around it the cockpit opens its editors in place", async ({ page }) => {
   const errors = await open(page, "?inpage");
   const coverage = () => page.evaluate(() => (window as unknown as { __coverage: Record<string, unknown> }).__coverage);
-  // The cockpit is the only surface here, so the working package panel starts open.
+  // The cockpit is the only surface here, so the document-readiness panel starts open.
   await expect(page.locator("#financials-package")).toHaveAttribute("open", "");
-  await expect(page.getByText("Offer panel probe", { exact: true })).toBeVisible();
+  await expect(page.getByText("Offer panel probe", { exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Programs and use of funds", exact: true }).click();
   await expect.poll(coverage).toMatchObject({ reviewRequest: 1, reviewTab: "plan" });
@@ -406,8 +411,25 @@ test("without the file page around it the cockpit opens its editors in place", a
   await page.getByRole("button", { name: "Set annual NOI goal", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Financial workspace: operating_plan" })).toBeVisible();
   await page.getByRole("button", { name: "Close workspace", exact: true }).click();
-  await page.getByRole("button", { name: "Review and publish offer", exact: true }).click();
-  await expect(page.getByText("Offer panel probe", { exact: true })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Review and publish offer", exact: true })).toHaveCount(0);
+  await page.locator("#financials-package").getByRole("button", { name: "Review investor package", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __events: string[] }).__events)).toContain("package");
+  expect(errors).toEqual([]);
+});
+
+for (const mode of ["file", "file-deep-link", "legacy"] as const) test(`${mode} package owner opens on explicit intent and retains its local draft when collapsed`, async ({ page }) => {
+  const query = mode === "file-deep-link" ? "?packageowner&workspace=package" : mode === "legacy" ? "?packageowner&inpage" : "?packageowner";
+  const errors = await open(page, query);
+  const owner = page.getByRole("region", { name: "Dedicated package owner", exact: true });
+  if (mode !== "file-deep-link") {
+    await expect(owner).toHaveCount(0);
+    await page.getByRole("button", { name: "Review investor package", exact: true }).first().click();
+  }
+  await expect(owner).toBeVisible();
+  await expect.poll(async () => JSON.parse(await page.getByTestId("package-owner-input").innerText())).toEqual({ profileId: "harbor-auto-detail", hasMarketplaceContent: mode === "legacy" });
+  const draft = page.getByRole("textbox", { name: "Package local draft", exact: true }); await draft.fill("Retained package preparation draft");
+  const fold = page.locator("#financials-package"); await fold.locator(":scope > summary").click(); await expect(owner).toHaveCount(0);
+  await fold.locator(":scope > summary").click(); await expect(owner).toBeVisible(); await expect(draft).toHaveValue("Retained package preparation draft");
   expect(errors).toEqual([]);
 });
 

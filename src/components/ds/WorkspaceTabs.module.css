@@ -1,0 +1,130 @@
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line, #dce2ec);
+  scrollbar-width: thin;
+}
+
+.tabs > button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted, #5c687c);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.tabs > button[aria-selected="true"] {
+  border-bottom-color: var(--accent, #214ea1);
+  color: var(--accent, #214ea1);
+}
+
+.tabs > button:hover:not(:disabled) {
+  background: var(--sunken, #f4f7fb);
+  color: var(--ink, #132139);
+}
+
+.tabs > button:focus-visible {
+  outline: 2px solid var(--accent, #214ea1);
+  outline-offset: -4px;
+  border-radius: 6px;
+}
+
+.tabs > button:disabled { cursor: not-allowed; opacity: .55; }
+.tabs[aria-busy="true"] > button { cursor: progress; }
+.content { display: grid; gap: 3px; min-width: 0; }
+.label { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.icon { display: inline-flex; flex: none; }
+.icon > svg { width: 16px; height: 16px; }
+.description { color: var(--muted, #5c687c); font-size: 11px; font-weight: 400; line-height: 1.45; }
+
+.workflow {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 5px;
+  overflow: visible;
+  border: 1px solid var(--line, #dce2ec);
+  border-radius: 14px;
+  background: var(--sunken, #eef1f6);
+}
+
+.workflow > button {
+  position: relative;
+  justify-content: flex-start;
+  min-height: 62px;
+  padding: 12px 15px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.workflow > button::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  right: 15px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+}
+
+.workflow > button[aria-selected="true"] {
+  border-color: var(--line2, #cbd5e1);
+  background: var(--surface, #fff);
+  color: var(--ink, #132139);
+  box-shadow: var(--sh1, 0 1px 3px #0f172010);
+}
+
+.workflow > button[aria-selected="true"]::after { background: var(--accent, #214ea1); }
+.workflow > button:hover:not(:disabled) { background: var(--surface, #fff); }
+.workflow > button:focus-visible { outline-offset: 2px; border-radius: 10px; }
+.step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line2, #cbd5e1);
+  border-radius: 9px;
+  background: var(--surface, #fff);
+  color: var(--muted, #5c687c);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.workflow > button[aria-selected="true"] .step { background: var(--accent, #214ea1); border-color: var(--accent, #214ea1); color: var(--surface, #fff); }
+
+@media (max-width: 600px) {
+  .tabs > button { padding: 10px 12px; font-size: 12px; }
+  .workflow { gap: 3px; padding: 4px; border-radius: 12px; }
+  .workflow > button { flex-direction: column; align-items: center; gap: 7px; min-height: 82px; padding: 10px 5px; text-align: center; }
+  .workflow > button::after { left: 10px; right: 10px; }
+  .workflow .step { width: 24px; height: 24px; border-radius: 8px; font-size: 11px; }
+  .workflow .label { justify-content: center; overflow-wrap: anywhere; }
+  .workflow .description, .workflow .icon { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabs > button { transition: none; }
+}

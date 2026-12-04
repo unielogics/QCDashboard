@@ -11,8 +11,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Btn, Empty, Input, Linky, Select, StatusLine, Sub, Textarea } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
+import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
+import { loadDocumentPickerPreview } from "@/lib/documentPickerPreview";
 import { Icon } from "@/components/design-system/Icon";
-import { useCreateLenderPackage, useDocuments, useLenders } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser, useCreateLenderPackage, useDocuments, useLenders } from "@/hooks/useApi";
 import type { Document, Lender, Loan } from "@/lib/types";
 
 interface Props {
@@ -26,6 +28,8 @@ const SENDABLE_STATUSES = new Set(["received", "verified"]);
 const EXPIRATION_OPTIONS = [1, 3, 7, 14] as const;
 
 export function LenderSendModal({ open, onClose, loan, primaryLender }: Props) {
+  const api = useAuthedApi();
+  const user = useCurrentUser();
   const { data: docs = [], isLoading: docsLoading } = useDocuments(loan.id);
   const { data: lenders = [], isLoading: lendersLoading } = useLenders({ activeOnly: true });
   const createPackage = useCreateLenderPackage();
@@ -220,13 +224,18 @@ export function LenderSendModal({ open, onClose, loan, primaryLender }: Props) {
               No received or verified documents are ready.
             </Empty>
           ) : (
-            <div className="picklist">
-              {sendable.map((doc) => (
+            <div className="grid g8">
+              <DocumentFileSelect value="" ariaLabel="Add a loan document to the lender package" placeholder="Choose a loan file" allowClear={false}
+                scopeKey={`${user.authScope ?? user.data?.id ?? ""}:${loan.id}:${open}`} disabled={createPackage.isPending}
+                options={sendable.filter(doc => !selectedDocs.has(doc.id)).map(doc => ({ id: doc.id, fileName: doc.file_name || doc.name, uploadedAt: doc.uploaded_at, contentType: doc.content_type, previewPath: doc.preview_path, meta: [doc.name !== doc.file_name ? doc.name : null, doc.status].filter(Boolean).join(" · ") }))}
+                loadPreview={(option, signal) => loadDocumentPickerPreview(api, option, signal)}
+                onChange={id => { if (sendable.some(doc => doc.id === id)) setSelectedDocs(current => new Set([...current, id])); }} />
+              {sendable.filter(doc => selectedDocs.has(doc.id)).map((doc) => (
                 <SelectRow
                   key={doc.id}
                   active={selectedDocs.has(doc.id)}
                   onClick={() => toggleDoc(doc.id)}
-                  title={doc.name}
+                  title={doc.file_name || doc.name}
                   detail={`${doc.status}${doc.received_on ? ` - received ${doc.received_on}` : ""}`}
                 />
               ))}

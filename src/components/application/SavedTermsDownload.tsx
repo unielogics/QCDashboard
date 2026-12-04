@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Btn } from "@/components/ds";
+import { Btn, IconBtn } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { apiBase } from "@/lib/api";
@@ -11,14 +11,15 @@ import { useActiveProfile } from "@/store/role";
 import type { ApplicationClientTerms } from "@/lib/applicationProfile";
 import type { TermSheetState } from "@/production-package/types";
 import { readSavedTermsPdf, SavedTermsPdfError, type SavedTermsKind } from "@/lib/savedTermsDownload";
+import styles from "./SavedTermsDownload.module.css";
 
-type Props = { profileId: string; kind: SavedTermsKind; version?: number | null; disabled?: boolean; onDealerTermsRefreshed?: (state: TermSheetState) => void };
+type Props = { profileId: string; kind: SavedTermsKind; version?: number | null; disabled?: boolean; iconOnly?: boolean; onDealerTermsRefreshed?: (state: TermSheetState) => void };
 
 export function SavedTermsDownload(props: Props) {
   return <SavedTermsDownloadAction key={`${props.profileId}:${props.kind}`} {...props} />;
 }
 
-function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, onDealerTermsRefreshed }: Props) {
+function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, iconOnly = false, onDealerTermsRefreshed }: Props) {
   const api = useAuthedApi();
   const queryClient = useQueryClient();
   const { getToken, isLoaded, isSignedIn } = useConsoleAuth();
@@ -75,9 +76,9 @@ function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, onDe
     }
   }
 
-  return <div className="grid g4" aria-label="Saved terms download">
-    <div><Btn size="sm" disabled={!savedVersion || disabled || busy} onClick={() => void download()}><Icon name="download" size={14} aria-hidden="true" />{busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`}</Btn></div>
-    <small className="sub">{savedVersion ? `Uses saved terms v${savedVersion}; unsaved changes are not included.` : "Save a terms version before downloading."}</small>
+  return <div className={`grid g4${iconOnly ? ` ${styles.compact}` : ""}`} aria-label="Saved terms download">
+    <div>{iconOnly ? <IconBtn disabled={!savedVersion || disabled || busy} onClick={() => void download()} aria-label={busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`} title={savedVersion ? `Download saved terms v${savedVersion}` : "Save a terms version before downloading"}><Icon name={busy ? "refresh" : "download"} size={14} aria-hidden="true" /></IconBtn> : <Btn size="sm" disabled={!savedVersion || disabled || busy} onClick={() => void download()}><Icon name="download" size={14} aria-hidden="true" />{busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`}</Btn>}</div>
+    <small className={iconOnly ? styles.explanation : "sub"}>{savedVersion ? `Uses saved terms v${savedVersion}; unsaved changes are not included.` : "Save a terms version before downloading."}</small>
     {error ? <p className="sub" role="alert">{error}</p> : null}
     {notice ? <p className="sub" role="status">{notice}</p> : null}
   </div>;

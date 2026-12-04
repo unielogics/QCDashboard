@@ -6,6 +6,8 @@ import { ThemeProvider } from "@/components/design-system/ThemeProvider";
 import { ConfirmationProvider } from "@/components/design-system/ConfirmationProvider";
 import { AIReviewProvider } from "@/components/admin/AIReviewProvider";
 import StaleBuildReload from "@/components/shell/StaleBuildReload";
+import { BackgroundSaveProvider } from "@/components/shell/BackgroundSaveProvider";
+import { SessionActivityProvider } from "@/components/shell/SessionActivityProvider";
 import { isVisualQa, useConsoleAuth, visualQaUser } from "@/lib/consoleAuth";
 import { fileAuthScope } from "@/lib/fileOpening";
 import { usePathname } from "next/navigation";
@@ -42,8 +44,10 @@ function SessionProviders({ children }: { children: ReactNode }) {
       <ThemeProvider>
         <ConfirmationProvider>
           <AIReviewProvider>
-            <StaleBuildReload />
-            {children}
+            <SessionActivityProvider><BackgroundSaveProvider>
+              <StaleBuildReload />
+              {children}
+            </BackgroundSaveProvider></SessionActivityProvider>
           </AIReviewProvider>
         </ConfirmationProvider>
       </ThemeProvider>
