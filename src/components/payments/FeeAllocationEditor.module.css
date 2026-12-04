@@ -1,0 +1,10 @@
+.root { min-width: 0; }
+.root .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.root .modes > button { min-height: 60px; grid-template-columns: 28px minmax(0, 1fr) 16px; padding: 12px; gap: 8px; }
+.root .modes b { font-size: 12px; line-height: 1.4; overflow-wrap: normal; }
+.root .modes :global(.payment-mode-icon) { width: 28px; height: 28px; }
+.modeDetail { margin: -4px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.root :global(.payment-section-heading p) { max-width: 70ch; }
+.root :global(.payment-fee-lines) { margin: 0; }
+.root :global(.payment-fee-lines small) { font-weight: 400; }
+@media (max-width: 520px) { .root .modes > button { min-height: 58px; padding: 10px 8px; gap: 6px; grid-template-columns: 22px minmax(0, 1fr) 14px; } .root .modes :global(.payment-mode-icon) { width: 22px; height: 22px; } }

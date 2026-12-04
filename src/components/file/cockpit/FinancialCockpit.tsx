@@ -27,6 +27,8 @@ import { errorMessage } from "@/components/marketplace/shared";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { FinancialWorkspace } from "@/components/application/FinancialWorkspace";
 import { FinancialsOverview, type OverviewReviewTab } from "@/components/file/financials/FinancialsOverview";
+import { MonthlyStatementChart } from "@/components/file/financials/MonthlyStatementChart";
+import { buildStatementTrend } from "@/lib/statementTrends";
 import overviewStyles from "@/components/file/financials/FinancialsOverview.module.css";
 import type { CoverageNoticeValue } from "@/components/file/financials/CoverageNotice";
 import { RequestFilesDialog } from "@/components/application/RequestFilesDialog";
@@ -61,6 +63,7 @@ import {
   type CockpitDscrCandidate,
   type CockpitBankSummary,
   type CockpitMonth,
+  type CockpitAccount,
   type FinancialCockpit as Cockpit,
   scheduleStatusShort,
   scheduleStatusTone,
@@ -176,13 +179,21 @@ function monthCell(month: CockpitMonth): ReactNode {
   return <abbr title={month.label} style={{ textDecoration: "none" }}>{monthShort(month.month)}</abbr>;
 }
 
-function monthBands(months: CockpitMonth[]): ChartBand[] {
-  return months.map((m) => ({ key: m.month, label: m.label, short: monthShort(m.month), muted: !m.accepted }));
-}
-
-function BankCards({ cockpit, months, summary, accountLabel, onOpenEvidence }: { cockpit: Cockpit; months: CockpitMonth[]; summary: CockpitBankSummary; accountLabel: string; onOpenEvidence: () => void }) {
-  const bands = monthBands(months);
+function BankCards({ cockpit, months, accounts: selectedAccounts, summary, accountLabel, onOpenEvidence }: { cockpit: Cockpit; months: CockpitMonth[]; accounts: CockpitAccount[]; summary: CockpitBankSummary; accountLabel: string; onOpenEvidence: () => void }) {
   const risks = riskTotals(balanceRiskMonths(months));
+  const summaryCurrency = metricCurrency((summary as CockpitBankSummary & { currency?: string | null }).currency);
+  const balanceTrend = buildStatementTrend(months, { accounts: selectedAccounts, currency: summaryCurrency });
+  const shownMonths = new Set(balanceTrend.rows.map(row => row.month));
+  const currencies = new Set([summaryCurrency,
+    ...months.filter(month => shownMonths.has(month.month)).map(month => metricCurrency((month as CockpitMonth & { currency?: string | null }).currency)),
+    ...selectedAccounts.flatMap(account => [metricCurrency((account as CockpitAccount & { currency?: string | null }).currency),
+      ...account.series.filter(month => shownMonths.has(month.month)).map(month => metricCurrency((month as CockpitMonth & { currency?: string | null }).currency))])].filter((currency): currency is string => Boolean(currency)));
+  const statementCurrency = currencies.size === 1 ? [...currencies][0] : null;
+  const statementMoney = (value: number | null | undefined) => currencies.size > 1 ? "—" : metricAmountLabel(value, statementCurrency, 0, false);
+  const statementAxis = (value: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1,
+    ...(statementCurrency ? { style: "currency" as const, currency: statementCurrency } : {}) }).format(value);
+  const balanceBands = balanceTrend.rows.map(row => ({ key: row.month, label: row.label, short: monthShort(row.month), muted: !row.accepted }));
+  const originalMonth = (key: string) => { const found = months.filter(month => month.month === key); return found.length === 1 ? found[0] : undefined; };
   if (!months.length) {
     return (
       <Card title="Bank statements" wide>
@@ -205,47 +216,42 @@ function BankCards({ cockpit, months, summary, accountLabel, onOpenEvidence }: {
   const flowTable: ChartTable = {
     caption: "Deposits and withdrawals by month",
     cols: ["Month", "Deposits", "Deposits (#)", "Withdrawals", "Net", "Outflow ratio", "Accepted"],
-    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), money(m.deposits), count(m.deposit_count), money(m.withdrawals), money(m.net), ratioPct(m.outflow_ratio), yesNo(m.accepted)] })),
+    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), statementMoney(m.deposits), count(m.deposit_count), statementMoney(m.withdrawals), statementMoney(m.net), ratioPct(m.outflow_ratio), yesNo(m.accepted)] })),
   };
   const balanceTable: ChartTable = {
-    caption: "Balances by month",
-    cols: ["Month", "Beginning", "Average", "Ending", "Lowest", "NSF", "Negative days"],
-    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), money(m.beginning_balance), money(m.average_balance), money(m.ending_balance), money(m.low_balance), count(m.nsf), count(m.negative_days)] })),
+    caption: "Reported balances by month; incomplete account cohorts remain unavailable",
+    cols: ["Month", "Beginning", "Reported average", "Ending", risks.accountDays ? "Sum of account lows" : "Lowest reported", "NSF", "Negative days", "Source status"],
+    rows: balanceTrend.rows.map(row => { const original = originalMonth(row.month); return { key: row.month, muted: !row.accepted,
+      cells: [row.label, statementMoney(row.beginningBalance), statementMoney(row.averageBalance), statementMoney(row.endingBalance),
+        statementMoney(row.balanceIssue?.includes("currencies") || currencies.size > 1 ? null : original?.low_balance), count(original?.nsf), count(original?.negative_days), row.balanceIssue || "Accepted"] }; }),
   };
   const netTable: ChartTable = {
     caption: "Net cash flow by month",
     cols: ["Month", "Deposits", "Withdrawals", "Net"],
-    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), money(m.deposits), money(m.withdrawals), money(m.net)] })),
+    rows: months.map((m) => ({ key: m.month, muted: !m.accepted, cells: [monthCell(m), statementMoney(m.deposits), statementMoney(m.withdrawals), statementMoney(m.net)] })),
   };
   return (
     <>
       <ChartCard
-        title="Deposits and withdrawals"
+        title="Monthly statement activity and balances"
         sub={coverageSub}
         table={flowTable}
-        chart={
-          <ColumnChart
-            ariaLabel={`Deposits and withdrawals for ${months.length} months`}
-            bands={bands}
-            series={[
-              { key: "deposits", label: "Deposits", color: SERIES.one, values: months.map((m) => m.deposits), emphasis: true },
-              { key: "withdrawals", label: "Withdrawals", color: SERIES.two, values: months.map((m) => m.withdrawals) },
-            ]}
-          />
-        }
+        chart={<MonthlyStatementChart months={months} accounts={selectedAccounts} currency={summaryCurrency ?? statementCurrency} showTable={false} />}
       />
       <ChartCard
         title="Balances"
-        sub={risks.accountDays ? "Combined balances. Monthly account lows are summed and may occur on different dates; inspect individual accounts in Balance risk." : summary.average_balance_basis === "ending_balance" ? "Average balance is read from ending balances; the statements print no average ledger balance." : "Ending, average ledger and lowest daily balance; beginning balances sit in the table."}
+        sub={`Beginning, reported average and ending balances for the recent statement months. Incomplete account coverage and unaccepted sources leave gaps.${risks.accountDays ? " Daily lows in the table sum account minima that may occur on different dates; inspect individual accounts in Balance risk." : " Daily lows remain source figures in the table."}${statementCurrency ? ` Amounts in ${statementCurrency}.` : " Source currency unconfirmed; amounts shown without a symbol."}`}
         table={balanceTable}
         chart={
           <LineChart
-            ariaLabel={`Ending, average and lowest balances for ${months.length} months`}
-            bands={bands}
+            ariaLabel={`Beginning, reported average and ending balances for ${balanceTrend.rows.length} months`}
+            bands={balanceBands}
+            format={statementMoney}
+            axisFormat={statementAxis}
             series={[
-              { key: "ending", label: "Ending balance", color: SERIES.one, values: months.map((m) => m.ending_balance), emphasis: true },
-              { key: "average", label: "Average balance", color: SERIES.two, values: months.map((m) => m.average_balance) },
-              { key: "low", label: risks.accountDays ? "Sum of account lows" : "Lowest balance", color: SERIES.context, values: months.map((m) => m.low_balance) },
+              { key: "ending", label: "Ending balance", color: SERIES.one, values: balanceTrend.rows.map(row => row.endingBalance), emphasis: true },
+              { key: "average", label: "Reported average balance", color: SERIES.two, values: balanceTrend.rows.map(row => row.averageBalance) },
+              { key: "beginning", label: "Beginning balance", color: SERIES.context, values: balanceTrend.rows.map(row => row.beginningBalance) },
             ]}
           />
         }
@@ -254,14 +260,7 @@ function BankCards({ cockpit, months, summary, accountLabel, onOpenEvidence }: {
         title="Net cash flow"
         sub="Deposits minus withdrawals each month. Owner draws, transfers and advance payments count as withdrawals, so read it as a floor."
         table={netTable}
-        chart={
-          <ColumnChart
-            ariaLabel={`Net cash flow for ${months.length} months`}
-            bands={bands}
-            diverging={{ positive: "Cash kept", negative: "Cash shortfall" }}
-            series={[{ key: "net", label: "Net cash flow", color: SERIES.one, values: months.map((m) => m.net) }]}
-          />
-        }
+        chart={<MonthlyStatementChart months={months} accounts={selectedAccounts} currency={summaryCurrency ?? statementCurrency} activity="net" showTable={false} />}
       />
       <Card title="Statement patterns" sub={`${summary.months} months, ${summary.first_month ? monthShort(summary.first_month) : ""} to ${summary.last_month ? monthShort(summary.last_month) : ""}`}>
         <div className="fc-stat-list">
@@ -544,10 +543,10 @@ export function FinancialCockpit(props: Props) {
   const resolvedAccountChoice = accountChoice === "all" && narrowed ? "all" : chosen?.key ?? "counted";
   const selection =
     accountChoice === "all" && cockpit.bank.all_months && cockpit.bank.all_summary
-      ? { months: cockpit.bank.all_months, summary: cockpit.bank.all_summary, label: "All accounts", accountLabel: null as string | null }
+      ? { months: cockpit.bank.all_months, accounts: cockpit.bank.accounts, summary: cockpit.bank.all_summary, label: "All accounts", accountLabel: null as string | null }
       : chosen
-        ? { months: chosen.series, summary: chosen.summary, label: chosen.label, accountLabel: chosen.label as string | null }
-        : { months: cockpit.bank.months, summary: cockpit.bank.summary, label: narrowed ? "Counted accounts" : "All accounts", accountLabel: null as string | null };
+        ? { months: chosen.series, accounts: [chosen], summary: chosen.summary, label: chosen.label, accountLabel: chosen.label as string | null }
+        : { months: cockpit.bank.months, accounts: cockpit.bank.accounts.filter(account => account.counted), summary: cockpit.bank.summary, label: narrowed ? "Counted accounts" : "All accounts", accountLabel: null as string | null };
   const summary = selection.summary;
   const metricOptions = { budgetEvaluation: workingPlan?.profileId === props.profileId ? workingPlan.budgetEvaluation : undefined, budgetPending: workingPlan?.profileId === props.profileId ? workingPlan.budgetPending : false, months: selection.months, summary, accountKey: resolvedAccountChoice, label: selection.label, plan: workingPlan?.profileId === props.profileId ? workingPlan.plan : undefined, dirty: workingPlan?.profileId === props.profileId ? workingPlan.dirty : false };
   const metricCards = metricEntries(cockpit, metricOptions);
@@ -666,6 +665,7 @@ export function FinancialCockpit(props: Props) {
         profileId={profileId}
         businessName={props.businessName}
         months={selection.months}
+        accounts={selection.accounts}
         summary={selection.summary}
         accountLabel={cockpit.bank.accounts.length > 1 ? selection.label : null}
         canUnderwrite={props.canUnderwrite}
@@ -720,7 +720,7 @@ export function FinancialCockpit(props: Props) {
                 <h4>Bank trends and cash flow</h4>
                 <span>{statementMonthsLabel(selection.summary.months)}</span>
               </div>
-              <div className={layoutStyles.bankCards}><BankCards cockpit={cockpit} months={selection.months} summary={selection.summary} accountLabel={selection.label} onOpenEvidence={props.onOpenEvidence} /></div>
+              <div className={layoutStyles.bankCards}><BankCards cockpit={cockpit} months={selection.months} accounts={selection.accounts} summary={selection.summary} accountLabel={selection.label} onOpenEvidence={props.onOpenEvidence} /></div>
             </div>
           </div>
         </div>

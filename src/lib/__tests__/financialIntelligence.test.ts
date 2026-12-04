@@ -12,6 +12,15 @@ const presence = (cockpit: FinancialCockpit, state: string) => {
 };
 
 describe("canonical live financial intelligence", () => {
+  it("retains only counted account provenance for complete statement balance trends", () => {
+    const cockpit = fixture();
+    const included = { ...cockpit.bank.accounts[0], key: "counted", counted: true };
+    const excluded = { ...included, key: "excluded", counted: false };
+    cockpit.bank.accounts = [included, excluded];
+    expect(buildFinancialIntelligence(cockpit).bank.accounts).toEqual([included]);
+    expect(buildFinancialIntelligence(null).bank).toEqual({ months: [] });
+  });
+
   it("uses current saved numbers instead of the earlier AI snapshot", () => {
     const result = buildFinancialIntelligence(fixture(), { legacy: legacy() });
     expect(result.source).toBe("current");

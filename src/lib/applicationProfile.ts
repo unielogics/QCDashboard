@@ -1,4 +1,5 @@
 import type { RepaymentConfig } from "./loanSchedule";
+import type { FeeEconomics, FeePricingPatch } from "./dealEconomics";
 export type ApplicationSourceKind = "deal" | "loan" | "intake" | "dealer";
 export type UnderwritingLifecycleStatus =
   | "submitted"
@@ -60,6 +61,8 @@ export type ApplicationProfile = {
   /** Fixed consulting revenue added to percentage-based origination revenue. */
   forecast_consulting_fee: number | null;
   forecast_origination_earnings: number | null;
+  forecast_consulting_earnings?: number | null;
+  fee_economics?: FeeEconomics | null;
   forecast_earnings: number | null;
   qc_fee_cap_percent: number | null;
   qc_fee_review_required: boolean;
@@ -426,6 +429,8 @@ export type ApplicationUnderwritingState = {
   accepted_amount: number | null;
   forecast_consulting_fee: number | null;
   forecast_origination_earnings: number | null;
+  forecast_consulting_earnings?: number | null;
+  fee_economics?: FeeEconomics | null;
   forecast_earnings: number | null;
   qc_fee_cap_percent: number | null;
   qc_fee_review_required: boolean;
@@ -441,6 +446,7 @@ export type ApplicationUnderwritingState = {
 };
 
 export type ApplicationUnderwritingPatch = Partial<{
+  fee_pricing: FeePricingPatch;
   underwriting_status: UnderwritingLifecycleStatus;
   approved_amount: number | null;
   term_sheet_amount: number | null;

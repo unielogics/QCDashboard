@@ -1,4 +1,4 @@
-import type { CockpitDebtRow, CockpitMonth, FinancialCockpit, Obligation } from "./financialCockpit";
+import type { CockpitAccount, CockpitDebtRow, CockpitMonth, FinancialCockpit, Obligation } from "./financialCockpit";
 import type { MetricSourceRef } from "./financialMetrics";
 import { metricAmountLabel, metricCurrency } from "./financialMetrics";
 import type { PlanSummary } from "./financialsOverview";
@@ -34,7 +34,7 @@ export type FinancialIntelligence = {
   status: "available" | "pending" | "needs_review" | "unavailable";
   metrics: Record<"dscr" | "plannedDscr" | "annualEbitda" | "annualNoi" | "monthlyDebt" | "debtBalance" | "monthlyDeposits" | "monthlyWithdrawals" | "monthlyNet", FinancialIntelligenceMetric>;
   debt: { rows: FinancialIntelligenceDebtRow[]; complete: boolean; currency: string | null; detail: string };
-  bank: { months: CockpitMonth[] };
+  bank: { months: CockpitMonth[]; accounts?: CockpitAccount[] };
   earnings: { years: Array<{ label: string; value: number | null; currency: string | null; accepted: boolean; sourceRefs: MetricSourceRef[] }>; detail: string };
   plan: { exists: boolean; state: FinancialIntelligenceFormAction["state"]; version: number | null; reviewed: boolean; action: FileWorkspaceRequest };
   strengths: FinancialIntelligenceObservation[]; risks: FinancialIntelligenceObservation[];
@@ -222,6 +222,7 @@ function populateDebt(model: FinancialIntelligence, cockpit: FinancialCockpit) {
 function populateBank(model: FinancialIntelligence, cockpit: FinancialCockpit) {
   const bank = cockpit.bank;
   model.bank.months = [...(bank?.months ?? [])].sort((a, b) => a.month.localeCompare(b.month));
+  model.bank.accounts = bank?.accounts?.filter(account => account.counted);
   const summary = bank?.summary;
   const refs = uniqueRefs(model.bank.months.flatMap(month => month.file_ids.map(id => ({ file_id: id, file_name: null, accepted: month.accepted }))));
   const currency = metricCurrency((summary as typeof summary & { currency?: string | null })?.currency ?? (bank as typeof bank & { currency?: string | null })?.currency);

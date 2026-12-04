@@ -1,6 +1,6 @@
 import type { ChipTone } from "@/components/ds";
 import { fileHref } from "@/lib/fileRoutes";
-import { calculateDealEarnings } from "@/lib/dealEconomics";
+import { expectedDealEarnings, type FeeEconomics, type FeePricingPatch } from "@/lib/dealEconomics";
 import type { CapitalReadinessBand, CapitalReadinessListSummary, CapitalReadinessReviewStatus } from "@/lib/capitalReadiness";
 import type { FundingOpportunitySummary } from "@/lib/fundingOpportunity";
 
@@ -65,6 +65,8 @@ export type UnifiedFileRow = {
   origination_fee_points?: number | null;
   forecast_consulting_fee?: number | null;
   forecast_origination_earnings?: number | null;
+  forecast_consulting_earnings?: number | null;
+  fee_economics?: FeeEconomics | null;
   forecast_amount?: number | null;
   forecast_amount_basis?: "requested" | "approved" | "funded" | string | null;
   forecast_earnings?: number | null;
@@ -151,10 +153,11 @@ export type PipelineEconomicsRollup = {
 };
 
 export type OperatorFileForecastPatch = {
-  forecast_fee_points: number | null;
-  accepted_amount: number | null;
-  forecast_consulting_fee: number | null;
-  estimated_close_date: string | null;
+  forecast_fee_points?: number | null;
+  accepted_amount?: number | null;
+  forecast_consulting_fee?: number | null;
+  estimated_close_date?: string | null;
+  fee_pricing?: FeePricingPatch;
   funded_amount?: number | null;
 };
 
@@ -167,6 +170,8 @@ export type OperatorFileForecastResult = OperatorFileForecastPatch & {
   approved_amount: number | null;
   origination_fee_points: number | null;
   forecast_origination_earnings: number | null;
+  forecast_consulting_earnings?: number | null;
+  fee_economics?: FeeEconomics | null;
   forecast_amount: number | null;
   forecast_amount_basis: string | null;
   forecast_earnings: number | null;
@@ -589,11 +594,7 @@ export function derivePipelineEconomics(rows: UnifiedFileRow[]): PipelineEconomi
     );
     stage.count += 1;
     stage.value += Number(amount || 0);
-    const earnings = row.forecast_earnings ?? calculateDealEarnings(
-      row.accepted_amount,
-      row.forecast_fee_points,
-      row.forecast_consulting_fee,
-    );
+    const earnings = expectedDealEarnings(row);
     if (earnings != null) {
       stage.forecasted_count += 1;
       stage.forecast_earnings += Number(earnings);

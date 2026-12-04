@@ -20,7 +20,10 @@ import { RequirementCreditEvidence } from "@/components/application/RequirementC
 import { OwnerStatementsPanel } from "@/components/application/OwnerStatementsPanel";
 import { Btn, Callout, CellChip, IconBtn, Input, Row, Sub, TableWorkspace, cx } from "@/components/ds";
 import { ActionIcon } from "@/components/ds/ActionIcon";
-import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser, useDevUser } from "@/hooks/useApi";
+import { api } from "@/lib/api";
+import { isVisualQa, useConsoleAuth } from "@/lib/consoleAuth";
+import { requestScopedRoomLink, type ScopedRoomRequest } from "@/lib/scopedRoomRequest";
 import type {
   ApplicationBankState,
   ApplicationBankEvidenceFile,
@@ -559,13 +562,25 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
 }) {
   const apiCall = useAuthedApi();
   const currentUser = useCurrentUser();
+  const devUser = useDevUser(), { getToken } = useConsoleAuth();
+  const authScope = currentUser.authReady === true && currentUser.data ? currentUser.authScope ?? null : null;
+  const roomScope = JSON.stringify([authScope, currentUser.data?.role ?? null, profileId]);
+  const activeRoomScope = useRef(roomScope); activeRoomScope.current = roomScope;
+  const roomLifetime = useRef<{ scopeKey: string; controller: AbortController } | null>(null);
+  const roomCurrent = () => activeRoomScope.current === roomScope && roomLifetime.current?.scopeKey === roomScope && !roomLifetime.current.controller.signal.aborted && Boolean(authScope && profileId);
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadState, setUploadState] = useState("");
   const [error, setError] = useState("");
-  const [secureLink, setSecureLink] = useState("");
-  const [deliveryResult, setDeliveryResult] = useState<RoomRequestResult | null>(null);
+  const [roomFeedback, setRoomFeedback] = useState<{ scopeKey: string; result: RoomRequestResult | null; error: string } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController(); roomLifetime.current = { scopeKey: roomScope, controller }; setRoomFeedback(null);
+    return () => { controller.abort(); if (roomLifetime.current?.controller === controller) roomLifetime.current = null; };
+  }, [roomScope]);
+  const visibleRoom = authScope && roomFeedback?.scopeKey === roomScope ? roomFeedback : null;
+  const secureLink = visibleRoom?.result?.room_url ?? "";
+  const deliveryResult = visibleRoom?.result ?? null;
   const [bankTab, setBankTab] = useState<"connections" | "statements" | "assets">("connections");
   const [overrideReason, setOverrideReason] = useState("");
   const [assetReview, setAssetReview] = useState(false);
@@ -632,9 +647,14 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
     else { setSelectedStatementHash(statementFiles.find((file) => file.file_id === fileId)?.identity_association?.content_hash ?? undefined); setSelectedStatementFileId(fileId); }
   }, [onPreviewEvidence, statementFiles]);
   const deliveries = useQuery({
-    queryKey: ["application-room-deliveries", profileId],
-    queryFn: () => apiCall<RoomDeliveryReceipt[]>(`/application-profiles/${profileId}/room/deliveries`),
-    enabled: Boolean(profileId),
+    queryKey: ["application-room-deliveries", profileId, authScope, currentUser.data?.role ?? null],
+    queryFn: async ({ signal }) => {
+      const result = await apiCall<RoomDeliveryReceipt[]>(`/application-profiles/${profileId}/room/deliveries`, { signal });
+      if (activeRoomScope.current !== roomScope) throw new DOMException("The active account or file changed.", "AbortError");
+      return result;
+    },
+    enabled: Boolean(profileId && authScope),
+    retry: false,
   });
   useEffect(() => {
     if ((banks?.manual_statement_file_count ?? 0) > 0 && !(banks?.items ?? []).some((item) => item.status !== "removed")) {
@@ -643,15 +663,18 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
   }, [banks?.items, banks?.manual_statement_file_count]);
 
   const invite = useMutation({
-    mutationFn: (channel: "email" | "none") => apiCall<RoomRequestResult>(`/application-profiles/${profileId}/room/reminders`, { method: "POST", body: JSON.stringify({ purpose: "business_banking", email_room_link: channel === "email", sms_reminder: false }) }),
-    onSuccess: (result) => {
-      setSecureLink(result.room_url);
-      setDeliveryResult(result);
-      setError(result.overall_status === "failed" ? "The secure room remains active, but email delivery failed." : "");
+    mutationFn: (captured: ScopedRoomRequest) => requestScopedRoomLink<RoomRequestResult>(captured, { api, getToken, devUser, allowDevIdentity: isVisualQa, purpose: "business_banking" }),
+    retry: false,
+    onSuccess: (result, captured) => {
+      if (captured.signal.aborted || !captured.current()) return;
+      setRoomFeedback({ scopeKey: captured.scopeKey, result, error: result.overall_status === "failed" ? "The secure room remains active, but email delivery failed." : "" });
+      setError("");
       void deliveries.refetch();
     },
-    onError: (reason) => setError(reason instanceof Error ? reason.message : "The bank request could not be sent."),
+    onError: (reason, captured) => { if (!captured.signal.aborted && captured.current()) setRoomFeedback({ scopeKey: captured.scopeKey, result: null, error: reason instanceof Error ? reason.message : "The bank request could not be sent." }); },
   });
+  const invitePending = invite.isPending && invite.variables?.scopeKey === roomScope && !invite.variables.signal.aborted;
+  const startRoomRequest = (channel: "email" | "none") => { if (roomCurrent() && !invitePending) invite.mutate({ scopeKey: roomScope, profileId, channel, signal: roomLifetime.current!.controller.signal, current: roomCurrent }); };
   const override = useMutation({
     mutationFn: () => apiCall<ApplicationBankState>(`/application-profiles/${profileId}/banks/manual-override`, { method: "POST", body: JSON.stringify({ reason: overrideReason.trim() }) }),
     onSuccess: async () => { setOverrideReason(""); setError(""); await onRefresh(); },
@@ -791,9 +814,10 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
     {(banks?.connections_requiring_client_authorization ?? 0) > 0 ? <Callout tone="warn" icon={<Icon name="alert" size={16} />}><b>Client authorization required.</b> {banks?.connections_requiring_client_authorization} connected bank{banks?.connections_requiring_client_authorization === 1 ? "" : "s"} must approve the selected products from the secure room. No reminder is sent automatically.</Callout> : null}
     {needsClientBankRequest ? <div className="bank-request-toolbar">
       <div><b>{manualMonths.length ? `Request ${Math.max(0, requiredMonths - manualMonths.length)} missing statement month${requiredMonths - manualMonths.length === 1 ? "" : "s"}` : "Client bank request"}</b><Sub>{hasManualEvidence ? "Uploaded statements already count. Request only the missing periods; a Plaid connection also completes banking." : "Email the secure room: it opens on banking, where the client connects their bank through Plaid first or uploads statements. The PIN is shared separately."}</Sub></div>
-      <div className="bank-request-actions"><Btn variant="pri" disabled={invite.isPending} onClick={() => invite.mutate("email")}><Icon name="send" size={14} />{latestEmail ? "Resend bank request" : "Send bank request"}</Btn><ActionIcon icon={secureLink ? "copy" : "link"} label={(secureLink ? "Copy room link" : "Create room link")} disabled={invite.isPending} onClick={() => secureLink ? void navigator.clipboard.writeText(secureLink) : invite.mutate("none")} /></div>
+      <div className="bank-request-actions"><Btn variant="pri" disabled={!authScope || invitePending} onClick={() => startRoomRequest("email")}><Icon name="send" size={14} />{latestEmail ? "Resend bank request" : "Send bank request"}</Btn><ActionIcon icon={secureLink ? "copy" : "link"} label={(secureLink ? "Copy room link" : "Create room link")} disabled={!authScope || invitePending} onClick={() => { if (!roomCurrent()) return; if (secureLink) void navigator.clipboard.writeText(secureLink); else startRoomRequest("none"); }} /></div>
     </div> : hasManualEvidence ? <Callout tone="ok" icon={<Icon name="check" size={16} />}>Uploaded statements provide six accepted months. Business banking is complete and the client does not need to connect Plaid.</Callout> : null}
     {deliveryResult ? <div className="bank-delivery-result"><Callout tone={deliveryResult.overall_status === "success" ? "ok" : deliveryResult.overall_status === "created" ? "mut" : deliveryResult.overall_status === "partial" ? "warn" : "bad"} icon={<Icon name={deliveryResult.overall_status === "success" ? "check" : deliveryResult.overall_status === "created" ? "link" : "alert"} size={16} />}>{deliveryResult.overall_status === "created" ? "Room link created. No email or SMS was sent." : deliveryResult.deliveries.map((row) => row.detail).filter(Boolean).join(" ") || "The bank request was processed."}</Callout></div> : null}
+    {visibleRoom?.error ? <Callout tone="bad">{visibleRoom.error}</Callout> : null}
     {(needsClientBankRequest || bankDeliveries.length) ? <div className="bank-delivery-strip" aria-live="polite">
       <span className={cx("bank-delivery-icon", latestEmail?.provider_accepted ? "accepted" : latestEmail ? "failed" : "idle")}><Icon name={latestEmail?.provider_accepted ? "check" : latestEmail ? "alert" : "mail"} size={15} /></span>
       <div><span className="lbl">Latest email</span>{deliveries.isLoading ? <b>Checking delivery history...</b> : latestEmail ? <><b>{latestEmail.provider_accepted ? "Accepted by email provider" : latestEmail.status === "failed" ? "Email delivery failed" : latestEmail.status}</b><Sub>{latestEmail.recipient_masked || "Recipient unavailable"} · {when(latestEmail.created_at)}. {latestEmail.provider_accepted ? "Provider acceptance confirms handoff, not inbox delivery." : latestEmail.detail || "No provider acceptance was recorded."}</Sub>{laterUnsentActivity ? <Sub>A room link was created later at {when(latestActivity.created_at)} without sending another message.</Sub> : null}</> : <><b>No email request recorded</b><Sub>Create or send the secure room when the client is ready.</Sub></>}</div>

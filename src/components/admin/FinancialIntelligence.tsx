@@ -22,14 +22,13 @@ import { evidenceRequirementIdentity } from "@/lib/leadCockpitDocuments";
 import { loadFinancialSourcePreview, restoreFinancialSourceFocus } from "@/lib/financialSourcePreview";
 import type { BucketFileReview } from "@/components/buckets/BucketFileReviewPanel";
 import styles from "./FinancialIntelligence.module.css";
+import { MonthlyStatementChart } from "@/components/file/financials/MonthlyStatementChart";
 
 const FinancialWorkspace = dynamic(() => import("@/components/application/FinancialWorkspace").then(m => m.FinancialWorkspace));
 const RequestFilesDialog = dynamic(() => import("@/components/application/RequestFilesDialog").then(m => m.RequestFilesDialog));
 const BucketFileReviewPanel = dynamic(() => import("@/components/buckets/BucketFileReviewPanel").then(m => m.BucketFileReviewPanel));
 const TABS = [{ id: "financials", label: "Financials" }, { id: "observations", label: "Observations" }, { id: "forms", label: "Forms & evidence" }] as const;
 type Tab = typeof TABS[number]["id"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const shortMonth = (month: string, label: string) => /^\d{4}-\d{2}/.test(month) ? MONTHS[Number(month.slice(5, 7)) - 1] || label : label;
 const finite = (value: number | null | undefined): value is number => value != null && Number.isFinite(value);
 function amount(value: number | null | undefined, currency: string | null = null, ratio = false) {
   if (!finite(value)) return "—";
@@ -52,23 +51,7 @@ function CoverageVisual({ model }: { model: Intelligence }) {
   return <section className={styles.figure} aria-label="DSCR comparison"><div className={styles.sectionHead}><h3>Debt coverage</h3><span>1.00x covers scheduled debt</span></div>{finite(current) || finite(after) ? <><div className={styles.coverageRows}>{[["Current", current], ["Saved plan", after]].map(([label, value]) => <div key={String(label)}><span>{label}</span><div className={styles.track}><i style={{ left: `${100 / scale}%` }} /><b data-tone={typeof value === "number" && value >= 1.25 ? "ok" : typeof value === "number" && value >= 1 ? "warn" : "bad"} style={{ width: `${typeof value === "number" ? Math.max(0, Math.min(100, value / scale * 100)) : 0}%` }} /></div><strong>{amount(typeof value === "number" ? value : null, null, true)}</strong></div>)}</div>{finite(current) && current < 0 ? <p className={styles.note}>Negative earnings leave debt uncovered; the signed ratio is shown above.</p> : null}{finite(after) ? <p className={styles.note}>{model.metrics.plannedDscr.detail}</p> : <p className={styles.note}>A comparison appears when saved terms and reviewed plan inputs support it.</p>}</> : <p className={styles.empty}>Coverage needs usable earnings and debt service. Review the existing financial forms.</p>}</section>;
 }
 function MonthlyVisual({ model }: { model: Intelligence }) {
-  const id = useId();
-  const chartRoot = useRef<HTMLElement | null>(null), [chartWidth, setChartWidth] = useState(560);
-  useEffect(() => {
-    const node = chartRoot.current;
-    if (!node) return;
-    const measure = () => { const width = node.getBoundingClientRect().width; if (width > 0) setChartWidth(Math.max(240, Math.min(560, width))); };
-    measure();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
-    observer?.observe(node);
-    window.addEventListener("resize", measure);
-    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
-  }, []);
-  const months = model.bank.months.slice(-12);
-  const max = Math.max(1, ...months.flatMap(row => [Math.abs(row.deposits ?? 0), Math.abs(row.withdrawals ?? 0), Math.abs(row.net ?? 0)]));
-  const bankAmount = (value: number | null) => amount(value, model.metrics.monthlyDeposits.currency).replace(" · currency unconfirmed", "");
-  const width = chartWidth, step = months.length ? (width - 40) / months.length : 1;
-  return <section ref={chartRoot} className={styles.figure} aria-label="Monthly bank activity"><div className={styles.sectionHead}><h3>Monthly activity</h3><span>Bank cash movement</span></div>{months.length ? <><div className={styles.legend}><span data-tone="deposit">Deposits</span><span data-tone="withdrawal">Withdrawals</span><span data-tone="net">Net</span></div><svg className={styles.monthChart} viewBox={`0 0 ${width} 176`} role="img" aria-labelledby={id}><title id={id}>Monthly deposits, withdrawals and net cash movement. Exact values are in the activity table.</title><line x1="20" y1="95" x2={width - 12} y2="95" className={styles.axis} />{months.map((row, index) => { const x = 24 + index * step, barWidth = Math.max(4, Math.min(16, step / 4)); return <g key={row.month} opacity={row.accepted ? 1 : 0.5}><title>{row.label}: deposits {bankAmount(row.deposits)}, withdrawals {bankAmount(row.withdrawals)}, net {bankAmount(row.net)}{row.accepted ? "" : " · under review"}</title>{[[row.deposits, "deposit"], [row.withdrawals, "withdrawal"]].map(([value, kind], at) => typeof value === "number" ? <rect key={String(kind)} x={x + at * (barWidth + 2)} y={95 - Math.abs(value) / max * 60} width={barWidth} height={Math.abs(value) / max * 60} rx="2" className={kind === "deposit" ? styles.deposit : styles.withdrawal} /> : null)}{finite(row.net) ? <circle cx={x + barWidth} cy={95 - row.net / max * 60} r="3" className={styles.net} /> : null}<text x={x + barWidth} y="159" textAnchor="middle">{shortMonth(row.month, row.label || row.month)}</text></g>; })}</svg><details className={styles.activityTable}><summary>Activity figures · {months.length} months</summary><div><table><thead><tr><th>Month</th><th>Deposits</th><th>Withdrawals</th><th>Net</th></tr></thead><tbody>{months.map(row => <tr key={row.month}><th>{row.label}{row.accepted ? "" : " · in review"}</th><td>{bankAmount(row.deposits)}</td><td>{bankAmount(row.withdrawals)}</td><td>{bankAmount(row.net)}</td></tr>)}</tbody></table></div></details><p className={styles.note}>Deposits include cash movements and are not a revenue or EBITDA measure. Faded months still need acceptance.{!model.metrics.monthlyDeposits.currency ? " Source currency is unconfirmed; amounts are shown without a currency symbol." : ""}</p></> : <p className={styles.empty}>No usable monthly bank series is available yet. Existing statements may still be processing; financial forms can supply earnings and debt inputs.</p>}</section>;
+  return <section className={styles.figure} aria-label="Monthly bank activity"><div className={styles.sectionHead}><h3>Monthly activity</h3><span>Activity & balances</span></div>{model.bank.months.length ? <><MonthlyStatementChart months={model.bank.months} accounts={model.bank.accounts} currency={model.metrics.monthlyDeposits.currency} compact /><p className={styles.note}>Deposits include cash movements and are not a revenue or EBITDA measure.</p></> : <p className={styles.empty}>No usable monthly bank series is available yet. Existing statements may still be processing; financial forms can supply earnings and debt inputs.</p>}</section>;
 }
 function EarningsVisual({ model }: { model: Intelligence }) {
   const years = model.earnings.years.slice(-4);

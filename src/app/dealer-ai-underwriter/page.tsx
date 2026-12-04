@@ -2588,6 +2588,7 @@ function IntelligencePanel({
             <span className="qc-public-intake-muted" style={smallMuted}>Bank statement trend</span>
           </div>
           <MiniBarChart series={model.monthlySeries} emptyLabel="Awaiting six months of main operating bank statements." />
+          <p className="qc-public-intake-muted" style={smallMuted}>{language === "es" ? "Las tendencias de saldo inicial, promedio y final no están disponibles en este resumen. Confirme las cuentas, la moneda y los saldos de los estados de cuenta antes de compararlos." : "Beginning, average and ending balance trends are unavailable in this review snapshot. Confirm account coverage, currency and reported statement balances before comparing them."}</p>
         </div>
 
         <div className="qc-public-intake-chart-card" style={chartCard}>

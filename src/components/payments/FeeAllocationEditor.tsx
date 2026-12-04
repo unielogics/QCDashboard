@@ -5,6 +5,7 @@ import { Btn, Callout, CellChip, Field, Input, cx } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { usePaymentSummary, useSaveFeeAllocation } from "@/hooks/usePayments";
 import { paymentMoney, type FeeCollectionMode } from "@/lib/payments";
+import styles from "./FeeAllocationEditor.module.css";
 
 type Draft = {
   mode: FeeCollectionMode;
@@ -18,9 +19,9 @@ type Draft = {
 
 const MODE_OPTIONS: Array<{ id: FeeCollectionMode; title: string; detail: string; icon: string }> = [
   { id: "client_ach", title: "Client ACH", detail: "Collect eligible fees after verified funding.", icon: "dollar" },
-  { id: "bank_direct", title: "Funding source pays QC", detail: "Track and reconcile the closing payment.", icon: "building" },
+  { id: "bank_direct", title: "Funding source", detail: "Track and reconcile the closing payment.", icon: "building" },
   { id: "split", title: "Split payment", detail: "Allocate the fee across more than one source.", icon: "sliders" },
-  { id: "waived", title: "Waived / no fee", detail: "Keep the original forecast and record the waiver.", icon: "x" },
+  { id: "waived", title: "Waived", detail: "Keep the original forecast and record the waiver.", icon: "x" },
 ];
 
 function amount(value: string): number {
@@ -42,24 +43,30 @@ function initialDraft(originationFee = 0, consultingFee = 0): Draft {
 
 export function FeeAllocationEditor({
   profileId,
-  originationFee,
-  consultingFee,
+  originationFee: suppliedOrigination,
+  consultingFee: suppliedConsulting,
   compact = false,
+  authoritative = false,
+  sourceDirty = false,
 }: {
   profileId: string | null | undefined;
   originationFee: number;
   consultingFee: number;
   compact?: boolean;
+  authoritative?: boolean;
+  sourceDirty?: boolean;
 }) {
-  const grossFee = Math.round((Math.max(originationFee, 0) + Math.max(consultingFee, 0)) * 100) / 100;
   const summary = usePaymentSummary(profileId, Boolean(profileId));
+  const originationFee = authoritative && summary.data ? summary.data.origination_fee : suppliedOrigination;
+  const consultingFee = authoritative && summary.data ? summary.data.consulting_fee : suppliedConsulting;
+  const grossFee = Math.round((Math.max(originationFee, 0) + Math.max(consultingFee, 0)) * 100) / 100;
   const save = useSaveFeeAllocation(profileId);
   const [draft, setDraft] = useState<Draft>(() => initialDraft(originationFee, consultingFee));
   const [notice, setNotice] = useState<string | null>(null);
   const allocation = summary.data?.allocation;
 
   useEffect(() => {
-    if (!allocation) return;
+    if (!allocation) { setDraft(initialDraft(originationFee, consultingFee)); return; }
     // Legacy allocation versions stored one aggregate client ACH amount.
     // Reconstruct a stable component split without changing that total.
     const aggregateClientAch = Math.max(allocation.client_ach_amount || 0, 0);
@@ -94,9 +101,10 @@ export function FeeAllocationEditor({
   const balanced = Math.abs(difference) < 0.01;
   const componentAmountsValid = values.originationClient <= Math.max(originationFee, 0)
     && values.consultingClient <= Math.max(consultingFee, 0);
-  const canEdit = Boolean(summary.data?.permissions.can_edit_allocation);
+  const economicsComplete = summary.data?.fee_economics?.complete !== false;
+  const canEdit = Boolean(summary.data?.permissions.can_edit_allocation) && !sourceDirty && economicsComplete;
   const canWaive = Boolean(summary.data?.permissions.can_waive);
-  const economicsSaved = !summary.data || Math.abs(summary.data.gross_expected_fee - grossFee) < 0.01;
+  const economicsSaved = !sourceDirty && (!summary.data || Math.abs(summary.data.gross_expected_fee - grossFee) < 0.01);
   const canSave = Boolean(profileId && canEdit && grossFee >= 0 && balanced && componentAmountsValid && economicsSaved && !save.isPending && !summary.isError);
 
   function chooseMode(mode: FeeCollectionMode) {
@@ -155,23 +163,23 @@ export function FeeAllocationEditor({
   }
 
   return (
-    <section className={cx("payment-allocation", compact && "compact")} aria-labelledby={`payment-allocation-${profileId}`}>
+    <section className={cx("payment-allocation", styles.root, compact && "compact")} aria-labelledby={`payment-allocation-${profileId}`}>
       <div className="payment-section-heading">
         <div>
           <span className="lbl">Fee payment allocation</span>
           <h4 id={`payment-allocation-${profileId}`}>How will QC receive these fees?</h4>
           <p>Allocation is planning only. ACH requires client authorization, verified funding, and a separate staff release.</p>
         </div>
-        <CellChip tone={balanced ? "ok" : "warn"}>{balanced ? "Fully allocated" : `${paymentMoney(Math.abs(difference))} ${difference > 0 ? "unallocated" : "overallocated"}`}</CellChip>
+        <CellChip tone={balanced && economicsComplete ? "ok" : "warn"}>{!economicsComplete ? "Inputs needed" : balanced ? "Fully allocated" : `${paymentMoney(Math.abs(difference))} ${difference > 0 ? "unallocated" : "overallocated"}`}</CellChip>
       </div>
 
       <div className="payment-fee-lines" aria-label="Expected fee components">
-        <div><span>Origination fee</span><strong>{paymentMoney(originationFee)}</strong><small>Accepted amount × fee percentage</small></div>
+        <div><span>Origination fee</span><strong>{paymentMoney(originationFee)}</strong><small>Saved origination pricing</small></div>
         <div><span>Consulting fee</span><strong>{paymentMoney(consultingFee)}</strong><small>Requires its own earned basis before collection</small></div>
         <div className="total"><span>Gross expected fees</span><strong>{paymentMoney(grossFee)}</strong><small>Forecast only until prepared for collection</small></div>
       </div>
 
-      <div className="payment-mode-grid" role="radiogroup" aria-label="Fee payment source">
+      <div className={cx("payment-mode-grid", styles.modes)} role="radiogroup" aria-label="Fee payment source">
         {MODE_OPTIONS.map((option) => (
           <button
             key={option.id}
@@ -181,13 +189,21 @@ export function FeeAllocationEditor({
             className={draft.mode === option.id ? "on" : undefined}
             disabled={!canEdit || (option.id === "waived" && !canWaive)}
             onClick={() => chooseMode(option.id)}
+            onKeyDown={event => {
+              if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+              const buttons = Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'));
+              const index = buttons.indexOf(event.currentTarget);
+              const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : buttons.length - 1)) % buttons.length;
+              event.preventDefault(); buttons[next]?.focus(); buttons[next]?.click();
+            }}
           >
             <span className="payment-mode-icon"><Icon name={option.icon} size={17} /></span>
-            <span><b>{option.title}</b><small>{option.detail}</small></span>
+            <span><b>{option.title}</b></span>
             <span className="payment-radio" aria-hidden="true" />
           </button>
         ))}
       </div>
+      <p className={styles.modeDetail}>{MODE_OPTIONS.find(option => option.id === draft.mode)?.detail}</p>
 
       {(draft.mode === "client_ach" || draft.mode === "split") ? (
         <div className="payment-line-allocations" aria-label="Client ACH allocation by fee component">
@@ -213,12 +229,13 @@ export function FeeAllocationEditor({
       ) : null}
 
       <div className="payment-allocation-fields">
-        <AllocationField label="Funding source / closing" value={draft.bank} onChange={(bank) => setDraft((current) => ({ ...current, bank }))} disabled={!canEdit || draft.mode === "client_ach" || draft.mode === "waived"} />
-        <AllocationField label="External / manual" value={draft.external} onChange={(external) => setDraft((current) => ({ ...current, external }))} disabled={!canEdit || draft.mode !== "split"} />
-        <AllocationField label="Deferred" value={draft.deferred} onChange={(deferred) => setDraft((current) => ({ ...current, deferred }))} disabled={!canEdit || draft.mode !== "split"} />
-        <AllocationField label="Waived" value={draft.waived} onChange={(waived) => setDraft((current) => ({ ...current, waived }))} disabled={!canEdit || !canWaive || (draft.mode !== "split" && draft.mode !== "waived")} />
+        {draft.mode === "bank_direct" || draft.mode === "split" ? <AllocationField label="Funding source / closing" value={draft.bank} onChange={(bank) => setDraft((current) => ({ ...current, bank }))} disabled={!canEdit} /> : null}
+        {draft.mode === "split" ? <AllocationField label="External / manual" value={draft.external} onChange={(external) => setDraft((current) => ({ ...current, external }))} disabled={!canEdit} /> : null}
+        {draft.mode === "split" ? <AllocationField label="Deferred" value={draft.deferred} onChange={(deferred) => setDraft((current) => ({ ...current, deferred }))} disabled={!canEdit} /> : null}
+        {draft.mode === "split" || draft.mode === "waived" || amount(draft.waived) > 0 ? <AllocationField label="Waived" value={draft.waived} onChange={(waived) => setDraft((current) => ({ ...current, waived }))} disabled={!canEdit || !canWaive || (draft.mode !== "split" && draft.mode !== "waived")} /> : null}
       </div>
 
+      {!economicsComplete ? <Callout tone="warn">The saved fee amounts need a complete calculation before allocation.</Callout> : null}
       {!componentAmountsValid ? <Callout tone="bad"><b>Reduce the client ACH allocation.</b> A fee component cannot be collected for more than its calculated amount.</Callout> : null}
       {!balanced ? <Callout tone="warn"><b>Finish the allocation before saving.</b> Every dollar must be assigned; no remainder is collected automatically.</Callout> : null}
       {!economicsSaved ? <Callout tone="warn"><b>Save Deal economics first.</b> The accepted amount or fees on this form changed. Fee allocation stays locked to the last saved economics so an unsaved value can never become a collection obligation.</Callout> : null}

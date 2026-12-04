@@ -14,11 +14,14 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 // connected, and says plainly when statement PDFs are on for the file but the
 // Plaid account is not yet enabled for the product.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Btn, Callout, CellChip, Sub } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
-import { useAuthedApi } from "@/hooks/useApi";
+import { useCurrentUser, useDevUser } from "@/hooks/useApi";
+import { api } from "@/lib/api";
+import { isVisualQa, useConsoleAuth } from "@/lib/consoleAuth";
+import { requestScopedRoomLink, type ScopedRoomRequest } from "@/lib/scopedRoomRequest";
 import type { ApplicationBankState, FileOwnerRequirementState } from "@/lib/applicationProfile";
 
 type RoomRequestResult = { room_url: string; overall_status: string; deliveries: { channel: string; status: string; detail?: string | null }[] };
@@ -98,27 +101,33 @@ export function PlaidRequestBar({
   banks: ApplicationBankState | null | undefined;
   onSent?: () => Promise<unknown> | void;
 }) {
-  const apiCall = useAuthedApi();
-  const [roomUrl, setRoomUrl] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const viewer = useCurrentUser(), devUser = useDevUser(), { getToken } = useConsoleAuth();
+  const authScope = viewer.authReady === true && viewer.data ? viewer.authScope ?? null : null;
+  const scopeKey = JSON.stringify([authScope, viewer.data?.role ?? null, profileId]);
+  const activeScope = useRef(scopeKey); activeScope.current = scopeKey;
+  const lifetime = useRef<{ scopeKey: string; controller: AbortController } | null>(null);
+  const current = () => activeScope.current === scopeKey && lifetime.current?.scopeKey === scopeKey && !lifetime.current.controller.signal.aborted && Boolean(authScope && profileId);
+  const [feedback, setFeedback] = useState<{ scopeKey: string; roomUrl: string; result: string | null; error: string | null } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController(); lifetime.current = { scopeKey, controller }; setFeedback(null);
+    return () => { controller.abort(); if (lifetime.current?.controller === controller) lifetime.current = null; };
+  }, [scopeKey]);
+  const visible = authScope && feedback?.scopeKey === scopeKey ? feedback : null;
   const request = useMutation({
-    mutationFn: (channel: "email" | "none") =>
-      apiCall<RoomRequestResult>(`/application-profiles/${profileId}/room/reminders`, {
-        method: "POST",
-        body: JSON.stringify({ purpose: "bank_connect", email_room_link: channel === "email", sms_reminder: false }),
-      }),
-    onSuccess: async (data, channel) => {
-      setRoomUrl(data.room_url);
-      setError(null);
-      if (channel === "none") setResult("Banking link created. Nothing was sent; copy it into your own message.");
-      else if (data.overall_status === "success") setResult("Plaid connection requested by email. The link opens the room on its banking tab.");
-      else setResult(null);
-      if (channel === "email" && data.overall_status !== "success") setError("The room link is ready, but the email did not go out. Copy the banking link and send it yourself.");
-      await onSent?.();
+    mutationFn: (captured: ScopedRoomRequest) => requestScopedRoomLink<RoomRequestResult>(captured, { api, getToken, devUser, allowDevIdentity: isVisualQa, purpose: "bank_connect" }),
+    retry: false,
+    onSuccess: async (data, captured) => {
+      if (captured.signal.aborted || !captured.current()) return;
+      setFeedback({ scopeKey: captured.scopeKey, roomUrl: data.room_url,
+        result: captured.channel === "none" ? "Banking link created. Nothing was sent; copy it into your own message." : data.overall_status === "success" ? "Plaid connection requested by email. The link opens the room on its banking tab." : null,
+        error: captured.channel === "email" && data.overall_status !== "success" ? "The room link is ready, but the email did not go out. Copy the banking link and send it yourself." : null });
+      try { await onSent?.(); }
+      catch { if (!captured.signal.aborted && captured.current()) setFeedback(value => value?.scopeKey === captured.scopeKey ? { ...value, error: "The request was saved, but this view could not refresh. The room link remains available; refresh the file to check the latest state." } : value); }
     },
-    onError: (reason) => setError(reason instanceof Error ? reason.message : "The Plaid request could not be sent."),
+    onError: (reason, captured) => { if (!captured.signal.aborted && captured.current()) setFeedback({ scopeKey: captured.scopeKey, roomUrl: "", result: null, error: reason instanceof Error ? reason.message : "The Plaid request could not be sent." }); },
   });
+  const pending = request.isPending && request.variables?.scopeKey === scopeKey && !request.variables.signal.aborted;
+  const start = (channel: "email" | "none") => { if (current() && !pending) request.mutate({ scopeKey, profileId, channel, signal: lifetime.current!.controller.signal, current }); };
   // Once banking is complete — a connected bank, or six accepted months of
   // statements — the ask is answered; the bar steps aside and the panel below
   // carries the state.
@@ -127,13 +136,13 @@ export function PlaidRequestBar({
     <PlaidRequestBarView
       headline={connectionHeadline(state)}
       note={statementsNote(banks)}
-      sending={request.isPending}
-      roomUrl={roomUrl}
-      result={result}
-      error={error}
-      onSend={() => request.mutate("email")}
-      onCreateLink={() => request.mutate("none")}
-      onCopy={() => { if (roomUrl) void navigator.clipboard.writeText(roomUrl); }}
+      sending={!authScope || pending}
+      roomUrl={visible?.roomUrl ?? null}
+      result={visible?.result ?? null}
+      error={visible?.error ?? null}
+      onSend={() => start("email")}
+      onCreateLink={() => start("none")}
+      onCopy={() => { if (current() && visible?.roomUrl) void navigator.clipboard.writeText(visible.roomUrl); }}
     />
   );
 }

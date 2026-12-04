@@ -1,0 +1,33 @@
+.fields { display: grid; gap: 20px; min-width: 0; }
+.hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; background: var(--accent-100); border-radius: 12px; border: 1px solid var(--line); }
+.hero > div:first-child { display: grid; gap: 5px; }
+.hero span, .hero small { font-size: 12px; color: var(--muted); }
+.hero strong { font: 700 32px var(--fh); color: var(--ink); }
+.breakdown { display: grid; gap: 8px; min-width: 170px; }
+.breakdown span { display: flex; justify-content: space-between; gap: 20px; }
+.breakdown b { color: var(--ink); }
+.facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); border-bottom: 1px solid var(--line); padding-bottom: 16px; gap: 12px; }
+.facts > div { display: grid; gap: 5px; font-size: 12px; min-width: 0; }
+.facts span { color: var(--muted); }
+.facts b { font-weight: 600; overflow-wrap: anywhere; }
+.metadata, .pricing { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.feeHeading, .priceHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.feeHeading h3 { margin: 0; font-size: 15px; }
+.feeHeading p, .note { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.price { display: grid; align-content: start; gap: 12px; padding: 16px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; }
+.priceHead { font-size: 12px; }
+.priceHead strong { font-size: 16px; white-space: nowrap; }
+.price small { color: var(--muted); font-size: 11px; }
+.method { display: flex; gap: 3px; padding: 3px; background: var(--sunken); border-radius: 8px; }
+.method button { flex: 1; min-height: 40px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-family: inherit; font-weight: 600; font-size:12px; cursor: pointer; }
+.method button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px #0001; }
+.method button:disabled { cursor: default; }
+.method button:focus-visible, .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--line); margin-bottom: 22px; }
+.tabs button { min-height: 44px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-family: inherit; font-weight: 600; font-size:13px; padding: 8px 2px; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+@media(max-width:520px) { .hero { align-items: stretch; flex-direction: column; padding: 16px; gap: 14px; } .breakdown { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; } .breakdown span { display: grid; gap: 4px; } .metadata, .pricing { grid-template-columns: 1fr; } .fields { gap: 16px; } .facts { gap: 8px; font-size: 11px; } .method button { min-height: 44px; } }
+
+.items { font-size:12px; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }.items summary { cursor:pointer; color:var(--muted); }.items > div { margin-top:10px; }.items > div > div { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:10px 0; border-bottom:1px solid var(--line); }.items > div > div:last-child { border:0; }.items small { display:block; color:var(--muted); margin-top:3px; }.items strong { white-space:nowrap; }
+
+.collection > :global(.payment-allocation) { margin-top:0; padding-top:0; border-top:0; }

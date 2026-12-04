@@ -10,7 +10,7 @@ import { useEffect, type ReactNode } from "react";
 import { Btn, cx } from "@/components/ds";
 import { FileWorkspaceLink, useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 import type { ApplicationProgramReadiness } from "@/lib/applicationProfile";
-import type { CockpitBankSummary, CockpitMonth, FinancialCockpit } from "@/lib/financialCockpit";
+import type { CockpitAccount, CockpitBankSummary, CockpitMonth, FinancialCockpit } from "@/lib/financialCockpit";
 import type { FinancialStatementRequestKind } from "@/lib/financialStatementRequests";
 import {
   accountMovement,
@@ -35,6 +35,7 @@ import { programCriterionLabel, programObservedValue, programRequiredValue } fro
 import type { CoverageNoticeValue } from "./CoverageNotice";
 import { EarningsPlanCard, usePlanSummary } from "./EarningsPlanCard";
 import styles from "./FinancialsOverview.module.css";
+import { MonthlyStatementChart } from "./MonthlyStatementChart";
 
 /** The tabs of the advanced financial review a card can open. */
 export type OverviewReviewTab = "plan" | "statements" | "risk" | "movements";
@@ -46,6 +47,7 @@ export type FinancialsOverviewProps = {
   businessName: string;
   /** The bank months in view (the account switcher narrows them). */
   months: CockpitMonth[];
+  accounts?: CockpitAccount[];
   summary: CockpitBankSummary;
   accountLabel?: string | null;
   canUnderwrite: boolean;
@@ -298,11 +300,7 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
         <Card title="Bank trends and cash flow" sub={null} actions={<span className={styles.note} style={{ margin: 0 }}>{bank.sub}</span>}>
           {bank.columns.length ? (
             <>
-              <div className={styles.months} role="img" aria-label={`Deposits and withdrawals for ${bank.columns.length} months`}>
-                {bank.columns.map((column) => <div key={column.key} title={column.title} className={column.muted ? styles.pending : undefined}><i style={{ height: `${column.deposits}%` }} /><i style={{ height: `${column.withdrawals}%` }} /></div>)}
-              </div>
-              <div className={styles.monthLabels}>{bank.columns.map((column) => <span key={column.key}>{column.label}</span>)}</div>
-              <div className={styles.legend}><span><i className={styles.dep} />Deposits</span><span><i className={styles.wd} />Withdrawals</span></div>
+              <MonthlyStatementChart months={months} accounts={props.accounts} />
               <div className={cx(styles.inlineStats, styles.num)}>
                 {bank.stats.map((stat) => <span key={stat.label}>{stat.label} <b className={toneClass(stat.tone)}>{stat.value}</b></span>)}
               </div>

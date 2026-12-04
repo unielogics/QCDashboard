@@ -38,7 +38,7 @@ export function PipelineEconomicsStrip({
           <span className="lbl">Deal economics</span>
           <h2>{title}</h2>
         </div>
-        <span className="sub">Expected earnings combine accepted amount, origination percentage, and consulting fee.</span>
+        <span className="sub">Expected QC earnings use saved origination and consulting fees. Percentage fees use accepted terms; proposal previews are excluded.</span>
       </div>
       <div className="pipeline-economics-grid">
         {STAGES.map((definition) => {
