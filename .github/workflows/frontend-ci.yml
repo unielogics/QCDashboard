@@ -50,6 +50,11 @@ jobs:
       - name: Run financing and catalog helper tests
         run: >-
           pnpm exec vitest run
+          src/lib/__tests__/financialStatementRequests.test.ts
+          src/lib/__tests__/financialIntelligence.test.ts
+          src/lib/__tests__/leadCockpitDocuments.test.ts
+          src/components/application/__tests__/EvidenceOverview.test.ts
+          src/lib/__tests__/evidenceTriage.test.ts
           src/lib/__tests__/sessionActivity.test.ts
           src/lib/__tests__/loanAmountControl.test.ts
           src/lib/__tests__/marketplaceIssues.test.ts
@@ -126,6 +131,135 @@ jobs:
       - name: Lint changed scope
         run: >-
           pnpm exec eslint
+          src/components/room/RoomCollectionTasks.tsx
+          src/lib/__tests__/financialStatementRequests.test.ts
+          src/lib/fileRequestsApi.ts
+          src/lib/financialStatementRequests.ts
+          tests/file-request-modes.spec.ts
+          src/components/admin/FinancialIntelligence.tsx
+          src/components/admin/LeadCockpit.tsx
+          src/lib/__tests__/financialIntelligence.test.ts
+          src/lib/__tests__/leadCockpitDocuments.test.ts
+          src/lib/financialCockpit.ts
+          src/lib/financialIntelligence.ts
+          src/lib/leadCockpitDocuments.ts
+          tests/lead-intelligence-cockpit.spec.ts
+          src/app/vendor/buckets/page.tsx
+          src/components/file/RequestedFundingProgram.tsx
+          src/components/file/financials/FinancialTermsHandoff.tsx
+          src/components/intake/ProductionSigningGate.tsx
+          src/production-package/ProductionPackageWorkspace.tsx
+          tests/re-application.spec.ts
+          tests/action-icon.spec.ts
+          tests/bucket-document-utilities.spec.ts
+          src/app/admin/email-marketing/PermissionRequests.tsx
+          src/app/admin/email-marketing/page.tsx
+          src/app/admin/lending-ai/cadence/page.tsx
+          src/app/admin/lending-ai/identity/page.tsx
+          src/app/admin/lending-ai/page.tsx
+          src/app/admin/marketplace/compliance/page.tsx
+          src/app/admin/working-capital/page.tsx
+          src/app/agent-settings/page.tsx
+          src/app/agreement/mutual-nda-non-circumvention/page.tsx
+          src/app/agreement/referral-protection/page.tsx
+          'src/app/ai-agents/[id]/steps.tsx'
+          'src/app/buckets/public-share/[token]/page.tsx'
+          'src/app/buckets/request/[token]/page.tsx'
+          src/app/calendar-v2/components/CalendarV2AppointmentDrawer.tsx
+          src/app/calendar-v2/components/CalendarV2SettingsDrawer.tsx
+          src/app/calendar/components/ManagedAppointmentDrawer.tsx
+          src/app/client/dealer-intakes/page.tsx
+          'src/app/clients/[id]/page.tsx'
+          src/app/dealer-ai-underwriter/page.tsx
+          'src/app/deals/[id]/tabs/AISecretaryTab.tsx'
+          'src/app/deals/[id]/tabs/LoanOverviewTab.tsx'
+          'src/app/deals/[id]/tabs/ScheduleTab.tsx'
+          'src/app/deals/[id]/tabs/TasksTab.tsx'
+          src/app/foreclosure-rescues/page.tsx
+          'src/app/forms/re_application/[token]/page.tsx'
+          src/app/funding-review/page.tsx
+          'src/app/lender-submissions/[token]/page.tsx'
+          'src/app/lender/packages/[id]/page.tsx'
+          'src/app/loans/[id]/components/EmailDraftsCard.tsx'
+          'src/app/loans/[id]/control-room/page.tsx'
+          'src/app/loans/[id]/tabs/DocsTab.tsx'
+          'src/app/loans/[id]/tabs/HudTab.tsx'
+          'src/app/loans/[id]/tabs/PropertyTab.tsx'
+          src/app/market-rates/page.tsx
+          src/app/pipeline/components/AgentLeadModal.tsx
+          src/app/rates/page.tsx
+          src/app/reports/page.tsx
+          src/app/vault/page.tsx
+          src/components/AIInboxCard.tsx
+          src/components/ActiveAgentStrip.tsx
+          src/components/DisclosureRowsEditor.tsx
+          src/components/IssueDealRegistrationModal.tsx
+          src/components/PreQualRequestList.tsx
+          src/components/PrequalReviewModal.tsx
+          src/components/RateDetailModal.tsx
+          src/components/StageChecklist.tsx
+          src/components/admin/BankerSubmissionModal.tsx
+          src/components/admin/LeadCreditPanel.tsx
+          src/components/application/AdvancedRepaymentEditor.tsx
+          src/components/application/ApplicationDebtPayees.tsx
+          src/components/application/ApplicationLenderSubmissions.tsx
+          src/components/application/DebtBatchImport.tsx
+          src/components/application/DebtScheduleForm.tsx
+          src/components/application/DocumentReviewChecks.tsx
+          src/components/application/FundingRequestControl.tsx
+          src/components/application/FundingRequestEditor.tsx
+          src/components/application/LenderOfferingEditor.tsx
+          src/components/application/LockedEvidenceStatus.tsx
+          src/components/application/OwnerStatementsPanel.tsx
+          src/components/application/Pfs413Form.tsx
+          src/components/application/PlaidRequestBar.tsx
+          src/components/application/RealEstateMortgageEvidence.tsx
+          src/components/application/RealEstateScheduleForm.tsx
+          src/components/application/RequestFilesDialog.tsx
+          src/components/application/RequirementCollectionActions.tsx
+          src/components/application/RequirementCreditEvidence.tsx
+          src/components/application/WorksheetModal.tsx
+          src/components/buckets/BucketWorkspace.tsx
+          src/components/client/ClientPaymentsPanel.tsx
+          src/components/communications/SmsConsentControls.tsx
+          src/components/design-system/Icon.tsx
+          src/components/documents/DocumentVersionControl.tsx
+          src/components/ds/ActionIcon.tsx
+          src/components/file/CollateralLedger.tsx
+          src/components/file/FileCollateralSection.tsx
+          src/components/file/InvestorSourceReferences.tsx
+          src/components/file/ReApplicationPanel.tsx
+          src/components/file/TermsDocumentDownload.tsx
+          src/components/file/TermsDocumentLinks.tsx
+          src/components/file/cockpit/AccountMovementsCard.tsx
+          src/components/file/cockpit/AdvancesCard.tsx
+          src/components/file/cockpit/FinancialCalculationComposition.tsx
+          src/components/file/cockpit/NoiBreakdownPanel.tsx
+          src/components/file/cockpit/OverdraftCard.tsx
+          src/components/file/cockpit/RecurringCard.tsx
+          src/components/file/cockpit/RevenueTrendPanel.tsx
+          src/components/loans/FiledAgreementAch.tsx
+          src/components/loans/LoanAch.tsx
+          src/components/loans/LoanCommunications.tsx
+          src/components/operator/DealEconomicsFields.tsx
+          src/components/payments/PaymentsWorkspace.tsx
+          src/components/room/ContractSigner.tsx
+          src/components/room/EnvelopeSigner.tsx
+          src/components/room/PrecallChecklist.tsx
+          src/components/room/RoomActions.tsx
+          src/components/room/SecureSsnPanel.tsx
+          src/components/settings/BookingMessagesWorkspace.tsx
+          src/components/settings/BookingPageSettingsSection.tsx
+          src/components/settings/FundingProgramCriteriaEditor.tsx
+          src/components/settings/TeamMemberDrawer.tsx
+          src/components/sheet/SheetToolbar.tsx
+          src/components/shell/AIRail.tsx
+          src/production-package/PackageActions.tsx
+          src/production-package/ShareDrawer.tsx
+          src/production-package/pages/PageLoan.tsx
+          src/production-package/steps/Step10Send.tsx
+          src/production-package/steps/Step1Parties.tsx
+          src/production-package/ui.tsx
           tests/target-net-full-terms.spec.ts
           tests/target-net-budget.spec.ts
           tests/automatic-financed-fees.spec.ts
@@ -143,6 +277,10 @@ jobs:
           tests/workspace-tabs.spec.ts
           tests/saved-terms-download.spec.ts
           tests/internal-notes-access.spec.ts
+          src/components/file/FileInternalNotesPanel.tsx
+          src/components/file/FileSubmissionNavigation.tsx
+          src/components/application/EvidenceOverview.tsx
+          tests/evidence-workspace-layout.spec.ts
           tests/financial-review-source-gating.spec.ts
           src/components/file/cockpit/FinancialReviewDrawer.tsx
           src/components/application/DebtScheduleReviewPanel.tsx

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // AgentLeadModal — agent-side "+ New Client" capture.
 //
 // Simplified to the minimum the broker actually needs to start working a
@@ -456,9 +459,7 @@ function OwnedAssetsEditor({
                     />
                   </div>
                 </div>
-                <Btn className="sm" onClick={() => removeRow(idx)} style={{ alignSelf: "flex-start" }}>
-                  Remove
-                </Btn>
+                <ActionIcon icon={"trash"} label="Remove" className="sm" onClick={() => removeRow(idx)} style={{ alignSelf: "flex-start" }} />
               </div>
             )}
           </div>

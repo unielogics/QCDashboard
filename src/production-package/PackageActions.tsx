@@ -1,8 +1,9 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 // The package's actions, in one place, rendered by whichever host owns the
 // chrome. The desk's page puts them beside the ✕ in its header; the forwarded
 // link puts them in its own slim bar. The workspace itself no longer renders
 // them — it exposes what they call through a handle instead.
-import { IconLink } from "./icons";
+
 import { PBtn } from "./ui";
 import type { ProductionPackage } from "./types";
 
@@ -33,7 +34,7 @@ export function PackageActions({ pkg, busy, size = "md", onPresentation, onShare
           Dealer proposal{pkg.presentation.stale ? " ·" : ""}
         </PBtn>
       ) : null}
-      {onShare && pkg.capabilities.can_share ? <PBtn size={size} onClick={onShare}><IconLink />Share</PBtn> : null}
+      {onShare && pkg.capabilities.can_share ? <ActionIcon icon="link" label={"Share"} onClick={onShare} /> : null}
       <PBtn size={size} variant="pri" onClick={onSend} disabled={pkg.status === "void"} title={open ? `${open} open item${open === 1 ? "" : "s"}` : undefined}>
         {sendLabelFor(pkg)}
       </PBtn>

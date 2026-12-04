@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // The client's signing screen — the interface the desk approved from the
 // preview, now real.
 //
@@ -252,13 +255,7 @@ export function ContractSigner({
             </StatusLine>
           ) : null}
           {signedResult?.download_url ? (
-            <a
-              className="btn pri mt"
-              href={signedResult.download_url}
-              download={`${contract.key}-executed.pdf`}
-            >
-              Download signed PDF
-            </a>
+            <ActionIcon icon={"download"} label="Download signed PDF" className="btn pri mt" href={signedResult.download_url} download={`${contract.key}-executed.pdf`} />
           ) : null}
           {signedResult?.pdf_sha256 ? (
             <p className="sub mt" style={{ overflowWrap: "anywhere" }}>

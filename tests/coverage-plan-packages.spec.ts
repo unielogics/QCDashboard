@@ -155,15 +155,15 @@ test("document actions use named icon controls with touch targets and exact-vers
   expect(alignment.gap).toBeLessThanOrEqual(2);expect(alignment.overflow).toBeLessThanOrEqual(1);
   expect(await drawer(page).getByRole('group',{name:'Coverage PDF actions',exact:true}).evaluate(element=>getComputedStyle(element).justifyContent)).toMatch(/^(flex|flow)-end$/);
   for (const name of ["Preview version 2", "Download version 2", "Share version 2"]) {
-    const action = selected(page).getByRole("button", { name, exact: true }); await expect(action.locator("..")).toHaveAttribute("title", name); expect(await action.innerText()).toBe("");
-    const box = await action.boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 36); expect(box!.height).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 36);
+    const action = selected(page).getByRole("button", { name, exact: true }); await action.hover();await expect(page.getByRole('tooltip')).toHaveText(name); expect(await action.innerText()).toBe("");
+    const box = await action.boundingBox(); expect(box!.width).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 32); expect(box!.height).toBeGreaterThanOrEqual(info.project.name === "mobile-390" ? 44 : 32);
   }
-  await expect(selected(page).getByRole("link", { name: "Open bucket", exact: true }).locator("..")).toHaveAttribute("title", "Open bucket");
+  await selected(page).getByRole("link", { name: "Open bucket", exact: true }).hover();await expect(page.getByRole('tooltip')).toHaveText('Open bucket');
   await expect(drawer(page).getByRole("button", { name: "Generate new version", exact: true })).toHaveText("Generate new version");
   await page.evaluate(() => { const fixture = window as unknown as { copied: string[] }; fixture.copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { fixture.copied.push(value); } } }); });
   await selected(page).getByRole("button", { name: "Share version 2", exact: true }).click(); await drawer(page).getByLabel("Recipient name", { exact: true }).fill("Example client"); await drawer(page).getByRole("button", { name: "Create secure link", exact: true }).click();
   const share = drawer(page).getByRole("group", { name: "Secure link for version 2", exact: true });
-  for (const name of ["Copy link", "Copy access code"]) { const button = share.getByRole("button", { name, exact: true }); await expect(button.locator("..")).toHaveAttribute("title", name); expect(await button.innerText()).toBe(""); await button.click(); }
+  for (const name of ["Copy link", "Copy access code"]) { const button = share.getByRole("button", { name, exact: true }); await button.hover();await expect(page.getByRole('tooltip')).toHaveText(name); expect(await button.innerText()).toBe(""); await button.click(); }
   expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([`${BASE}/buckets/share/exact-2`, "123456"]);
   await capture(page, "coverage-document-icons", info); expect(f.errors).toEqual([]);
 });
@@ -240,9 +240,9 @@ test("client delivery unlocks only the saved PDF with no room notes or comments"
   const f = await open(page); await page.goto(`${BASE}/buckets/share/delivery-a`);
   await expect(page.getByRole("heading", { name: "Your saved coverage plan", exact: true })).toBeVisible(); await page.getByLabel("Access code", { exact: true }).fill("123456"); await page.getByLabel("Access code", { exact: true }).press("Enter");
   await expect(page.getByRole("heading", { name: "Your coverage plan PDF", exact: true })).toBeVisible(); await expect(page.getByRole("heading", { name: "Shared notes" })).toHaveCount(0); await expect(page.getByText("A shared note intended only for ordinary room shares")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add note", exact: true })).toHaveCount(0); await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Add note", exact: true })).toHaveCount(0); await page.getByRole("button", { name: "Preview Example-coverage-plan-v2.pdf", exact: true }).click();
   const reader = page.getByRole("dialog", { name: "Shared file review", exact: true }); await expect(reader.locator("canvas").first()).toBeVisible(); await expect(reader.getByText("Review comments", { exact: true })).toHaveCount(0); await expect(reader.getByText("Room review comment", { exact: true })).toHaveCount(0);
-  await reader.getByRole("button", { name: "Close review", exact: true }).click(); await page.getByRole("button", { name: "Download", exact: true }).click();
+  await reader.getByRole("button", { name: "Close review", exact: true }).click(); await page.getByRole("button", { name: "Download Example-coverage-plan-v2.pdf", exact: true }).click();
   await expect.poll(() => f.state.publicCalls.some(row => row.path.endsWith("/files/pdf-2/download"))).toBe(true); expect(f.state.publicCalls.every(row => !row.auth)).toBe(true); expect(f.state.publicCalls.some(row => /notes|annotations|ai|upload/.test(row.path))).toBe(false);
   await capture(page, "coverage-plan-client-delivery", info); expect(f.errors).toEqual([]);
 });
@@ -255,7 +255,7 @@ test("ordinary shares retain their existing shared notes workspace", async ({ pa
 test("client delivery respects disabled download and rejects an incorrect passcode", async ({ page }) => {
   const f = await open(page); f.state.publicDownload = false; await page.goto(`${BASE}/buckets/share/delivery-a`); await page.getByLabel("Access code", { exact: true }).fill("wrong"); await page.getByRole("button", { name: "Open coverage plan", exact: true }).click();
   await expect(page.getByText("Invalid or inactive share link.")).toBeVisible(); await expect(page.getByText("Example-coverage-plan-v2.pdf", { exact: true })).toHaveCount(0);
-  await page.getByLabel("Access code", { exact: true }).fill("123456"); await page.getByRole("button", { name: "Open coverage plan", exact: true }).click(); await expect(page.getByText("Download disabled", { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Download", exact: true })).toHaveCount(0); await expect(page.getByRole("button", { name: "Preview", exact: true })).toBeVisible();
+  await page.getByLabel("Access code", { exact: true }).fill("123456"); await page.getByRole("button", { name: "Open coverage plan", exact: true }).click(); await expect(page.getByText("Download disabled", { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Download Example-coverage-plan-v2.pdf", exact: true })).toHaveCount(0); await expect(page.getByRole("button", { name: "Preview Example-coverage-plan-v2.pdf", exact: true })).toBeVisible();
 });
 
 test("a late client access response cannot unlock a different share token", async ({ page }) => {

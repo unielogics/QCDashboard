@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // AIInboxCard — the agent's command-center card.
 //
 // Every card answers three questions:
@@ -90,7 +93,7 @@ export function AIInboxCard({ task, onApprove, onEdit, onDismiss }: Props) {
           <button onClick={() => onApprove(task)} style={btnPrimary()}>Approve</button>
         ) : null}
         {onEdit ? (
-          <button onClick={() => onEdit(task)} style={btnSecondary()}>Edit</button>
+          <ActionIcon icon={"pencil"} label="Edit" onClick={() => onEdit(task)} style={btnSecondary()} />
         ) : null}
         {onDismiss ? (
           <button onClick={() => onDismiss(task)} style={{ ...btnSecondary(), color: "#c14444" }}>

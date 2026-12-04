@@ -8,7 +8,14 @@ export type FileRequestItem = {
   subject: string;
   period: string;
   instructions: string;
+  /** Omitted retains the server's existing collection defaults. */
+  collection_mode?: "form" | "document" | null;
 };
+
+export const fileRequestFormKind = (type: string): string => (({ profit_and_loss: "p_and_l", personal_financial_statement: "pfs" } as Record<string, string>)[type] ?? type);
+/** PFS needs the separate owner-specific sharing flow, not a room-wide task. */
+export const fileRequestSupportsOnlineForm = (type: string): boolean => ["debt_schedule", "p_and_l", "balance_sheet", "real_estate_schedule", "operating_plan"].includes(fileRequestFormKind(type));
+export const fileRequestCollectionMode = (item: FileRequestItem): "form" | "document" => item.collection_mode ?? (["operating_plan", "real_estate_schedule"].includes(fileRequestFormKind(item.document_type)) ? "form" : "document");
 
 export type FileRequestDelivery = {
   id: string;

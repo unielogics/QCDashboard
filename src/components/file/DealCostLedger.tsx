@@ -1,7 +1,8 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
-import { Btn, Input, Select, Textarea } from "@/components/ds";
+import { Input, Select, Textarea } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { DEAL_COST_BASES, DEAL_COST_CATEGORIES, defaultCostRecipient, newDealCost, type DealBudgetCalculation, type DealCostRow } from "@/lib/dealBudget";
 import { investorAmount, investorMoney } from "@/lib/investorEconomics";
@@ -91,7 +92,7 @@ export function DealCostLedger({ rows, calculation, pending, confirmed, currency
             {Object.entries(presets).map(([key, item]) => <option key={key} value={key}>{item.label || "Custom line item"}</option>)}
           </Select>
         </label>
-        <Btn size="sm" data-add-cost disabled={disabled || rows.length >= 100} onClick={addCost}><Icon name="plus" size={14} />Add cost</Btn>
+        <ActionIcon icon="plus" label={"Add cost"} data-add-cost disabled={disabled || rows.length >= 100} onClick={addCost} />
       </div>
     </header>
 
@@ -135,8 +136,8 @@ export function DealCostLedger({ rows, calculation, pending, confirmed, currency
             <td role="cell"><div className={styles.stack}>
               <span className={styles.mobileTotal}>Full-term amount</span>
               <strong className={styles.amount} aria-label={`${prefix} calculated amount`}>{!row.enabled || result?.status === "excluded" ? "Excluded" : amountText(result?.total_amount, pending, currency)}</strong>
-              <div className={styles.rowActions} role="group" aria-label={`${prefix} actions`}><Btn size="sm" aria-expanded={isOpen} aria-controls={isOpen ? detailsId : undefined} aria-label={`${isOpen ? "Hide" : "Show"} details for cost ${index + 1}`} onClick={() => setExpanded(isOpen ? null : row.id)}>{isOpen ? "Hide details" : "Details"}</Btn>
-              <Btn size="sm" aria-label={`Remove cost ${index + 1}`} title={`Remove ${row.label || `cost ${index + 1}`} from this draft`} disabled={disabled} onClick={() => removeCost(row, index)}><Icon name="trash" size={13} />Remove</Btn>
+              <div className={styles.rowActions} role="group" aria-label={`${prefix} actions`}><ActionIcon icon="sliders" label={`${isOpen ? "Hide" : "Show"} details for cost ${index + 1}`} aria-expanded={isOpen} aria-controls={isOpen ? detailsId : undefined} onClick={() => setExpanded(isOpen ? null : row.id)} />
+              <ActionIcon icon="trash" label={`Remove cost ${index + 1}`} title={`Remove ${row.label || `cost ${index + 1}`} from this draft`} disabled={disabled} onClick={() => removeCost(row, index)} />
               </div>
             </div></td>
           </tr>

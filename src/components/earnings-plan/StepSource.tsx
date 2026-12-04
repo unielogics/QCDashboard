@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useState } from "react";
 import { amount, confirmGroup, restoreSourceAmount, saveCorrection } from "@/lib/earningsPlan/edit";
 import { usd } from "@/lib/earningsPlan/format";
@@ -154,7 +157,7 @@ export function StepSource({ body, facts, disabled, staff, edit, basis, applyTer
                 <button type="button" className={cx(styles.btn, styles.primary)} disabled={disabled || reason.trim().length < 3 || amount(corrected) == null}
                   onClick={() => { edit(current => saveCorrection(current, group.key, corrected, reason)); setCorrecting(null); }}>Save correction for review</button>
                 <button type="button" className={styles.ghost} onClick={() => setCorrecting(null)}>Cancel</button>
-                {group.correction ? <button type="button" className={styles.ghost} disabled={disabled} onClick={() => { edit(current => restoreSourceAmount(current, group.key)); setCorrecting(null); }}>Restore original source amount</button> : null}
+                {group.correction ? <ActionIcon icon={"refresh"} label="Restore original source amount" type="button" className={styles.ghost} disabled={disabled} onClick={() => { edit(current => restoreSourceAmount(current, group.key)); setCorrecting(null); }} /> : null}
               </div>
               <p className={styles.fine} style={{ margin: 0 }}>The original source stays unchanged. This difference is recorded for review and does not increase verified income.</p>
             </div>

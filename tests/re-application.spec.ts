@@ -75,7 +75,7 @@ test.beforeAll(async () => {
   // The schema rules on the Node side, so the stand-in counts what is still needed the way the page does.
   await esbuild.build({ ...common, platform: "node", format: "cjs", outfile: path.join(directory, "lib.cjs"), entryPoints: [path.join(root, "src/lib/reApplication.ts")] });
   lib = projectRequire(path.join(directory, "lib.cjs")) as Lib;
-  execFileSync(path.join(root, "node_modules/.bin/tailwindcss"), ["-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  execFileSync(process.execPath, [projectRequire.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   [pageScript, pageCss, deskScript, deskCss, globalCss, extrasCss] = await Promise.all([
     readFile(path.join(directory, "page.js")), readFile(path.join(directory, "page.css")), readFile(path.join(directory, "desk.js")),
     readFile(path.join(directory, "desk.css")).catch(() => Buffer.from("")), readFile(path.join(directory, "globals.css")), readFile(path.join(root, "src/app/app-extras.css")),
@@ -341,7 +341,7 @@ test("the desk sees a signed application, can start a new version and shares it 
   await drawer.getByLabel("Company (optional)").fill("Bridge Partners");
   await drawer.getByRole("button", { name: "Make the link" }).click();
   await expect(drawer.getByText(/Link for Pat Lender, Bridge Partners/)).toBeVisible();
-  await expect(drawer.getByText("Copy code")).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Copy code", exact: true })).toBeVisible();
   await expect(drawer.locator(".ra-relay-list")).toContainText("Pat Lender, Bridge Partners");
   const sent = await page.evaluate("window.__sent") as Array<{ path: string; method: string; body: Json | null }>;
   const share = sent.find((row) => row.path.endsWith("/share"))!;

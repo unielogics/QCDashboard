@@ -1,4 +1,6 @@
 "use client";
+
+import { ActionIcon } from "@/components/ds/ActionIcon";
 // The client owes a signature on a Production Package: this replaces the
 // intake room until it is signed. Read the agreement, type the name on it,
 // draw a signature, accept electronic signing, sign. Nothing else renders.
@@ -238,7 +240,7 @@ export function ProductionSigningGate({ gate, onSign, onRefresh, onLogout, compa
               : <>Thank you. A signed copy has been emailed to you{done.pdf_sha256 ? ` (fingerprint ${done.pdf_sha256.slice(0, 12)}…)` : ""}. Qualified Commercial completes the remaining signatures and sends you the executed agreement.</>}
           </p>
           <div className="pp-row" style={{ justifyContent: "center", marginTop: 12 }}>
-            {done.download_url ? <a className="pp-btn" href={done.download_url} target="_blank" rel="noreferrer">{executed ? "Download the executed agreement" : "Download your signed copy"}</a> : null}
+            {done.download_url ? <ActionIcon icon="download" className="pp-btn" href={done.download_url} target="_blank" rel="noreferrer" label={executed ? "Download the executed agreement" : "Download your signed copy"} /> : null}
             <button type="button" className="pp-btn v-pri" onClick={() => onRefresh()}>Continue to your room</button>
           </div>
         </div></div>

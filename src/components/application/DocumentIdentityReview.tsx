@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,7 +86,7 @@ export function DocumentIdentityReview({ profileId, fileId, canEdit, expectedCon
   const ready = !!draft?.action && reasonLongEnough(draft.reason) && draft.reason.trim().length <= 2000;
   if (panel) return <section className={cx(styles.review, styles.panel)} aria-label="Business name on this document">
     {query.isFetching && !record ? <p role="status">Reading the business name on this document…</p> : null}
-    {query.error ? <Callout tone="warn">The business name on this document could not be loaded. <Btn size="sm" onClick={() => void query.refetch()}>Try again</Btn></Callout> : null}
+    {query.error ? <Callout tone="warn">The business name on this document could not be loaded. <ActionIcon icon="refresh" label={"Try again"} onClick={() => void query.refetch()} /></Callout> : null}
     {!query.isFetching && query.data && !record ? <Callout tone="warn">This document is no longer part of this file. Close this and reopen it from the file&apos;s documents.</Callout> : null}
     {record ? <>
       <dl className={styles.facts}><div><dt>This file&apos;s business</dt><dd>{record.expected_entity || query.data?.expected_entity || "Not set on this file"}</dd></div><div><dt>Name on the document</dt><dd>{record.observed_entities.length ? record.observed_entities.join("; ") : "No business name could be read"}</dd></div></dl>
@@ -109,7 +110,7 @@ export function DocumentIdentityReview({ profileId, fileId, canEdit, expectedCon
     <button type="button" className={styles.toggle} aria-expanded={expanded} aria-controls={`${id}-body`} disabled={locked} onClick={() => setExpanded((value) => !value)}><span>Review business association</span>{status ? <CellChip tone={status === "accepted" || status === "matched" ? "ok" : status === "denied" ? "bad" : "warn"}>{documentAssociationLabel(status)}</CellChip> : null}<Icon name={expanded ? "chevU" : "chevD"} size={14} /></button>
     <div className={styles.body} id={`${id}-body`} hidden={!expanded}>
       {query.isFetching ? <p role="status">Reading the current document association…</p> : null}
-      {query.error ? <Callout tone="warn">The current business association could not be loaded. <Btn size="sm" onClick={() => void query.refetch()}>Retry association review</Btn></Callout> : null}
+      {query.error ? <Callout tone="warn">The current business association could not be loaded. <ActionIcon icon="refresh" label={"Retry association review"} onClick={() => void query.refetch()} /></Callout> : null}
       {!query.isFetching && query.data && !record ? <Callout tone="warn">This document is no longer available in the current application. Reopen it from the file's evidence list.</Callout> : null}
       {record ? <><dl className={styles.facts}><div><dt>Application business</dt><dd>{record.expected_entity || query.data?.expected_entity || "Not established"}</dd></div><div><dt>Business names read from the document</dt><dd>{record.observed_entities.length ? record.observed_entities.join("; ") : "No business name established"}</dd></div><div><dt>Document / content version</dt><dd>{record.file_name}<br />{record.document_version_number != null ? `Version ${record.document_version_number} · ` : ""}{record.content_hash ? `Content ${record.content_hash.slice(0, 12)}…` : "Content hash not supplied"}</dd></div><div><dt>Current use</dt><dd>{record.allows_financial_use ? "Business association permits consideration; financial eligibility is reviewed separately" : "Business association is unconfirmed or excluded; inspect the current status"}<br />{record.document_accepted ? "Document acceptance recorded separately" : "Checklist acceptance is separate and is not established here"}</dd></div></dl>
         <p>This decision links the document to this business. It does not verify financial figures, readability, document type, reporting period, or checklist acceptance.</p>

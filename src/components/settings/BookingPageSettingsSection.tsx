@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { withAlpha } from "@/lib/color";
@@ -374,9 +377,7 @@ export function BookingPageSettingsSection({ embedded = false }: { embedded?: bo
               </div>
               <Row>
                 <Input grow readOnly value={publicUrl} onFocus={(e) => e.currentTarget.select()} />
-                <Btn onClick={copyUrl} disabled={!draft.slug}>
-                  <Icon name="link" size={13} /> Copy
-                </Btn>
+                <ActionIcon icon={"link"} label="Copy" onClick={copyUrl} disabled={!draft.slug} />
               </Row>
             </div>
           </Panel>

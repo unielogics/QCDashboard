@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { RoomActions } from "@/components/room/RoomActions";
@@ -103,8 +106,8 @@ export function PrecallChecklist({ token, passcode, precall, roomKind = "dealer"
               <small>{owner.ownership_pct == null ? "Ownership % not set" : `${owner.ownership_pct}%`}{owner.required ? ` · ${owner.has_email && owner.has_phone ? "contact on file" : "needs email and mobile"}` : ""}</small>
             </div>
             {editing === owner.id ? null : <div className="application-room-owner-actions">
-              {owner.editable ? <button className="application-room-link" disabled={busy} onClick={() => startEdit(owner)}>Edit</button> : <span className="application-room-note">Locked — credit authorization in progress</span>}
-              {owner.editable && !owner.is_primary ? <button className="application-room-link danger" disabled={busy} onClick={() => void run("Owner removed.", () => call(`/owners/${owner.id}`, "DELETE", {}))}>Remove</button> : null}
+              {owner.editable ? <ActionIcon icon={"pencil"} label="Edit" className="application-room-link" disabled={busy} onClick={() => startEdit(owner)} /> : <span className="application-room-note">Locked — credit authorization in progress</span>}
+              {owner.editable && !owner.is_primary ? <ActionIcon icon={"trash"} label="Remove" className="application-room-link danger" disabled={busy} onClick={() => void run("Owner removed.", () => call(`/owners/${owner.id}`, "DELETE", {}))} /> : null}
             </div>}
             {editing === owner.id ? <OwnerForm draft={draft} setDraft={setDraft} requiresContact={requiresContact} busy={busy} submitLabel="Save"
               onCancel={() => setEditing(null)}

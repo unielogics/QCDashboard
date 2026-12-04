@@ -90,7 +90,7 @@ for(const dealer of [false,true])test(`${dealer?'dealer':'client'} grouped loan 
   await editor.getByRole('tab',{name:'Investment & closing costs',exact:true}).click();
   await expect(editor.getByRole('button',{name:'Total loan amount',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(editor.getByRole('spinbutton',{name:'Contractual gross loan',exact:true})).toHaveValue('112000');
-  const download=editor.getByRole('button',{name:/^Download saved terms/});await expect(download).toHaveAttribute('title',/terms|version/);await expect(download).toHaveText('');
+  const download=editor.getByRole('button',{name:/^Download saved terms/});await download.hover();await expect(page.getByRole('tooltip')).toContainText(/terms|version/i);await expect(download).toHaveText('');
   await editor.getByRole('button',{name:'Remove cost 1',exact:true}).click();
   await expect(editor.getByLabel('Cost 1 label',{exact:true})).toHaveCount(0);
   await expect(editor.getByRole('spinbutton',{name:'Contractual gross loan',exact:true})).toHaveValue('112000');

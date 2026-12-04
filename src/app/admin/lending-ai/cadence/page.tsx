@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Super Admin → Lending AI Settings → Borrower Follow-Up Cadence
 // Same shape as the agent cadence editor but writes to funding-owned
 // rules. Conditional + draft-first.
@@ -122,8 +125,8 @@ export default function FundingCadencePage() {
               <CellChip className="caps">{r.requires_ai_owner === false ? "Global" : "AI-owned only"}</CellChip>
               <CellChip className="caps">{r.visibility}</CellChip>
               <PinRowButton pinned={isPinned(r.id)} onToggle={() => togglePin(r.id)} label={`${r.trigger_event} cadence rule`} />
-              <Btn size="sm" onClick={() => setDraft(r)}>Edit</Btn>
-              <Btn size="sm" className="danger" onClick={() => del.mutate(r.id)}>Delete</Btn>
+              <ActionIcon icon={"pencil"} label="Edit" onClick={() => setDraft(r)} />
+              <ActionIcon icon={"trash"} label="Delete" className="danger" onClick={() => del.mutate(r.id)} />
             </Row>
           </div>
         ))}

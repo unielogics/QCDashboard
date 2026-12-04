@@ -25,6 +25,7 @@
 .table thead th:nth-child(n+2):nth-child(-n+4), .table tfoot td:nth-child(n+2):nth-child(-n+4) { text-align: right; }
 .table .ratio { font-weight: 650; }
 .actions > button { margin: 2px 4px 2px 0; }
+.rowActions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; }
 .table .detailCell { padding: 0 14px 14px; border-top: 0; }
 .details { padding: 14px; background: var(--sunken2); border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 12px; }
 .detailHeading { justify-content: space-between; }

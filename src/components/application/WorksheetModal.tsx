@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 // The worksheet over the file, and the dialog that shares part of it.
 //
@@ -500,9 +501,7 @@ export function ShareWorksheetDialog({
                     </span>
                   ) : null}
                 </div>
-                <Btn size="sm" disabled={busy !== ""} onClick={() => void copy(link)}>
-                  {copied === link.link_id ? "Copied" : "Copy"}
-                </Btn>
+                <ActionIcon icon={copied === link.link_id ? "check" : "copy"} label={(copied === link.link_id ? "Copied" : "Copy")} disabled={busy !== ""} onClick={() => void copy(link)} />
                 <Btn size="sm" disabled={busy !== ""} onClick={() => void revoke(link.link_id)}>
                   {busy === `revoke:${link.link_id}` ? "Closing…" : "Revoke"}
                 </Btn>

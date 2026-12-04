@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { InlineImageStrip } from "@/components/InlineImages";
 import type { InlineImage } from "@/lib/inlineImages";
 
@@ -2197,9 +2200,7 @@ function FileDrawerPanel({
         <div style={sideSection}>
           <div style={sideSectionHeader}>
             <strong>Pending upload</strong>
-            <button type="button" className="qc-public-intake-button qc-public-intake-button--secondary" style={miniButton} disabled={busy || readyCount === 0} onClick={onUpload}>
-              Upload {readyCount || ""}
-            </button>
+            <ActionIcon icon={"upload"} label={" Upload " + (readyCount || "")} type="button" className="qc-public-intake-button qc-public-intake-button--secondary" style={miniButton} disabled={busy || readyCount === 0} onClick={onUpload} />
           </div>
           <div style={sideList}>
             {pendingFiles.map((item) => (
@@ -2320,9 +2321,7 @@ function FileDrawerPanel({
                 <span className="qc-public-intake-chip qc-public-intake-chip--warning" style={missingChip}>{doc.name}</span>
               )}
               {doc.template_download_url ? (
-                <a className="qc-public-intake-link" href={doc.template_download_url} target="_blank" rel="noopener noreferrer" style={templateDownloadLink}>
-                  Download blank form
-                </a>
+                <ActionIcon icon={"download"} label="Download blank form" className="qc-public-intake-link" href={doc.template_download_url} target="_blank" rel="noopener noreferrer" style={templateDownloadLink} />
               ) : null}
               {(doc.category === "Personal Financials" || doc.category === "Debts") && setDraftingDocKind ? (
                 <button
@@ -2532,7 +2531,7 @@ function IntelligencePanel({
           <h2 style={intelligenceTitle}>{response.intake.business_name || response.intake.full_name}</h2>
           <p className="qc-public-intake-muted" style={muted}>Visual cockpit derived from uploaded evidence, chat answers, and the latest AI screen.</p>
         </div>
-        <button type="button" className="qc-public-intake-button qc-public-intake-button--primary" style={primaryButton} onClick={onExport}>Export PDF</button>
+        <ActionIcon icon={"download"} label="Export PDF" type="button" className="qc-public-intake-button qc-public-intake-button--primary" style={primaryButton} onClick={onExport} />
       </div>
 
       {model.status ? <FundabilityBanner banner={model.status} /> : (

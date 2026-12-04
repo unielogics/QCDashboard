@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 // Active advances as the client describes them, recorded by the desk and
 // reconciled against what the AI reads. A contract PDF is welcome, but a
@@ -196,9 +197,7 @@ export function AdvancesCard({ profileId, cockpit, canEdit }: { profileId: strin
         <div className="row" style={{ gap: 8, alignItems: "center" }}>
           {reconciliation.months_read ? <CellChip tone="mut">Statements read for payees: {reconciliation.months_read} mo</CellChip> : <CellChip tone="warn">Payees not read from statements yet</CellChip>}
           {canEdit ? (
-            <Btn size="sm" onClick={() => addFrom()}>
-              <Icon name="plus" size={13} /> Add advance
-            </Btn>
+            <ActionIcon icon="plus" label={"Add advance"} onClick={() => addFrom()} />
           ) : null}
         </div>
       </div>

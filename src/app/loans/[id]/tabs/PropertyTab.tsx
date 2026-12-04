@@ -15,6 +15,7 @@
 // `.fldgrid`, which is the form grid — `.cg` is the 12-column PAGE grid and is
 // the wrong tool inside a panel.
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useMemo, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { useUpdateProperty } from "@/hooks/useApi";
@@ -136,9 +137,7 @@ export function PropertyTab({ loan, canEdit }: { loan: Loan; canEdit: boolean })
                 </div>
               </div>
               {canEdit && !editing && (
-                <Btn onClick={() => setEditing(true)}>
-                  <Icon name="gear" size={12} /> Edit details
-                </Btn>
+                <ActionIcon icon="pencil" label="Edit details" onClick={() => setEditing(true)} />
               )}
             </div>
 

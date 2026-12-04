@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Admin modal for issuing a Deal Registration (Exhibit 1 of a signed
 // Referral Protection Agreement) -- a real, dynamically-numbered
 // registration under Article 4, issued each time Qualified Commercial
@@ -102,9 +105,7 @@ export function IssueDealRegistrationModal({
           <div style={{ border: `1px solid ${V.petrol}`, borderRadius: 10, padding: 12, background: V.petrolSoft, display: "grid", gap: 6 }}>
             <div style={{ fontWeight: 800, color: V.ink, fontSize: 13 }}>Issued: {justIssued.number}</div>
             {justIssued.url ? (
-              <a href={justIssued.url} target="_blank" rel="noreferrer" style={{ color: V.petrol, fontSize: 12.5, fontWeight: 700 }}>
-                Download Exhibit 1 certificate
-              </a>
+              <ActionIcon icon={"download"} label="Download Exhibit 1 certificate" href={justIssued.url} target="_blank" rel="noreferrer" style={{ color: V.petrol, fontSize: 12.5, fontWeight: 700 }} />
             ) : null}
           </div>
         ) : null}
@@ -159,7 +160,7 @@ export function IssueDealRegistrationModal({
               <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, color: V.ink2 }}>
                 <span>{r.registration_number} — {r.client_borrower}</span>
                 {r.certificate_download_url ? (
-                  <a href={r.certificate_download_url} target="_blank" rel="noreferrer" style={{ color: V.petrol, fontWeight: 700 }}>Download</a>
+                  <ActionIcon icon={"download"} label="Download" href={r.certificate_download_url} target="_blank" rel="noreferrer" style={{ color: V.petrol, fontWeight: 700 }} />
                 ) : null}
               </div>
             ))}

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useState } from "react";
 import {
   addActivity, addAllocation, addChange, addGrowth, patchAllocation, patchItem, removeAllocation, removeItem, resolveCarriedOver, restoreItem, setGrowthStream,
@@ -130,7 +133,7 @@ export function StepChanges({ body, facts, disabled, edit, result, basis, open, 
                 <NumberField label={`${row.label || "Allocation"}: monthly amount`} className={styles.w110} value={row.monthly_amount} disabled={disabled}
                   onChange={value => edit(current => patchAllocation(current, row.id, { monthly_amount: value }))} />/ month
               </span>
-              <button type="button" className={styles.ghost} disabled={disabled} onClick={() => edit(current => removeAllocation(current, row.id))}>Remove</button>
+              <ActionIcon icon={"trash"} label="Remove" type="button" className={styles.ghost} disabled={disabled} onClick={() => edit(current => removeAllocation(current, row.id))} />
             </div>
           ))}
         </div>
@@ -214,7 +217,7 @@ function ChangeLine({ row, disabled, months, streams, open, onAdd, onPatch, onRe
             </label>
             <span className={styles.rowEnd}>
               <button type="button" className={styles.ghost} aria-expanded={open} onClick={onToggle}>{open ? "Close details" : effect.needsNote ? "Explain change" : "Details"}</button>
-              <button type="button" className={styles.ghost} disabled={disabled} onClick={onRemove}>Remove</button>
+              <ActionIcon icon={"trash"} label="Remove" type="button" className={styles.ghost} disabled={disabled} onClick={onRemove} />
             </span>
           </div>
           <div className={cx(styles.changeMeta, styles.num)}>

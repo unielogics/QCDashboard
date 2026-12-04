@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useState } from "react";
 import type { PackageClient } from "./client";
 import { dateLabel, errorDetail, errorMessage, whenLabel } from "./format";
@@ -81,11 +82,11 @@ export function ShareDrawer({ client, pkg, team, open, onClose, onPackage }: {
       {minted ? (
         <div className="pp-inline ok">
           <b><IconLink />Link created — copy it now; it is not shown again.</b>
-          <div className="pp-row"><input className="pp-input" readOnly value={minted.url} onFocus={(e) => e.currentTarget.select()} /><PBtn size="sm" onClick={() => navigator.clipboard?.writeText(minted.url)}>Copy link</PBtn></div>
+          <div className="pp-row"><input className="pp-input" readOnly value={minted.url} onFocus={(e) => e.currentTarget.select()} /><ActionIcon icon="copy" label={"Copy link"} onClick={() => navigator.clipboard?.writeText(minted.url)} /></div>
           {minted.kind === "public" && minted.pin ? (
             <div className="pp-row" style={{ marginTop: 6 }}>
               <span className="pp-lbl">PIN</span><b className="pp-bigv" style={{ letterSpacing: "0.18em" }}>{minted.pin}</b>
-              <PBtn size="sm" onClick={() => navigator.clipboard?.writeText(minted.pin!)}>Copy PIN</PBtn>
+              <ActionIcon icon="copy" label={"Copy PIN"} onClick={() => navigator.clipboard?.writeText(minted.pin!)} />
               <span className="pp-sub">Tell them this separately — by phone, or in a different message from the link.</span>
             </div>
           ) : null}

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePlaidLink, type PlaidLinkOnSuccessMetadata } from "react-plaid-link";
 import { Icon } from "@/components/design-system/Icon";
@@ -579,7 +582,7 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
         <p>{state?.business_name ? <>This request is for <b>{state.business_name}</b>. </> : null}
           {hasSchedules ? "Review the agreement, payment dates and amounts for the loan you select. Each schedule requires its own bank authorization." : "The Success Fee Agreement and bank authorization are separate steps. Signing the agreement alone never authorizes a debit."}</p>
       </div>
-      <button className="application-room-secondary" onClick={() => void refresh()} disabled={Boolean(busy)}><Icon name="refresh" size={14} />Refresh</button>
+      <ActionIcon icon={"refresh"} label="Refresh" className="application-room-secondary" onClick={() => void refresh()} disabled={Boolean(busy)} />
     </div>
 
     {error ? <div className="application-room-alert bad" role="alert" aria-live="assertive">{error}</div> : null}
@@ -675,7 +678,7 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
         {schedule.settlement_destination_ref ? <div><div><b>Settlement destination</b></div><span>{schedule.settlement_destination_ref}</span></div> : null}
         {schedule.agreement_reference ? <div><div><b>Executed agreement</b></div><span>{schedule.agreement_reference}</span></div> : null}
         {filedAgreement && <div><div><b>Signed loan agreement</b><small>Executed {dateLabel(filedAgreement.executed_on)} · Version {filedAgreement.version}</small></div>
-          <button type="button" className="application-room-secondary" disabled={Boolean(busy)} onClick={()=>void downloadAgreement("schedule")}>Download signed agreement</button></div>}
+          <ActionIcon icon={"download"} label="Download signed agreement" type="button" className="application-room-secondary" disabled={Boolean(busy)} onClick={()=>void downloadAgreement("schedule")} /></div>}
         {schedule.production_term_sheet_version ? <div><div><b>Production term sheet</b></div><span>Version {schedule.production_term_sheet_version}</span></div> : null}
       </div>
       <div className="client-payment-lines client-private-schedule-lines">
@@ -695,7 +698,7 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
         <label className="client-payment-confirm"><input type="checkbox" checked={scheduleConfirmed} onChange={(event) => setScheduleConfirmed(event.target.checked)} /><span>I reviewed the fixed schedule, connected business account, and future-payment revocation terms.</span></label>
         <button className="application-room-primary" onClick={() => void authorizeSchedule()} disabled={!privatePaymentsEnabled || !validAgreement || !schedulePayer.trim() || !scheduleConfirmed || Boolean(busy)}>{busy === "schedule-authorize" ? "Recording authorization…" : `Authorize fixed schedule up to ${money(schedule.total_amount_cents)}`}</button>
       </div> : null}
-      {scheduleMandateActive && schedule.mandate ? <div className="application-room-alert good"><div><b>Standing CCD authorization recorded.</b><p>{schedule.mandate.payer_name} authorized the exact fixed schedule on {dateLabel(schedule.mandate.signed_at)}. QC staff must still activate it after verifying funding and authority.</p></div>{schedule.mandate.certificate_available ? <button className="application-room-secondary" onClick={() => void downloadCertificate(schedule.mandate?.id)} disabled={Boolean(busy)}>Download schedule certificate</button> : null}</div> : null}
+      {scheduleMandateActive && schedule.mandate ? <div className="application-room-alert good"><div><b>Standing CCD authorization recorded.</b><p>{schedule.mandate.payer_name} authorized the exact fixed schedule on {dateLabel(schedule.mandate.signed_at)}. QC staff must still activate it after verifying funding and authority.</p></div>{schedule.mandate.certificate_available ? <ActionIcon icon={"download"} label="Download schedule certificate" className="application-room-secondary" onClick={() => void downloadCertificate(schedule.mandate?.id)} disabled={Boolean(busy)} /> : null}</div> : null}
       {schedule.can_revoke_future_authorization ? <button className="application-room-secondary danger" onClick={() => void revokeFutureSchedule()} disabled={Boolean(busy)}>Revoke future scheduled-payment authorization</button> : null}
       <small>Revocation stops future unclaimed installments. It cannot recall a transfer already submitted.</small>
     </section> : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Btn, Callout, Loading, Panel, Select } from "@/components/ds";
@@ -98,7 +99,7 @@ export function LoanAch({loan, data, refresh, onLinked, onShowSchedule}: {loan:S
   </div>;
   if (summary.isLoading) return <Loading>Reading ACH authorization.</Loading>;
   if (summary.isError || !summary.data) return <Callout tone="bad">Could not load ACH setup. <Btn onClick={() => void summary.refetch()}>Retry</Btn></Callout>;
-  if ((summary.data.private_plan?.id ?? null) !== (data.plan_id ?? null)) return <Callout tone="warn">The payment plan changed. <Btn onClick={() => {void summary.refetch(); refresh();}}>Refresh loan</Btn></Callout>;
+  if ((summary.data.private_plan?.id ?? null) !== (data.plan_id ?? null)) return <Callout tone="warn">The payment plan changed. <ActionIcon icon="refresh" label="Refresh loan" onClick={() => {void summary.refetch(); refresh();}} /></Callout>;
   return <div className={styles.stack}>
     {message && <div role="status"><Callout tone="ok">{message}</Callout></div>}
     {error && <div role="alert"><Callout tone="bad">{error}</Callout></div>}

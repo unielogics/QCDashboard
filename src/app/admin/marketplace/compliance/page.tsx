@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Marketplace > Compliance: the Regulation D tracker and the issuer record.
 //
 //   GET /capital/admin/filings/summary       GET /capital/admin/filings[?kind=]
@@ -175,7 +178,7 @@ function FilingTable({ title, sub, rows, kind, onMessage }: { title: string; sub
                   <Td className="num">{f.reference ?? "—"}</Td>
                 </>
               )}
-              <Td><Btn size="sm" onClick={() => open(f)}>Edit</Btn></Td>
+              <Td><ActionIcon icon={"pencil"} label="Edit" onClick={() => open(f)} /></Td>
             </Tr>
           ))}
         </Table>

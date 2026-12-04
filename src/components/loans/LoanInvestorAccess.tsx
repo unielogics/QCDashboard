@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Btn, Callout, CellChip, Input, Loading, Panel, Select, Sub } from "@/components/ds";
@@ -75,7 +76,7 @@ function AccessEditor({ loanId, scope }: { loanId: string; scope: string }) {
       {assignments.isPending ? <Loading>Loading investor assignments.</Loading> : assignments.isError ? <div role="alert"><Callout tone="bad">Investor assignments could not be loaded. <Btn size="sm" onClick={() => void assignments.refetch()}>Retry access list</Btn></Callout></div>
         : assigned.length ? <div className={styles.resources}>{assigned.map(item => <div key={item.member_id} className={styles.resource}>
           <span><b>{item.name || item.email}</b><small>{item.email}</small><small>{investorEligibility(item.status, item.cleared)}{item.granted_at ? ` · assigned ${calendarDate(item.granted_at)}` : ""}</small></span>
-          <div className={styles.actions}><CellChip tone={item.cleared ? "ok" : item.status === "suspended" ? "bad" : "warn"}>{item.cleared ? "Active" : "Blocked"}</CellChip><Btn size="sm" disabled={busy} aria-label={`Remove access for ${item.name || item.email}`} onClick={() => void save(item.member_id, false)}>Remove access</Btn></div>
+          <div className={styles.actions}><CellChip tone={item.cleared ? "ok" : item.status === "suspended" ? "bad" : "warn"}>{item.cleared ? "Active" : "Blocked"}</CellChip><ActionIcon icon="x" label={`Remove access for ${item.name || item.email}`} disabled={busy} onClick={() => void save(item.member_id, false)} /></div>
         </div>)}</div> : <Sub>No investors are assigned to this loan.</Sub>}
     </Panel>
     {error && <div role="alert"><Callout tone="bad">{error}</Callout></div>}

@@ -11,6 +11,7 @@ import { Btn, Callout, Card, CellChip, Kpi, Panel, StatusLine, Textarea, type Ch
 import { BucketFileReviewPanel, type BucketFileAnnotation, type BucketFileReview } from "@/components/buckets/BucketFileReviewPanel";
 import { QCMark } from "@/components/QCMark";
 import { Icon } from "@/components/design-system/Icon";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { apiBase } from "@/lib/api";
 import { openSignedUrl } from "@/lib/safeOpen";
 
@@ -282,20 +283,16 @@ function BucketShareWorkspace({ token }: { token: string }) {
                     </div>
                     <div className="row" style={{ gridColumn: "1 / -1" }}>
                       {file.preview_url || deliveryOnly ? (
-                        <Btn onClick={() => setReviewFile(file)}>
-                          <Icon name="eye" size={14} />
-                          Preview
-                        </Btn>
+                        <ActionIcon icon="eye" label={`Preview ${file.file_name}`} onClick={() => setReviewFile(file)} />
                       ) : null}
                       {access.share.can_download ? (
-                        <Btn
-                          variant="pri"
+                        <ActionIcon
+                          icon="download"
+                          label={`Download ${file.file_name}`}
+                          tone="pri"
                           onClick={() => downloadSharedFile(file).catch(() => setStatus("Download is not available for this file."))}
-                          disabled={downloadingId === file.id}
-                        >
-                          <Icon name="download" size={14} />
-                          {downloadingId === file.id ? "Preparing..." : "Download"}
-                        </Btn>
+                          busy={downloadingId === file.id}
+                        />
                       ) : (
                         <span className="sub">Download disabled</span>
                       )}

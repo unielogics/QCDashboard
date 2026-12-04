@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useEffect, useId, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, Callout, CellChip, Empty, Loading, Panel } from "@/components/ds";
@@ -233,7 +234,7 @@ function LoanSms({ context, loan, user, active, refreshContext }: { context: Com
       retrying={send.isPending} disabled={refreshing} retryDisabled={Boolean(blockedReason)} />}
     {attempt && !send.isPending && <div className={styles.draftRecovery}><span>{unresolved ? "The earlier message may still arrive. Starting another message opens an empty draft." : "Your draft has been kept. Retry the saved message above, or edit the draft to write a new message."}</span><Btn size="sm" disabled={refreshing} onClick={() => { adoptAttempt(null); setDraft(""); setFeedback(""); setDeliveryWarning(""); setRecoveryError(""); send.reset(); }}>Start another message</Btn></div>}
     {deliveryWarning && <Callout tone="warn">{deliveryWarning}</Callout>}
-    {recoveryError && <Callout tone="bad">{recoveryError} <Btn size="sm" disabled={refreshing} onClick={() => void refreshStatus()}>Refresh status</Btn></Callout>}
+    {recoveryError && <Callout tone="bad">{recoveryError} <ActionIcon icon="refresh" label="Refresh status" busy={refreshing} disabled={refreshing} onClick={() => void refreshStatus()} /></Callout>}
     <div className={styles.composer}>
       <ChatComposer value={draft} onChange={setDraft} onSend={() => {
         if (draft.trim().length > 1600 || unresolved) return;

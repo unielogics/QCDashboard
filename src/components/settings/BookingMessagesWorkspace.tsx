@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 /**
  * Every client-facing booking message, in the order the client receives them.
  *
@@ -489,7 +492,7 @@ export function BookingMessagesWorkspace({
                   </option>
                 ))}
               </Select>
-              <Btn onClick={() => removeReminder(active.channel, active.minutes!)}>Remove</Btn>
+              <ActionIcon icon={"trash"} label="Remove" onClick={() => removeReminder(active.channel, active.minutes!)} />
             </Row>
           ) : null}
         </header>

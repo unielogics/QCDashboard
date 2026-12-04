@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // What this room can DO, beyond receiving files.
 //
 // Until now the client room was upload-only, which quietly broke two flows:
@@ -649,7 +652,7 @@ export function RoomActions({
           <div className="panel-b">
             <p className="sub mb">Review every required program form in sequence. You will draw one signature and affirm that it applies to the complete listed package.</p>
             {envelopesPending.map((envelope) => <div key={envelope.id} className="filerow"><b className="grow">{envelope.title}</b><CellChip tone="warn">{envelope.documents.length} document{envelope.documents.length === 1 ? "" : "s"}</CellChip><Btn variant="pri" onClick={() => setSigningEnvelope(envelope)}>Review package</Btn></div>)}
-            {envelopesSigned.map((envelope) => <div key={envelope.id} className="filerow"><b className="grow">{envelope.title}</b><CellChip tone="ok">Signed</CellChip>{envelope.bundle_download_url && <a className="btn" href={envelope.bundle_download_url} download>Download</a>}</div>)}
+            {envelopesSigned.map((envelope) => <div key={envelope.id} className="filerow"><b className="grow">{envelope.title}</b><CellChip tone="ok">Signed</CellChip>{envelope.bundle_download_url && <ActionIcon icon={"download"} label="Download" className="btn" href={envelope.bundle_download_url} download />}</div>)}
           </div>
         </section>
       ) : null}

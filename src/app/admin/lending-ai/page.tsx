@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Super Admin → Lending AI Settings — single scrollable page, 5 sections.
 //
 // 1. Firm AI identity        — ai_name, voice, greeting, signature + live preview
@@ -788,7 +791,7 @@ function GuardrailsSection({
           {rules.map((r, i) => (
             <ItemRow
               key={i}
-              right={<Btn size="sm" onClick={() => removeRule(i)}>Remove</Btn>}
+              right={<ActionIcon icon={"trash"} label="Remove" onClick={() => removeRule(i)} />}
             >
               {r}
             </ItemRow>

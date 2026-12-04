@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { Fragment, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -83,7 +86,7 @@ export default function WorkingCapitalReviewsPage() {
   return <div className="grid">
     <PageHeader title="Working capital reviews" lede="Quidity Direct Working Capital" actions={<>
       {fromFile && /^[0-9a-f-]{36}$/i.test(fromFile) && <BtnLink href={"/files/" + encodeURIComponent(fromFile)}>Return to file</BtnLink>}
-      <Btn disabled={busy || queue.isFetching} onClick={() => void queue.refetch()}>Refresh</Btn></>} />
+      <ActionIcon icon={"refresh"} label="Refresh" disabled={busy || queue.isFetching} onClick={() => void queue.refetch()} /></>} />
     {queue.isError && <Callout tone="bad">{detail(queue.error)}</Callout>}
     {selectedId && !localRow && single.isLoading && <Loading>Opening the selected application…</Loading>}
     {selectedId && !localRow && single.isError && <Callout tone="warn">{detail(single.error)} <Btn size="sm" onClick={() => void single.refetch()}>Retry opening application</Btn></Callout>}

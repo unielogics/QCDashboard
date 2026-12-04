@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Btn, CellChip } from "@/components/ds";
@@ -38,16 +39,7 @@ function SourcePicker({ sources, exact, onPreview }: { sources: Source[]; exact:
           </option>)}
         </select>
       </label>
-      {onPreview ? <Btn
-        size="sm"
-        onClick={() => onPreview(selected.fileId, selected.page)}
-      >
-        <Icon
-          name="eye"
-          size={13}
-        />
-        Open source
-      </Btn> : null}
+      {onPreview ? <ActionIcon icon="eye" label={"Open source"} onClick={() => onPreview(selected.fileId, selected.page)} /> : null}
     </div>
   );
 }

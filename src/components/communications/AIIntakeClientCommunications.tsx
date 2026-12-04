@@ -801,7 +801,7 @@ export function AIIntakeEmailWorkspace({
           onRetry={attempt.recoveryMissing || attempt.messageId && attempt.threadId ? retryCurrentAttempt : undefined}
           onRefresh={() => void checkEmailDelivery()}
           onReviewContact={() => { rememberAttempt(null); setComposing(true); }} />
-        {!uncertainLocked && !deliveryBusy && !attempt.rejected && attempt.source !== "history" ? <div><Btn size="sm" onClick={() => rememberAttempt(null)}>Edit draft</Btn></div> : null}
+        {!uncertainLocked && !deliveryBusy && !attempt.rejected && attempt.source !== "history" ? <div><ActionIcon icon="pencil" label="Edit draft" onClick={() => rememberAttempt(null)} /></div> : null}
       </div> : null}
       {deliveryCheckError ? <Callout tone="bad">{deliveryCheckError}</Callout> : null}
       {composing ? <div className="ai-intake-email-compose">

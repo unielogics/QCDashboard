@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, apiBase, ApiError } from "@/lib/api";
 import styles from "./SecureSsnPanel.module.css";
@@ -123,7 +126,7 @@ export function SecureSsnPanel({ endpoint, pin, session, getToken }: Props) {
         <label>Full SSN<input required type="password" inputMode="numeric" autoComplete="off" spellCheck={false} maxLength={11}
           pattern="[0-9]{9}|[0-9]{3}-[0-9]{2}-[0-9]{4}" title="Enter nine digits, with or without hyphens" placeholder="Nine digits"
           data-1p-ignore data-lpignore="true" value={row.ssn} onChange={e => edit(row.id, "ssn", e.target.value)} /></label>
-        <button type="button" className={styles.secondary} aria-label={`Remove person ${index + 1}`} onClick={() => { setPeople(current => current.filter(person => person.id !== row.id)); setConsent(false); }}>Remove</button>
+        <ActionIcon icon={"trash"} label={`Remove person ${index + 1}`} type="button" className={styles.secondary} onClick={() => { setPeople(current => current.filter(person => person.id !== row.id)); setConsent(false); }} />
       </fieldset>)}
       {saved.length + people.length < 25 && <button className={styles.secondary} type="button" disabled={busy || uncertain} onClick={() => { setPeople(current => [...current, emptyPerson()]); setConsent(false); setNotice(""); }}>+ Add {people.length || saved.length ? "another person" : "a person"}</button>}
       {people.length > 0 && <>

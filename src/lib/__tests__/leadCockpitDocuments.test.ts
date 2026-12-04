@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canonicalRequirementComplete,
+  evidenceRequirementIdentity,
   leadCockpitMissingDocumentUploadTarget,
   leadCockpitNonDocumentMissingRows,
   leadCockpitOutstandingDocuments,
@@ -56,6 +57,10 @@ const requirement = (
 const readiness = (requirements: ApplicationRequirement[]): LeadCockpitReadiness => ({ requirements, can_advance: false });
 
 describe("LeadCockpit outstanding documents", () => {
+  it("recognizes the same earnings form across current and legacy names", () => {
+    expect(["operating_plan", "Earnings plan", "Operating expenses and earnings plan"].map(evidenceRequirementIdentity)).toEqual(["earnings plan", "earnings plan", "earnings plan"]);
+    expect(evidenceRequirementIdentity("Business plan")).toBe("business plan");
+  });
   it("prefers the newest review result over a stale intake snapshot", () => {
     const latest = { marker: "latest" };
     const response = {

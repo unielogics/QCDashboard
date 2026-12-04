@@ -1,7 +1,8 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useRef, useState } from "react";
-import { Btn } from "@/components/ds";
+
 import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { termsDocumentTitles, type TermsDocumentRecord } from "@/lib/termsDocuments";
@@ -49,8 +50,5 @@ function Download({ documentRecord: record }: { documentRecord: TermsDocumentRec
   }
 
   const title = termsDocumentTitles[record.kind];
-  return <span className="terms-schedule-action"><Btn size="sm" disabled={busy} onClick={() => void download()}
-    aria-label={`Download ${title}, version ${record.version}, PDF`}>
-    <Icon name="download" size={14} aria-hidden="true" />{busy ? "Downloading…" : "Download PDF"}
-  </Btn>{error && <small role="alert">{error}</small>}</span>;
+  return <span className="terms-schedule-action"><ActionIcon icon="download" label={`Download ${title}, version ${record.version}, PDF`} busy={busy} onClick={() => void download()} />{error && <small role="alert">{error}</small>}</span>;
 }

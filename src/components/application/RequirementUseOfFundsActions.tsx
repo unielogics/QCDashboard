@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { FileWorkspaceLink, useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 import { useEffect, useRef, useState } from "react";
@@ -52,7 +53,7 @@ export function RequirementUseOfFundsActions({ profileId, canEdit, disabled = fa
   if (!canEdit) return null;
   return <>
     {fileWorkspace ? <FileWorkspaceLink tool="use-of-funds" disabled={disabled || sharing}>Fill in use of proceeds</FileWorkspaceLink> : <Btn size="sm" disabled={disabled || sharing} onClick={onFill}><Icon name="pencil" size={14} />Fill in use of proceeds</Btn>}
-    <Btn size="sm" disabled={disabled || sharing} onClick={() => void share()}><Icon name="link" size={14} />{sharing ? "Preparing link…" : "Share link"}</Btn>
+    <ActionIcon icon="link" label={(sharing ? "Preparing link…" : "Share link")} disabled={disabled || sharing} onClick={() => void share()} />
     {link ? <div className={styles.link}>
       <label><span>Client use of proceeds link</span><Input aria-label="Client use of proceeds link" value={link} readOnly onFocus={(event) => event.target.select()} /></label>
       <p className={styles.note}>The client needs their existing room PIN. Share the PIN separately from this link. No email or SMS was sent.</p>

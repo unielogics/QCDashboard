@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useMemo, useState } from "react";
 import { Btn, CellChip, Field, Input, Select } from "@/components/ds";
@@ -72,7 +73,7 @@ export function RealEstateScheduleForm({ schema, value, onChange, disabled = fal
     <nav className={styles.tabs} aria-label="Real estate schedule sections" role="tablist">{SECTIONS.map((title) => <button type="button" key={title} data-res-section={title} role="tab" aria-selected={section === title} onClick={() => setSection(title)}>{title}</button>)}</nav>
 
     {section === "Properties" ? <section className={styles.section}>
-      <div className={styles.sectionHead}><h4>Properties</h4><Btn size="sm" disabled={disabled || value.no_real_estate === true} onClick={addProperty}>Add property</Btn></div>
+      <div className={styles.sectionHead}><h4>Properties</h4><ActionIcon icon="plus" label={"Add property"} disabled={disabled || value.no_real_estate === true} onClick={addProperty} /></div>
       {!properties.length ? <p className={styles.note}>{value.no_real_estate ? "No real estate declared." : "Add each property, including properties with no mortgage."}</p> : null}
       {properties.map((row, index) => {
         const linked = mortgages.filter((mortgage) => mortgage.property_row_id === row.id).length;
@@ -81,21 +82,21 @@ export function RealEstateScheduleForm({ schema, value, onChange, disabled = fal
           <div className={styles.rowBody}>
             {PROPERTY_GROUPS.map((group) => <fieldset key={group.label} className={styles.fieldset}><legend>{group.label}</legend><div className={styles.fields}>{group.fields.map((key) => schema.properties.find((field) => field.key === key)).filter((field): field is RealEstateField => Boolean(field)).map((field) => input(field, row[field.key], (next) => setRow("properties", index, field.key, next), `Property ${index + 1}: `))}</div></fieldset>)}
             {onMortgageEvidence && row.mortgage_status === "active" ? <div className={styles.documents}><span>{linked ? `${linked} mortgage${linked === 1 ? "" : "s"} recorded for this property` : "Mortgage details and statement still need review"}</span><Btn size="sm" disabled={disabled} onClick={() => onMortgageEvidence(undefined, row.id)}>Review mortgage statements</Btn></div> : null}
-            <Btn size="sm" disabled={disabled} onClick={() => onChange({ ...value, properties: properties.filter((_, at) => at !== index), mortgages: mortgages.filter((mortgage) => mortgage.property_row_id !== row.id) })}>{linked ? `Remove property and ${linked} linked mortgage${linked === 1 ? "" : "s"}` : "Remove property"}</Btn>
+            <ActionIcon icon="trash" label={linked ? `Remove property and ${linked} linked mortgage${linked === 1 ? "" : "s"}` : "Remove property"} disabled={disabled} onClick={() => onChange({ ...value, properties: properties.filter((_, at) => at !== index), mortgages: mortgages.filter((mortgage) => mortgage.property_row_id !== row.id) })} />
           </div>
         </details>;
       })}
     </section> : null}
 
     {section === "Mortgages" ? <section className={styles.section}>
-      <div className={styles.sectionHead}><h4>Mortgages</h4><Btn size="sm" disabled={disabled || value.no_real_estate === true || !properties.some(meaningfulRealEstateRow)} onClick={addMortgage}>Add active mortgage</Btn></div>
+      <div className={styles.sectionHead}><h4>Mortgages</h4><ActionIcon icon="plus" label={"Add active mortgage"} disabled={disabled || value.no_real_estate === true || !properties.some(meaningfulRealEstateRow)} onClick={addMortgage} /></div>
       <p className={styles.note}>Add each mortgage or lien separately and link it to its property. Saving a version creates a client to-do for the latest statement on each active mortgage. State whether payments include escrow so taxes and insurance are counted once.</p>
       {!mortgages.length ? <p className={styles.note}>No mortgage details entered. Mark properties as free and clear only when they have no mortgage.</p> : null}
       {mortgages.map((row, index) => {
         const evidence = mortgageStatementStatus(mortgageEvidence, row.id!, row, properties.find((property) => property.id === row.property_row_id));
         return <details key={row.id ?? index} className={styles.row} open={mortgages.length === 1 || undefined}>
           <summary><b>{text(row.lender) || `Mortgage ${index + 1}`}</b><span>{propertiesById.get(text(row.property_row_id)) || "Choose a property"}{onMortgageEvidence ? ` · ${evidence.label}` : ""}</span></summary>
-          <div className={styles.rowBody}>{onMortgageEvidence ? <div className={styles.documents}><CellChip tone={evidence.tone}>{evidence.label}</CellChip><Btn size="sm" disabled={disabled} onClick={() => onMortgageEvidence(row.id, text(row.property_row_id))}>Statement documents</Btn></div> : null}<div className={styles.fields}>{(schema.mortgages ?? []).map((field) => input(field, row[field.key], (next) => setRow("mortgages", index, field.key, next), `Mortgage ${index + 1}: `))}</div><Btn size="sm" disabled={disabled} onClick={() => onChange({ ...value, mortgages: mortgages.filter((_, at) => at !== index) })}>Remove mortgage</Btn></div>
+          <div className={styles.rowBody}>{onMortgageEvidence ? <div className={styles.documents}><CellChip tone={evidence.tone}>{evidence.label}</CellChip><Btn size="sm" disabled={disabled} onClick={() => onMortgageEvidence(row.id, text(row.property_row_id))}>Statement documents</Btn></div> : null}<div className={styles.fields}>{(schema.mortgages ?? []).map((field) => input(field, row[field.key], (next) => setRow("mortgages", index, field.key, next), `Mortgage ${index + 1}: `))}</div><ActionIcon icon="trash" label={"Remove mortgage"} disabled={disabled} onClick={() => onChange({ ...value, mortgages: mortgages.filter((_, at) => at !== index) })} /></div>
         </details>;
       })}
     </section> : null}

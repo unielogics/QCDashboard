@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Elara tab — agent-side workbench. Same shape as the funding
 // /loans/[id] surface (DealWorkspaceTab): header strip + action pills
 // + two-column body with Resolution Queue (left) and a numbered
@@ -489,15 +492,10 @@ function QueueRow({ row, onOpen }: { row: DSTaskRow; onOpen: () => void }) {
           {row.status}
         </div>
       </div>
-      <Btn
-        size="sm"
-        onClick={(e) => {
+      <ActionIcon icon={"pencil"} label="Edit" onClick={(e) => {
           e.stopPropagation();
           onOpen();
-        }}
-      >
-        Edit
-      </Btn>
+        }} />
     </div>
   );
 }

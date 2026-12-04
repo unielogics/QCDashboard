@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useState } from "react";
 import { apiBase } from "@/lib/api";
 
@@ -31,7 +34,7 @@ export default function LenderSubmissionPage({ params }: { params: { token: stri
       <h2>{data.lender_name}</h2><p>Package version {data.version}. Available until {new Date(data.expires_at).toLocaleString()}.</p>
       <p>{data.manifest.summary}</p>
       <dl>{Object.entries(data.manifest.facts).map(([key, value]) => <div key={key}><dt>{key.replaceAll("_", " ")}</dt><dd>{String(value)}</dd></div>)}</dl>
-      <p><a className="btn primary" href={`${endpoint}/export`} rel="noreferrer">Download complete ZIP package</a></p>
+      <p><ActionIcon icon={"download"} label="Download complete ZIP package" className="btn primary" href={`${endpoint}/export`} rel="noreferrer" /></p>
       <h2>Documents</h2><ul>{data.manifest.files.map((file) => <li key={file.id}><a href={`${endpoint}/files/${file.id}`} rel="noreferrer">{file.name}</a></li>)}</ul>
       <p>Contact your Qualified Commercial representative if you need an updated package.</p>
     </>}

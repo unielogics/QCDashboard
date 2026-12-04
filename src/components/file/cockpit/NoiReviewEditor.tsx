@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Btn, Callout, Input, Select, Textarea } from "@/components/ds";
@@ -76,7 +77,7 @@ export function NoiReviewEditor({ profileId, review, currentSourceFileId, draft:
     }
   };
   return <section className={styles.editor} aria-label="Calculate or override NOI">
-    <header className={styles.heading}><div><h3>Calculate / override NOI</h3><p>Review a business tax return or P&amp;L, or enter a documented annual NOI amount.</p></div><Btn size="sm" disabled={busy || externallyBusy} onClick={() => void onReload()}>Refresh NOI sources</Btn></header>
+    <header className={styles.heading}><div><h3>Calculate / override NOI</h3><p>Review a business tax return or P&amp;L, or enter a documented annual NOI amount.</p></div><ActionIcon icon="refresh" label={"Refresh NOI sources"} disabled={busy || externallyBusy} onClick={() => void onReload()} /></header>
     {!review || !draft ? <Callout tone="warn">NOI review sources are not available yet. Refresh the sources to continue.</Callout> : <>
       {review.current ? <div className={styles.saved}><strong>{review.stale ? "Previous NOI review · not current" : "Saved NOI review"}</strong><span>{review.current.mode === "automatic" ? "Automatic source calculation" : `${metricAmountLabel(review.current.annual_value, review.current.currency)} annually · ${review.current.year ?? "Year unknown"}`}</span><small>{review.current.reason}</small></div> : null}
       {review.stale ? <Callout tone="warn">Relevant evidence changed since this NOI review. The previous amount is retained in history and is not the current NOI. Review the source and annual amount, then save a new review or restore automatic calculation.</Callout> : null}

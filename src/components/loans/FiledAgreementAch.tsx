@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Btn, Callout, Field, Loading, Panel, Select, Table, Td, Tr } from "@/components/ds";
@@ -65,7 +66,7 @@ export function FiledAgreementAch({ loan, planId, refresh, onShowSchedule }: {
     {error && <div role="alert"><Callout tone="bad">{error}</Callout></div>}
     {message && <div role="status"><Callout tone="ok">{message}</Callout></div>}
     {hasPlan ? matches ? <PrivateFundingSchedulePanel profileId={loan.profile_id} filedFacilityId={loan.id} summary={payments} busy={mutation.isPending} onCommand={send} /> :
-      <Callout tone="warn">The saved agreement or schedule has changed. <Btn onClick={() => void update()}>Refresh loan</Btn></Callout> :
+      <Callout tone="warn">The saved agreement or schedule has changed. <ActionIcon icon="refresh" label="Refresh loan" onClick={() => void update()} /></Callout> :
       <Panel title="Review the filed agreement" sub="Prepare a fixed ACH schedule">
         <div className={styles.stack}>
           <dl className={styles.pairs}><dt>Borrower</dt><dd>{data.borrower_name || "-"}</dd><dt>Creditor</dt><dd>{data.creditor_name || "-"}</dd>

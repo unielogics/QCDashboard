@@ -3,7 +3,7 @@
 import { TermsDocumentArchive } from "@/components/file/TermsDocumentLinks";
 import { useFileWorkspace, FileWorkspaceLink } from "@/components/file/FileWorkspaceContext";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApplicationProgramReadiness } from "@/components/application/ApplicationProgramReadiness";
 import { EvidenceOverview, type OverviewTarget } from "@/components/application/EvidenceOverview";
@@ -60,6 +60,7 @@ import { validPdfSourcePage } from "@/lib/pdfSourceNavigation";
 import { ApiError } from "@/lib/api";
 import { DocumentVersionControl } from "@/components/documents/DocumentVersionControl";
 import { documentVersionService, latestDocumentFiles } from "@/lib/documentVersions";
+import styles from "./ApplicationEvidenceWorkspace.module.css";
 
 type WorkspaceTab = "requirements" | "banking" | "files";
 type RequirementFocus = { query: string; requestId: number };
@@ -177,6 +178,7 @@ export function ApplicationEvidenceWorkspace({
   const uploadRef = useRef<HTMLInputElement>(null);
   const queryKey = useMemo(() => ["application-evidence-workspace", profileId] as const, [profileId]);
   const [tab, setTab] = useState<WorkspaceTab>(initialTab);
+  const tabsId = useId();
   const [dragging, setDragging] = useState(false);
   const [formsOpen, setFormsOpen] = useState(false);
   const [openBucketId, setOpenBucketId] = useState<string | null>(null);
@@ -546,26 +548,40 @@ export function ApplicationEvidenceWorkspace({
   if (workspace.isLoading && !data) return <div className="empty">Loading evidence and banking...</div>;
   if (!data) return <Callout tone="bad">{workspace.error instanceof Error ? workspace.error.message : "Evidence and banking are unavailable."}</Callout>;
 
-  return <section className="application-evidence-workspace">
-    <header className="evidence-workspace-header">
-      <div>
-        <span className="lbl">Step 2</span>
+  return <section className={cx("application-evidence-workspace", styles.workspace)} aria-label="Evidence and banking workspace">
+    <header className={styles.header}>
+      <div className={styles.heading}>
+        <span className={styles.eyebrow}>Step 2 · File evidence</span>
         <h2>Evidence &amp; banking</h2>
-        <Sub>Everything the client has sent, what the AI made of it, and what is still needed.</Sub>
+        <Sub>Review documents, verify banking and track what’s still needed.</Sub>
       </div>
-      <div className="evidence-workspace-actions">
+      <div className={styles.actions} role="group" aria-label="Evidence workspace actions">
         {onAddFromDrive ? <ActionIcon icon="upload" label="Add files from Google Drive" onClick={onAddFromDrive} /> : null}
         {onAttachBucket ? <ActionIcon icon="link" label="Attach an existing bucket to this file" onClick={onAttachBucket} /> : null}
         {onRequestDocument ? <ActionIcon icon="send" label="Request a document from the client" onClick={onRequestDocument} /> : null}
         {data.primary_bucket_id ? <ActionIcon icon="vault" label="Open the file room" onClick={() => setOpenBucketId(data.primary_bucket_id)} /> : null}
-        <span title="Fill in, share or download the PDS, debt schedule, P&L and balance sheet">{fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms">Forms</FileWorkspaceLink> : <Btn variant="pri" onClick={() => setFormsOpen(true)}><Icon name="file" size={14} />Forms</Btn>}</span>
+        <span title="Fill in, share or download the PDS, debt schedule, P&L and balance sheet">{fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms">Forms</FileWorkspaceLink> : <Btn size="sm" onClick={() => setFormsOpen(true)}><Icon name="file" size={14} />Forms</Btn>}</span>
       </div>
     </header>
+
+    <div className={styles.tabs} role="tablist" aria-label="Evidence workspace sections" onKeyDown={event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const values: WorkspaceTab[] = ["requirements", "banking", "files"];
+      const next = values[event.key === "Home" ? 0 : event.key === "End" ? 2 : (values.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + values.length) % values.length];
+      setTab(next); document.getElementById(`${tabsId}-tab-${next}`)?.focus();
+    }}>
+      {([
+        ["requirements", "Documents", documentCounts.you, "file"],
+        ["banking", "Banking", data.bank_evidence.statement_coverage_complete ? 0 : 1, "building"],
+        ["files", `All files (${data.evidence.total_files})`, 0, "layers"],
+      ] as const).map(([id, label, attention, icon]) => <button key={id} type="button" role="tab" id={`${tabsId}-tab-${id}`} aria-controls={`${tabsId}-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}><Icon name={icon} size={15} aria-hidden="true" /><span>{label}</span>{attention ? <span className={styles.tabBadge} aria-label={id === "requirements" ? `${attention} need you` : "needs attention"}>{id === "requirements" ? attention : "!"}</span> : null}</button>)}
+    </div>
 
     <input ref={uploadRef} type="file" hidden multiple accept={ACCEPTED_UPLOADS} aria-label="Upload evidence files" onChange={(event) => void upload(Array.from(event.target.files ?? []))} />
     <button
       type="button"
-      className={cx("evidence-workspace-dropzone", "compact", dragging && "dragging")}
+      className={cx(styles.dropzone, dragging && styles.dragging)}
       disabled={!data.can_upload || uploadBusy}
       onClick={() => uploadRef.current?.click()}
       onDragEnter={(event) => { event.preventDefault(); setDragging(true); }}
@@ -573,9 +589,9 @@ export function ApplicationEvidenceWorkspace({
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={(event) => { event.preventDefault(); void upload(Array.from(event.dataTransfer.files)); }}
     >
-      <span className="evidence-workspace-drop-icon"><Icon name="upload" size={22} /></span>
-      <span><strong>{uploadBusy ? uploadStatus || "Uploading evidence..." : "Drop files or ZIP archives here"}</strong><small>PDFs, spreadsheets, images, CSV and ZIP files are classified and read by the AI. Use Versions on an existing file to upload its updated copy.</small></span>
-      <span className="btn sm">{uploadBusy ? "Uploading" : "Browse"}</span>
+      <span className={styles.uploadIcon}><Icon name="upload" size={18} /></span>
+      <span className={styles.uploadCopy}><strong>{uploadBusy ? uploadStatus || "Uploading evidence..." : "Drop files or ZIP archives here"}</strong><small>PDFs, spreadsheets, images &amp; ZIP files · use Versions to replace a document.</small></span>
+      <span className={styles.browse}>{uploadBusy ? "Uploading" : "Browse files"}<Icon name="arrowR" size={14} aria-hidden="true" /></span>
     </button>
 
     <EvidenceOverview
@@ -596,16 +612,9 @@ export function ApplicationEvidenceWorkspace({
     />
 
     {error ? <Callout tone="bad">{error}</Callout> : null}
-    {data.processing.has_processing ? <Callout tone="acc"><span className="spinner" />AI is processing {data.processing.analyzing_files} file{data.processing.analyzing_files === 1 ? "" : "s"}. This workspace refreshes automatically.</Callout> : null}
+    {data.processing.has_processing ? <div className={styles.processing} role="status"><span className="spinner" />AI is processing {data.processing.analyzing_files} file{data.processing.analyzing_files === 1 ? "" : "s"}. <span>Updates automatically.</span></div> : null}
 
-    <div className="evidence-workspace-tabs" role="tablist" aria-label="Evidence workspace sections">
-      {([
-        ["requirements", "Documents", documentCounts.you],
-        ["banking", "Banking", data.bank_evidence.statement_coverage_complete ? 0 : 1],
-        ["files", `All files (${data.evidence.total_files})`, 0],
-      ] as const).map(([id, label, attention]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "on" : undefined} onClick={() => setTab(id)}>{label}{attention ? <span className="ev-tab-badge" aria-label={id === "requirements" ? `${attention} need you` : "needs attention"}>{id === "requirements" ? attention : "!"}</span> : null}</button>)}
-    </div>
-
+    <div className={styles.panel} role="tabpanel" id={`${tabsId}-panel-requirements`} aria-labelledby={`${tabsId}-tab-requirements`} hidden={tab !== "requirements"}>
     {tab === "requirements" ? <ApplicationProgramReadiness
       section="documents"
       focusGroup={groupFocus}
@@ -641,7 +650,9 @@ export function ApplicationEvidenceWorkspace({
       programVertical={programVertical}
       intakeVariant={intakeVariant}
     /> : null}
+    </div>
 
+    <div className={styles.panel} role="tabpanel" id={`${tabsId}-panel-banking`} aria-labelledby={`${tabsId}-tab-banking`} hidden={tab !== "banking"}>
     {/* Plaid first: the request sits above everything else on the Banking sub-tab. */}
     {tab === "banking" ? <PlaidRequestBar profileId={profileId} state={data.verification} banks={data.banking} onSent={refresh} /> : null}
     {tab === "banking" ? <BankAccountsCard profileId={profileId} canEdit={canCreatePrograms || true} onSaved={refresh} /> : null}
@@ -659,15 +670,16 @@ export function ApplicationEvidenceWorkspace({
       onRequestUnlockedCopy={(fileId, fileName, retryFailed, copyRoomLink) => requestUnlockedCopy(fileId, fileName, retryFailed, copyRoomLink, bankRequirement?.requirement_key)}
       unlockedCopyRequestingFileId={requestingUnlockedCopyFileId}
     /><ApplicationDebtPayees profileId={profileId} refreshKey={workspace.dataUpdatedAt} onChanged={refresh} /></> : null}
+    </div>
 
+    <div className={styles.panel} role="tabpanel" id={`${tabsId}-panel-files`} aria-labelledby={`${tabsId}-tab-files`} hidden={tab !== "files"}>
     {tab === "files" && canViewTermsDocuments && <TermsDocumentArchive key={profileId} profileId={profileId} />}
-    {tab === "files" ? <div className="evidence-workspace-files">
-      <div className="supporting-document-group">
-        <div><span className="lbl">General upload destination</span><b>{data.supporting_group?.name || "Supporting / Other"}</b><Sub>Optional supporting files never count as missing and do not trigger reminders or stage changes.</Sub></div>
-        <CellChip tone="mut">{data.supporting_group?.file_count ?? 0} supporting</CellChip>
-        <Btn onClick={() => uploadRef.current?.click()} disabled={uploadBusy}><Icon name="upload" size={14} />Add files</Btn>
+    {tab === "files" ? <div className={styles.files}>
+      <div className={styles.supporting}>
+        <div><b>{data.supporting_group?.name || "Supporting / Other"}</b><Sub>Optional files · excluded from missing items, reminders and stage changes.</Sub></div>
+        <div className={styles.actions}><CellChip tone="mut">{data.supporting_group?.file_count ?? 0} supporting</CellChip><ActionIcon icon="upload" label={"Add files"} onClick={() => uploadRef.current?.click()} disabled={!data.can_upload || uploadBusy} /></div>
       </div>
-      <div className="evidence-workspace-file-list">
+      <div className={styles.fileList} aria-label="Uploaded evidence files">
         {latestDocumentFiles(files).map((file) => {
           const fileAssignments = requirements.filter((requirement) => requirement.evidence_files.some((item) => item.file_id === file.id));
           const fileDecisions = fileAssignments.flatMap((requirement) => requirement.evidence_files.filter((item) => item.file_id === file.id));
@@ -680,19 +692,32 @@ export function ApplicationEvidenceWorkspace({
           const locked = lockedEvidenceByFileId.get(file.id) ?? null;
           const unlockedCopyRequestState = unlockedCopyRequestByFileId.get(file.id) ?? null;
           const unlockedCopyRequirement = fileAssignments.find((requirement) => requirement.client_visible && requirement.requested_document_id && !requirementComplete(requirement));
-          return <article key={file.id} className={cx("evidence-workspace-file-row", locked && "password-protected", `decision-${decision?.ai_decision || "unassigned"}`)}>
+          const showReviewWarning = presentation?.requiresReview || file.analysis_status === "failed" || file.analysis_status === "skipped" || ["wrong_entity", "entity_mismatch_warning", "entity_unconfirmed", "entity_unconfirmed_warning"].includes(decision?.ai_reason_code ?? "");
+          return <article key={file.id} className={cx("evidence-workspace-file-row", styles.fileRow, locked && "password-protected", `decision-${decision?.ai_decision || "unassigned"}`)}>
             <span className={cx("evidence-file-icon", locked && "locked")}><Icon name={locked ? "lock" : "file"} size={16} aria-hidden="true" /></span>
-            <div className="grow evidence-file-copy"><b>{file.file_name}</b><Sub>{formatSize(file.size_bytes)} · {formatDate(file.created_at)} · {fileAssignments.map((item) => item.label).join(", ") || "Supporting / Other"}</Sub>{locked ? <Sub><strong>{locked.title}</strong> · {locked.explanation} AI cannot review its contents until an unlocked replacement is uploaded.</Sub> : decision ? decisionSummaryMixed ? <Sub><strong>Multiple requirement decisions</strong> · Preview the file to inspect each assignment.</Sub> : <Sub><strong>{presentation?.headline}</strong>{presentation ? ` · ${presentation.explanation}` : ""}</Sub> : <Sub><strong>{analysisLabel}</strong>{analysisDetail ? ` · ${analysisDetail}` : ""}</Sub>}</div>
+            <div className={cx("evidence-file-copy", styles.fileCopy)}>
+              <b>{file.file_name}</b>
+              <Sub className={styles.fileMeta}>{formatSize(file.size_bytes)} · {formatDate(file.created_at)} · {fileAssignments.map((item) => item.label).join(", ") || "Supporting / Other"}</Sub>
+              {locked ? <Sub className={styles.fileWarning}><strong>{locked.title}</strong> · {locked.explanation} AI cannot review its contents until an unlocked replacement is uploaded.</Sub>
+                : decisionSummaryMixed ? <Sub>Multiple requirement decisions · Preview to inspect each assignment.</Sub>
+                : showReviewWarning ? <Sub className={styles.fileWarning}><strong>{presentation?.headline || analysisLabel}</strong> · {presentation?.explanation || analysisDetail}</Sub>
+                : <details className={styles.analysis}><summary>{decision ? presentation?.headline || analysisLabel : analysisLabel}<span>Review details</span></summary><p>{decision ? presentation?.explanation || analysisDetail : analysisDetail}</p></details>}
+            </div>
+            <div className={styles.fileStatus}>
             {locked ? <LockedEvidenceBadge presentation={locked} /> : <CellChip tone={decision ? evidenceDecisionTone(decision.ai_decision) : file.analysis_status === "failed" ? "bad" : file.analysis_status === "skipped" ? "warn" : file.analysis_status === "completed" ? "acc" : "mut"}>{decision ? decisionSummaryMixed ? "Mixed decisions" : evidenceDecisionLabel(decision.ai_decision, decision.decision_actor) : analysisLabel}</CellChip>}
             {!locked ? <EvidenceIdentityWarning reasonCode={decision?.ai_reason_code} decision={decision?.ai_decision} /> : null}
+            </div>
+            <div className={styles.fileActions} role="group" aria-label={`Actions for ${file.file_name}`}>
             {locked ? <UnlockedCopyRequestControl request={unlockedCopyRequestState} busy={requestingUnlockedCopyFileId === file.id} onRequest={(retryFailed) => requestUnlockedCopy(file.id, file.file_name, retryFailed, false, unlockedCopyRequirement?.requirement_key)} onCopyRoomLink={() => copyUnlockedRoomLink(file.id, file.file_name, unlockedCopyRequirement?.requirement_key)} /> : null}
             <ActionIcon icon="eye" label={`Preview ${file.file_name}`} onClick={() => openEvidenceFile(file.id, fileAssignments[0]?.requirement_key)} />
             <DocumentVersionControl file={file} service={versions} onChanged={refresh} />
+            </div>
           </article>;
         })}
         {!files.length ? <div className="empty">No evidence files have been uploaded.</div> : null}
       </div>
     </div> : null}
+    </div>
 
     {formsOpen ? <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" onClose={() => setFormsOpen(false)} onPublished={refresh} onUploadFiles={async (files) => { await upload(files); }} /> : null}
 

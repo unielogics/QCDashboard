@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 // The first thing on the Banking sub-tab: ask the client to connect their bank
 // through Plaid. The owner: "plaid needs to be the first option available to
@@ -77,7 +78,7 @@ export function PlaidRequestBarView({
         </div>
         <div className="plaid-request-bar-actions">
           <Btn variant="pri" disabled={sending} onClick={onSend}><Icon name="send" size={14} />{sending ? "Sending…" : "Request Plaid connection"}</Btn>
-          <Btn disabled={sending} onClick={roomUrl ? onCopy : onCreateLink}><Icon name={roomUrl ? "copy" : "link"} size={14} />{roomUrl ? "Copy banking link" : "Create banking link"}</Btn>
+          <ActionIcon icon={roomUrl ? "copy" : "link"} label={(roomUrl ? "Copy banking link" : "Create banking link")} disabled={sending} onClick={roomUrl ? onCopy : onCreateLink} />
         </div>
       </div>
       {result ? <Callout tone="ok" icon={<Icon name="check" size={16} />}>{result}</Callout> : null}

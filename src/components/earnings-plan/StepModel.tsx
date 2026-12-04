@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useState } from "react";
 import {
   MEASURE_PRESETS, addLine, addMeasure, addStream, answerCategory, balanceRevenue, removeFactor, removeLine, removeStream, renameStream, setFactor, setLine,
@@ -74,7 +77,7 @@ export function StepModel({ body, facts, disabled, edit, result }: StepCommon & 
                   <span>/ month</span>
                   <span className={styles.small}>{stream.annual} / yr{stream.share ? ` · ${stream.share}` : ""}</span>
                 </span>
-                <button type="button" className={styles.ghost} disabled={disabled} onClick={() => edit(current => removeStream(current, stream.id))}>Remove</button>
+                <ActionIcon icon={"trash"} label="Remove" type="button" className={styles.ghost} disabled={disabled} onClick={() => edit(current => removeStream(current, stream.id))} />
               </div>
               {stream.measures.length ? (
                 <div className={styles.measures}>
@@ -153,7 +156,7 @@ export function StepModel({ body, facts, disabled, edit, result }: StepCommon & 
                       <span className={styles.inline}>
                         <input className={cx(styles.input, styles.strong)} aria-label="Cost item name" placeholder="Name this item" value={row.label} maxLength={240} disabled={disabled}
                           onChange={event => edit(current => setLine(current, baseline, row.id, { label: event.target.value }))} />
-                        <button type="button" className={styles.ghost} disabled={disabled} onClick={() => edit(current => removeLine(current, baseline, row.id))}>Remove</button>
+                        <ActionIcon icon={"trash"} label="Remove" type="button" className={styles.ghost} disabled={disabled} onClick={() => edit(current => removeLine(current, baseline, row.id))} />
                       </span>
                     ) : <span className={styles.name}>{row.label}</span>}
                     {row.added || row.groupLabel !== row.label ? <span className={styles.sub}>{row.groupLabel}</span> : null}

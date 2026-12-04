@@ -161,7 +161,7 @@ function PackageWorkspace({ onClose, profileId, businessName, dirty, busy: planB
       <div className={styles.content}>
         <div className={styles.brand}><QCMark size={34} /><div><b>QUALIFIED COMMERCIAL</b><small>Coverage plan · saved PDF versions</small></div></div>
         {query.isLoading ? <p role="status">Loading saved coverage plan PDFs…</p> : null}
-        {denied ? <Callout tone="bad">Access to this file’s PDF packages is no longer available.</Callout> : query.isError ? <Callout tone="bad"><p>Saved PDFs could not be loaded.</p><Btn onClick={() => void query.refetch()}>Retry history</Btn></Callout> : null}
+        {denied ? <Callout tone="bad">Access to this file’s PDF packages is no longer available.</Callout> : query.isError ? <Callout tone="bad"><p>Saved PDFs could not be loaded.</p><ActionIcon icon="refresh" label={"Retry history"} onClick={() => void query.refetch()} /></Callout> : null}
         {error ? <div role="alert"><Callout tone="bad">{error}</Callout></div> : null}
         {notice ? <p role="status">{notice}</p> : null}
         {!denied && query.data ? <>
@@ -173,7 +173,7 @@ function PackageWorkspace({ onClose, profileId, businessName, dirty, busy: planB
             <p className={styles.muted}>Saved to the attached bucket · {selected.file_name}</p><p className={styles.muted}>Plan saved {date(selected.saved_plan_updated_at)}. This version’s figures are kept unchanged.</p>
           </section> : <div className={styles.empty}><h3>No saved coverage plan PDF yet</h3><p>Generate the first version from the saved plan. It will be saved to the attached bucket.</p></div>}
           {selected && detail.isLoading ? <p role="status">Loading version {selected.version} snapshot…</p> : null}
-          {selected && detail.isError ? <Callout tone="bad"><p>This saved snapshot could not be loaded.</p><Btn size="sm" onClick={() => void detail.refetch()}>Retry snapshot</Btn></Callout> : null}
+          {selected && detail.isError ? <Callout tone="bad"><p>This saved snapshot could not be loaded.</p><ActionIcon icon="refresh" label={"Retry snapshot"} onClick={() => void detail.refetch()} /></Callout> : null}
           {snapshot ? <CoveragePlanPackageComparison snapshot={snapshot} /> : null}
           {selected && sharing ? <section className={styles.section} aria-label={`Share saved version ${selected.version}`}><h3>Share this exact PDF</h3><p className={styles.muted}>Only version {selected.version} is included. The client can preview this PDF with a passcode; no other bucket files are shared.</p>{selected.source_status === "stale" ? <Callout tone="warn">You are sharing an earlier snapshot whose source has changed.</Callout> : null}<form className={styles.share} onSubmit={event => void createShare(event)}>
             <div className={styles.form}><label>Recipient name<Input required maxLength={180} value={recipient} disabled={Boolean(operation)} onChange={event => setRecipient(event.target.value)} /></label><label>Recipient email (optional)<Input type="email" value={email} disabled={Boolean(operation)} onChange={event => setEmail(event.target.value)} /></label><label>Link expires after<Select value={ttl} disabled={Boolean(operation)} onChange={event => setTtl(event.target.value)}>{[1, 7, 14, 30].map(days => <option key={days} value={days}>{days} day{days === 1 ? "" : "s"}</option>)}</Select></label><label><span><input type="checkbox" checked={canDownload} disabled={Boolean(operation)} onChange={event => setCanDownload(event.target.checked)} /> Allow PDF download</span></label></div>

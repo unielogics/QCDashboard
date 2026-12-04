@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Market Rates Explorer — full-screen view of every FRED series we track
 // plus the operator-side spread editor for super-admins. Reachable from:
 //   - Dashboard "Today's Market Rates" widget → "view all"
@@ -341,9 +344,7 @@ function SeriesCard({
                 <span className="lbl">Adjust spread</span>
                 <span className="sp" />
                 {!editing && (
-                  <Btn size="sm" onClick={() => setEditing(true)}>
-                    <Icon name="pencil" size={11} /> Edit
-                  </Btn>
+                  <ActionIcon icon={"pencil"} label="Edit" onClick={() => setEditing(true)} />
                 )}
               </Row>
 

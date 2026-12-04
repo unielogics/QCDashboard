@@ -36,6 +36,7 @@ const ICON_PATHS: Record<string, string> = {
   trend:     "M3 17l6-6 4 4 8-8M21 7v6h-6",
   trendDn:   "M3 7l6 6 4-4 8 8M21 17v-6h-6",
   arrowR:    "M5 12h14M13 5l7 7-7 7",
+  history:   "M3 11a9 9 0 119 10M3 4v7h7M12 7v5l3 2",
   arrowL:    "M19 12H5M11 5l-7 7 7 7",
   chevR:     "M9 6l6 6-6 6",
   chevL:     "M15 6l-6 6 6 6",

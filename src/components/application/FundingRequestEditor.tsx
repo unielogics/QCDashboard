@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useRef, useState } from "react";
 import { Btn, Callout, Field, Input, Select, Textarea } from "@/components/ds";
@@ -90,7 +91,7 @@ export function FundingRequestEditor({ open, role, request, loadRequest, saveReq
           {preview.errors[row.id] ? <p className={styles.error}>{preview.errors[row.id]}</p> : null}
         </div>)}
         {preview.errors.total ? <p className={styles.error} role="status">{preview.errors.total}</p> : null}
-        {allowed ? <div><Btn disabled={draft.rows.length >= 50} onClick={() => update({ rows: [...draft.rows, { id: crypto.randomUUID(), category: "working_capital", label: "", amount: "" }] })}><Icon name="plus" size={14} />Add a use</Btn></div> : null}
+        {allowed ? <div><ActionIcon icon="plus" label={"Add a use"} disabled={draft.rows.length >= 50} onClick={() => update({ rows: [...draft.rows, { id: crypto.randomUUID(), category: "working_capital", label: "", amount: "" }] })} /></div> : null}
         <label className="pick"><input type="checkbox" aria-label="Consider a payoff-only alternative" checked={draft.payoffOnlyAlternative} onChange={(event) => update({ payoffOnlyAlternative: event.target.checked })} />Consider a payoff-only alternative</label>
         <p className={styles.hint}>The alternative is recorded separately. It does not add another allocation or confirm which debts qualify for payoff.</p>
         {allowed ? <><Field label="Reason for change" hint="Record what changed and the client's current instructions."><Textarea aria-label="Reason for request change" rows={3} maxLength={2000} value={draft.reason} onChange={(event) => update({ reason: event.target.value })} /></Field>{dirty && preview.errors.reason ? <p className={styles.error}>{preview.errors.reason}</p> : null}</> : null}

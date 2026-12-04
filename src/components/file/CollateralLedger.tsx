@@ -1,8 +1,8 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { Fragment, useEffect, useId, useRef, useState } from "react";
-import { Btn, Field, Input, Select, Textarea } from "@/components/ds";
-import { Icon } from "@/components/design-system/Icon";
+import { Field, Input, Select, Textarea } from "@/components/ds";
 import {
   collateralAssetDraft, collateralPropertyDraft, collateralAssetTypes,
   type CollateralAssetDraft, type CollateralPropertyDraft, type InvestorCollateral,
@@ -60,9 +60,9 @@ export function CollateralLedger({ saved, enabled, properties, assets, locked, l
     <div className={styles.toolbar}>
       <div className={styles.title}><h4>Collateral items</h4><span>{rows.length} {rows.length === 1 ? "item" : "items"}</span></div>
       <div className={styles.adders}>
-        <Btn size="sm" disabled={!canAddProperty} onClick={() => insert(collateralPropertyDraft())}><Icon name="plus" size={14} />Add property</Btn>
+        <ActionIcon icon="plus" label={"Add property"} disabled={!canAddProperty} onClick={() => insert(collateralPropertyDraft())} />
         <div className={styles.addAsset}><Select aria-label="Type of asset to add" value={assetType} disabled={!canAddAsset} onChange={event => setAssetType(event.target.value as typeof assetType)}>{Object.entries(collateralAssetTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
-          <Btn size="sm" disabled={!canAddAsset} onClick={() => insert(collateralAssetDraft({ asset_type: assetType }))}><Icon name="plus" size={14} />Add asset</Btn></div>
+          <ActionIcon icon="plus" label={"Add asset"} disabled={!canAddAsset} onClick={() => insert(collateralAssetDraft({ asset_type: assetType }))} /></div>
       </div>
     </div>
     {saved.property_options?.length ? <label className={styles.schedule}>From the real estate schedule
@@ -98,8 +98,8 @@ export function CollateralLedger({ saved, enabled, properties, assets, locked, l
                 {key === "proposed_pledge_amount" && (aboveEquity || aboveCapacity) ? <small className={styles.review}>{aboveEquity ? "Exceeds net equity" : "Exceeds available lien amount"}</small> : null}</td>;
             })}
             <td data-label="% of value" className={styles.ratio} aria-label={prefix + " allocation as a percentage of value"}>{advance ?? "—"}</td>
-            <td className={styles.actions}><Btn size="sm" aria-expanded={shown} aria-controls={shown ? ledgerId + "-detail-" + row.id : undefined} aria-label={(shown ? "Hide" : "Show") + " details for " + prefix.toLowerCase()} onClick={() => setExpanded(shown ? null : row.id)}>{shown ? "Hide details" : "Details"}</Btn>
-              {saved.can_edit ? <Btn size="sm" disabled={locked} aria-label={"Remove collateral " + prefix.toLowerCase()} title="Remove item" onClick={() => property ? removeProperty(row) : removeAsset(row)}><Icon name="trash" size={15} /></Btn> : null}</td>
+            <td className={styles.actions}><div className={styles.rowActions}><ActionIcon icon="sliders" label={(shown ? "Hide" : "Show") + " details for " + prefix.toLowerCase()} aria-expanded={shown} aria-controls={shown ? ledgerId + "-detail-" + row.id : undefined} onClick={() => setExpanded(shown ? null : row.id)} />
+              {saved.can_edit ? <ActionIcon icon="trash" disabled={locked} label={"Remove collateral " + prefix.toLowerCase()} title="Remove item" onClick={() => property ? removeProperty(row) : removeAsset(row)} /> : null}</div></td>
           </tr>
           {shown ? <tr><td colSpan={6} className={styles.detailCell}><section id={ledgerId + "-detail-" + row.id} aria-label={prefix + " details"} className={styles.details}>
             <div className={styles.detailHeading}><strong>{prefix} details</strong><span>Net equity <b>{equity == null ? "—" : (row.currency + " " + displayCollateralAmount(equity)).trim()}</b></span></div>

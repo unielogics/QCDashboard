@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { createPortal } from "react-dom";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 import { Icon } from "@/components/design-system/Icon";
-import { Btn, BtnLink, Callout, cx, Empty, IconBtn, Input, Panel, StatusLine, Sub, Textarea } from "@/components/ds";
+import { Btn, Callout, cx, Empty, IconBtn, Input, Panel, StatusLine, Sub, Textarea } from "@/components/ds";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { isPdfPasswordError, lockedEvidencePresentation } from "@/lib/lockedEvidence";
 import { destroyPdfResource } from "@/lib/pdfLifecycle";
@@ -888,7 +888,7 @@ function SheetsPreview({ sheets, fileName, previewUrl }: { sheets: BucketFileShe
       {notes.length ? <Callout tone="warn"><div className="grid g4">{notes.map((note) => <span key={note}>{note}</span>)}<Sub>The AI review read this file with the same limits.</Sub></div></Callout> : null}
       {previewUrl ? (
         <div>
-          <BtnLink size="sm" href={previewUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} />Open original file</BtnLink>
+          <ActionIcon icon="external" label={`Open original ${fileName}`} href={previewUrl} target="_blank" rel="noopener noreferrer" />
         </div>
       ) : null}
     </div>
@@ -918,7 +918,7 @@ function UnreadableSheetsPreview({ sheets, previewUrl }: { sheets: BucketFileShe
         <Sub>{copy.detail}</Sub>
         {previewUrl ? (
           <div>
-            <BtnLink variant="pri" href={previewUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} />Download file</BtnLink>
+            <ActionIcon icon="download" tone="pri" label="Download original file" href={previewUrl} target="_blank" rel="noopener noreferrer" />
           </div>
         ) : null}
       </div>
@@ -979,13 +979,10 @@ function UnsupportedPreview({ review, fileType, onRetry }: { review: BucketFileR
       <div className="grid g6">
         <b>{loadFailed ? "Preview could not be loaded." : isSpreadsheet ? "Spreadsheet preview is not available for this file." : "Preview is not available for this file type."}</b>
         <Sub>{loadFailed ? "The file remains available in this bucket. Retry or download it when storage is available." : isSpreadsheet ? "Open Excel files locally to preserve formulas, tabs, and formatting." : "Open the original file to review it locally."}</Sub>
-        {loadFailed ? <div><Btn onClick={onRetry}><Icon name="refresh" size={14} />Retry preview</Btn></div> : null}
+        {loadFailed ? <div><ActionIcon icon="refresh" label="Retry file preview" onClick={onRetry} /></div> : null}
         {review?.preview_url ? (
           <div>
-            <BtnLink variant="pri" href={review.preview_url} target="_blank" rel="noopener noreferrer">
-              <Icon name="external" size={14} />
-              Open file
-            </BtnLink>
+            <ActionIcon icon="external" tone="pri" label={`Open original ${review.file.file_name}`} href={review.preview_url} target="_blank" rel="noopener noreferrer" />
           </div>
         ) : null}
       </div>

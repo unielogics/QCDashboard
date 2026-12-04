@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useState, type ReactNode } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { useUI } from "@/store/ui";
@@ -189,7 +192,7 @@ export default function AIRail() {
                 </div>
                 <div className="row" style={{ marginTop: 10 }}>
                   <Btn size="sm" variant="pri" onClick={() => openReview(task, "approved")}>Approve</Btn>
-                  <Btn size="sm" onClick={() => openReview(task, "approved", true)}>Edit</Btn>
+                  <ActionIcon icon={"pencil"} label="Edit" onClick={() => openReview(task, "approved", true)} />
                   <Btn size="sm" onClick={() => openReview(task, "dismissed")}>Dismiss</Btn>
                 </div>
               </Card>

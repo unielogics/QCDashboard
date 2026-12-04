@@ -82,7 +82,7 @@ test.beforeAll(async () => {
   });
   script = await readFile(path.join(directory, "app.js"));
   moduleCss = await readFile(path.join(directory, "app.css")).catch(() => Buffer.from(""));
-  execFileSync(path.join(root, "node_modules/.bin/tailwindcss"), ["-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  execFileSync(process.execPath, [projectRequire.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   globalCss = await readFile(path.join(directory, "globals.css"));
   extrasCss = await readFile(path.join(root, "src/app/app-extras.css"));
 });
@@ -112,7 +112,7 @@ async function start(page: Page, query = "") {
 
 const panel = (page: Page) => page.locator("section.panel").filter({ hasText: "Live intelligence" });
 const note = (page: Page) => panel(page).getByRole("status").first();
-const rerun = (page: Page) => panel(page).getByRole("button", { name: /Re-run review|Updating…/ });
+const rerun = (page: Page) => panel(page).getByRole("button", { name: /Re-run review|Review updating…|Re-running review…/ });
 
 /** Script the next answer and have the page ask again now, as its timer would a moment later. */
 async function answer(page: Page, standing: Partial<Standing>) {
@@ -170,7 +170,7 @@ test("a change to the file shows as an update on its way, then as the review run
   await expect(note(page).locator(".spinner")).toBeVisible();
   // Nobody can start a second review on top of the one that is running.
   await expect(rerun(page)).toBeDisabled();
-  await expect(rerun(page)).toHaveText("Updating…");
+  await expect(rerun(page)).toHaveAccessibleName("Review updating…");
   await expectTidy(page);
   // While it runs the page asks again by itself, without being told to.
   const asked = await page.evaluate(() => (window as unknown as { __asked: number }).__asked);
@@ -210,21 +210,20 @@ test("a file held for the desk says why, and offers no Re-run that could not run
   await expect(rerun(page)).toHaveCount(0);
 });
 
-test("a file held for the desk shows its own numbers and says they are not an AI review", async ({ page }) => {
+test("a desk-held file keeps its historical ratio distinct from unconnected current financial sources", async ({ page }) => {
   const errors = await start(page, "?held");
   await expect(note(page)).toHaveAttribute("data-state", "blocked");
   await expect(note(page)).toContainText("Desk review only");
   await expect(note(page)).toContainText("because it has more than 2 active MCAs");
   await expect(note(page)).toContainText("The figures below come from the documents on file, not from an AI review.");
   await expect(rerun(page)).toHaveCount(0);
-  // The verdict is still the desk's.
-  await expect(panel(page)).toContainText("accepted for manual desk review");
-  // The cards are filled from the file's own documents instead of reading "Needs evidence".
-  const card = (label: string) => panel(page).locator("div").filter({ hasText: new RegExp(`^${label}`) }).last();
-  await expect(card("Annualized gross deposits")).toContainText("$1.84M");
-  await expect(card("Debt burden")).toContainText("$212k");
-  await expect(card("DSCR estimate")).toContainText("1.18x");
-  await expect(card("Requested capital")).toContainText("$200k");
+  await expect(panel(page)).toContainText("Review snapshot · current data unavailable");
+  const card = (label: string) => panel(page).getByRole("article").filter({ has: page.getByText(label, { exact: true }) });
+  await expect(card("Historical DSCR estimate")).toContainText("1.18x");
+  await expect(card("Annual EBITDA")).toContainText("—");
+  await expect(card("Monthly responsibility")).toContainText("—");
+  // An ambiguously monthly/annual AI burden is not promoted into an actual monthly obligation.
+  await expect(card("Monthly responsibility")).not.toContainText("$212k");
   await expectTidy(page);
   expect(errors).toEqual([]);
 });

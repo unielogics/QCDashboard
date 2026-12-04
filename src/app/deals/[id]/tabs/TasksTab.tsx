@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Tasks tab — agent CRM workflow tasks on this deal. Distinct from
 // the Schedule tab (calendar events) and Elara tab (CRS-
 // backed AI tasks). Two surfaces:
@@ -231,9 +234,7 @@ function TaskRow({
               Complete
             </Btn>
           ) : null}
-          <Btn size="sm" className="danger" onClick={onDelete}>
-            Delete
-          </Btn>
+          <ActionIcon icon={"trash"} label="Delete" className="danger" onClick={onDelete} />
         </div>
       </div>
     </Card>

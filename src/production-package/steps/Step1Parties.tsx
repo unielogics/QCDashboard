@@ -1,3 +1,4 @@
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useState } from "react";
 import type { PackageClient, SponsorCompanyFields } from "../client";
 import { dateLabel, errorDetail, errorMessage, openSignedUrl, toNumber } from "../format";
@@ -189,9 +190,9 @@ export function Step1Parties({ ctx, sponsors, client, onPackage }: { ctx: StepCt
           <div className="pp-field" id="pp-field-sponsor_name">
             <label className="pp-lbl" htmlFor="pp-in-sponsor_name">Sponsor company<span className="pp-req">*</span></label>
             {canPick && ctx.sponsorsError ? (
-              <Callout tone="bad">The list of signed companies could not be loaded. <PBtn size="sm" onClick={ctx.reloadSponsors}>Try again</PBtn></Callout>
+              <Callout tone="bad">The list of signed companies could not be loaded. <ActionIcon icon="refresh" label={"Try again"} onClick={ctx.reloadSponsors} /></Callout>
             ) : canPick && !sponsors.length && !sponsor ? (
-              <Callout tone="mut">No company has signed the Strategic Referral agreement yet. <button type="button" className="pp-btn v-link s-sm" onClick={copySigningLink}>Copy signing link</button></Callout>
+              <Callout tone="mut">No company has signed the Strategic Referral agreement yet. <ActionIcon icon="copy" label={"Copy signing link"} type="button" className="pp-btn v-link s-sm" onClick={copySigningLink} /></Callout>
             ) : canPick ? (
               <div className="pp-sponsor-pick">
                 <input id="pp-in-sponsor_name" className="pp-input" placeholder="Search signed companies…" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
@@ -212,7 +213,7 @@ export function Step1Parties({ ctx, sponsors, client, onPackage }: { ctx: StepCt
                 {sponsorDefault && !sponsorDefault.signed
                   ? <>{sponsorDefault.person_name} is linked to <b>{sponsorDefault.name}</b>, which has not signed the agreement yet. Send it to them:&nbsp;</>
                   : <>Not on the list? Send the sponsor the agreement:&nbsp;</>}
-                <button type="button" className="pp-btn v-link s-sm" onClick={copySigningLink}>Copy signing link</button>
+                <ActionIcon icon="copy" label={"Copy signing link"} type="button" className="pp-btn v-link s-sm" onClick={copySigningLink} />
               </div>
             ) : null}
           </div>

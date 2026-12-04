@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useFileWorkspace, useFileWorkspaceDirty } from "@/components/file/FileWorkspaceContext";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -172,7 +173,7 @@ export function UseOfFundsBudgetEditor({ loadBudget, saveBudget, onSaved, audien
           {preview.errors[row.id] ? <p id={`${heading}-${row.id}`} className={styles.error}>{preview.errors[row.id]}</p> : null}
         </div>)}</fieldset>
         {preview.errors.total ? <p className={styles.error} role="alert">{preview.errors.total}</p> : null}
-        {!readOnly ? <div><Btn disabled={busy || rows.length >= 50} onClick={() => change([...rows, { id: crypto.randomUUID(), category: "working_capital", label: "", amount: "" }])}><Icon name="plus" size={14} />Add a use</Btn></div> : null}
+        {!readOnly ? <div><ActionIcon icon="plus" label={"Add a use"} disabled={busy || rows.length >= 50} onClick={() => change([...rows, { id: crypto.randomUUID(), category: "working_capital", label: "", amount: "" }])} /></div> : null}
         <p className={styles.hint}>{audience === "client" ? "Use real estate for premises or property improvements, equipment for business equipment, and inventory for items you will sell. These categories help your team review suitable financing; they do not establish eligibility or guarantee a program." : "A published QC preference can prioritize SBA 504 when the fixed-asset share meets its configured threshold. This is not an SBA eligibility test. Working capital and inventory need another financing structure; equipment suitability, property use, and all lender criteria still require review."}</p>
         <p className={styles.hint}>{budget.requires_exact_allocation ? "Allocate the full current request before saving. Ask your file team if the requested amount needs to change." : "Partial budgets can be saved. Percentage-based recommendations stay off until the allocation exactly matches the requested amount."}</p>
         {!readOnly && showActions ? <div className={styles.actions}><Btn disabled={!dirty || busy} onClick={() => actionRef.current.discard()}>Discard edits</Btn><Btn variant="pri" disabled={!canSave} onClick={() => void save()}>{saving ? "Saving…" : "Save budget"}</Btn></div> : null}

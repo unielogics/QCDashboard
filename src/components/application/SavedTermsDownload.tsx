@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Btn, IconBtn } from "@/components/ds";
+import { Btn } from "@/components/ds";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { apiBase } from "@/lib/api";
@@ -19,7 +20,7 @@ export function SavedTermsDownload(props: Props) {
   return <SavedTermsDownloadAction key={`${props.profileId}:${props.kind}`} {...props} />;
 }
 
-function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, iconOnly = false, onDealerTermsRefreshed }: Props) {
+function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, iconOnly = true, onDealerTermsRefreshed }: Props) {
   const api = useAuthedApi();
   const queryClient = useQueryClient();
   const { getToken, isLoaded, isSignedIn } = useConsoleAuth();
@@ -77,7 +78,7 @@ function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, icon
   }
 
   return <div className={`grid g4${iconOnly ? ` ${styles.compact}` : ""}`} aria-label="Saved terms download">
-    <div>{iconOnly ? <IconBtn disabled={!savedVersion || disabled || busy} onClick={() => void download()} aria-label={busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`} title={savedVersion ? `Download saved terms v${savedVersion}` : "Save a terms version before downloading"}><Icon name={busy ? "refresh" : "download"} size={14} aria-hidden="true" /></IconBtn> : <Btn size="sm" disabled={!savedVersion || disabled || busy} onClick={() => void download()}><Icon name="download" size={14} aria-hidden="true" />{busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`}</Btn>}</div>
+    <div>{iconOnly ? <ActionIcon icon="download" busy={busy} disabled={!savedVersion || disabled} onClick={() => void download()} label={busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`} title={savedVersion ? `Download saved terms v${savedVersion}` : "Save a terms version before downloading"} /> : <Btn size="sm" disabled={!savedVersion || disabled || busy} onClick={() => void download()}><Icon name="download" size={14} aria-hidden="true" />{busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`}</Btn>}</div>
     <small className={iconOnly ? styles.explanation : "sub"}>{savedVersion ? `Uses saved terms v${savedVersion}; unsaved changes are not included.` : "Save a terms version before downloading."}</small>
     {error ? <p className="sub" role="alert">{error}</p> : null}
     {notice ? <p className="sub" role="status">{notice}</p> : null}

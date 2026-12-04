@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useFileWorkspaceDirty } from "@/components/file/FileWorkspaceContext";
 
 import { useEffect, useRef, useState } from "react";
@@ -104,8 +105,8 @@ export function InvestorCollateralEditor({ open, initialEnabled, data, load, sav
         addAsset={row => { setAssets(items => [...items, row]); changed(); }}
         removeProperty={row => { setRemoved(items => [...items, row]); setProperties(items => items.filter(item => item.id !== row.id)); changed(); }}
         removeAsset={row => { setRemovedAssets(items => [...items, row]); setAssets(items => items.filter(item => item.id !== row.id)); changed(); }} />
-      {removed.length ? <details className={styles.removed}><summary>Removed in this edit · {removed.length}</summary>{removed.map(row => <div key={row.id}><span>{row.address.street || "Untitled property"}</span><Btn size="sm" disabled={locked || properties.length >= 100} onClick={() => restore(row.id)}>Restore property</Btn></div>)}</details> : null}
-      {removedAssets.length ? <details className={styles.removed}><summary>Assets removed in this edit · {removedAssets.length}</summary>{removedAssets.map(row => <div key={row.id}><span>{row.description || "Untitled asset"}</span><Btn size="sm" disabled={locked || assets.length >= 100} onClick={() => { setAssets(items => [...items, row]); setRemovedAssets(items => items.filter(item => item.id !== row.id)); changed(); }}>Restore asset</Btn></div>)}</details> : null}
+      {removed.length ? <details className={styles.removed}><summary>Removed in this edit · {removed.length}</summary>{removed.map(row => <div key={row.id}><span>{row.address.street || "Untitled property"}</span><ActionIcon icon="refresh" label={"Restore property"} disabled={locked || properties.length >= 100} onClick={() => restore(row.id)} /></div>)}</details> : null}
+      {removedAssets.length ? <details className={styles.removed}><summary>Assets removed in this edit · {removedAssets.length}</summary>{removedAssets.map(row => <div key={row.id}><span>{row.description || "Untitled asset"}</span><ActionIcon icon="refresh" label={"Restore asset"} disabled={locked || assets.length >= 100} onClick={() => { setAssets(items => [...items, row]); setRemovedAssets(items => items.filter(item => item.id !== row.id)); changed(); }} /></div>)}</details> : null}
       {dirty && errors.length ? <ul className={styles.errors} aria-label="Collateral validation">{errors.map(item => <li key={item}>{item}</li>)}</ul> : null}
       {base.updated_at ? <small className={styles.hint}>Saved revision {base.revision} · {new Date(base.updated_at).toLocaleString()}</small> : null}
     </div>

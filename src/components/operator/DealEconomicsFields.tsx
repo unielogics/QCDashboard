@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { CellChip, Field, StatusLine } from "@/components/ds";
 import { FeeAllocationEditor } from "@/components/payments/FeeAllocationEditor";
 import { parseDealEconomicsDraft } from "@/lib/dealEconomics";
@@ -115,7 +118,7 @@ export function DealEconomicsFields({
               disabled={feesReadOnly}
             />
             <CellChip tone="mut">%</CellChip>
-            {feesReadOnly && onEditFees ? <button type="button" className="linklike" onClick={onEditFees}>Edit in Financials</button> : null}
+            {feesReadOnly && onEditFees ? <ActionIcon icon={"pencil"} label="Edit in Financials" type="button" className="linklike" onClick={onEditFees} /> : null}
           </div>
         </Field>
         <Field
@@ -137,7 +140,7 @@ export function DealEconomicsFields({
               aria-label="Consulting fee"
               disabled={feesReadOnly}
             />
-            {feesReadOnly && onEditFees ? <button type="button" className="linklike" onClick={onEditFees}>Edit in Financials</button> : null}
+            {feesReadOnly && onEditFees ? <ActionIcon icon={"pencil"} label="Edit in Financials" type="button" className="linklike" onClick={onEditFees} /> : null}
           </div>
         </Field>
         <Field className="s6" label="Estimated closing" hint={closeDateHint ?? "Internal milestone shown on the Field Desk calendar."}>

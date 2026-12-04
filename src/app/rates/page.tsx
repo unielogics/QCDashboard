@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useMemo, useState, type ReactNode } from "react";
 import {
   Btn,
@@ -239,14 +242,10 @@ export default function RatesPage() {
               {canManage && (
                 <Td align="r">
                   <span style={{ display: "inline-flex", gap: 8 }}>
-                    <Btn size="sm" onClick={() => openEdit(r)}>
-                      Edit
-                    </Btn>
+                    <ActionIcon icon={"pencil"} label="Edit" onClick={() => openEdit(r)} />
                     {/* `.c-bad` carries the danger tint; there is no danger
                         button variant on the stylesheet to reach for. */}
-                    <Btn size="sm" className="c-bad" onClick={() => setDeleteReview(r)} disabled={deleteRate.isPending}>
-                      Delete
-                    </Btn>
+                    <ActionIcon icon={"trash"} label="Delete" className="c-bad" onClick={() => setDeleteReview(r)} disabled={deleteRate.isPending} />
                   </span>
                 </Td>
               )}

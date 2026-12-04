@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // ActiveAgentStrip — surface the AI Agents currently working a
 // specific Client (or specific Deal) with Pause / Resume / Remove
 // controls. Drops onto the client detail page + the deal/file view.
@@ -92,10 +95,7 @@ export function ActiveAgentStrip(props: Props) {
                       Pause
                     </Btn>
                   )}
-                  <Btn
-                    size="sm"
-                    className="danger"
-                    onClick={async () => {
+                  <ActionIcon icon={"trash"} label="Remove" className="danger" onClick={async () => {
                       const confirmed = await confirmAction({
                         title: "Remove AI agent",
                         body: "The agent will stop working this contact. Its audit history remains available.",
@@ -109,10 +109,7 @@ export function ActiveAgentStrip(props: Props) {
                           clientId,
                           dealId,
                         });
-                    }}
-                  >
-                    Remove
-                  </Btn>
+                    }} />
                 </div>
               }
             >

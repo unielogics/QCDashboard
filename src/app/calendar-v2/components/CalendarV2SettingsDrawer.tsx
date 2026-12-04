@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@/components/design-system/Icon";
@@ -335,7 +338,7 @@ function DeliveryHealth() {
     ["iSoftPull", health.data.isoftpull],
     ["Address provider", health.data.address],
   ];
-  return <div className="calendar-v2-settings-stack"><div><h3>Delivery health</h3><p className="sub">Credential presence and runtime provider status come from the backend; secret values are never returned.</p></div><div className="calendar-v2-delivery-health">{rows.map(([label, provider]) => <section key={label}><div><strong>{label}</strong><small>{provider.environment}</small></div><CellChip tone={provider.configured ? "ok" : "bad"}>{provider.configured ? "Ready" : "Not ready"}</CellChip><p>{provider.detail}</p>{provider.endpoint ? <code>{provider.endpoint}</code> : null}</section>)}</div><StatusLine tone={health.data.sms.configured ? "ok" : "warn"}>{health.data.sms.configured ? "Production SMS is enabled on the configured backend provider." : "SMS is not production-ready. Email automation can continue; SMS attempts remain explicitly failed or skipped."}</StatusLine><Btn onClick={() => void health.refetch()}><Icon name="refresh" size={14} />Refresh provider status</Btn></div>;
+  return <div className="calendar-v2-settings-stack"><div><h3>Delivery health</h3><p className="sub">Credential presence and runtime provider status come from the backend; secret values are never returned.</p></div><div className="calendar-v2-delivery-health">{rows.map(([label, provider]) => <section key={label}><div><strong>{label}</strong><small>{provider.environment}</small></div><CellChip tone={provider.configured ? "ok" : "bad"}>{provider.configured ? "Ready" : "Not ready"}</CellChip><p>{provider.detail}</p>{provider.endpoint ? <code>{provider.endpoint}</code> : null}</section>)}</div><StatusLine tone={health.data.sms.configured ? "ok" : "warn"}>{health.data.sms.configured ? "Production SMS is enabled on the configured backend provider." : "SMS is not production-ready. Email automation can continue; SMS attempts remain explicitly failed or skipped."}</StatusLine><ActionIcon icon={"refresh"} label="Refresh provider status" onClick={() => void health.refetch()} /></div>;
 }
 
 function defaultRecurringBreak(settings: UserBookingSettings): BookingBlockedInterval {

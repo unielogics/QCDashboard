@@ -8,10 +8,11 @@
 // what every status means, so nobody has to guess what "received" or "checking"
 // stood for.
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { cx } from "@/components/ds";
 import { GROUPS, LEGEND, triageSummary, type TriageGroup, type TriageGroupCounts } from "@/lib/evidenceTriage";
+import styles from "./EvidenceOverview.module.css";
 
 export type OverviewTarget = TriageGroup | "banking";
 
@@ -48,6 +49,7 @@ export function EvidenceOverview({
   onJump: (target: OverviewTarget) => void;
 }) {
   const [legendOpen, setLegendOpen] = useState(false);
+  const legendId = useId();
   const aiCount = Math.max(counts.ai, aiFiles);
   const tiles: { group: TriageGroup; count: number; value: string }[] = [
     { group: "you", count: counts.you, value: String(counts.you) },
@@ -57,45 +59,43 @@ export function EvidenceOverview({
   ];
   const bankTone = bank.complete ? "ok" : "warn";
   return (
-    <section className="ev-overview" aria-label="Where this file stands">
-      <div className="ev-tiles">
+    <section className={styles.overview} aria-label="Where this file stands">
+      <div className={styles.tiles}>
         {tiles.map((tile) => (
           <button
             key={tile.group}
             type="button"
-            className={cx("ev-tile", tile.count === 0 && tile.group !== "done" && "quiet")}
+            className={cx(styles.tile, tile.count === 0 && tile.group !== "done" && styles.quiet)}
             data-group={tile.group}
             onClick={() => onJump(tile.group)}
             title={GROUPS[tile.group].blurb}
           >
-            <span className="ev-tile-icon" aria-hidden="true"><Icon name={TILE_ICONS[tile.group]} size={16} /></span>
-            <span className="ev-tile-body">
-              <span className="ev-tile-label">{GROUPS[tile.group].title}</span>
+            <span className={styles.tileBody}>
+              <span className={styles.tileLabel}><Icon name={TILE_ICONS[tile.group]} size={12} aria-hidden="true" />{GROUPS[tile.group].title}</span>
               <b>{tile.value}</b>
               <small>{TILE_SUBS[tile.group](tile.count)}</small>
             </span>
           </button>
         ))}
-        <button type="button" className="ev-tile" data-group="bank" data-tone={bankTone} onClick={() => onJump("banking")} title="Open the Banking tab">
-          <span className="ev-tile-icon" aria-hidden="true"><Icon name="building" size={16} /></span>
-          <span className="ev-tile-body">
-            <span className="ev-tile-label">Bank statements</span>
+        <button type="button" className={styles.tile} data-group="bank" data-tone={bankTone} onClick={() => onJump("banking")} title="Open the Banking tab">
+          <span className={styles.tileBody}>
+            <span className={styles.tileLabel}><Icon name="building" size={12} aria-hidden="true" />Bank statements</span>
             <b>{bank.accepted} of {bank.required}</b>
             <small>{bank.complete ? "months accepted" : "months accepted so far"}{bank.institutions ? ` · ${bank.institutions} connected` : " · Plaid optional"}</small>
           </span>
         </button>
       </div>
-      <div className="ev-summary">
+      <div className={styles.summary}>
         <p>{triageSummary(counts)}{otherOpen ? ` Also collecting ${otherOpen} other ${otherOpen === 1 ? "item" : "items"} (questions, forms and consents).` : ""}</p>
-        <button type="button" className="linky ev-legend-toggle" aria-expanded={legendOpen} aria-controls="ev-legend" onClick={() => setLegendOpen((open) => !open)}>
+        <button type="button" className={styles.legendToggle} aria-expanded={legendOpen} aria-controls={legendId} onClick={() => setLegendOpen((open) => !open)}>
           {legendOpen ? "Hide what the statuses mean" : "What do these statuses mean?"}
         </button>
       </div>
       {legendOpen ? (
-        <dl id="ev-legend" className="ev-legend">
+        <dl id={legendId} className={styles.legend}>
           {LEGEND.map((item) => (
             <div key={item.label}>
-              <dt><span className="ev-dot" data-group={item.group} aria-hidden="true" />{item.label}</dt>
+              <dt><span className={styles.dot} data-group={item.group} aria-hidden="true" />{item.label}</dt>
               <dd>{item.means}</dd>
             </div>
           ))}

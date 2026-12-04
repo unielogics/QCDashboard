@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Btn, Callout, Input } from "@/components/ds";
@@ -59,7 +60,7 @@ function BalanceEditor({ profileId, obligation, onClose, onSaved, onOpenSchedule
     <div className={styles.content}>
       {!rowId ? <Callout tone="warn"><p>This line is read from a document or statement. Open the debt schedule and adopt or correct its canonical loan row before changing the balance.</p>{onOpenSchedule ? <Btn size="sm" onClick={() => { onClose(); onOpenSchedule(); }}>Open debt schedule</Btn> : null}</Callout> : null}
       {(query.isLoading || query.isFetching) && rowId ? <p role="status">Reading the saved balance…</p> : null}
-      {denied ? <Callout tone="bad">This loan is no longer available for balance editing.</Callout> : query.isError ? <Callout tone="bad"><p>The balance could not be loaded.</p><Btn size="sm" onClick={() => void query.refetch()}>Retry balance</Btn></Callout> : null}
+      {denied ? <Callout tone="bad">This loan is no longer available for balance editing.</Callout> : query.isError ? <Callout tone="bad"><p>The balance could not be loaded.</p><ActionIcon icon="refresh" label={"Retry balance"} onClick={() => void query.refetch()} /></Callout> : null}
       {error ? <div role="alert"><Callout tone="bad">{error}</Callout></div> : null}
       {read ? <>
         <div className={styles.summary} aria-label="Current saved balance"><div><small>Entered balance</small><b>{payoffRangeMoney(read.balance, read.currency)}</b></div><div><small>Balance as of</small><b>{dayLabel(read.balance_as_of) || "Not recorded"}</b></div></div>

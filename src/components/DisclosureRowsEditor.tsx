@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Generic repeatable-row input for a contract's "disclosure_rows"-type
 // field (see ContractField.table_columns in useApi.ts) -- Schedule A's
 // existing-capital-relationship disclosure tables on the Referral Protection
@@ -90,13 +93,7 @@ export function DisclosureRowsEditor({
                   )}
                 </label>
               ))}
-              <button
-                type="button"
-                onClick={() => removeRow(i)}
-                style={{ height: 32, border: `1px solid ${V.line}`, borderRadius: 8, background: "none", color: V.danger, fontSize: 12, cursor: "pointer" }}
-              >
-                Remove
-              </button>
+              <ActionIcon icon={"trash"} label="Remove" type="button" onClick={() => removeRow(i)} style={{ height: 32, border: `1px solid ${V.line}`, borderRadius: 8, background: "none", color: V.danger, fontSize: 12, cursor: "pointer" }} />
             </div>
           ))}
         </div>

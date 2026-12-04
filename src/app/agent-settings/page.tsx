@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // Agent Settings — the realtor's personal configuration. Three sections:
 //
 //   1. Identity & Letterhead
@@ -448,9 +451,7 @@ function IdentitySection({ draft, setDraft, user, dirty, saving, onSave }: Ident
             {uploadErr && <StatusLine tone="bad">{uploadErr}</StatusLine>}
             {(hasS3Key || headshotPreview) && !upload.isPending && (
               <Row>
-                <Btn size="sm" onClick={() => update({ headshot_s3_key: null, headshot_data_url: null })}>
-                  Remove
-                </Btn>
+                <ActionIcon icon={"trash"} label="Remove" onClick={() => update({ headshot_s3_key: null, headshot_data_url: null })} />
               </Row>
             )}
           </div>

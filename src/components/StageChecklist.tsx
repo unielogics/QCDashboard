@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 // StageChecklist — bucket lending requirements by stage, render as
 // plain checkbox lists. Used by /admin/lending-ai/playbooks.
 //
@@ -189,9 +192,7 @@ function StageBucket({
               <Btn size="sm" onClick={() => setDraft({ ...r })}>
                 Configure
               </Btn>
-              <Btn size="sm" onClick={() => onDelete(r.id)} style={{ color: "var(--danger)" }}>
-                Remove
-              </Btn>
+              <ActionIcon icon={"trash"} label="Remove" onClick={() => onDelete(r.id)} style={{ color: "var(--danger)" }} />
             </>
           ) : null}
         </div>

@@ -1,5 +1,8 @@
 "use client";
 
+import { ActionIcon } from "@/components/ds/ActionIcon";
+
+
 import { useEffect, useMemo, useState } from "react";
 import { apiBase } from "@/lib/api";
 import { Btn, CellChip, Field, Input, Panel, StatusLine, cx } from "@/components/ds";
@@ -146,7 +149,7 @@ export function EnvelopeSigner({
           <b>Application package signed</b>
           <p className="sub mt">Every document has an independent executed PDF and hash. The final page is the package certificate.</p>
           {result?.execution_status === "delivery_warning" && <StatusLine tone="warn" className="mt">Email delivery needs attention. Your download remains available.</StatusLine>}
-          {downloadUrl && <a className="btn pri mt" href={downloadUrl} download="executed-application-package.pdf">Download signed package</a>}
+          {downloadUrl && <ActionIcon icon={"download"} label="Download signed package" className="btn pri mt" href={downloadUrl} download="executed-application-package.pdf" />}
           <div className="mt"><Btn onClick={onClose}>Close</Btn></div>
         </div>
       </Panel>

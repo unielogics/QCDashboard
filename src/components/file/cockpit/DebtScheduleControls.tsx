@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { FileWorkspaceLink, useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 import { useState } from "react";
@@ -84,8 +85,8 @@ export function DebtScheduleControls({ cockpit, profileId, canEdit, onOpenEviden
       <div className="fc-schedule-controls-row">
         {(uploaded.length > 0 || rows.length > 0) && !voided ? <DebtScheduleReviewButton profileId={profileId} variant="button" primary={canAdopt} label={canAdopt ? `Fill in the table: ${uploaded.length} line${uploaded.length === 1 ? "" : "s"} read` : "Fill in the table"} /> : null}
         {schedule.can_void ? <Btn variant={canAdopt ? undefined : "pri"} size="sm" onClick={() => void declareNoDebt()} disabled={voidIt.isPending}><Icon name="check" size={14} />{voidIt.isPending ? "Saving…" : "Debt free: no debt reported"}</Btn> : null}
-        {!voided ? fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">{rows.length ? "Edit the schedule" : "Enter the schedule"}</FileWorkspaceLink> : <Btn size="sm" onClick={enter}><Icon name="pencil" size={14} />{rows.length ? "Edit the schedule" : "Enter the schedule"}</Btn> : null}
-        {onOpenEvidence && !voided ? <Btn size="sm" onClick={onOpenEvidence}><Icon name="upload" size={14} />Upload the schedule</Btn> : null}
+        {!voided ? fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">{rows.length ? "Edit the schedule" : "Enter the schedule"}</FileWorkspaceLink> : <ActionIcon icon="pencil" label={(rows.length ? "Edit the schedule" : "Enter the schedule")} onClick={enter} /> : null}
+        {onOpenEvidence && !voided ? <ActionIcon icon="upload" label={"Upload the schedule"} onClick={onOpenEvidence} /> : null}
         {canRequest ? <Btn size="sm" onClick={() => void ask()} disabled={emailIt.isPending || requestIt.isPending}><Icon name="mail" size={14} />{emailIt.isPending || requestIt.isPending ? "Sending…" : schedule.requested_at ? "Email the link again" : "Email the client the link"}</Btn> : null}
       </div>
       {!compact ? <span className="sub">{voided ? "The business reports no debt; undo it on the debt schedule card if that changes." : canAdopt ? "The uploaded schedule was read into a table: fill in what it did not say, take off what is not a loan, and save." : schedule.requested_at ? "The borrower has been asked for the schedule; you can email the link again." : "Every file carries a debt schedule: confirm the business is debt free, or get the schedule on the file."}</span> : null}

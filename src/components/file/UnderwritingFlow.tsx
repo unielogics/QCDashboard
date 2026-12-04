@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { fileHref } from "@/lib/fileRoutes";
 import { useCoverageClosing } from "@/hooks/useCoverageClosing";
@@ -138,7 +139,7 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
           {declined && <p className="sub">Save revised terms to request a new decision.</p>}
         </div> : termsMoved ? <Callout tone="warn">{acceptedRef ? `The recorded acceptance answers ${acceptedRef.label} v${acceptedRef.version}.` : "An earlier acceptance has no linked terms version."} The current version needs its own decision.</Callout> : null}
         {historyError || (closing.canRead && closing.isError) ? <Callout tone="warn"><span role="alert">The saved decision could not be verified.</span>{" "}
-          <button type="button" className="linklike" onClick={() => { setDeskRecorded(count => count + 1); if (closing.canRead) void closing.refetch(); }}>Retry decision status</button>
+          <ActionIcon icon="refresh" label={"Retry decision status"} type="button" className="linklike" onClick={() => { setDeskRecorded(count => count + 1); if (closing.canRead) void closing.refetch(); }} />
         </Callout> : null}
         {closing.data?.blockers.length ? <Callout tone="warn">
           {closing.data.blockers.map(message => <p key={message}>{message}</p>)}

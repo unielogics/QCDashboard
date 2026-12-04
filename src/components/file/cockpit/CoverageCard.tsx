@@ -1,4 +1,5 @@
 "use client";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { AdvancedRepaymentEditor } from "@/components/application/AdvancedRepaymentEditor";
 import { adoptRecordedLoan, applyWorkingLoan, mergeAcknowledgedLoan, recordedLoanCadence, recordedRetainedAnnual, releaseAutomaticRefinance, releaseRecordedLoan, setRetiredObligations, workingLoanFromPlan, type LoanRefinanceContext, type LoanScenarioPreviewer, type SyncedLoan } from "@/lib/loanTermsSync";
@@ -1005,7 +1006,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
           {canEdit ? (
             <div className="fc-chips">
               {officerYear && !hasKind("owner_salary") ? <Btn size="sm" onClick={() => addAddBack({ kind: "owner_salary", label: `Officer compensation (tax return ${officerYear.year})`, amount_monthly: Math.round(((officerYear.officer_compensation ?? 0) / 12) * 100) / 100, source: "tax_return" })}><Icon name="plus" size={12} /> Officer compensation {money(officerYear.officer_compensation)} a year</Btn> : null}
-              <Btn size="sm" onClick={() => addAddBack()}><Icon name="plus" size={12} /> Add an add-back</Btn>
+              <ActionIcon icon="plus" label={" Add an add-back"} onClick={() => addAddBack()} />
               {local.addBacksMonthly ? <CellChip tone="ok">+{money(local.addBacksMonthly)} / mo · {money(local.addBacksMonthly * 12)} a year</CellChip> : null}
             </div>
           ) : null}
@@ -1132,7 +1133,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     {showSummary ? <section className={`fc-card ${styles.summaryCard}`} aria-label="Debt coverage and financial review">
       <div className={styles.summaryHead}><div><h4>Debt coverage and financial review</h4><p className={styles.note}>Saved financial figures, the working debt schedule, and observed statement payments stay distinct.</p></div><div className={styles.summaryActions}>
         {fileWorkspace && !fileWorkspace.pageMode ? <><FileWorkspaceLink tool="coverage" className="btn btn-sm pri">Advanced review</FileWorkspaceLink><FileWorkspaceLink tool="use-of-funds">Programs and use of funds</FileWorkspaceLink></> : <Btn variant="pri" size="sm" onClick={() => setReviewOpen(true)}>Advanced review</Btn>}
-        {canReviewDebt ? fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" disabled={debtEditPending}>Edit debt schedule</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}>Edit debt schedule</Btn> : null}
+        {canReviewDebt ? fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" disabled={debtEditPending}>Edit debt schedule</FileWorkspaceLink> : <ActionIcon icon="pencil" label={"Edit debt schedule"} onClick={() => openDebt({ view: "form" })} /> : null}
         {profitAndLossIsEmpty(cockpit.profit_and_loss) && onRequestStatement ? <Btn size="sm" onClick={() => onRequestStatement("profit_and_loss")}>Request P&amp;L</Btn> : null}
         {balanceSheetIsEmpty(cockpit.balance_sheet) && onRequestStatement ? <Btn size="sm" onClick={() => onRequestStatement("balance_sheet")}>Request balance sheet</Btn> : null}
       </div></div>
