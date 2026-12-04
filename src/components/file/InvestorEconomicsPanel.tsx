@@ -1,7 +1,8 @@
 "use client";
 
 import type { Ref } from "react";
-import { Btn, Input, Select } from "@/components/ds";
+import { Btn, IconBtn, Input, Select } from "@/components/ds";
+import { Icon } from "@/components/design-system/Icon";
 import type { DealBudgetCalculation, DealBudgetWrite, DealCostRow, DealInvestorScenario, DealPayoffTerms } from "@/lib/dealBudget";
 import { investorAmount, investorFeeStatus, investorMissingAssumption, investorMoney } from "@/lib/investorEconomics";
 import styles from "./InvestorEconomicsPanel.module.css";
@@ -42,7 +43,7 @@ export function InvestorEconomicsPanel({ value, calculation, pending, disabled, 
   const changePayoff = (patch: Partial<DealPayoffTerms>) => onChange({ payoff_terms: { ...payoff, ...patch } });
   return <section className={styles.section} aria-label="Investor net return comparison">
     <div><h3>Investor NET returns</h3><p className={styles.note}>Compare a full payoff at six months with payments through the full contractual term. The saved loan schedule, investor participation and applicable fee rows supply these illustrations. Defaults, delays and unrecorded charges can change actual returns.</p></div>
-    {onViewMonthlyReturns ? <div><Btn onClick={onViewMonthlyReturns} disabled={pending}>View working monthly returns</Btn><p className={styles.note}>Server-calculated preview of this editor’s loan and fees. Unsaved changes remain separate from the saved offering.</p></div> : null}
+    {onViewMonthlyReturns ? <div><IconBtn onClick={onViewMonthlyReturns} disabled={pending} aria-label="View working monthly returns" title="Preview this working loan’s monthly investor returns"><Icon name="eye" size={15} /></IconBtn><p className={styles.note}>Server-calculated preview of this editor’s loan and fees. Unsaved changes remain separate from the saved offering.</p></div> : null}
     <section className={styles.setup} aria-label="Early payoff assumptions">
       <div><h4 ref={payoffHeadingRef} tabIndex={-1}>Confirm early payoff terms</h4><p className={styles.note}>Use the contracted payoff treatment. Unknown terms leave the early-payoff NET result unconfirmed.</p></div>
       <div className={styles.fields}>

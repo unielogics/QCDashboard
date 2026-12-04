@@ -296,6 +296,10 @@ export interface AITask {
 }
 
 export interface Document extends DocumentVersionMetadata {
+  file_name?: string | null;
+  uploaded_at?: string | null;
+  content_type?: string | null;
+  preview_path?: string | null;
   id: string;
   loan_id: string;
   name: string;

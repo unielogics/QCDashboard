@@ -86,7 +86,7 @@
 .editorHeading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .editorHeading > :first-child { flex: 1 1 240px; }
 
-@container coverage-plan (min-width: 1100px) {
+@container coverage-plan (min-width: 1800px) {
   .editors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container coverage-plan (max-width: 900px) {
@@ -107,3 +107,13 @@
 @container loan-editor (max-width: 440px) {
   .workspace .loanFields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.tabPanel{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0;align-content:start}.tabPanel[hidden]{display:none!important}.amountControls{grid-column:1/-1;min-width:0}
+
+.sectionToolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}.sectionToolbar>span{font-size:13px;font-weight:600}
+
+.retainedWorkspace{display:grid;gap:12px;min-width:0}.retainedWorkspace[hidden]{display:none!important}
+
+.workspace{padding:20px;border-radius:14px;background:var(--surface,#fff)}
+.workspaceHeading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px;min-width:0}.workspaceHeading h2{margin:5px 0 7px;font-size:21px;font-weight:700;letter-spacing:-.025em;color:var(--ink,#142139)}.workspaceHeading p{margin:0;color:var(--muted,#66748b);font-size:12px;line-height:1.55;max-width:680px}.eyebrow{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted,#66748b);font-weight:700}.workspaceActions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;min-width:0}.workspaceActions :global(.btn){min-height:36px}.editorHeading{justify-content:space-between}.editorHeading > :global(.popwrap){margin-left:auto;flex:0 0 auto}.setupWorkspace{display:grid;gap:18px;min-width:0}
+@media(max-width:760px){.workspace{padding:15px}.workspaceHeading{grid-template-columns:minmax(0,1fr);gap:13px}.workspaceHeading h2{font-size:19px}.workspaceActions{justify-self:end;width:100%}.workspaceActions :global(.btn){min-height:42px}}

@@ -11,7 +11,7 @@
 .header { flex-wrap: wrap; justify-content: space-between; }
 .header h3, .footer h4 { margin: 0; font-size: 15px; }
 .header p, .footer p, .empty { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
-.add { align-items: end; }
+.add { align-items: end; justify-content: flex-end; flex-wrap: wrap; margin-inline-start: auto; max-width: 100%; min-width: 0; }
 .field, .stack { display: grid; gap: 4px; min-width: 0; align-content: start; }
 .stack { gap: 8px; }
 .field > span, .item small, .mobileTotal, .totals small { font-size: 11px; color: var(--muted); }
@@ -32,7 +32,8 @@
 .table :is(td, th):last-child { padding-right: 16px; }
 .mobileTotal { display: none; }
 .amount { font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.detailsButton { justify-self: start; }
+.rowActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.rowActions > button { max-width: 100%; white-space: normal; }
 .detailRow > td { background: var(--sunken2); }
 .detailFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 10px; }
 .empty { padding: 14px 16px 18px; }

@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Btn, Callout, CellChip, Field, IconBtn, Input, Select, Textarea, cx } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
+import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
+import { loadDocumentPickerPreview } from "@/lib/documentPickerPreview";
 import { Icon } from "@/components/design-system/Icon";
-import { useAuthedApi } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { apiBase } from "@/lib/api";
 import { useConsoleAuth, visualQaUser } from "@/lib/consoleAuth";
 import { useActiveProfile } from "@/store/role";
@@ -37,6 +39,8 @@ type AttachmentOption = {
   content_type: string;
   size_bytes: number | null;
   expected_version: number | null;
+  created_at?: string | null;
+  preview_path?: string | null;
 };
 
 type AttachmentOptionsResponse = {
@@ -158,6 +162,7 @@ export function OfferDeliveryComposer({
   onSent?: (receipt: OfferDeliveryReceipt) => void;
 }) {
   const call = useAuthedApi();
+  const user = useCurrentUser();
   const { getToken, isSignedIn } = useConsoleAuth();
   const devUser = visualQaUser(useActiveProfile().email);
   const [contacts, setContacts] = useState<CommunicationContact[]>([]);
@@ -408,10 +413,13 @@ export function OfferDeliveryComposer({
       </section>
 
       <Field label="Optional file-room attachments" hint="The selected offer PDFs are always attached. Add supporting client-safe files here.">
-        <Select aria-label="Tag a file for the offer email" value="" disabled={effectiveSuppressed || !evidence.some((item) => !evidenceFileIds.includes(item.id))} onChange={(event) => { if (event.target.value) setEvidenceFileIds((current) => [...current, event.target.value]); }}>
-          <option value="">{evidence.length ? "Tag a file…" : "No file-room files available"}</option>
-          {evidence.filter((item) => !evidenceFileIds.includes(item.id)).map((item) => <option key={item.id} value={item.id}>{item.label || item.file_name}</option>)}
-        </Select>
+        <DocumentFileSelect ariaLabel="Tag a file for the offer email" value="" allowClear={false}
+          scopeKey={`${user.authScope ?? user.data?.id ?? ""}:${profileId}:${open}`}
+          disabled={effectiveSuppressed || loading || sending || !evidence.some((item) => !evidenceFileIds.includes(item.id))}
+          placeholder={evidence.length ? "Tag a file…" : "No file-room files available"}
+          options={evidence.filter(item => !evidenceFileIds.includes(item.id)).map(item => ({ id: item.id, fileName: item.file_name, uploadedAt: item.created_at, contentType: item.content_type, sizeBytes: item.size_bytes, previewPath: item.preview_path, meta: item.label !== item.file_name ? item.label : null }))}
+          loadPreview={(option, signal) => loadDocumentPickerPreview(call, option, signal)}
+          onChange={id => { if (id && evidence.some(item => item.id === id) && !evidenceFileIds.includes(id)) setEvidenceFileIds(current => [...current, id]); }} />
         {evidenceFileIds.length ? <div className="email-attachment-chips">{evidenceFileIds.map((id) => { const item = evidence.find((option) => option.id === id); return <span key={id} className="email-attachment-chip"><Icon name="paperclip" size={12} /><span>{item?.label || item?.file_name || "File"}</span><button type="button" onClick={() => setEvidenceFileIds((current) => current.filter((value) => value !== id))} aria-label={`Remove ${item?.label || item?.file_name || "file"}`}><Icon name="close" size={11} /></button></span>; })}</div> : null}
       </Field>
 

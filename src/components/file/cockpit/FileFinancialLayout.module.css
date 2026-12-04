@@ -56,6 +56,8 @@
 .statementDetail :global(th), .statementDetail :global(td) { font-size: 11px; padding: 8px 5px; }
 .statementDetail :global(th) { white-space: normal; letter-spacing: .04em; line-height: 1.3; vertical-align: bottom; }
 .statementDetail :global(td.num), .bankCards :global(td) { white-space: nowrap; }
+/* Dense month tables keep their figures on one line while fitting a desktop card. */
+.bankCards :global(th), .bankCards :global(td) { padding-inline: 3px; }
 .bankBand { display: grid; gap: 10px; min-width: 0; }
 .bandHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 0 2px; }
 .bandHead h4 { margin: 0; font-family: var(--fh); font-size: 13px; font-weight: 650; letter-spacing: -.01em; color: var(--ink2, #353e4a); }

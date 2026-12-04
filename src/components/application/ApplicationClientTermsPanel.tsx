@@ -1,9 +1,12 @@
 "use client";
 import { useFileWorkspace } from "@/components/file/FileWorkspaceContext";
+import { LoanAmountControl } from "@/components/file/LoanAmountControl";
+import { useLoanAmountControl } from "@/hooks/useLoanAmountControl";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Btn, Callout, CellChip, Field, IconBtn, Input, Row, Select, Textarea, cx } from "@/components/ds";
+import { Btn, Callout, CellChip, Field, IconBtn, Input, Select, Textarea, cx } from "@/components/ds";
+import actionStyles from "@/components/file/FinancialActions.module.css";
 import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { apiBase } from "@/lib/api";
@@ -453,12 +456,8 @@ export function ApplicationClientTermsPanel({
 
   type Submission = { draft: Draft; version: number; plan?: FinancialPlanWrite; budget?: DealBudgetWrite; retry?: boolean };
   const saveAttempt = useRef<{ signature: string; intent: string; payload: ApplicationClientTermsWrite; submitted: Submission } | null>(null);
-  const targetNetMode = costPreview.value?.loan_amount_mode === "target_net";
-  const enteredAmount = targetNetMode ? costPreview.value?.target_net_amount ?? null : editorLoan.amount;
-  const changeEnteredAmount = (raw: string) => {
-    if (targetNetMode) costPreview.updateBudget({ target_net_amount: finite(raw) });
-    else patch("amount", raw);
-  };
+  const amountControl = useLoanAmountControl({ profileId, preview: costPreview, grossAmount: editorLoan.amount,
+    onGrossAmountChange: amount => patch("amount", amount == null ? "" : String(amount)), disabled: !canEdit });
   const save = useMutation({
     mutationFn: async (submitted: Submission) => {
       const signature = JSON.stringify({ profileId, ...submitted });
@@ -608,13 +607,13 @@ export function ApplicationClientTermsPanel({
   if (compact) {
     const onFile = Boolean(terms.version);
     return <section className="client-terms-shell client-terms-compact" aria-label="Client financing terms on file">
-      <div className="client-terms-heading">
+      <div className={cx("client-terms-heading", actionStyles.header)}>
         <div>
           <span className="lbl">Client terms on file</span>
           <h3>{onFile ? `${terms.loan_type_label ?? loanLabel}: ${money(terms.amount, 0)}${terms.apr_pct != null ? ` at ${terms.apr_pct}%` : ""}${terms.term_months ? ` over ${terms.term_months} months` : ""}${terms.calculation?.structure_label ? ` · ${terms.calculation.structure_label.toLowerCase()}${terms.interest_only_months ? `, ${terms.interest_only_months} interest-only months first` : ""}` : ""}` : "No client terms yet"}</h3>
           <p className="sub">{onFile ? `${terms.status === "issued" ? "Issued" : "Draft"} v${terms.version}${terms.calculation?.periodic_payment != null ? ` · ${money(terms.calculation.periodic_payment, 2)} per payment` : ""}${terms.calculation?.dscr_after != null ? ` · coverage after acceptance ${ratio(terms.calculation.dscr_after)}` : ""}. Send this version for the client’s decision.` : "Structure the loan in Financials, then send the saved term sheet to the client for review."}</p>
         </div>
-        <div className="client-terms-heading-actions">
+        <div className={cx("client-terms-heading-actions", actionStyles.toolbar)}>
           <CellChip tone={terms.status === "issued" ? "ok" : terms.version ? "warn" : "mut"}>{terms.version ? `${terms.status === "issued" ? "Issued" : "Draft"} · v${terms.version}` : "Not started"}</CellChip>
           {onSelectedChange && onFile ? <button type="button" className={cx("offer-row-select", selected && "on")} role="checkbox" aria-checked={selected} aria-label={`${selected ? "Remove" : "Select"} financing terms for client email`} title={`${selected ? "Remove" : "Select"} financing terms`} onClick={() => onSelectedChange(!selected)}><Icon name={selected ? "check" : "plus"} size={14} /></button> : null}
           {onEdit ? <Btn size="sm" onClick={onEdit}><Icon name="pencil" size={14} />{onFile ? "Edit in Financials" : "Structure in Financials"}</Btn> : null}
@@ -625,14 +624,14 @@ export function ApplicationClientTermsPanel({
   }
 
   return <section ref={workspaceRef} className={`client-terms-shell ${scheduleStyles.workspace}`} aria-label="Client financing terms">
-    <header className="client-terms-heading">
+    <header className={cx("client-terms-heading", actionStyles.header)}>
       <div>
         <span className="lbl">Client-ready financing terms</span>
         <h3>{view === "terms" ? "Structure the offer once. Payment, DSCR, PDF, and email stay in sync." : loanLabel}</h3>
         <p className="sub">{view === "terms" ? "APR and time drive the repayment schedule. DSCR is read-only and recalculated from file evidence." :
           [editorLoan.amount == null ? null : money(editorLoan.amount, 2) + " principal", editorLoan.rate_pct == null ? null : editorLoan.rate_pct + "% APR", editorLoan.term_months == null ? null : editorLoan.term_months + " months"].filter(Boolean).join(" · ") || "Enter the proposed loan amount and repayment period in Loan terms."}</p>
       </div>
-      <div className="client-terms-heading-actions">
+      <div className={cx("client-terms-heading-actions", actionStyles.toolbar)} role="group" aria-label="Financing terms actions">
         <CellChip tone={terms.status === "issued" ? "ok" : terms.version ? "warn" : "mut"}>{terms.version ? `${terms.status === "issued" ? "Issued" : "Draft"} · v${terms.version}` : "Not started"}</CellChip>
         {onSelectedChange ? <button
           type="button"
@@ -644,8 +643,8 @@ export function ApplicationClientTermsPanel({
           disabled={!offerSelection}
           onClick={() => onSelectedChange(!selected)}
         ><span aria-hidden="true">{selected ? <Icon name="check" size={13} /> : null}</span><span>Financing terms</span></button> : null}
-        <SavedTermsDownload profileId={profileId} kind="application_term_sheet" version={terms.version} disabled={save.isPending || supportingPending || downloading} />
-        {terms.status !== "issued" ? <Btn onClick={downloadPdf} disabled={!terms.version || dirty || sourceConflict || principalSaveBlocked || save.isPending || supportingPending || downloading || !canEdit}>{downloading ? "Building PDF..." : "Issue & download"}</Btn> : null}
+        <SavedTermsDownload iconOnly profileId={profileId} kind="application_term_sheet" version={terms.version} disabled={save.isPending || supportingPending || downloading} />
+        {terms.status !== "issued" ? <IconBtn onClick={downloadPdf} aria-label={downloading ? "Building PDF..." : "Issue & download"} title="Issue and download the current financing terms" disabled={!terms.version || dirty || sourceConflict || principalSaveBlocked || save.isPending || supportingPending || downloading || !canEdit}><Icon name={downloading ? "refresh" : "download"} size={15} /></IconBtn> : null}
         <IconBtn className="pri" onClick={() => { setError(""); onSelectedChange?.(true); onCompose?.(); }} aria-label="Compose client email with financing terms" title="Add to client offer email" disabled={!offerSelection || terms.direct_client_contact_suppressed}><Icon name="mail" size={15} /></IconBtn>
       </div>
     </header>
@@ -663,7 +662,7 @@ export function ApplicationClientTermsPanel({
       <button type="button" id={`${viewId}-schedule-tab`} role="tab" aria-selected={view === "schedule"} aria-controls={`${viewId}-schedule-panel`} tabIndex={view === "schedule" ? 0 : -1} onClick={() => changeView("schedule")}>Amortization &amp; risk</button>
     </nav>
     <div className="client-terms-content">
-    {error && !isPrincipalBudgetError(error) ? <Callout tone="bad">{error}{retryableSave ? <Btn disabled={save.isPending || supportingPending} onClick={() => { const submitted = saveAttempt.current?.submitted; if (submitted) save.mutate({ ...submitted, retry: true }); }}>Retry this save</Btn> : null}</Callout> : null}
+    {error && !isPrincipalBudgetError(error) ? <Callout tone="bad">{error}{retryableSave ? <div className={actionStyles.calloutActions}><Btn disabled={save.isPending || supportingPending} onClick={() => { const submitted = saveAttempt.current?.submitted; if (submitted) save.mutate({ ...submitted, retry: true }); }}>Retry this save</Btn></div> : null}</Callout> : null}
     <PrincipalBudgetNotice automatic calculation={costPreview.isError ? undefined : costPreview.data?.calculation} currentAmount={editorLoan.amount} pending={principalPending} budgetDirty={budgetDirty} canApply={canEdit && !save.isPending && !supportingPending && !sourceConflict && !downloading} onApply={applyCalculatedPrincipal} onReview={() => { changeView("budget"); window.requestAnimationFrame(() => document.getElementById(`${viewId}-budget-tab`)?.focus()); }} fallback={isPrincipalBudgetError(error) || costPreview.isError} />
     {notice ? <Callout tone="ok">{notice}</Callout> : null}
     <div className={cx(scheduleStyles.tabBody, "client-terms-details")} id={`${viewId}-terms-panel`} role="tabpanel" aria-labelledby={`${viewId}-terms-tab`} hidden={view !== "terms"}>
@@ -672,7 +671,7 @@ export function ApplicationClientTermsPanel({
     {collateralChanged ? <Callout tone="warn">The file’s collateral differs from saved terms v{terms.version}. Review the current properties and assets below. Save a new terms version to include the current collateral in its PDF.</Callout> : null}
     {budgetChanged ? <Callout tone="warn">The financing budget differs from saved terms v{terms.version}. Review the current funding and cost rows, then save a new version to include them in its PDF.</Callout> : null}
     {collateral.isError ? <Callout tone="bad">Collateral could not be loaded. Reload the current collateral before saving terms.</Callout> : null}
-    {sourceConflict ? <Callout tone="warn"><div className="grid g8"><span>The scenario loan changed after this editor draft was kept. Your pending editor fields are preserved. Choose which loan to continue editing.</span><Row><Btn size="sm" disabled={!canEdit || save.isPending} onClick={() => resolveScenarioSource(true)}>Use current scenario loan</Btn><Btn size="sm" disabled={!canEdit || save.isPending} onClick={() => resolveScenarioSource(false)}>Keep editor loan</Btn></Row></div></Callout> : null}
+    {sourceConflict ? <Callout tone="warn"><div className="grid g8"><span>The scenario loan changed after this editor draft was kept. Your pending editor fields are preserved. Choose which loan to continue editing.</span><div className={actionStyles.toolbar}><Btn size="sm" disabled={!canEdit || save.isPending} onClick={() => resolveScenarioSource(true)}>Use current scenario loan</Btn><Btn size="sm" disabled={!canEdit || save.isPending} onClick={() => resolveScenarioSource(false)}>Keep editor loan</Btn></div></div></Callout> : null}
     {onApplyLoan ? <p className="sub">Financed costs update the total loan automatically. One Save records the loan, fee budget and terms version. Closing retains your working edits.</p> : null}
     {scenarioPaymentOnly ? <Callout tone="warn">The scenario has a manually entered monthly payment. It does not establish a principal amount, APR or loan term; enter those details to calculate matching terms.</Callout> : null}
     <fieldset disabled={!canEdit || save.isPending || downloading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
@@ -680,9 +679,9 @@ export function ApplicationClientTermsPanel({
       <div className="client-terms-editor">
         <section className="terms-form-section">
           <div className="terms-section-title"><span>1</span><div><b>Offer basics</b><small>Amount, APR, and time are the calculation anchors.</small></div></div>
-          <div className="fldgrid two">
+          <div className={actionStyles.offerFields}>
+            <div className={actionStyles.offerAmount}><LoanAmountControl {...amountControl} grossAriaLabel="Amount" /></div>
             <Field label="Loan type"><Select aria-label="Loan type" value={draft.loan_type} onChange={(event) => patch("loan_type", event.target.value)}><option value="">Choose from funding catalog</option>{terms.loan_type_options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></Field>
-            <Field label={targetNetMode ? "Net to client at funding" : "Total loan amount"}><Input aria-label={targetNetMode ? "Net to client" : "Amount"} inputMode="decimal" value={enteredAmount == null ? "" : String(enteredAmount)} onChange={(event) => changeEnteredAmount(event.target.value)} placeholder="750,000" />{targetNetMode ? <small>Total loan including fees: {principalPending ? "Calculating…" : money(editorLoan.amount, 2)}</small> : null}</Field>
             <Field label="APR"><div className="terms-input-suffix"><Input aria-label="APR" inputMode="decimal" value={draft.apr_pct} onChange={(event) => patch("apr_pct", event.target.value)} placeholder="12.99" /><span>%</span></div></Field>
             <Field label="Loan term / maturity"><div className="terms-input-suffix"><Input aria-label="Loan term / maturity in months" inputMode="numeric" value={draft.term_months} onChange={(event) => patch("term_months", event.target.value)} placeholder="24" /><span>months</span></div></Field>
           </div>
@@ -779,6 +778,6 @@ export function ApplicationClientTermsPanel({
       /> : <Callout tone="warn">{repaymentIssue ?? "Enter the principal, APR, maturity and repayment details in Loan terms to calculate the amortization schedule."} <Btn size="sm" onClick={() => changeView("terms")}>Edit loan terms</Btn></Callout>)}
     </div>
     </div>
-    <Row className="client-terms-footer"><Btn variant="pri" onClick={() => { setError(""); save.mutate({ draft: cloneDraft(draftRef.current), version: draftVersionRef.current, plan: editorPlan ?? undefined, budget: costPreview.value ?? undefined }); }} disabled={!canEdit || supportingPending || save.isPending || collateral.isPending || collateral.isError || !dirty || sourceConflict || versionConflict || !!repaymentIssue || principalSaveBlocked}>{save.isPending ? "Recalculating..." : terms.version ? "Save new version" : "Save client terms"}</Btn>{dirty ? <span className="terms-unsaved">Unsaved changes</span> : <span className="sub">Everything shown in the PDF matches version {terms.version || "-"}.</span>}</Row>
+    <div className={cx("client-terms-footer", actionStyles.bar)}>{dirty ? <span className={cx("terms-unsaved", actionStyles.note)}>Unsaved changes</span> : <span className={actionStyles.note}>Everything shown in the PDF matches version {terms.version || "-"}.</span>}<div className={actionStyles.toolbar} role="group" aria-label="Save financing terms"><Btn variant="pri" onClick={() => { setError(""); save.mutate({ draft: cloneDraft(draftRef.current), version: draftVersionRef.current, plan: editorPlan ?? undefined, budget: costPreview.value ?? undefined }); }} disabled={!canEdit || supportingPending || save.isPending || collateral.isPending || collateral.isError || !dirty || sourceConflict || versionConflict || !!repaymentIssue || principalSaveBlocked}>{save.isPending ? "Recalculating..." : terms.version ? "Save new version" : "Save client terms"}</Btn></div></div>
   </section>;
 }

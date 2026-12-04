@@ -159,10 +159,16 @@ async function fixture(page: Page, options: { programFailure?: boolean; releaseU
     operating_plan: { available: versions.length > 0, state: versions.length ? "published" : "not_started", evaluation: evaluation(), package: { missing: release().missing, adjustments: [], risk_flags: [], all_actions_reviewed: true } }, operating_evidence: { files: [], expense_candidates: [], merchant_sources: [], merchant_offers: [], warnings: [] } });
   const verification = { ownership_total: 100, ownership_complete: true, owner_contact_complete: true, owner_count: 1, required_credit_owner_count: 1, completed_credit_owner_count: 1, pending_credit_owner_ids: [], missing_credit_contact_owner_ids: [], bank_linked: false, bank_connection_count: 0, bank_statement_months: 0, credit_returned: true, owner_credit_complete: true, business_banking_complete: false, evidence_complete: false, ready_for_step_2: true, unlocked: false, ownership_blockers: [], credit_blockers: [], banking_blockers: [], blockers: [] };
   await page.context().addCookies([{ name: "qc_visual_qa_user", value: "franco@qualifiedcommercial.com", url: BASE_URL }]);
+  await page.route("https://noi-documents.test/**", route => route.fulfill({ contentType: "application/pdf", body: sourcePdf() }));
   await page.route(/\/api\/v1\//, async route => {
     const request = route.request(), path = new URL(request.url()).pathname.replace(/\/+$/, "");
     let status = 200, body: unknown;
     if (path.endsWith("/auth/me")) body = { id: "10000000-0000-0000-0000-000000000001", clerk_id: "visual-qa", email: "franco@qualifiedcommercial.com", name: "Visual QA", role: options.readOnly ? "broker" : "super_admin" };
+    else if (path.includes(`/${PROFILE}/evidence/files/`) && path.endsWith("/url")) {
+      const id = path.split("/").at(-2), source = noiSources.find(item => item.file_id === id);
+      if (!source) { status = 404; body = { detail: "The selected source is unavailable in this profile." }; }
+      else body = { url: `https://noi-documents.test/${source.file_id}.pdf`, file: { id: source.file_id, file_name: source.file_name, content_type: "application/pdf", created_at: null } };
+    }
     else if (path.endsWith(`/admin/ai-underwriter-leads/${INTAKE}`)) body = { intake: { id: INTAKE, variant: "business_underwriting_v1", bucket_id: BUCKET, bucket_name: "Example secure room", full_name: "Example Client", business_name: "Sample Manufacturing LLC", email: "client@example.test", phone: "9735550148", status: "collecting", outcome_status: "pending", requested_loan_amount: null, file_count: 0, missing_required_count: 0, created_at: "2026-11-10T16:00:00Z", updated_at: "2026-11-10T16:30:00Z" }, requested_documents: [], files: [], latest_review: null, messages: [], artifacts: [], notes: [], email_sends: [] };
     else if (path.endsWith("/application-profiles/resolve")) body = { id: PROFILE, intake_id: INTAKE, primary_bucket_id: BUCKET, vertical: "main_street", owner_storage: "application", is_draft: false };
     else if (path.endsWith(`/${PROFILE}/intelligence`)) {
@@ -250,6 +256,24 @@ async function fixture(page: Page, options: { programFailure?: boolean; releaseU
 }
 
 const NOI_TILE = "Review NOI · operating income: calculation and source documents";
+function sourcePdf() {
+  const stream = "BT /F1 18 Tf 40 140 Td (Synthetic NOI source document) Tj ET";
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>", `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  let pdf = "%PDF-1.4\n"; const offsets = [0];
+  objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = pdf.length; pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  offsets.slice(1).forEach(offset => { pdf += `${String(offset).padStart(10, "0")} 00000 n \n`; });
+  return Buffer.from(`${pdf}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+async function selectNoiSource(page: Page, fileId: string) {
+  await page.getByRole("button", { name: "NOI source document", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "NOI source document file picker", exact: true });
+  const name = { [PNL_2025]: "Sample business P&L 2025.pdf", [TAX_2025]: "Sample business tax 2025.pdf", [TAX_2024]: "Sample business tax 2024.pdf" }[fileId];
+  if (fileId) await picker.getByRole("option").filter({ hasText: name }).click();
+  else await picker.getByRole("option", { name: /^No document/ }).click();
+  await picker.getByRole("button", { name: fileId ? "Use file" : "Use no file", exact: true }).click();
+  await expect(picker).toBeHidden();
+}
 async function openNoi(page: Page) {
   await page.getByRole("button", { name: NOI_TILE, exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Financial metric review", exact: true });
@@ -284,7 +308,7 @@ for (const amount of [-41000, 0, 60000]) test(`automatic annual NOI ${amount} st
   await expect(tile).toContainText("Provisional NOI");
   await expect(tile).toContainText(money);
   const { dialog, editor } = await openNoi(page);
-  await expect(editor.getByRole("combobox", { name: "NOI source document", exact: true })).toHaveValue(TAX_2025);
+  await expect(editor.getByRole("button", { name: "NOI source document", exact: true })).toContainText("Sample business tax 2025.pdf");
   await expect(editor.getByLabel("Reviewed annual NOI", { exact: true })).toHaveValue(String(amount));
   const status = dialog.getByRole("region", { name: "Current NOI status", exact: true });
   await expect(status).toContainText("Provisional NOI");
@@ -522,10 +546,10 @@ test("source review prefills the selected document year and updates current NOI,
   const { dialog, editor } = await openNoi(page);
   await expect(editor.getByLabel("Reviewed annual NOI", { exact: true })).toHaveValue("-41000");
   await expect(editor).toContainText("Tax-return NOI estimate");
-  await editor.getByRole("combobox", { name: "NOI source document", exact: true }).selectOption(PNL_2025);
+  await selectNoiSource(page, PNL_2025);
   await expect(editor.getByLabel("Reviewed annual NOI", { exact: true })).toHaveValue("58000");
   await expect(editor).toContainText("P&L operating-income calculation");
-  await editor.getByRole("combobox", { name: "NOI source document", exact: true }).selectOption(TAX_2024);
+  await selectNoiSource(page, TAX_2024);
   await expect(editor.getByLabel("Reviewed annual NOI", { exact: true })).toHaveValue("21000");
   await expect(editor.getByLabel("NOI reviewed year", { exact: true })).toHaveValue("2024");
   await expect(editor.getByLabel("NOI reviewed currency", { exact: true })).toHaveValue("USD");
@@ -576,7 +600,7 @@ test("restoring automatic NOI returns the preserved P&L value and keeps both aud
   const { dialog, editor } = await openNoi(page);
   await expect(dialog.getByRole("region", { name: "Current NOI status", exact: true })).toContainText("Source supported");
   await editor.getByRole("combobox", { name: "NOI review method", exact: true }).selectOption("manual");
-  await editor.getByRole("combobox", { name: "NOI source document", exact: true }).selectOption("");
+  await selectNoiSource(page, "");
   await editor.getByLabel("Reviewed annual NOI", { exact: true }).fill("63000");
   await editor.getByLabel("NOI review reason", { exact: true }).fill("Working staff estimate recorded separately from the original P&L operating income.");
   await editor.getByRole("button", { name: "Save current NOI", exact: true }).click();
@@ -597,7 +621,7 @@ test("restoring automatic NOI returns the preserved P&L value and keeps both aud
 test("source-year and date validation prevent saving mismatched reviewed periods", async ({ page }) => {
   const state = await fixture(page);
   const { editor } = await openNoi(page);
-  await editor.getByRole("combobox", { name: "NOI source document", exact: true }).selectOption(TAX_2024);
+  await selectNoiSource(page, TAX_2024);
   await editor.getByLabel("NOI review reason", { exact: true }).fill("Review the exact business statement year.");
   await editor.getByLabel("NOI reviewed year", { exact: true }).fill("2025");
   await expect(editor).toContainText("The reviewed year must match the selected source year.");
@@ -627,7 +651,7 @@ test("failed saving retains values and retries with the same request identity", 
 test("a stale response preserves entries until the reviewer acknowledges the latest evidence", async ({ page }) => {
   const state = await fixture(page, { reviewConflict: true });
   const { editor } = await openNoi(page);
-  await editor.getByRole("combobox", { name: "NOI source document", exact: true }).selectOption(TAX_2024);
+  await selectNoiSource(page, TAX_2024);
   await editor.getByLabel("Reviewed annual NOI", { exact: true }).fill("22000");
   await editor.getByLabel("NOI review reason", { exact: true }).fill("Keep this revised historical-year estimate while checking the refreshed source.");
   await editor.getByRole("button", { name: "Save current NOI", exact: true }).click();

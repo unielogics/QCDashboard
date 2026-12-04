@@ -109,7 +109,8 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
       {id:"b-file",bucket_id:"bucket-1",file_name:"Appraisal.pdf",content_type:"application/pdf"},
       {id:"other-file",bucket_id:"other-bucket",file_name:"Other file.pdf",content_type:"application/pdf"},
     ]});
-    if (apiPath.endsWith("/contract-files")) return json({as_of:today,has_more:false,items:[{id:"signed-pdf",file_name:"Executed guaranty.pdf"}]});
+    if (apiPath.endsWith("/contract-files")) return json({as_of:today,has_more:false,items:[{id:"signed-pdf",file_name:"Executed guaranty.pdf",created_at:"2026-10-01T12:00:00Z",preview_path:"/application-profiles/company-1/evidence/files/signed-pdf/url"}]});
+    if (apiPath === "/application-profiles/company-1/evidence/files/signed-pdf/url") return json({url:origin+"/signed-pdf",expires_in:60});
     if (apiPath.endsWith("/filed-contracts")) {
       expect(route.request().postDataJSON()).toMatchObject({bucket_file_id:"signed-pdf",title:"Executed guaranty",executed_on:"2026-10-01"});
       filed.push({...loan.executed_contracts[0],id:"external-guaranty",title:"Executed guaranty"});
@@ -265,7 +266,10 @@ test("staff can browse a file-scoped bucket and file a signed PDF from it",async
   await expect(page.getByText("Other file.pdf",{exact:true})).toHaveCount(0);
   await page.getByRole("button",{name:"File an executed PDF"}).click();
   const form=page.getByRole("form",{name:"File an executed contract"});
-  await form.getByRole("combobox").selectOption("signed-pdf");
+  await form.getByRole("button",{name:"Executed PDF",exact:true}).click();
+  const picker=page.getByRole("dialog",{name:"Executed PDF file picker"});
+  await picker.getByRole("option",{name:/Executed guaranty\.pdf/}).click();
+  await picker.getByRole("button",{name:"Use file",exact:true}).click();
   await form.getByLabel("Execution date").fill("2026-10-01");
   await form.getByRole("button",{name:"File executed contract"}).click();
   await expect(page.getByRole("button",{name:"Get Executed guaranty PDF"})).toBeVisible();

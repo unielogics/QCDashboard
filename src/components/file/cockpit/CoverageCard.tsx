@@ -27,7 +27,7 @@ import { FileCollateralSection } from "@/components/file/FileCollateralSection";
 // levers list says what would raise coverage, each with its resulting DSCR
 // and one click to apply.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FinancialWorkspace } from "@/components/application/FinancialWorkspace";
 import type { DebtScheduleEditorTarget } from "@/components/application/DebtScheduleReviewPanel";
@@ -35,6 +35,9 @@ import { Btn, CellChip, IconBtn, Input, Lbl, Select, StatusLine, cx } from "@/co
 import { Icon } from "@/components/design-system/Icon";
 import { errorMessage } from "@/components/marketplace/shared";
 import { useCurrentUser, useSaveFinancialPlan } from "@/hooks/useApi";
+import { WorkspaceTabs } from "@/components/ds/WorkspaceTabs";
+import { LoanAmountControl } from "@/components/file/LoanAmountControl";
+import { useLoanAmountControl } from "@/hooks/useLoanAmountControl";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { CoveragePlanPackages } from "@/components/file/financials/CoveragePlanPackages";
 import { CoveragePlanComparisonFooter } from "@/components/file/financials/CoveragePlanComparisonFooter";
@@ -42,7 +45,7 @@ import { BalanceEditDrawer } from "@/components/file/financials/BalanceEditDrawe
 import { ClosingPayoffDrawer } from "@/components/file/financials/ClosingPayoffDrawer";
 import { coveragePlanComparison } from "@/lib/coveragePlanComparison";
 import { coveragePayoffRange } from "@/lib/coveragePayoffRange";
-import type { DebtBalanceReceipt } from "@/lib/debtBalanceEdit";
+import { useBackgroundSaves } from "@/components/shell/BackgroundSaveProvider";
 import { coveragePlanPackageStaff } from "@/lib/coveragePlanPackages";
 import { evaluatePlanLocally, isExcludedDscrAddBack } from "@/lib/cockpitSimulation";
 import { balanceSheetIsEmpty, profitAndLossIsEmpty } from "@/lib/financialStatementRequests";
@@ -171,23 +174,25 @@ function Stat({ label, children }: { label: ReactNode; children: ReactNode }) {
 
 export function CoverageCard({ workspaceTool, cockpit, months, summary, accountLabel, accountKey, businessName, canEdit: requestedCanEdit, canReviewDebt = requestedCanEdit, canCorrectMetrics = false, profileId, canRecordTerms, onRecordTerms, onEconomicsSaved, termsKind = "client", onOpenEvidence, onRefresh, onPreviewSource, onRequestStatement, onWorkingPlanChange, programSelection, setupBudgetSaving = false, reviewRequest = 0, reviewTab: requestedReviewTab = "plan", showSummary = true, entry = false, entryActions, entryEmpty, termsRequest = 0, initialFinancialAction, onReviewClose, onMarketplaceSaveControlsChange }: { workspaceTool?: import("@/lib/fileWorkspace").FileWorkspaceTool; cockpit: Cockpit; months: CockpitMonth[]; summary: CockpitBankSummary; accountLabel: string; accountKey?: string; businessName?: string; canEdit: boolean; canReviewDebt?: boolean; canCorrectMetrics?: boolean; profileId: string; canRecordTerms: boolean; onRecordTerms: () => void; onEconomicsSaved?: () => void; termsKind?: "production" | "client"; onOpenEvidence?: () => void; onRefresh?: () => Promise<unknown> | void; onPreviewSource?: (fileId: string, page?: number) => void; onRequestStatement?: (kind: "profit_and_loss" | "balance_sheet") => void; onWorkingPlanChange?: (value: WorkingFinancing) => void; programSelection?: ReactNode; setupBudgetSaving?: boolean; reviewRequest?: number; /** Which tab a review request opens on. */ reviewTab?: FinancialReviewTab; /** False keeps the editors and drawers mounted without the summary card (the Financials grid draws its own). */ showSummary?: boolean; /** Draw the coverage plan card here: the loans with their payoff ticks and what the plan does (the Financials tab's first card). */ entry?: boolean; /** Actions beside the card's way into the full plan. */ entryActions?: ReactNode; /** What the desk can do while the file has no loans. */ entryEmpty?: ReactNode; termsRequest?: number; initialFinancialAction?: MarketplaceFinancialAction | null; onReviewClose?: () => void; onMarketplaceSaveControlsChange?: (controls: MarketplacePlanControls | null) => void }) {
   const fileWorkspace = useFileWorkspace();
+  const planTabsId = useId();
+  const [planView, setPlanView] = useState("refinance");
+  const [workspaceTermsVisited, setWorkspaceTermsVisited] = useState(workspaceTool === "terms");
+  const [workspaceSetupVisited, setWorkspaceSetupVisited] = useState(workspaceTool === "use-of-funds");
+  const [workspacePlanVisited, setWorkspacePlanVisited] = useState(Boolean(workspaceTool && !["terms", "use-of-funds"].includes(workspaceTool)));
+  useEffect(() => { if (workspaceTool === "terms") setWorkspaceTermsVisited(true); else if (workspaceTool === "use-of-funds") setWorkspaceSetupVisited(true); else if (workspaceTool) setWorkspacePlanVisited(true); }, [workspaceTool]);
   const viewer = useCurrentUser();
   const canViewPackages = Boolean(viewer.authReady && coveragePlanPackageStaff(viewer.data?.role));
   const [packagesOpen, setPackagesOpen] = useState(false);
   useEffect(() => { setPackagesOpen(false); }, [profileId, viewer.authScope, canViewPackages]);
   const save = useSaveFinancialPlan(profileId);
   const [termsPending, setTermsPending] = useState(false);
-  const [balancePending, setBalancePending] = useState(false);
+  const backgroundSaves = useBackgroundSaves();
   const [balanceEditRow, setBalanceEditRow] = useState<Obligation | null>(null);
-  const [payoffPending, setPayoffPending] = useState(false);
   const [payoffEditRow, setPayoffEditRow] = useState<Obligation | null>(null);
-  const debtEditPending = balancePending || payoffPending;
-  const balanceEditScope = `${viewer.authScope}:${profileId}:${balanceEditRow?.id ?? ""}`;
-  const activeBalanceEditScope = useRef(balanceEditScope); activeBalanceEditScope.current = balanceEditScope;
-  const payoffEditScope = `${viewer.authScope}:${profileId}:${payoffEditRow?.id ?? ""}`;
-  const activePayoffEditScope = useRef(payoffEditScope); activePayoffEditScope.current = payoffEditScope;
-  const canEdit = requestedCanEdit && !termsPending && !save.isPending && !setupBudgetSaving && !debtEditPending;
-  useEffect(() => { setBalanceEditRow(null); setBalancePending(false); setPayoffEditRow(null); setPayoffPending(false); }, [profileId, viewer.authScope]);
+  const debtEditPending = backgroundSaves.isPendingProfile(profileId);
+  const canDraft = requestedCanEdit && !termsPending && !save.isPending && !setupBudgetSaving;
+  const canEdit = canDraft && !debtEditPending;
+  useEffect(() => { setBalanceEditRow(null); setPayoffEditRow(null); }, [profileId, viewer.authScope]);
   const queryClient = useQueryClient();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewTab, setReviewTab] = useState<FinancialReviewTab>("schedule");
@@ -199,6 +204,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the tab is read when the request arrives
   }, [reviewRequest]);
   const [debtEditor, setDebtEditor] = useState<DebtScheduleEditorTarget | null>(null);
+  const [sourceEditor, setSourceEditor] = useState<"p_and_l" | "balance_sheet" | null>(null);
   // The drawer where the desk says which day each balance is from (the estimates are carried forward from it).
   const [datesOpen, setDatesOpen] = useState(false);
   const [clientTermsOpen, setClientTermsOpen] = useState(false);
@@ -231,7 +237,13 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     lastTermsRequest.current = termsRequest;
     if (termsRequest > 0) { returnToReview.current = false; setClientTermsView("terms"); setReviewOpen(false); setClientTermsOpen(true); }
   }, [setupBudgetSaving, termsRequest]);
-  const openDebt = (target: DebtScheduleEditorTarget) => { if (setupBudgetSaving) return; returnToReview.current = reviewOpen; setReviewOpen(false); setDebtEditor(target); };
+  const openDebt = (target: DebtScheduleEditorTarget) => { if (setupBudgetSaving || debtEditPending) return; if (fileWorkspace?.navigate) { setReviewOpen(false); void fileWorkspace.navigate({ tool: "forms", kind: "debt_schedule", view: target.view, debtId: target.rowId }); return; } returnToReview.current = reviewOpen; setReviewOpen(false); setDebtEditor(target); };
+  const openSourceForm = (kind: "p_and_l" | "balance_sheet") => {
+    if (!canReviewDebt || setupBudgetSaving || debtEditPending) return;
+    if (fileWorkspace?.navigate) { void fileWorkspace.navigate({ tool: "forms", kind, view: "form" }); return; }
+    if (fileWorkspace) { window.open(fileWorkspace.href({ tool: "forms", kind, view: "form" }), "_blank", "noopener,noreferrer"); return; }
+    setSourceEditor(kind);
+  };
   const refresh = () => onRefresh?.();
   const closeDebt = () => {
     setDebtEditor(null);
@@ -252,7 +264,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     activeProfile.current = profileId;
     const next = fromRecord(cockpit);
     setPlan(next); setPaymentText(numberValue(next.new_payment_monthly));
-    setClientTermsDraft(null); setLoanDraftTouched(false); setClientTermsOpen(false); setReviewOpen(false); setTermsPending(false); setDatesOpen(false); setBalanceEditRow(null); setBalancePending(false); setPayoffEditRow(null); setPayoffPending(false);
+    setClientTermsDraft(null); setLoanDraftTouched(false); setClientTermsOpen(false); setReviewOpen(false); setTermsPending(false); setDatesOpen(false); setBalanceEditRow(null); setPayoffEditRow(null);
     setError(null); setSaved(null); returnToReview.current = false;
   }, [profileId, cockpit]);
   const savedRecord = useMemo(() => fromRecord(cockpit), [cockpit]);
@@ -479,7 +491,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     });
   };
   useAutomaticFinancedPrincipal(budgetPreview, plan.new_loan_amount, amount => setLoan("amount", String(amount)), canEdit);
-  const targetNetMode = budgetPreview.value?.loan_amount_mode === "target_net";
+  const loanAmountControl = useLoanAmountControl({ profileId, preview: budgetPreview, grossAmount: plan.new_loan_amount, onGrossAmountChange: amount => setLoan("amount", amount == null ? "" : String(amount)), disabled: !canEdit });
   const dateIssue = loanDateProblem({ expected_funding_date: plan.new_loan_expected_funding_date ?? "", maturity_date: plan.new_loan_maturity_date ?? "", maturity_date_mode: plan.new_loan_maturity_mode ?? "automatic" }, plan.new_loan_term_months);
   const repaymentIssue = dateIssue ?? (plan.new_loan_term_months != null && plan.new_loan_term_months < 1 ? "Loan maturity must be at least one month." : repaymentPreview(plan.new_loan_amount, plan.new_loan_rate_pct, plan.new_loan_term_months, { structure: plan.new_loan_interest_only ? "interest_only" : plan.new_loan_structure, interestOnlyMonths: plan.new_loan_interest_only_months, periodsPerYear: plan.new_loan_payments_per_year ?? 12, repaymentConfig: plan.new_loan_repayment_config }).error);
   const structureNow: LoanStructure = plan.new_loan_interest_only ? "interest_only" : (plan.new_loan_structure ?? defaultStructure(plan.new_loan_term_months));
@@ -631,22 +643,132 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const loanTerms = plan.new_loan_amount ? `${money(plan.new_loan_amount)} at ${plan.new_loan_rate_pct ?? 0}%${plan.new_loan_interest_only ? " interest-only" : ` over ${plan.new_loan_term_months ?? "—"} mo`}` : null;
   const savedModifications = cockpit.plan?.modifications ?? [];
 
-  const planContent = (
+  const renderPlanContent = () => (
     <section className={cx("fc-card fc-wide", layout.workspace)} aria-label="Coverage plan workspace">
-      <div className="fc-card-h">
-        <div>
-          <h4>Debt service coverage and the plan</h4>
-          <div className="sub">
-            Income available for debt payments against the payments due; lenders usually look for 1.25x. Tick what the new loan pays off, mark transfers that are not spend, set the new payment, and every figure updates. Save the plan and the debt service, the offer and the advances read it too.
-          </div>
+      <div className={layout.workspaceHeading}>
+        <div><span className={layout.eyebrow}>Refinancing strategy</span><h2>Coverage plan</h2><p>Select the obligations to refinance and compare payment relief against the new loan.</p></div>
+        <div className={layout.workspaceActions} role="toolbar" aria-label="Coverage plan actions">
+          {dirty ? <CellChip tone="warn">Unsaved plan</CellChip> : saved ? <CellChip tone="ok">Saved</CellChip> : null}
+          {planActions}
         </div>
-        <span className="sub">Scenario changes are saved from the review header.</span>
       </div>
       {error ? <StatusLine tone="bad">{error}</StatusLine> : null}
-      {saved && !dirty ? <StatusLine tone="ok">{saved}</StatusLine> : null}
-      {dirty ? <StatusLine tone="acc">Unsaved plan: the figures below already reflect it; save to make the debt service, the offer and the advances follow.</StatusLine> : null}
-      {onRequestStatement ? <div className={styles.summaryActions}>{profitAndLossIsEmpty(cockpit.profit_and_loss) ? <Btn size="sm" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRequestStatement("profit_and_loss"); }}>Request P&amp;L</Btn> : null}{balanceSheetIsEmpty(cockpit.balance_sheet) ? <Btn size="sm" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRequestStatement("balance_sheet"); }}>Request balance sheet</Btn> : null}</div> : null}
 
+
+      <WorkspaceTabs id={planTabsId} label="Coverage plan sections" value={planView} tabs={[
+        { value: "refinance", label: "Refinance plan" }, { value: "impact", label: "Financial impact" },
+        { value: "details", label: "Loan & closing details" }, { value: "adjustments", label: "Adjustments" },
+      ]} onChange={setPlanView} />
+      <div className={layout.tabPanel} role="tabpanel" id={`${planTabsId}-panel-refinance`} aria-labelledby={`${planTabsId}-tab-refinance`} hidden={planView !== "refinance"}>
+        {!workspaceTool ? programSelection : null}
+      <div className={layout.editors}>
+        <section className={layout.editor} aria-label="Debt obligations">
+          <div className={layout.editorHeading}><Lbl>Saved and documented obligations ({accountLabel})</Lbl>{canReviewDebt && !debtEditPending ? <PageActionMenu label="Actions" showLabel items={[
+            fileWorkspace?.navigate ? { label: "Edit debt schedule", onSelect: () => { void fileWorkspace.navigate?.({ tool: "forms", kind: "debt_schedule", view: "form" }); } } : fileWorkspace ? { label: "Edit debt schedule", href: fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), newTab: true } : { label: "Edit debt schedule", onSelect: () => openDebt({ view: "form" }) },
+            ...(obligations.length ? [{ label: "Balance dates", onSelect: () => setDatesOpen(true) }] : []),
+          ]} /> : null}</div>
+          {obligations.length ? (
+            <div className={styles.obligationsWorkspace}>
+            <div className={`tbl-wrap ${styles.obligationsScroll}`} tabIndex={0} role="region" aria-label="Loan obligations, scroll across for origination dates and paid-down percentages">
+              <table className={`tbl fc-obligations ${styles.obligationsTable}`}>
+                <colgroup><col className={styles.payoffSelectionColumn} /><col /><col style={{ width: 110 }} /><col style={{ width: 110 }} /><col style={{ width: 210 }} /><col style={{ width: 85 }} /><col style={{ width: 110 }} /></colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col" className={styles.payoffSelectionCell} title="Select loans to pay off"><span aria-hidden="true">✓</span><span className="sr-only">Select loans to pay off</span></th>
+                    <th>Lender</th>
+                    <th>Origination date</th>
+                    <th className="r">Per month</th>
+                    <th className="r">Balance / payoff</th>
+                    <th className="r">Paid down</th>
+                    <th>In debt service</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {obligations.map((o) => (
+                    <ObligationPlanRow key={o.id} o={o} canEdit={canDraft} on={plan.retire.includes(o.id)} onToggleRetire={() => toggleRetire(o.id)} payoffRange={payoffRanges[o.id]} closingPayoffAmount={closingPayoffs[o.id]} onEditBalance={canEdit && canReviewDebt ? editBalance : undefined} onEditPayoff={canEdit && canReviewDebt ? editPayoff : undefined} onReviewEvidence={onOpenEvidence ? () => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence(); } : undefined} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <CoveragePlanComparisonFooter comparison={comparison} payoffRange={payoffRange} payoffFunding={payoffFunding} dirty={dirty} waiting={comparisonWaiting} />
+            <details className={layout.planDetails}><summary>Coverage calculation details</summary><div className={layout.planDetailsBody}><RefinanceSelectionSummary totals={selectionTotals} payoffToday={estimatedPayoffToday(obligations, plan.retire)} interestOnlyMonths={local.schedule?.interest_only_months ?? 0} hasRepayment={local.schedule?.payment_after != null} coverageEquivalent={Boolean(local.schedule?.repayment_config) || (local.schedule?.periods_per_year != null && local.schedule.periods_per_year !== 12)} /></div></details>
+            </div>
+          ) : (
+            <div className="fc-empty fc-empty-actions">
+              <span>
+                {schedule.status === "voided"
+                  ? `No debt reported: the business is debt free, ${declaredBy(schedule.voided)}.`
+                  : schedule.status === "document"
+                    ? "The uploaded schedule was read but none of its lines could be listed. Adopt it, enter the schedule, or ask again."
+                    : `No obligations on file. Debt schedule: ${schedule.label.toLowerCase()}. Confirm the business is debt free, or get the schedule on the file.`}
+              </span>
+              {fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" disabled={debtEditPending}>Open working debt schedule</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}>Open working debt schedule</Btn>}
+            </div>
+          )}
+          {!obligations.length ? <CoveragePlanComparisonFooter comparison={comparison} payoffRange={payoffRange} payoffFunding={payoffFunding} dirty={dirty} waiting={comparisonWaiting} /> : null}
+
+        </section>
+        <section className={cx(layout.editor, layout.loanEditor)} aria-label="New loan terms">
+          <div className={loanStyles.loanHeader} aria-label="New loan controls"><Lbl>The new loan</Lbl>{termsKind === "client" ? <div className={loanStyles.loanHeaderActions}>{fileWorkspace ? <><FileWorkspaceLink tool="terms" disabled={termsPending || save.isPending || debtEditPending}>Loan terms</FileWorkspaceLink></> : <><IconBtn disabled={termsPending || save.isPending} aria-label="Expand full loan terms" title="Expand full loan terms" onClick={() => openClientTerms("terms")}><Icon name="maximize" size={16} /></IconBtn><IconBtn disabled={termsPending || save.isPending} aria-label="Expand amortization schedule" title="Expand amortization schedule" onClick={() => openClientTerms("schedule")}><Icon name="calc" size={16} /></IconBtn></>}</div> : null}</div>
+          <div className={cx("fc-loan-terms", layout.loanFields)}>
+            <div className={layout.amountControls}><LoanAmountControl {...loanAmountControl} grossAriaLabel="New loan amount" /></div>
+            <label className="grid g2"><span className="sub">Rate, %</span><Input aria-label="New loan rate percent" type="number" inputMode="decimal" min={0} max={100} step="any" value={numberValue(plan.new_loan_rate_pct)} disabled={!canEdit} onChange={(e) => setLoan("rate", e.target.value)} /></label>
+            <label className="grid g2"><span className="sub">Loan term / maturity, months</span><Input aria-label="New loan term in months" type="number" inputMode="numeric" min={1} max={600} step={1} value={numberValue(plan.new_loan_term_months)} disabled={!canEdit} onChange={(e) => setLoan("term", e.target.value)} /></label>
+            <label className="grid g2"><span className="sub">Payments per year</span><Input aria-label="New loan payments per year" type="number" inputMode="decimal" min={1} max={366} step="any" placeholder="12 (monthly)" value={numberValue(plan.new_loan_payments_per_year)} disabled={!canEdit} onChange={(event) => { setSaved(null); setPaymentText(""); setLoanDraftTouched(true); setPlan((current) => ({ ...current, overrides: releaseAutomaticRefinance(current), new_loan_payments_per_year: event.target.value === "" ? null : Number(event.target.value), new_payment_monthly: null, new_payment_source: current.new_loan_amount != null ? "manual_terms" : null, terms_ref: null })); }} /></label>
+            <label className="grid g2"><span className="sub">Structure</span>
+              <Select aria-label="New loan structure" value={plan.new_loan_interest_only ? "interest_only" : plan.new_loan_structure ?? ""} disabled={!canEdit} onChange={(e) => setLoan("structure", e.target.value)}>
+                <option value="">Automatic for this term ({STRUCTURE_LABELS[defaultStructure(plan.new_loan_term_months)].toLowerCase()})</option>
+                {(Object.keys(STRUCTURE_LABELS) as LoanStructure[]).map((k) => <option key={k} value={k}>{k === "amortizing" ? "Amortizing / declining balance" : STRUCTURE_LABELS[k]}</option>)}
+              </Select>
+            </label>
+            {structureNow !== "interest_only" ? (
+              <label className="grid g2"><span className="sub">Interest-only months first</span><Input aria-label="Interest-only months at the start of the term" type="number" inputMode="numeric" min={0} max={plan.new_loan_term_months ?? 600} step={1} placeholder="0" value={numberValue(plan.new_loan_interest_only_months)} disabled={!canEdit} onChange={(e) => setLoan("io_months", e.target.value)} /></label>
+            ) : null}
+            <label className="grid g2"><span className="sub">Amortization after interest-only, months</span><Input aria-label="Amortization after interest-only (months)" type="number" inputMode="numeric" min={1} max={1200} placeholder="Use remaining loan term" value={numberValue(plan.new_loan_repayment_config?.amortization_months)} disabled={!canEdit || structureNow === "interest_only"} onChange={(event) => setAmortization(event.target.value)} /><small className="sub">Independent of maturity; this period begins after any interest-only months.</small>{structureNow === "interest_only" && plan.new_loan_repayment_config?.amortization_months != null ? <Btn size="sm" disabled={!canEdit} onClick={() => setAmortization("")}>Remove amortization; keep principal payments</Btn> : null}</label>
+            <div className="grid g2"><span className="sub">Residual balloon at maturity</span><strong className="num">{local.schedule ? money(local.schedule.balloon, 2) : "Enter loan details to calculate"}</strong><small className="sub">Unpaid principal is due at maturity{plan.new_loan_term_months != null ? ` in month ${plan.new_loan_term_months}` : ""}; additional principal payments are set below.</small></div>
+          </div>
+          {local.schedule ? <LoanPaymentPhases schedule={local.schedule} /> : null}
+          <div className={layout.loanDates}><LoanDateFields value={{ expected_funding_date: plan.new_loan_expected_funding_date ?? "", maturity_date: plan.new_loan_maturity_date ?? "", maturity_date_mode: plan.new_loan_maturity_mode ?? "automatic" }} termMonths={plan.new_loan_term_months} disabled={!canEdit} onChange={dates => { setSaved(null); setLoanDraftTouched(true); setPlan(current => ({ ...current, new_loan_expected_funding_date: dates.expected_funding_date || null, new_loan_maturity_date: dates.maturity_date || null, new_loan_maturity_mode: dates.maturity_date_mode })); }} /></div>
+          <span className="sub">Under three years the house default is simple interest (interest on the original principal, principal spread evenly after the interest-only months); from three years, amortizing. Pick the other when the lender prices it that way.</span>
+          <span className="sub">
+            {local.schedule ? "Scheduled installments, maturity principal and the underwriting stress basis are shown separately above." : plan.new_payment_monthly != null ? `Payment typed by the desk: ${money(plan.new_payment_monthly)} a month.` : termsAdopted ? `In the plan: the recorded loan terms, ${money(local.newPayment)} a month for coverage.` : cockpit.dscr.proposed ? `Recorded loan terms on file: ${money(cockpit.dscr.proposed.monthly_payment)} a month for coverage${cockpit.dscr.proposed.label ? ` (${cockpit.dscr.proposed.label})` : ""}. Not in the plan until you add them.` : "No loan terms yet: enter them, type a payment, or apply a lever."}
+            {canRecordTerms ? <> {fileWorkspace ? <FileWorkspaceLink tool="terms" className="linky">Record loan terms</FileWorkspaceLink> : <button type="button" className="linky" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRecordTerms(); }}>Record loan terms</button>}</> : null}
+          </span>
+          {recorded ? (
+            <div className="fc-chips" style={{ alignItems: "center" }}>
+              {mirrorNow === "mirrored" ? <CellChip tone="ok">Mirrors {recorded.label}</CellChip> : mirrorNow === "recorded_not_in_plan" ? <CellChip tone="mut">{recorded.label} is recorded, not in the plan</CellChip> : mirrorNow ? <CellChip tone="warn">Differs from {recorded.label}: {mirrorNow.slice("differs:".length)}</CellChip> : null}
+              {canEdit && mirrorNow !== "mirrored" ? <Btn size="sm" onClick={() => adoptTerms(true)}><Icon name="plus" size={12} /> Use the recorded terms ({money(recorded.payment_monthly)} / mo)</Btn> : null}
+              {canEdit && termsAdopted ? <Btn size="sm" onClick={() => adoptTerms(false)}>Take them out of the plan</Btn> : null}
+              {canRecordTerms && mirrorNow && mirrorNow.startsWith("differs") ? (fileWorkspace ? <FileWorkspaceLink tool="terms">Record the term sheet from this loan</FileWorkspaceLink> : <Btn size="sm" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRecordTerms(); }}>Record the term sheet from this loan</Btn>) : null}
+            </div>
+          ) : local.newPayment && canRecordTerms ? (
+            <div className="fc-chips" style={{ alignItems: "center" }}>
+              <CellChip tone="mut">Not recorded on the Underwriting tab yet</CellChip>
+              {fileWorkspace ? <FileWorkspaceLink tool="terms">Record these terms</FileWorkspaceLink> : <Btn size="sm" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRecordTerms(); }}>Record these terms</Btn>}
+            </div>
+          ) : null}
+          {termsKind === "client" ? (
+            <ClientTermsStrip
+              profileId={profileId}
+              loan={workingLoan}
+              linkSummary={link?.summary ?? null}
+              linkState={link?.state ?? null}
+              canEdit={canEdit}
+              financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onSaved={termsSaved} onPending={setTermsPending}
+              showOpenEditor={false} onOpenEditor={() => openClientTerms("terms")}
+            />
+          ) : null}
+          <Input aria-label="Or type the new monthly payment" inputMode="decimal" placeholder={cockpit.dscr.proposed ? `Or type the payment (term sheet: ${money(cockpit.dscr.proposed.monthly_payment)})` : "Or type the payment"} value={paymentText} disabled={!canEdit} onChange={(e) => setPayment(e.target.value)} />
+        </section>
+      </div>
+
+      </div>
+      <div className={layout.tabPanel} role="tabpanel" id={`${planTabsId}-panel-impact`} aria-labelledby={`${planTabsId}-tab-impact`} hidden={planView !== "impact"}>
+        {canReviewDebt && !debtEditPending ? <div className={layout.sectionToolbar} role="toolbar" aria-label="Financial evidence actions"><span>Financial evidence and coverage</span><PageActionMenu label="Actions" showLabel items={[
+          { label: "Edit profit and loss", onSelect: () => openSourceForm("p_and_l") },
+          { label: "Edit balance sheet", onSelect: () => openSourceForm("balance_sheet") },
+          ...(canCorrectMetrics ? [{ label: "Review calculation inputs", onSelect: () => { setReviewTab("calculations"); setReviewOpen(true); } }] : []),
+        ]} /></div> : null}
       <NoiGovernanceSummary value={cockpit.noi} showAmount />
       <CoverageFundingGap value={fundingReview} basis={`${coverageBasis?.label ?? "Selected earnings"}${coverageBasis?.period ? ` · ${coverageBasis.period}` : ""}`} />
       <section className={layout.comparison} aria-label="Coverage comparison">
@@ -706,222 +828,6 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
         <EbitdaRefinanceComparison value={local.ebitda} scenarioActive={Boolean(cockpit.plan.evaluation.active)} unsaved={dirty} onPreviewSource={onPreviewSource ? previewSource : undefined} onRequestEvidence={onRequestStatement ? () => { if (setupBudgetSaving) return; setReviewOpen(false); onRequestStatement("profit_and_loss"); } : undefined} />
         <RevenueTrendPanel value={cockpit.ebitda?.revenue_trend} potential={cockpit.ebitda?.potential} planIsCurrent={!dirty} onPreviewSource={onPreviewSource ? (source) => { if (source.file_id) previewSource(source.file_id, source.pages?.[0]); } : undefined} />
       </details>
-
-      <div className={layout.editors}>
-        <section className={layout.editor} aria-label="Debt obligations">
-          <div className={layout.editorHeading}><Lbl>Saved and documented obligations ({accountLabel})</Lbl>{canReviewDebt && obligations.length ? <Btn size="sm" onClick={() => setDatesOpen(true)}>Balance dates</Btn> : null}{canEdit ? (fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">Open financial workspace</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}><Icon name="pencil" size={13} />Open financial workspace</Btn>) : null}</div>
-          {obligations.length ? (
-            <div className={styles.obligationsWorkspace}>
-            <div className={`tbl-wrap ${styles.obligationsScroll}`} tabIndex={0} role="region" aria-label="Loan obligations, scroll across for origination dates and paid-down percentages">
-              <table className={`tbl fc-obligations ${styles.obligationsTable}`}>
-                <colgroup><col className={styles.payoffSelectionColumn} /><col /><col style={{ width: 110 }} /><col style={{ width: 110 }} /><col style={{ width: 140 }} /><col style={{ width: 85 }} /><col style={{ width: 110 }} /></colgroup>
-                <thead>
-                  <tr>
-                    <th scope="col" className={styles.payoffSelectionCell} title="Select loans to pay off"><span aria-hidden="true">✓</span><span className="sr-only">Select loans to pay off</span></th>
-                    <th>Lender</th>
-                    <th>Origination date</th>
-                    <th className="r">Per month</th>
-                    <th className="r">Balance / payoff</th>
-                    <th className="r">Paid down</th>
-                    <th>In debt service</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {obligations.map((o) => (
-                    <ObligationPlanRow key={o.id} o={o} canEdit={canEdit} on={plan.retire.includes(o.id)} onToggleRetire={() => toggleRetire(o.id)} payoffRange={payoffRanges[o.id]} closingPayoffAmount={closingPayoffs[o.id]} onEditBalance={canEdit && canReviewDebt ? editBalance : undefined} onEditPayoff={canEdit && canReviewDebt ? editPayoff : undefined} onReviewEvidence={onOpenEvidence ? () => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence(); } : undefined} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <CoveragePlanComparisonFooter comparison={comparison} payoffRange={payoffRange} payoffFunding={payoffFunding} dirty={dirty} waiting={comparisonWaiting} />
-            <details className={layout.planDetails}><summary>Coverage calculation details</summary><div className={layout.planDetailsBody}><RefinanceSelectionSummary totals={selectionTotals} payoffToday={estimatedPayoffToday(obligations, plan.retire)} interestOnlyMonths={local.schedule?.interest_only_months ?? 0} hasRepayment={local.schedule?.payment_after != null} coverageEquivalent={Boolean(local.schedule?.repayment_config) || (local.schedule?.periods_per_year != null && local.schedule.periods_per_year !== 12)} /></div></details>
-            </div>
-          ) : (
-            <div className="fc-empty fc-empty-actions">
-              <span>
-                {schedule.status === "voided"
-                  ? `No debt reported: the business is debt free, ${declaredBy(schedule.voided)}.`
-                  : schedule.status === "document"
-                    ? "The uploaded schedule was read but none of its lines could be listed. Adopt it, enter the schedule, or ask again."
-                    : `No obligations on file. Debt schedule: ${schedule.label.toLowerCase()}. Confirm the business is debt free, or get the schedule on the file.`}
-              </span>
-              {fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">Open working debt schedule</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}>Open working debt schedule</Btn>}
-            </div>
-          )}
-          {!obligations.length ? <CoveragePlanComparisonFooter comparison={comparison} payoffRange={payoffRange} payoffFunding={payoffFunding} dirty={dirty} waiting={comparisonWaiting} /> : null}
-
-        </section>
-        <section className={cx(layout.editor, layout.loanEditor)} aria-label="New loan terms">
-          <div className={loanStyles.loanHeader} aria-label="New loan controls"><Lbl>The new loan</Lbl>{termsKind === "client" ? <div className={loanStyles.loanHeaderActions}>{fileWorkspace ? <><FileWorkspaceLink tool="terms" disabled={termsPending || save.isPending}>Expand full loan terms</FileWorkspaceLink><FileWorkspaceLink tool="terms" disabled={termsPending || save.isPending}>Open loan terms and amortization</FileWorkspaceLink></> : <><IconBtn disabled={termsPending || save.isPending} aria-label="Expand full loan terms" title="Expand full loan terms" onClick={() => openClientTerms("terms")}><Icon name="maximize" size={16} /></IconBtn><IconBtn disabled={termsPending || save.isPending} aria-label="Expand amortization schedule" title="Expand amortization schedule" onClick={() => openClientTerms("schedule")}><Icon name="calc" size={16} /></IconBtn></>}</div> : null}</div>
-          <div className={cx("fc-loan-terms", layout.loanFields)}>
-            <label className="grid g2"><span className="sub">{targetNetMode ? "Net to client, $" : "Total loan amount, $"}</span><Input aria-label={targetNetMode ? "Net to client" : "New loan amount"} type="number" inputMode="decimal" min={0} step="any" value={numberValue(targetNetMode ? budgetPreview.value?.target_net_amount : plan.new_loan_amount)} disabled={!canEdit} onChange={(e) => targetNetMode ? budgetPreview.updateBudget({ target_net_amount: num(e.target.value) }) : setLoan("amount", e.target.value)} />{targetNetMode ? <small>Total loan including fees: {budgetPending ? "Calculating…" : money(plan.new_loan_amount, 2)}</small> : null}</label>
-            <label className="grid g2"><span className="sub">Rate, %</span><Input aria-label="New loan rate percent" type="number" inputMode="decimal" min={0} max={100} step="any" value={numberValue(plan.new_loan_rate_pct)} disabled={!canEdit} onChange={(e) => setLoan("rate", e.target.value)} /></label>
-            <label className="grid g2"><span className="sub">Loan term / maturity, months</span><Input aria-label="New loan term in months" type="number" inputMode="numeric" min={1} max={600} step={1} value={numberValue(plan.new_loan_term_months)} disabled={!canEdit} onChange={(e) => setLoan("term", e.target.value)} /></label>
-            <label className="grid g2"><span className="sub">Payments per year</span><Input aria-label="New loan payments per year" type="number" inputMode="decimal" min={1} max={366} step="any" placeholder="12 (monthly)" value={numberValue(plan.new_loan_payments_per_year)} disabled={!canEdit} onChange={(event) => { setSaved(null); setPaymentText(""); setLoanDraftTouched(true); setPlan((current) => ({ ...current, overrides: releaseAutomaticRefinance(current), new_loan_payments_per_year: event.target.value === "" ? null : Number(event.target.value), new_payment_monthly: null, new_payment_source: current.new_loan_amount != null ? "manual_terms" : null, terms_ref: null })); }} /></label>
-            <label className="grid g2"><span className="sub">Structure</span>
-              <Select aria-label="New loan structure" value={plan.new_loan_interest_only ? "interest_only" : plan.new_loan_structure ?? ""} disabled={!canEdit} onChange={(e) => setLoan("structure", e.target.value)}>
-                <option value="">Automatic for this term ({STRUCTURE_LABELS[defaultStructure(plan.new_loan_term_months)].toLowerCase()})</option>
-                {(Object.keys(STRUCTURE_LABELS) as LoanStructure[]).map((k) => <option key={k} value={k}>{k === "amortizing" ? "Amortizing / declining balance" : STRUCTURE_LABELS[k]}</option>)}
-              </Select>
-            </label>
-            {structureNow !== "interest_only" ? (
-              <label className="grid g2"><span className="sub">Interest-only months first</span><Input aria-label="Interest-only months at the start of the term" type="number" inputMode="numeric" min={0} max={plan.new_loan_term_months ?? 600} step={1} placeholder="0" value={numberValue(plan.new_loan_interest_only_months)} disabled={!canEdit} onChange={(e) => setLoan("io_months", e.target.value)} /></label>
-            ) : null}
-            <label className="grid g2"><span className="sub">Amortization after interest-only, months</span><Input aria-label="Amortization after interest-only (months)" type="number" inputMode="numeric" min={1} max={1200} placeholder="Use remaining loan term" value={numberValue(plan.new_loan_repayment_config?.amortization_months)} disabled={!canEdit || structureNow === "interest_only"} onChange={(event) => setAmortization(event.target.value)} /><small className="sub">Independent of maturity; this period begins after any interest-only months.</small>{structureNow === "interest_only" && plan.new_loan_repayment_config?.amortization_months != null ? <Btn size="sm" disabled={!canEdit} onClick={() => setAmortization("")}>Remove amortization; keep principal payments</Btn> : null}</label>
-            <div className="grid g2"><span className="sub">Residual balloon at maturity</span><strong className="num">{local.schedule ? money(local.schedule.balloon, 2) : "Enter loan details to calculate"}</strong><small className="sub">Unpaid principal is due at maturity{plan.new_loan_term_months != null ? ` in month ${plan.new_loan_term_months}` : ""}; additional principal payments are set below.</small></div>
-          </div>
-          {local.schedule ? <LoanPaymentPhases schedule={local.schedule} /> : null}
-          <div className={layout.loanDates}><LoanDateFields value={{ expected_funding_date: plan.new_loan_expected_funding_date ?? "", maturity_date: plan.new_loan_maturity_date ?? "", maturity_date_mode: plan.new_loan_maturity_mode ?? "automatic" }} termMonths={plan.new_loan_term_months} disabled={!canEdit} onChange={dates => { setSaved(null); setLoanDraftTouched(true); setPlan(current => ({ ...current, new_loan_expected_funding_date: dates.expected_funding_date || null, new_loan_maturity_date: dates.maturity_date || null, new_loan_maturity_mode: dates.maturity_date_mode })); }} /></div>
-          <span className="sub">Under three years the house default is simple interest (interest on the original principal, principal spread evenly after the interest-only months); from three years, amortizing. Pick the other when the lender prices it that way.</span>
-          <span className="sub">
-            {local.schedule ? "Scheduled installments, maturity principal and the underwriting stress basis are shown separately above." : plan.new_payment_monthly != null ? `Payment typed by the desk: ${money(plan.new_payment_monthly)} a month.` : termsAdopted ? `In the plan: the recorded loan terms, ${money(local.newPayment)} a month for coverage.` : cockpit.dscr.proposed ? `Recorded loan terms on file: ${money(cockpit.dscr.proposed.monthly_payment)} a month for coverage${cockpit.dscr.proposed.label ? ` (${cockpit.dscr.proposed.label})` : ""}. Not in the plan until you add them.` : "No loan terms yet: enter them, type a payment, or apply a lever."}
-            {canRecordTerms ? <> {fileWorkspace ? <FileWorkspaceLink tool="terms" className="linky">Record loan terms</FileWorkspaceLink> : <button type="button" className="linky" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRecordTerms(); }}>Record loan terms</button>}</> : null}
-          </span>
-          {recorded ? (
-            <div className="fc-chips" style={{ alignItems: "center" }}>
-              {mirrorNow === "mirrored" ? <CellChip tone="ok">Mirrors {recorded.label}</CellChip> : mirrorNow === "recorded_not_in_plan" ? <CellChip tone="mut">{recorded.label} is recorded, not in the plan</CellChip> : mirrorNow ? <CellChip tone="warn">Differs from {recorded.label}: {mirrorNow.slice("differs:".length)}</CellChip> : null}
-              {canEdit && mirrorNow !== "mirrored" ? <Btn size="sm" onClick={() => adoptTerms(true)}><Icon name="plus" size={12} /> Use the recorded terms ({money(recorded.payment_monthly)} / mo)</Btn> : null}
-              {canEdit && termsAdopted ? <Btn size="sm" onClick={() => adoptTerms(false)}>Take them out of the plan</Btn> : null}
-              {canRecordTerms && mirrorNow && mirrorNow.startsWith("differs") ? (fileWorkspace ? <FileWorkspaceLink tool="terms">Record the term sheet from this loan</FileWorkspaceLink> : <Btn size="sm" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRecordTerms(); }}>Record the term sheet from this loan</Btn>) : null}
-            </div>
-          ) : local.newPayment && canRecordTerms ? (
-            <div className="fc-chips" style={{ alignItems: "center" }}>
-              <CellChip tone="mut">Not recorded on the Underwriting tab yet</CellChip>
-              {fileWorkspace ? <FileWorkspaceLink tool="terms">Record these terms</FileWorkspaceLink> : <Btn size="sm" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRecordTerms(); }}>Record these terms</Btn>}
-            </div>
-          ) : null}
-          {termsKind === "client" ? (
-            <ClientTermsStrip
-              profileId={profileId}
-              loan={workingLoan}
-              linkSummary={link?.summary ?? null}
-              linkState={link?.state ?? null}
-              canEdit={canEdit}
-              financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onSaved={termsSaved} onPending={setTermsPending}
-              showOpenEditor={false} onOpenEditor={() => openClientTerms("terms")}
-            />
-          ) : null}
-          <Input aria-label="Or type the new monthly payment" inputMode="decimal" placeholder={cockpit.dscr.proposed ? `Or type the payment (term sheet: ${money(cockpit.dscr.proposed.monthly_payment)})` : "Or type the payment"} value={paymentText} disabled={!canEdit} onChange={(e) => setPayment(e.target.value)} />
-          <Lbl>Ways to raise coverage</Lbl>
-          {levers.length ? (
-            <div className="fc-levers">
-              {levers.map((lever) => (
-                <div key={lever.key} className={cx("fc-lever", lever.improves && "is-good")}>
-                  <div>
-                    <strong>{lever.label}</strong>
-                    <div className="sub">{lever.detail}</div>
-                  </div>
-                  <div className="fc-lever-side">
-                    {lever.dscr_after != null ? <><strong className="num">{multiple(lever.dscr_after)}</strong><CellChip tone={dscrTone(lever.status_after)}>{dscrLabel(lever.status_after).split(" (")[0]}</CellChip></> : <CellChip tone="mut">Needs a document</CellChip>}
-                    {lever.apply && canEdit ? <Btn size="sm" onClick={() => applyLever(lever.apply as Partial<FinancialPlanWrite>)}><Icon name="sparkles" size={12} /> Apply</Btn> : null}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="sub">Levers appear once an income figure and the statements' payees are on file.</div>
-          )}
-        </section>
-      </div>
-
-      <section className={layout.supportingTools} aria-label="Loan supporting details">
-        <FileCollateralSection inline={Boolean(fileWorkspace?.pageMode)} profileId={profileId} disabled={!canEdit} compact title="Collateral for this loan" onSaved={refresh} />
-        <DealBudgetSection inline={Boolean(fileWorkspace?.pageMode)} profileId={profileId} disabled={!canEdit} financialPlan={plan} onPending={setTermsPending} onGrossAmountChange={amount => setLoan("amount", amount == null ? "" : String(amount))} onApplySolvedPrincipal={amount => setLoan("amount", String(amount))} onFinancingSaved={financingSaved} onSaved={() => { onEconomicsSaved?.(); return refresh(); }} loan={workingLoan ? { amount: workingLoan.amount, rate_pct: workingLoan.ratePct, term_months: workingLoan.termMonths, structure: workingLoan.structure, interest_only_months: workingLoan.interestOnlyMonths, repayment_config: workingLoan.repaymentConfig, payments_per_year: workingLoan.paymentsPerYear } : null} />
-        <AdvancedRepaymentEditor amortizationAlreadyVisible value={plan.new_loan_repayment_config} onChange={(config) => { setSaved(null); setPaymentText(""); setLoanDraftTouched(true); setPlan((current) => ({ ...current, overrides: releaseAutomaticRefinance(current), new_loan_repayment_config: config, new_payment_monthly: null, new_payment_source: current.new_loan_amount != null ? "manual_terms" : null, terms_ref: null })); }} amount={plan.new_loan_amount} ratePct={plan.new_loan_rate_pct} termMonths={plan.new_loan_term_months} structure={structureNow} interestOnlyMonths={plan.new_loan_interest_only_months} periodsPerYear={plan.new_loan_payments_per_year ?? 12} disabled={!canEdit} />
-      </section>
-
-      <div className="fc-grid">
-        <div className="grid g8">
-          <Lbl>Add-backs: income the documents understate</Lbl>
-          <span className="sub">Document discretionary owner pay or one-time operating costs with a note. Interest and depreciation are already accounted for in earnings or bank cash flow and are not added again.</span>
-          {plan.add_backs.length ? (
-            <div className="grid g6">
-              {plan.add_backs.map((item, index) => (
-                <div key={item.id ?? index} className="fc-adjust-row">
-                  <Select aria-label="Add-back kind" value={item.kind} disabled={!canEdit} onChange={(e) => updateAddBack(index, { kind: e.target.value as PlanAddBackKind, label: item.label && item.label !== ADD_BACK_KINDS[item.kind] ? item.label : null })}>
-                    {(Object.keys(ADD_BACK_KINDS) as PlanAddBackKind[]).filter((kind) => !isExcludedDscrAddBack(kind) || kind === item.kind).map((kind) => <option key={kind} value={kind}>{ADD_BACK_KINDS[kind]}{isExcludedDscrAddBack(kind) ? " (not applied)" : ""}</option>)}
-                  </Select>
-                  <Input aria-label="Add-back label" placeholder={ADD_BACK_KINDS[item.kind]} value={item.label ?? ""} disabled={!canEdit} onChange={(e) => updateAddBack(index, { label: e.target.value || null })} />
-                  <Input aria-label="Add-back amount per month" type="number" inputMode="decimal" min={0} step="any" placeholder="$ / month" value={numberValue(item.amount_monthly)} disabled={!canEdit} onChange={(e) => updateAddBack(index, { amount_monthly: num(e.target.value) ?? 0 })} />
-                  <Input aria-label="Add-back note" placeholder="Why it is added back" value={item.note ?? ""} disabled={!canEdit} onChange={(e) => updateAddBack(index, { note: e.target.value || null })} />
-                  {canEdit ? <button type="button" className="fc-adv-remove" aria-label="Remove this add-back" onClick={() => removeAddBack(index)}><Icon name="x" size={13} /></button> : <span />}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="fc-empty">No add-backs. The income figure is what the documents show.</div>
-          )}
-          {local.excludedAddBacks.length ? <StatusLine tone="warn">{local.excludedAddBacks.map((item) => item.label || ADD_BACK_KINDS[item.kind]).join(", ")}: retained for review, excluded from DSCR to avoid counting interest or depreciation twice.</StatusLine> : null}
-          {canEdit ? (
-            <div className="fc-chips">
-              {officerYear && !hasKind("owner_salary") ? <Btn size="sm" onClick={() => addAddBack({ kind: "owner_salary", label: `Officer compensation (tax return ${officerYear.year})`, amount_monthly: Math.round(((officerYear.officer_compensation ?? 0) / 12) * 100) / 100, source: "tax_return" })}><Icon name="plus" size={12} /> Officer compensation {money(officerYear.officer_compensation)} a year</Btn> : null}
-              <Btn size="sm" onClick={() => addAddBack()}><Icon name="plus" size={12} /> Add an add-back</Btn>
-              {local.addBacksMonthly ? <CellChip tone="ok">+{money(local.addBacksMonthly)} / mo · {money(local.addBacksMonthly * 12)} a year</CellChip> : null}
-            </div>
-          ) : null}
-        </div>
-        <div className="grid g8">
-          <Lbl>Overrides: set a figure outright</Lbl>
-          <span className="sub">Banking control: when the desk knows better than the documents, set the income available for debt service or the existing debt service, and say why. An override replaces the computed figure, add-backs included.</span>
-          <div className="fc-loan-terms">
-            <label className="grid g2"><span className="sub">Income available for debt service, $ a year</span><Input aria-label="Income override per year" type="number" inputMode="decimal" step="any" placeholder={money(headline?.numerator ?? null)} value={numberValue(overrides.income_annual)} disabled={!canEdit} onChange={(e) => setOverride({ income_annual: parseIncomeOverride(e.target.value) })} /></label>
-            <label className="grid g2"><span className="sub">Why</span><Input aria-label="Income override note" placeholder="Per the CPA letter…" value={overrides.income_note ?? ""} disabled={!canEdit} onChange={(e) => setOverride({ income_note: e.target.value || null })} /></label>
-            <label className="grid g2"><span className="sub">Existing debt service, $ a month</span><Input aria-label="Existing debt service override per month" type="number" inputMode="decimal" min={0} step="any" placeholder={money(serviceOriginal)} value={numberValue(overrides.debt_service_monthly)} disabled={!canEdit} onChange={(e) => setOverride({ debt_service_monthly: num(e.target.value) })} /></label>
-            <label className="grid g2"><span className="sub">Why</span><Input aria-label="Debt service override note" placeholder="Includes the truck lease…" value={overrides.debt_service_note ?? ""} disabled={!canEdit} onChange={(e) => setOverride({ debt_service_note: e.target.value || null })} /></label>
-          </div>
-          {overrides.income_annual != null || overrides.debt_service_monthly != null ? <StatusLine tone="acc">Overrides in force{overrides.income_annual != null ? `: income ${money(overrides.income_annual)} a year` : ""}{overrides.debt_service_monthly != null ? `${overrides.income_annual != null ? "," : ":"} existing debt service ${money(overrides.debt_service_monthly)} a month` : ""}. They print on the package and the listing with the note.</StatusLine> : null}
-        </div>
-      </div>
-
-      {termsKind !== "client" && local.schedule ? (
-        <ChartCard
-          plain
-          title={`Amortization schedule: ${money(local.schedule.amount)} at ${local.schedule.rate_pct}% ${describeOf(local.schedule)}`}
-          sub={<>
-            {local.schedule.repayment_config ? `Regular payment ${money(local.schedule.payment_io ?? local.schedule.payment_after)} per period; peak rolling 12-month actual cash due ${money(local.schedule.coverage_annual_debt_service)}. Residual due at maturity ${money(local.schedule.balloon)}.` : `${local.schedule.payment_io_monthly != null ? `${money(local.schedule.payment_io_monthly)} a month for ${local.schedule.interest_only_months} months, then ` : ""}${local.schedule.payment_after_monthly != null ? `${money(local.schedule.payment_after_monthly)} a month` : `${money(local.schedule.payment_io_monthly)} a month of interest`} · first year ${money(local.schedule.annual_debt_service)} · total interest ${money(local.schedule.total_interest)} · total paid ${money(local.schedule.total_paid)}${local.schedule.balloon ? ` · ${money(local.schedule.balloon)} due at maturity` : ""}.`}
-            {risk ? <><br /><strong>Principal at risk.</strong> {risk.words}</> : null}
-          </>}
-          table={{
-            caption: "Payment by period",
-            cols: ["Period", "Phase", local.schedule.repayment_config ? "Cash due" : "Payment", "Interest", "Principal", "Balance", "Still out", "Coverage"],
-            rows: loanScheduleRows(local.schedule, risk).map((r) => ({ key: String(r.period), muted: r.phase === "interest_only", cells: [String(r.period), r.phase === "interest_only" ? "Interest-only" : r.phase === "amortizing" ? "Amortizing" : "Simple interest", money(r.cash), money(r.interest), money(r.principal), money(r.balance), `${r.principalExposurePct.toFixed(1)}%`, r.coverage == null ? "—" : `${r.coverage.toFixed(2)}x`] })),
-          }}
-          chart={
-            <div className="grid g8">
-              <ColumnChart
-                ariaLabel="Interest and principal by period"
-                bands={local.schedule.rows.map((r) => ({ key: String(r.period), label: `Period ${r.period}`, short: local.schedule!.rows.length > 36 ? (r.period % 12 === 1 ? String(r.period) : "") : String(r.period), muted: r.phase === "interest_only" }))}
-                series={[
-                  { key: "interest", label: "Interest", color: SERIES.two, values: local.schedule.rows.map((r) => r.interest) },
-                  { key: "principal", label: "Principal, including balloons", color: SERIES.one, values: loanScheduleRows(local.schedule).map((r) => r.principal), emphasis: true },
-                ]}
-                height={180}
-              />
-              <LineChart
-                ariaLabel="Principal still out, as a share of the loan, by period"
-                bands={local.schedule.rows.map((r) => ({ key: String(r.period), label: `Period ${r.period}`, short: local.schedule!.rows.length > 36 ? (r.period % 12 === 1 ? String(r.period) : "") : String(r.period) }))}
-                series={[
-                  { key: "exposure", label: "Principal still outstanding", color: SERIES.two, values: loanScheduleRows(local.schedule).map((r) => r.principalExposurePct), emphasis: true },
-                  { key: "cash_at_risk", label: "Original advance not recovered from receipts", color: SERIES.one, values: loanScheduleRows(local.schedule).map((r) => r.cashAtRiskPct) },
-                ]}
-                format={(v) => (v == null ? "—" : `${v}%`)}
-                axisFormat={(v) => `${Math.round(v)}%`}
-                height={150}
-              />
-              {risk && risk.coverage_by_period.length ? (
-                <LineChart
-                  ariaLabel="Coverage on each payment by period"
-                  bands={local.schedule.rows.map((r) => ({ key: String(r.period), label: `Period ${r.period}`, short: local.schedule!.rows.length > 36 ? (r.period % 12 === 1 ? String(r.period) : "") : String(r.period) }))}
-                  series={[{ key: "coverage", label: "Coverage on the payment", color: SERIES.one, values: risk.coverage_by_period.map((c) => c.coverage), emphasis: true }]}
-                  format={(v) => (v == null ? "—" : `${v.toFixed(2)}x`)}
-                  axisFormat={(v) => `${v.toFixed(2)}x`}
-                  height={150}
-                />
-              ) : null}
-            </div>
-          }
-        />
-      ) : null}
 
       <div className="grid g6">
         <Lbl>Original, with the plan, and the difference</Lbl>
@@ -1014,6 +920,130 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
           }
         />
       ) : null}
+      </div>
+      <div className={layout.tabPanel} role="tabpanel" id={`${planTabsId}-panel-details`} aria-labelledby={`${planTabsId}-tab-details`} hidden={planView !== "details"}>
+      <section className={layout.supportingTools} aria-label="Loan supporting details">
+        <FileCollateralSection inline={Boolean(fileWorkspace?.pageMode)} profileId={profileId} disabled={!canEdit} compact title="Collateral for this loan" onSaved={refresh} />
+        <DealBudgetSection inline={Boolean(fileWorkspace?.pageMode)} profileId={profileId} disabled={!canEdit} financialPlan={plan} onPending={setTermsPending} onGrossAmountChange={amount => setLoan("amount", amount == null ? "" : String(amount))} onApplySolvedPrincipal={amount => setLoan("amount", String(amount))} onFinancingSaved={financingSaved} onSaved={() => { onEconomicsSaved?.(); return refresh(); }} loan={workingLoan ? { amount: workingLoan.amount, rate_pct: workingLoan.ratePct, term_months: workingLoan.termMonths, structure: workingLoan.structure, interest_only_months: workingLoan.interestOnlyMonths, repayment_config: workingLoan.repaymentConfig, payments_per_year: workingLoan.paymentsPerYear } : null} />
+        <AdvancedRepaymentEditor amortizationAlreadyVisible value={plan.new_loan_repayment_config} onChange={(config) => { setSaved(null); setPaymentText(""); setLoanDraftTouched(true); setPlan((current) => ({ ...current, overrides: releaseAutomaticRefinance(current), new_loan_repayment_config: config, new_payment_monthly: null, new_payment_source: current.new_loan_amount != null ? "manual_terms" : null, terms_ref: null })); }} amount={plan.new_loan_amount} ratePct={plan.new_loan_rate_pct} termMonths={plan.new_loan_term_months} structure={structureNow} interestOnlyMonths={plan.new_loan_interest_only_months} periodsPerYear={plan.new_loan_payments_per_year ?? 12} disabled={!canEdit} />
+      </section>
+
+      {termsKind !== "client" && local.schedule ? (
+        <ChartCard
+          plain
+          title={`Amortization schedule: ${money(local.schedule.amount)} at ${local.schedule.rate_pct}% ${describeOf(local.schedule)}`}
+          sub={<>
+            {local.schedule.repayment_config ? `Regular payment ${money(local.schedule.payment_io ?? local.schedule.payment_after)} per period; peak rolling 12-month actual cash due ${money(local.schedule.coverage_annual_debt_service)}. Residual due at maturity ${money(local.schedule.balloon)}.` : `${local.schedule.payment_io_monthly != null ? `${money(local.schedule.payment_io_monthly)} a month for ${local.schedule.interest_only_months} months, then ` : ""}${local.schedule.payment_after_monthly != null ? `${money(local.schedule.payment_after_monthly)} a month` : `${money(local.schedule.payment_io_monthly)} a month of interest`} · first year ${money(local.schedule.annual_debt_service)} · total interest ${money(local.schedule.total_interest)} · total paid ${money(local.schedule.total_paid)}${local.schedule.balloon ? ` · ${money(local.schedule.balloon)} due at maturity` : ""}.`}
+            {risk ? <><br /><strong>Principal at risk.</strong> {risk.words}</> : null}
+          </>}
+          table={{
+            caption: "Payment by period",
+            cols: ["Period", "Phase", local.schedule.repayment_config ? "Cash due" : "Payment", "Interest", "Principal", "Balance", "Still out", "Coverage"],
+            rows: loanScheduleRows(local.schedule, risk).map((r) => ({ key: String(r.period), muted: r.phase === "interest_only", cells: [String(r.period), r.phase === "interest_only" ? "Interest-only" : r.phase === "amortizing" ? "Amortizing" : "Simple interest", money(r.cash), money(r.interest), money(r.principal), money(r.balance), `${r.principalExposurePct.toFixed(1)}%`, r.coverage == null ? "—" : `${r.coverage.toFixed(2)}x`] })),
+          }}
+          chart={
+            <div className="grid g8">
+              <ColumnChart
+                ariaLabel="Interest and principal by period"
+                bands={local.schedule.rows.map((r) => ({ key: String(r.period), label: `Period ${r.period}`, short: local.schedule!.rows.length > 36 ? (r.period % 12 === 1 ? String(r.period) : "") : String(r.period), muted: r.phase === "interest_only" }))}
+                series={[
+                  { key: "interest", label: "Interest", color: SERIES.two, values: local.schedule.rows.map((r) => r.interest) },
+                  { key: "principal", label: "Principal, including balloons", color: SERIES.one, values: loanScheduleRows(local.schedule).map((r) => r.principal), emphasis: true },
+                ]}
+                height={180}
+              />
+              <LineChart
+                ariaLabel="Principal still out, as a share of the loan, by period"
+                bands={local.schedule.rows.map((r) => ({ key: String(r.period), label: `Period ${r.period}`, short: local.schedule!.rows.length > 36 ? (r.period % 12 === 1 ? String(r.period) : "") : String(r.period) }))}
+                series={[
+                  { key: "exposure", label: "Principal still outstanding", color: SERIES.two, values: loanScheduleRows(local.schedule).map((r) => r.principalExposurePct), emphasis: true },
+                  { key: "cash_at_risk", label: "Original advance not recovered from receipts", color: SERIES.one, values: loanScheduleRows(local.schedule).map((r) => r.cashAtRiskPct) },
+                ]}
+                format={(v) => (v == null ? "—" : `${v}%`)}
+                axisFormat={(v) => `${Math.round(v)}%`}
+                height={150}
+              />
+              {risk && risk.coverage_by_period.length ? (
+                <LineChart
+                  ariaLabel="Coverage on each payment by period"
+                  bands={local.schedule.rows.map((r) => ({ key: String(r.period), label: `Period ${r.period}`, short: local.schedule!.rows.length > 36 ? (r.period % 12 === 1 ? String(r.period) : "") : String(r.period) }))}
+                  series={[{ key: "coverage", label: "Coverage on the payment", color: SERIES.one, values: risk.coverage_by_period.map((c) => c.coverage), emphasis: true }]}
+                  format={(v) => (v == null ? "—" : `${v.toFixed(2)}x`)}
+                  axisFormat={(v) => `${v.toFixed(2)}x`}
+                  height={150}
+                />
+              ) : null}
+            </div>
+          }
+        />
+      ) : null}
+
+      </div>
+      <div className={layout.tabPanel} role="tabpanel" id={`${planTabsId}-panel-adjustments`} aria-labelledby={`${planTabsId}-tab-adjustments`} hidden={planView !== "adjustments"}>
+      <div className="fc-grid">
+        <div className="grid g8">
+          <Lbl>Add-backs: income the documents understate</Lbl>
+          <span className="sub">Document discretionary owner pay or one-time operating costs with a note. Interest and depreciation are already accounted for in earnings or bank cash flow and are not added again.</span>
+          {plan.add_backs.length ? (
+            <div className="grid g6">
+              {plan.add_backs.map((item, index) => (
+                <div key={item.id ?? index} className="fc-adjust-row">
+                  <Select aria-label="Add-back kind" value={item.kind} disabled={!canEdit} onChange={(e) => updateAddBack(index, { kind: e.target.value as PlanAddBackKind, label: item.label && item.label !== ADD_BACK_KINDS[item.kind] ? item.label : null })}>
+                    {(Object.keys(ADD_BACK_KINDS) as PlanAddBackKind[]).filter((kind) => !isExcludedDscrAddBack(kind) || kind === item.kind).map((kind) => <option key={kind} value={kind}>{ADD_BACK_KINDS[kind]}{isExcludedDscrAddBack(kind) ? " (not applied)" : ""}</option>)}
+                  </Select>
+                  <Input aria-label="Add-back label" placeholder={ADD_BACK_KINDS[item.kind]} value={item.label ?? ""} disabled={!canEdit} onChange={(e) => updateAddBack(index, { label: e.target.value || null })} />
+                  <Input aria-label="Add-back amount per month" type="number" inputMode="decimal" min={0} step="any" placeholder="$ / month" value={numberValue(item.amount_monthly)} disabled={!canEdit} onChange={(e) => updateAddBack(index, { amount_monthly: num(e.target.value) ?? 0 })} />
+                  <Input aria-label="Add-back note" placeholder="Why it is added back" value={item.note ?? ""} disabled={!canEdit} onChange={(e) => updateAddBack(index, { note: e.target.value || null })} />
+                  {canEdit ? <button type="button" className="fc-adv-remove" aria-label="Remove this add-back" onClick={() => removeAddBack(index)}><Icon name="x" size={13} /></button> : <span />}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="fc-empty">No add-backs. The income figure is what the documents show.</div>
+          )}
+          {local.excludedAddBacks.length ? <StatusLine tone="warn">{local.excludedAddBacks.map((item) => item.label || ADD_BACK_KINDS[item.kind]).join(", ")}: retained for review, excluded from DSCR to avoid counting interest or depreciation twice.</StatusLine> : null}
+          {canEdit ? (
+            <div className="fc-chips">
+              {officerYear && !hasKind("owner_salary") ? <Btn size="sm" onClick={() => addAddBack({ kind: "owner_salary", label: `Officer compensation (tax return ${officerYear.year})`, amount_monthly: Math.round(((officerYear.officer_compensation ?? 0) / 12) * 100) / 100, source: "tax_return" })}><Icon name="plus" size={12} /> Officer compensation {money(officerYear.officer_compensation)} a year</Btn> : null}
+              <Btn size="sm" onClick={() => addAddBack()}><Icon name="plus" size={12} /> Add an add-back</Btn>
+              {local.addBacksMonthly ? <CellChip tone="ok">+{money(local.addBacksMonthly)} / mo · {money(local.addBacksMonthly * 12)} a year</CellChip> : null}
+            </div>
+          ) : null}
+        </div>
+        <div className="grid g8">
+          <Lbl>Overrides: set a figure outright</Lbl>
+          <span className="sub">Banking control: when the desk knows better than the documents, set the income available for debt service or the existing debt service, and say why. An override replaces the computed figure, add-backs included.</span>
+          <div className="fc-loan-terms">
+            <label className="grid g2"><span className="sub">Income available for debt service, $ a year</span><Input aria-label="Income override per year" type="number" inputMode="decimal" step="any" placeholder={money(headline?.numerator ?? null)} value={numberValue(overrides.income_annual)} disabled={!canEdit} onChange={(e) => setOverride({ income_annual: parseIncomeOverride(e.target.value) })} /></label>
+            <label className="grid g2"><span className="sub">Why</span><Input aria-label="Income override note" placeholder="Per the CPA letter…" value={overrides.income_note ?? ""} disabled={!canEdit} onChange={(e) => setOverride({ income_note: e.target.value || null })} /></label>
+            <label className="grid g2"><span className="sub">Existing debt service, $ a month</span><Input aria-label="Existing debt service override per month" type="number" inputMode="decimal" min={0} step="any" placeholder={money(serviceOriginal)} value={numberValue(overrides.debt_service_monthly)} disabled={!canEdit} onChange={(e) => setOverride({ debt_service_monthly: num(e.target.value) })} /></label>
+            <label className="grid g2"><span className="sub">Why</span><Input aria-label="Debt service override note" placeholder="Includes the truck lease…" value={overrides.debt_service_note ?? ""} disabled={!canEdit} onChange={(e) => setOverride({ debt_service_note: e.target.value || null })} /></label>
+          </div>
+          {overrides.income_annual != null || overrides.debt_service_monthly != null ? <StatusLine tone="acc">Overrides in force{overrides.income_annual != null ? `: income ${money(overrides.income_annual)} a year` : ""}{overrides.debt_service_monthly != null ? `${overrides.income_annual != null ? "," : ":"} existing debt service ${money(overrides.debt_service_monthly)} a month` : ""}. They print on the package and the listing with the note.</StatusLine> : null}
+        </div>
+      </div>
+
+        <section className="grid g8" aria-label="Ways to raise coverage">          <Lbl>Ways to raise coverage</Lbl>
+          {levers.length ? (
+            <div className="fc-levers">
+              {levers.map((lever) => (
+                <div key={lever.key} className={cx("fc-lever", lever.improves && "is-good")}>
+                  <div>
+                    <strong>{lever.label}</strong>
+                    <div className="sub">{lever.detail}</div>
+                  </div>
+                  <div className="fc-lever-side">
+                    {lever.dscr_after != null ? <><strong className="num">{multiple(lever.dscr_after)}</strong><CellChip tone={dscrTone(lever.status_after)}>{dscrLabel(lever.status_after).split(" (")[0]}</CellChip></> : <CellChip tone="mut">Needs a document</CellChip>}
+                    {lever.apply && canEdit ? <Btn size="sm" onClick={() => applyLever(lever.apply as Partial<FinancialPlanWrite>)}><Icon name="sparkles" size={12} /> Apply</Btn> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="sub">Levers appear once an income figure and the statements' payees are on file.</div>
+          )}
+        </section>
+      </div>
     </section>
   );
   const review = cockpit.debt.review;
@@ -1031,43 +1061,50 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   </details> : null;
   const packageAction = canViewPackages ? { label: "Coverage plan PDF", onSelect: () => setPackagesOpen(true) } : undefined;
   const packages = <CoveragePlanPackages open={packagesOpen} onClose={() => setPackagesOpen(false)} profileId={profileId} businessName={businessName} dirty={dirty || pendingTermsEdits || legacySelectionsReviewed} busy={save.isPending || termsPending || setupBudgetSaving || debtEditPending} canSave={canEdit && dirty && !pendingTermsEdits && !unresolvedPayoffs && !repaymentIssue} saveBlocker={pendingTermsEdits ? "The full terms editor has unsaved changes. Save those terms before generating a coverage plan PDF." : unresolvedPayoffs ? "Review unresolved payoff selections and save the plan before generating a PDF." : repaymentIssue} onSave={async () => { await persistPlan(undefined, legacySelectionsReviewed); await refresh(); }} />;
-  const planActions = <>{packageAction ? <PageActionMenu label="Actions" showLabel items={[packageAction]} /> : null}{canEdit ? <><Btn size="sm" onClick={clearPlan} disabled={!dirty && !plan.retire.length && !plan.exclude.length && !plan.new_payment_monthly && !plan.new_loan_amount}>Clear plan</Btn><Btn size="sm" variant="pri" disabled={!dirty && !legacySelectionsReviewed || save.isPending || unresolvedPayoffs || !!repaymentIssue} onClick={() => void submit()}>{save.isPending ? "Saving…" : "Save plan"}</Btn></> : null}</>;
-  const planReview = <>{programSelection}{unresolvedPayoffs ? <StatusLine tone="warn">Earlier payoff selections are not confirmed schedule obligations. Review their statement evidence before using this scenario. <Btn size="sm" disabled={!canEdit} onClick={() => { setPlan((current) => setRetiredObligations(current, current.retire.filter((id) => obligations.some((obligation) => obligation.id === id)))); setLegacySelectionsReviewed(true); }}>Remove unconfirmed payoff selections</Btn></StatusLine> : null}{planContent}</>;
+  const planMenuItems = [
+    ...(packageAction ? [packageAction] : []),
+    ...(onRequestStatement && profitAndLossIsEmpty(cockpit.profit_and_loss) ? [{ label: "Request P&L", onSelect: () => { if (!setupBudgetSaving) onRequestStatement("profit_and_loss"); } }] : []),
+    ...(onRequestStatement && balanceSheetIsEmpty(cockpit.balance_sheet) ? [{ label: "Request balance sheet", onSelect: () => { if (!setupBudgetSaving) onRequestStatement("balance_sheet"); } }] : []),
+    ...(canDraft && (dirty || plan.retire.length || plan.exclude.length || plan.new_payment_monthly || plan.new_loan_amount) ? [{ label: "Clear working plan", onSelect: clearPlan }] : []),
+  ];
+  const planActions = <>{planMenuItems.length ? <PageActionMenu label="Actions" showLabel items={planMenuItems} /> : null}{canDraft ? <Btn size="sm" variant="pri" disabled={!dirty && !legacySelectionsReviewed || save.isPending || debtEditPending || unresolvedPayoffs || !!repaymentIssue} onClick={() => void submit()}>{save.isPending ? "Saving..." : "Save plan"}</Btn> : null}</>;
+  const planContent = renderPlanContent();
+  const planReview = <>{unresolvedPayoffs ? <StatusLine tone="warn">Earlier payoff selections are not confirmed schedule obligations. Review their statement evidence before using this scenario. <Btn size="sm" disabled={!canEdit} onClick={() => { setPlan((current) => setRetiredObligations(current, current.retire.filter((id) => obligations.some((obligation) => obligation.id === id)))); setLegacySelectionsReviewed(true); }}>Remove unconfirmed payoff selections</Btn></StatusLine> : null}{planContent}</>;
   // The drawer names each loan the way this screen does, so the same loan reads the same on both.
   const loanWords = Object.fromEntries(obligations.filter((o) => o.kind === "row").map((o) => [o.id.replace(/^row:/, ""), loanTypeWords(o)]));
   const balanceDates = canReviewDebt ? <BalanceDatesDrawer open={datesOpen} profileId={profileId} loanWords={loanWords} onClose={() => setDatesOpen(false)} onSaved={refresh} /> : null;
   const balanceEditor = balanceEditRow && canReviewDebt ? <BalanceEditDrawer open profileId={profileId} obligation={balanceEditRow}
     onClose={() => setBalanceEditRow(null)}
-    onPending={pending => { if (activeBalanceEditScope.current === balanceEditScope) setBalancePending(pending); }}
-    onSaved={async (receipt: DebtBalanceReceipt) => {
-      if (activeBalanceEditScope.current !== balanceEditScope || receipt.profile_id !== profileId || receipt.row_id !== balanceEditRow.id.replace(/^row:/, "")) return;
-      fileWorkspace?.saved();
-      await refresh();
-    }}
+    onSaved={() => { fileWorkspace?.saved(); }}
     onOpenSchedule={() => {
-      if (fileWorkspace) window.open(fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), "_blank", "noopener,noreferrer");
+      if (fileWorkspace?.navigate) void fileWorkspace.navigate({ tool: "forms", kind: "debt_schedule", view: "form" });
+      else if (fileWorkspace) window.open(fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), "_blank", "noopener,noreferrer");
       else openDebt({ view: "form" });
     }} /> : null;
   const payoffEditor = payoffEditRow && canReviewDebt ? <ClosingPayoffDrawer open profileId={profileId} obligation={payoffEditRow}
     onClose={() => setPayoffEditRow(null)}
-    onPending={pending => { if (activePayoffEditScope.current === payoffEditScope) setPayoffPending(pending); }}
-    onSaved={async receipt => {
-      if (activePayoffEditScope.current !== payoffEditScope || receipt.profile_id !== profileId || receipt.row_id !== payoffEditRow.id.replace(/^row:/, "")) return;
-      fileWorkspace?.saved();
-      await refresh();
-    }}
+    onSaved={() => { fileWorkspace?.saved(); }}
     onOpenSchedule={() => {
-      if (fileWorkspace) window.open(fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), "_blank", "noopener,noreferrer");
+      if (fileWorkspace?.navigate) void fileWorkspace.navigate({ tool: "forms", kind: "debt_schedule", view: "form" });
+      else if (fileWorkspace) window.open(fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), "_blank", "noopener,noreferrer");
       else openDebt({ view: "form" });
     }} /> : null;
-  if (workspaceTool) return <>{workspaceTool === "terms" ? <ClientTermsDrawer inline open={workspaceTool === "terms" || clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending && !debtEditPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /> : <><div className="row">{planActions}</div>{planReview}</>}{balanceDates}{packages}{balanceEditor}{payoffEditor}</>;
+  const financialReview = <FinancialReviewDrawer setupBudgetSaving={setupBudgetSaving} open={reviewOpen} onClose={() => { if (setupBudgetSaving) return; setReviewOpen(false); onReviewClose?.(); }} tab={reviewTab} onTab={setReviewTab} cockpit={cockpit} profileId={profileId} months={months} summary={summary} accountLabel={accountLabel} accountKey={accountKey} businessName={businessName} canEdit={canReviewDebt && !debtEditPending} canCorrectMetrics={canCorrectMetrics && !debtEditPending} onRefresh={refresh} onOpenDebt={openDebt} onPreviewSource={onPreviewSource ? previewSource : undefined} onOpenEvidence={() => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence?.(); }} planContent={workspaceTool ? <Btn onClick={() => { setReviewOpen(false); setPlanView("refinance"); }}>Return to coverage plan</Btn> : planReview} spendContent={spendContent} planActions={workspaceTool ? planActions : undefined} />;
+  const debtWorkspace = debtEditor ? <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" initialView={debtEditor.view} initialDebtId={debtEditor.rowId} onClose={closeDebt} onPublished={async () => { await refresh(); }} /> : null;
+  const relatedSourceEditor = sourceEditor ? <FinancialWorkspace open profileId={profileId} initialKind={sourceEditor} initialView="form" onClose={() => { setSourceEditor(null); void refresh(); }} onPublished={async () => { await refresh(); }} /> : null;
+  if (workspaceTool) return <>
+    {workspaceSetupVisited || workspaceTool === "use-of-funds" ? <div className={layout.retainedWorkspace} hidden={workspaceTool !== "use-of-funds"}>{programSelection || <StatusLine tone="mut">Program criteria are loading. Retry program readiness if this view does not update.</StatusLine>}</div> : null}
+    {workspacePlanVisited || !["terms", "use-of-funds"].includes(workspaceTool) ? <div className={layout.retainedWorkspace} hidden={["terms", "use-of-funds"].includes(workspaceTool)}>{planReview}</div> : null}
+    {workspaceTermsVisited || workspaceTool === "terms" ? <div className={layout.retainedWorkspace} hidden={workspaceTool !== "terms"}><ClientTermsDrawer inline open onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending && !debtEditPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} /></div> : null}
+    {balanceDates}{packages}{balanceEditor}{payoffEditor}{financialReview}{debtWorkspace}{relatedSourceEditor}
+  </>;
   const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
   const scheduleCard = entry ? debtSchedule(cockpit) : null;
   // Keep the recorded retained-service basis as underwriting context. Actual payment totals follow the selected obligations.
   const retainedByTerms = entry ? recordedRetainedAnnual(plan) : null;
   return <>
     {entry && scheduleCard ? <CoveragePlanCard
-      obligations={obligations} retire={plan.retire} canEdit={requestedCanEdit} dirty={dirty} busy={save.isPending || termsPending || setupBudgetSaving || debtEditPending}
+      obligations={obligations} retire={plan.retire} canEdit={requestedCanEdit} dirty={dirty} busy={save.isPending || termsPending || setupBudgetSaving} saveBlocked={debtEditPending}
       hasPlan={savedModifications.length > 0 || Boolean(cockpit.plan.evaluation.active)} totals={selectionTotals} newLoanSet={hasReplacement(plan)}
       comparison={comparison}
       payoffRange={payoffRange}
@@ -1087,15 +1124,15 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       open={linked ? <FileWorkspaceLink tool="coverage" className="btn sm pri">Open coverage plan</FileWorkspaceLink> : <Btn size="sm" variant="pri" onClick={() => { setReviewTab("plan"); setReviewOpen(true); }}>Open coverage plan</Btn>}
       actions={entryActions}
       packageAction={packageAction}
-      scheduleAction={canReviewDebt ? linked && fileWorkspace ? { label: "Edit debt schedule", href: fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), newTab: true } : { label: "Edit debt schedule", onSelect: () => openDebt({ view: "form" }) } : undefined}
-      empty={entryEmpty} emptyText={scheduleCard.empty} onBalanceDates={canReviewDebt ? () => setDatesOpen(true) : undefined}
+      scheduleAction={canReviewDebt && !debtEditPending ? fileWorkspace?.navigate ? { label: "Edit debt schedule", onSelect: () => { void fileWorkspace.navigate?.({ tool: "forms", kind: "debt_schedule", view: "form" }); } } : linked && fileWorkspace ? { label: "Edit debt schedule", href: fileWorkspace.href({ tool: "forms", kind: "debt_schedule", view: "form" }), newTab: true } : { label: "Edit debt schedule", onSelect: () => openDebt({ view: "form" }) } : undefined}
+      empty={entryEmpty} emptyText={scheduleCard.empty} onBalanceDates={canReviewDebt && !debtEditPending ? () => setDatesOpen(true) : undefined}
       unsavedHint={linked ? "Not saved yet. The full plan opens from what is saved, so save these ticks first." : null}
       onToggle={toggleRetire} onPick={setRetire} onSave={() => void submit()} onReset={resetPlan}
     /> : null}
     {showSummary ? <section className={`fc-card ${styles.summaryCard}`} aria-label="Debt coverage and financial review">
       <div className={styles.summaryHead}><div><h4>Debt coverage and financial review</h4><p className={styles.note}>Saved financial figures, the working debt schedule, and observed statement payments stay distinct.</p></div><div className={styles.summaryActions}>
         {fileWorkspace && !fileWorkspace.pageMode ? <><FileWorkspaceLink tool="coverage" className="btn btn-sm pri">Advanced review</FileWorkspaceLink><FileWorkspaceLink tool="use-of-funds">Programs and use of funds</FileWorkspaceLink></> : <Btn variant="pri" size="sm" onClick={() => setReviewOpen(true)}>Advanced review</Btn>}
-        {canReviewDebt ? fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">Edit debt schedule</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}>Edit debt schedule</Btn> : null}
+        {canReviewDebt ? fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" disabled={debtEditPending}>Edit debt schedule</FileWorkspaceLink> : <Btn size="sm" onClick={() => openDebt({ view: "form" })}>Edit debt schedule</Btn> : null}
         {profitAndLossIsEmpty(cockpit.profit_and_loss) && onRequestStatement ? <Btn size="sm" onClick={() => onRequestStatement("profit_and_loss")}>Request P&amp;L</Btn> : null}
         {balanceSheetIsEmpty(cockpit.balance_sheet) && onRequestStatement ? <Btn size="sm" onClick={() => onRequestStatement("balance_sheet")}>Request balance sheet</Btn> : null}
       </div></div>
@@ -1112,12 +1149,13 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
       {repaymentIssue ? <StatusLine tone="bad">Repayment preview is invalid: {repaymentIssue} Resolve it before saving or using these projections.</StatusLine> : null}
       {dirty || legacySelectionsReviewed ? <StatusLine tone="acc">Your scenario changes are kept while reviewing. Save plan applies scenario changes; Save version publishes the debt schedule.</StatusLine> : null}
     </section> : null}
-    <FinancialReviewDrawer setupBudgetSaving={setupBudgetSaving} open={reviewOpen} onClose={() => { if (setupBudgetSaving) return; setReviewOpen(false); onReviewClose?.(); }} tab={reviewTab} onTab={setReviewTab} cockpit={cockpit} profileId={profileId} months={months} summary={summary} accountLabel={accountLabel} accountKey={accountKey} businessName={businessName} canEdit={canReviewDebt} canCorrectMetrics={canCorrectMetrics} onRefresh={refresh} onOpenDebt={openDebt} onPreviewSource={onPreviewSource ? previewSource : undefined} onOpenEvidence={() => { if (setupBudgetSaving) return; setReviewOpen(false); onOpenEvidence?.(); }} planContent={planReview} spendContent={spendContent} planActions={planActions} />
+    {financialReview}
     {balanceDates}
     {packages}
     {balanceEditor}
     {payoffEditor}
-    {debtEditor ? <FinancialWorkspace open profileId={profileId} initialKind="debt_schedule" initialView={debtEditor.view} initialDebtId={debtEditor.rowId} onClose={closeDebt} onPublished={async () => { await refresh(); }} /> : null}
+    {debtWorkspace}
+    {relatedSourceEditor}
     <ClientTermsDrawer inline={Boolean(fileWorkspace?.pageMode)} open={clientTermsOpen} onClose={() => { setClientTermsOpen(false); if (returnToReview.current) setReviewOpen(true); returnToReview.current = false; }} profileId={profileId} onSaved={termsSaved} prefillLoan={workingLoan} financialPlanDraft={plan} refinanceContext={refinanceContext} workingDraft={clientTermsDraft} onWorkingDraftChange={setClientTermsDraft} onApplyLoan={applyTermsLoan} onUpdateLoan={updateTermsLoan} onFinancingSaved={financingSaved} previewScenario={previewScenario} canEdit={requestedCanEdit && !save.isPending && !debtEditPending} onPending={setTermsPending} scenarioPaymentOnly={scenarioPaymentOnly} initialView={clientTermsView} />
   </>;
 }

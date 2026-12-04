@@ -21,8 +21,8 @@
 .panel h4, .fieldset legend { font-size: 14px; font-weight: 650; }
 .panel p { font-size: 13px; line-height: 1.5; }
 .panel p + a { margin-top: 10px; }
-.status { display: flex; align-items: center; gap: 8px; }
-.links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.status { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.links { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; min-width: 0; }
 .payoffs { list-style: none; margin: 6px 0 0; padding: 0; }
 .payoffs li { padding-block: 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .payoffs strong { font-variant-numeric: tabular-nums; }
@@ -32,6 +32,6 @@
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 12px; }
 .fields label { display: grid; gap: 5px; min-width: 0; font-size: 12px; font-weight: 600; }
 .fields input { width: 100%; min-width: 0; }
-.fieldset button { justify-self: start; white-space: normal; }
+.fieldset button { justify-self: end; max-width: 100%; white-space: normal; }
 .confirm { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.5; }
 .confirm input { flex: none; margin-top: 3px; }

@@ -1,5 +1,8 @@
 import { useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 import { FinancialEditorSurface } from "@/components/file/FinancialEditorSurface";
+import actionStyles from "@/components/file/FinancialActions.module.css";
+import { LoanAmountControl } from "@/components/file/LoanAmountControl";
+import { useLoanAmountControl } from "@/hooks/useLoanAmountControl";
 // The term sheet: loan terms a super admin or underwriter records on the file
 // before the final can be drafted. Versioned; the current row is what "Draft
 // final package" consumes. Lives on the profile, not the package.
@@ -494,12 +497,8 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
     requestAnimationFrame(() => document.getElementById(`${viewId}-budget-panel`)?.querySelector<HTMLElement>('[aria-label="Loan amount basis"]')?.focus());
   };
   useAutomaticFinancedPrincipal(costPreview, fundedPrincipal, applyCalculatedPrincipal, canEdit && !busy && !supportingPending && !partialNeedsReview && !partialLimitExceeded);
-  const targetNetMode = costPreview.value?.loan_amount_mode === "target_net";
-  const enteredAmount = targetNetMode ? costPreview.value?.target_net_amount ?? null : fundedPrincipal;
-  const changeEnteredAmount = (raw: string) => {
-    if (targetNetMode) costPreview.updateBudget({ target_net_amount: maybeNumber(raw) });
-    else upd(independentDraw ? { payment_basis_amount: raw, initial_draw_amount: raw } : { approved_amount: raw });
-  };
+  const amountControl = useLoanAmountControl({ profileId, preview: costPreview, grossAmount: fundedPrincipal,
+    onGrossAmountChange: amount => { const raw = amount == null ? "" : String(amount); upd(independentDraw ? { payment_basis_amount: raw, initial_draw_amount: raw } : { approved_amount: raw }); }, disabled: !canEdit || Boolean(busy) });
   const summary = useMemo(() => form ? computePaymentSummary({
     amount: approved,
     termMonths: toNumber(form.term_months),
@@ -778,9 +777,8 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
   const showPaymentBasis = Boolean(form && (["interest_only", "interest_only_then_amortizing", "balloon", "revolving_interest_only"].includes(form.repayment_structure) || isRevolving));
 
   return (
-    <FinancialEditorSurface inline={inline} framed open={open} fullscreen={expanded} headerActions={inline ? undefined : <PBtn size="sm" onClick={() => setExpanded(value => !value)}>{expanded ? "Restore" : "Expand"}</PBtn>} onClose={() => { if (!busy && !supportingPending) onClose(); }} title={current ? `Term sheet · v${current.version}` : "Record the term sheet"} width="xl" bodyClass="pp-root" closeOnBackdrop={false} ariaLabel="Production loan terms">
+    <FinancialEditorSurface inline={inline} framed open={open} fullscreen={expanded} headerActions={!inline || loadedProfileId === profileId && current?.version ? <><SavedTermsDownload iconOnly profileId={profileId} kind="production_term_sheet" version={loadedProfileId === profileId ? current?.version : 0} disabled={Boolean(busy) || supportingPending} onDealerTermsRefreshed={setState} />{!inline ? <PBtn size="sm" onClick={() => setExpanded(value => !value)}>{expanded ? "Restore" : "Expand"}</PBtn> : null}</> : undefined} onClose={() => { if (!busy && !supportingPending) onClose(); }} title={current ? `Term sheet · v${current.version}` : "Record the term sheet"} width="xl" bodyClass="pp-root" closeOnBackdrop={false} ariaLabel="Production loan terms">
       <div ref={viewAnchor} hidden />
-      <SavedTermsDownload profileId={profileId} kind="production_term_sheet" version={loadedProfileId === profileId ? current?.version : 0} disabled={Boolean(busy) || supportingPending} onDealerTermsRefreshed={setState} />
       {view === "terms" && current && <CoverageClosingPanel
         key={`${profileId}/${current.id}/${current.version}`} profileId={profileId}
         kind="production_term_sheet" termSheetId={current.id} version={current.version} canEdit={canEdit}
@@ -794,10 +792,10 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
       }}>
         {([['terms','Loan terms'],['collateral','Collateral'],['budget','Investment & closing costs'],['schedule','Amortization & risk']] as const).map(([key,label]) => <button type="button" key={key} role="tab" id={`${viewId}-${key}-tab`} aria-selected={view === key} aria-controls={`${viewId}-${key}-panel`} tabIndex={view === key ? 0 : -1} onClick={() => changeView(key)}>{label}</button>)}
       </nav>
-      {retryableSave ? <Callout tone="warn">The save result is not confirmed. Retry the identical save to check its recorded version without creating another.<PBtn onClick={() => void save(true)} disabled={Boolean(busy) || supportingPending}>Retry this save</PBtn></Callout> : null}
+      {retryableSave ? <Callout tone="warn">The save result is not confirmed. Retry the identical save to check its recorded version without creating another.<div className={actionStyles.calloutActions}><PBtn onClick={() => void save(true)} disabled={Boolean(busy) || supportingPending}>Retry this save</PBtn></div></Callout> : null}
       {partialNeedsReview || partialLimitExceeded ? <Callout tone="warn"><section aria-label="Independent facility draw review"><strong>Review the independently approved facility</strong><p>The approved limit remains {money(approved, 2)}. {partialNeedsReview ? "The funded draw and payment-estimate balance must agree, and automatic fee funding requires a rate-based line, HELOC or hybrid facility. Resolve the draw or repayment structure before saving." : "The total funded draw including fees exceeds that limit. Revise the client net target or explicitly review the approved limit before saving."}</p></section></Callout> : null}
       <PrincipalBudgetNotice automatic calculation={principalCalculation} currentAmount={fundedPrincipal} pending={principalPending} budgetDirty={budgetDirty} canApply={canEdit && !busy && !supportingPending && !principalUnresolved && !partialNeedsReview && !partialLimitExceeded} onApply={applyCalculatedPrincipal} onReview={reviewPrincipalBudget} fallback={principalError || principalUnresolved} />
-      {versionConflict ? <Callout tone="warn">A newer terms version is available. Your working loan was preserved.<PBtn onClick={() => { queryClient.removeQueries({ queryKey: draftKey }); void load(); }}>Discard draft and load current terms</PBtn></Callout> : null}
+      {versionConflict ? <Callout tone="warn">A newer terms version is available. Your working loan was preserved.<div className={actionStyles.calloutActions}><PBtn onClick={() => { queryClient.removeQueries({ queryKey: draftKey }); void load(); }}>Discard draft and load current terms</PBtn></div></Callout> : null}
       <div role="tabpanel" id={`${viewId}-schedule-panel`} aria-labelledby={`${viewId}-schedule-tab`} hidden={view !== "schedule"}>
         {view === "schedule" && (loadError ? <Callout tone="warn">{loadError} <PBtn size="sm" onClick={() => void load()}>Try again</PBtn></Callout>
           : loadedProfileId !== profileId || !form || !summary ? <p className="pp-sub" role="status">Loading terms…</p>
@@ -818,7 +816,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
               <div><dt>Estimated maturity principal</dt><dd>{!rateReady || summary.balloon_amount == null ? "Unavailable" : money(summary.balloon_amount, 2)}</dd></div>
             </dl>}
             {coverageImpact}
-            <div><PBtn size="sm" onClick={() => changeView("terms")}>Review loan terms</PBtn></div>
+            <div className={actionStyles.toolbar}><PBtn size="sm" onClick={() => changeView("terms")}>Review loan terms</PBtn></div>
           </section>)}
       </div>
       <div role="tabpanel" id={`${viewId}-terms-panel`} aria-labelledby={`${viewId}-terms-tab`} hidden={view !== "terms"}>
@@ -910,8 +908,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
                   <div className="pp-field"><span className="pp-lbl">Facility family</span><div className="pp-static">{form.facility_kind.replace(/_/g, " ")}</div></div>
                   {form.facility_catalog_key === "other" ? <label className="pp-field span-3"><span className="pp-lbl">Custom product name</span><input className="pp-input" value={form.facility_type} onChange={(event) => upd({ facility_type: event.target.value })} placeholder="Describe the facility as it should print" /></label> : null}
                   {independentDraw ? <label className="pp-field"><span className="pp-lbl">Independently approved facility limit</span><span className="pp-num u-money"><span className="pp-affix">$</span><input className="pp-input" aria-label="Approved facility limit" inputMode="decimal" value={form.approved_amount} onChange={event => upd({ approved_amount: decimal(event.target.value) })} /></span></label> : null}
-                  <label className="pp-field"><span className="pp-lbl">{targetNetMode ? "Net to client at funding" : independentDraw ? "Funded draw amount" : isRevolving ? "Credit limit" : "Total loan amount"} <SrcChip k="approved_amount" /></span>
-                    <span className="pp-num u-money"><span className="pp-affix">$</span><input className="pp-input" inputMode="decimal" aria-label={targetNetMode ? "Net to client" : "Total loan amount"} value={enteredAmount == null ? "" : String(enteredAmount)} onChange={(event) => changeEnteredAmount(decimal(event.target.value))} /></span>{targetNetMode ? <small>Total loan including fees: {principalPending ? "Calculating…" : money(fundedPrincipal, 2)}</small> : null}</label>
+                  <LoanAmountControl {...amountControl} grossLabel={independentDraw ? "Funded draw amount" : isRevolving ? "Credit limit" : "Total loan amount"} labelSuffix={<SrcChip k="approved_amount" />} />
                   <label className="pp-field"><span className="pp-lbl">{isRevolving ? "Minimum initial draw / activation" : "Minimum activation amount"} <SrcChip k="min_activation_amount" /></span>
                     <span className="pp-num u-money"><span className="pp-affix">$</span><input className="pp-input" inputMode="decimal" value={form.min_activation_amount} onChange={(event) => upd({ min_activation_amount: decimal(event.target.value) })} /></span></label>
                   <label className="pp-field"><span className="pp-lbl">Facility term <SrcChip k="term_months" /></span>
@@ -980,7 +977,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
                   </div>
                   {!schedule && summary.lines.length ? <ul>{summary.lines.map((line) => <li key={line}>{line}</li>)}</ul> : null}
                   {summary.assumptions.map((assumption) => <p className="pp-ts-assumption" key={assumption}>{assumption}</p>)}
-                  <PBtn size="sm" onClick={() => changeView("schedule")}>Review amortization &amp; risk</PBtn>
+                  <div className={actionStyles.toolbar}><PBtn size="sm" onClick={() => changeView("schedule")}>Review amortization &amp; risk</PBtn></div>
                 </div>
 
                 <div className="pp-ts-coverage">
@@ -1021,16 +1018,16 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
               {validationErrors.length ? <div className="pp-ts-validation"><b>Complete these terms before recording</b><ul>{validationErrors.map((error) => <li key={error}>{error}</li>)}</ul></div> : null}
               {visibleErrors.length ? <ul className="pp-errors">{visibleErrors.map((error) => <li key={error}>{error}</li>)}</ul> : null}
               {done ? <Callout tone="ok">{done}</Callout> : null}
-              <div className="pp-row">
-                <PBtn variant="pri" onClick={() => void save()} busy={busy === "save"} disabled={Boolean(validationErrors.length) || supportingPending || versionConflict || principalBlocked} title={validationErrors[0]}>Record term sheet v{nextVersion}</PBtn>
+              <div className={actionStyles.toolbar} role="group" aria-label="Record production terms">
                 {current && !withdrawAsk ? <PBtn variant="danger" size="sm" onClick={() => setWithdrawAsk(true)} disabled={Boolean(current.consumed_by_package_id)} title={current.consumed_by_package_id ? "Void the final that uses this term sheet first" : undefined}>Withdraw v{current.version}</PBtn> : null}
+                <PBtn variant="pri" onClick={() => void save()} busy={busy === "save"} disabled={Boolean(validationErrors.length) || supportingPending || versionConflict || principalBlocked} title={validationErrors[0]}>Record term sheet v{nextVersion}</PBtn>
               </div>
               {withdrawAsk ? (
                 <div className="pp-inline">
                   <b>Withdraw term sheet v{current?.version}?</b>
                   <p className="pp-sub">The file goes back to having no term sheet; a new version can be recorded afterwards. Refused while a final uses it.</p>
                   <input className="pp-input" placeholder="Reason (kept in the audit trail)" value={withdrawReason} onChange={(event) => setWithdrawReason(event.target.value)} />
-                  <div className="pp-row"><PBtn variant="danger" onClick={withdraw} busy={busy === "withdraw"} disabled={withdrawReason.trim().length < 3}>Withdraw</PBtn><PBtn onClick={() => setWithdrawAsk(false)}>Cancel</PBtn></div>
+                  <div className={actionStyles.calloutActions}><PBtn onClick={() => setWithdrawAsk(false)}>Cancel</PBtn><PBtn variant="danger" onClick={withdraw} busy={busy === "withdraw"} disabled={withdrawReason.trim().length < 3}>Withdraw</PBtn></div>
                 </div>
               ) : null}
             </>
@@ -1061,7 +1058,7 @@ export function TermSheetDrawer({ client, profileId, open, onClose, pkg, onSaved
         {view === "budget" && <SavedSchedule profileId={profileId} termKind="production_term_sheet" sheetId={loadedProfileId === profileId ? current?.id : null} version={current?.version} kind="investment_closing_costs" />}
         <DealBudgetSection inline saveWithTerms financialPlan={editorPlan} onGrossAmountChange={amount => upd(independentDraw ? { payment_basis_amount: amount == null ? "" : String(amount), initial_draw_amount: amount == null ? "" : String(amount) } : { approved_amount: amount == null ? "" : String(amount) })} onApplySolvedPrincipal={applyCalculatedPrincipal} onFinancingSaved={result => { if (result.record.new_loan_amount != null) applyCalculatedPrincipal(result.record.new_loan_amount); }} onPending={setBudgetPending} profileId={profileId} disabled={!canEdit || Boolean(busy)} loan={loadedProfileId === profileId && form ? { amount: fundedPrincipal, rate_pct: annualRate, term_months: toNumber(form.term_months), structure: ["interest_only", "revolving_interest_only"].includes(form.repayment_structure) ? "interest_only" : form.repayment_structure === "simple_interest" ? "simple_interest" : "amortizing", interest_only_months: usesInitialIo(form.repayment_structure, form.repayment_config) ? maybeNumber(form.interest_only_months) : 0, repayment_config: form.repayment_config ?? (maybeNumber(form.amortization_months) != null ? { amortization_months: maybeNumber(form.amortization_months)! } : null), payments_per_year: periodsPerYear(form.payment_frequency, maybeNumber(form.payments_per_year)) } : null} />
       </div>
-      {view !== "terms" && canEdit ? <div className="pp-row" style={{ paddingTop: 16 }}><PBtn variant="pri" onClick={() => void save()} busy={busy === "save"} disabled={Boolean(validationErrors.length) || supportingPending || versionConflict || principalBlocked}>Record term sheet v{nextVersion}</PBtn><span className="pp-sub">One Save records these terms, the fee budget and shared loan together.</span></div> : null}
+      {view !== "terms" && canEdit ? <div className={actionStyles.bar} style={{ paddingTop: 16 }}><span className={actionStyles.note}>One Save records these terms, the fee budget and shared loan together.</span><div className={actionStyles.toolbar} role="group" aria-label="Record production terms"><PBtn variant="pri" onClick={() => void save()} busy={busy === "save"} disabled={Boolean(validationErrors.length) || supportingPending || versionConflict || principalBlocked}>Record term sheet v{nextVersion}</PBtn></div></div> : null}
       {view !== "terms" && visibleErrors.length ? <ul className="pp-errors" role="alert">{visibleErrors.map((error) => <li key={error}>{error}</li>)}</ul> : null}
     </FinancialEditorSurface>
   );

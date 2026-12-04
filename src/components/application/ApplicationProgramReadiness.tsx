@@ -6,6 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@/components/design-system/Icon";
 import { Btn, Callout, CellChip, Field, IconBtn, Input, Select, Textarea, cx } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
+import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
+import { useDocumentFilePreview } from "@/hooks/useDocumentFilePreview";
 import { FundingProgramPicker } from "./FundingProgramPicker";
 import { UseOfFundsEditor } from "./UseOfFundsEditor";
 import type { BudgetEditorControls } from "./UseOfFundsBudgetEditor";
@@ -181,6 +183,7 @@ export function ApplicationProgramReadiness({
 }) {
   const fileWorkspace = useFileWorkspace();
   const apiCall = useAuthedApi();
+  const sourcePreview = useDocumentFilePreview({ profileId });
   const requestApplicationLink = useApplicationLink();
   const queryClient = useQueryClient();
   const confirmAction = useConfirmAction();
@@ -921,7 +924,7 @@ export function ApplicationProgramReadiness({
     const otherEvidence = collection?.source === "files" ? linkedEvidence.filter((file) => !collection.eligible_file_ids.includes(file.file_id)) : [];
     const availableEvidence = readiness.available_evidence_files ?? [];
     const linkedIds = new Set(linkedEvidence.map((file) => file.file_id));
-    const evidenceOptions = (availableEvidence.length ? availableEvidence.map((file) => ({ id: file.file_id, file_name: file.file_name })) : files).filter((file) => !linkedIds.has(file.id));
+    const evidenceOptions = (availableEvidence.length ? availableEvidence.map(file => ({ id: file.file_id, file_name: file.file_name, created_at: file.created_at })) : files).filter(file => !linkedIds.has(file.id));
     const selectedEvidenceId = evidenceSelections[requirement.requirement_key] || "";
     const requestable = requestableRequirements.some((item) => item.requirement_key === requirement.requirement_key);
     const expanded = expandedRequirements.includes(requirement.requirement_key);
@@ -959,7 +962,7 @@ export function ApplicationProgramReadiness({
           {askClient && !isDebt && !ownerStatements && formKinds.length && !debtHasWork && onOpenForms ? <span title="Open the forms and type it in yourself">{fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms" kind={formKinds[0]}>Fill it in yourself</FileWorkspaceLink> : <Btn size="sm" onClick={onOpenForms}><Icon name="pencil" size={14} />Fill it in yourself</Btn>}</span> : null}
           {linkedEvidence.length && !(isDebt && debtHasWork) && !ownerStatements ? formKinds.map((kind) => <ActionIcon key={`answers-${kind}`} icon="docCheck" label={`See the ${formLabel(kind)}: what was filled in`} onClick={() => setAnswersFor({ kind, requirementKey: requirement.requirement_key })} />) : null}
         </div>
-        {linkingRequirementKey === requirement.requirement_key ? <div className="requirement-override-editor"><Field label={`Link a file to ${requirement.label}`}><Select aria-label={`Link existing evidence for ${requirement.label}`} value={selectedEvidenceId} disabled={Boolean(busy)} onChange={(event) => setEvidenceSelections((current) => ({ ...current, [requirement.requirement_key]: event.target.value }))}><option value="">Choose an existing document…</option>{evidenceOptions.map((file) => <option key={file.id} value={file.id}>{file.file_name}</option>)}</Select></Field><div className="program-readiness-actions"><Btn size="sm" disabled={Boolean(busy)} onClick={() => setLinkingRequirementKey(null)}>Cancel linking</Btn><Btn size="sm" variant="pri" disabled={Boolean(busy) || !selectedEvidenceId} onClick={() => void reviewRequirementAction(requirement, "link_evidence")}>Link selected file</Btn></div></div> : null}
+        {linkingRequirementKey === requirement.requirement_key ? <div className="requirement-override-editor"><Field label={`Link a file to ${requirement.label}`}><DocumentFileSelect {...sourcePreview} ariaLabel={`Link existing evidence for ${requirement.label}`} value={selectedEvidenceId} disabled={Boolean(busy)} options={evidenceOptions.map(file => ({ id: file.id, fileName: file.file_name, uploadedAt: file.created_at }))} onChange={fileId => setEvidenceSelections(current => ({ ...current, [requirement.requirement_key]: fileId }))} /></Field><div className="program-readiness-actions"><Btn size="sm" disabled={Boolean(busy)} onClick={() => setLinkingRequirementKey(null)}>Cancel linking</Btn><Btn size="sm" variant="pri" disabled={Boolean(busy) || !selectedEvidenceId} onClick={() => void reviewRequirementAction(requirement, "link_evidence")}>Link selected file</Btn></div></div> : null}
         {removalDraft?.requirementKey === requirement.requirement_key ? <div className="requirement-override-editor"><strong>Remove {requirement.label} from this checklist?</strong><p className="sub">Client to-dos and reminders for this item stop. Uploaded files and financial rows stay available. Restore it below when needed.</p><Field label="Removal reason"><Textarea aria-label="Removal reason" autoFocus rows={2} value={removalDraft.reason} onChange={(event) => setRemovalDraft({ ...removalDraft, reason: event.target.value })} placeholder="Explain why this item is no longer needed" /></Field><div className="program-readiness-actions"><Btn disabled={Boolean(busy)} onClick={() => setRemovalDraft(null)}>Cancel removal</Btn><Btn disabled={Boolean(busy) || removalDraft.reason.trim().length < 8} onClick={() => void changeRequirementLifecycle(requirement, "remove")}>Confirm removal</Btn></div></div> : null}
         {isDebt ? <DebtScheduleReviewPanel profileId={profileId} compact onSaved={() => void load()} /> : null}
         {ownerStatements ? <OwnerStatementsPanel key={`${profileId}:${requirement.requirement_key}:owners`} profileId={profileId} variant="inline" onChanged={load} onPreviewFile={onPreviewEvidence ? (fileId) => onPreviewEvidence(fileId, requirement.requirement_key) : undefined} /> : null}

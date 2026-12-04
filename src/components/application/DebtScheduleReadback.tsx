@@ -17,8 +17,9 @@ const money = (value: unknown) => {
 const paymentFrequency = (value: unknown) => ({ daily: "Business day", weekly: "Week", biweekly: "Two weeks", monthly: "Month" }[String(value)] ?? (value ? String(value).replaceAll("_", " ") : "Not provided"));
 const fieldLabel = (value: string) => ({ balance: "current balance", monthly_payment: "monthly payment or payment terms", lender: "lender" }[value.split(".").at(-1) ?? ""] ?? value.split(".").at(-1)?.replaceAll("_", " ") ?? value);
 
-export function DebtScheduleReadback({ workspace, onEdit, onFiles, onHistory }: {
+export function DebtScheduleReadback({ workspace, onEdit, onFiles, onHistory, canEdit = true }: {
   workspace: FinancialWorkspaceSnapshot;
+  canEdit?: boolean;
   onEdit: (rowId?: string) => void;
   onFiles: (rowId: string) => void;
   onHistory: () => void;
@@ -50,8 +51,8 @@ export function DebtScheduleReadback({ workspace, onEdit, onFiles, onHistory }: 
         <CellChip tone={summary.publishNeeded ? "acc" : "mut"}>{summary.publishNeeded ? "Working draft" : "Saved version"}</CellChip>
       </div>
       <div className={styles.actions}>
-        {fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form">Edit schedule</FileWorkspaceLink> : <Btn size="sm" onClick={() => onEdit()}>Edit schedule</Btn>}
-        {workspace.versions.length ? fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="history">PDFs and history</FileWorkspaceLink> : <Btn size="sm" onClick={onHistory}>PDFs and history</Btn> : null}
+        {fileWorkspace ? <FileWorkspaceLink disabled={!canEdit} tool="forms" kind="debt_schedule" view="form">Edit schedule</FileWorkspaceLink> : <Btn disabled={!canEdit} size="sm" onClick={() => onEdit()}>Edit schedule</Btn>}
+        {workspace.versions.length ? fileWorkspace ? <FileWorkspaceLink disabled={!canEdit} tool="forms" kind="debt_schedule" view="history">PDFs and history</FileWorkspaceLink> : <Btn disabled={!canEdit} size="sm" onClick={onHistory}>PDFs and history</Btn> : null}
       </div>
     </div>
     <p className={styles.guidance} role="status">{guidance}</p>
@@ -66,8 +67,8 @@ export function DebtScheduleReadback({ workspace, onEdit, onFiles, onHistory }: 
             return <tr key={row.id}>
               <th scope="row"><span>{String(row.lender || "Lender needed")}</span>{missing.length ? <small>Needed: {[...new Set(missing)].join(", ")}</small> : null}</th>
               <td>{formatLoanOriginationDate(row.originated_on)}</td><td>{money(row.balance)}</td><td title={loanPaidDownDescription(row.original_amount, row.balance)}>{formatLoanPaidDown(row.original_amount, row.balance)}</td><td>{money(row.payment_amount)}</td><td>{paymentFrequency(row.payment_frequency)}</td><td>{money(row.monthly_payment)}</td>
-              <td>{fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="pdf" debtId={row.id} className={styles.link}>{row.evidence_links?.length ? `${row.evidence_links.length} linked files` : "Link files"}</FileWorkspaceLink> : <button type="button" className={styles.link} onClick={() => onFiles(row.id)}>{row.evidence_links?.length ? `${row.evidence_links.length} linked ${row.evidence_links.length === 1 ? "file" : "files"}` : "Link files"}</button>}</td>
-              <td><div className={styles.actions}>{fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" debtId={row.id}>Edit</FileWorkspaceLink> : <Btn size="sm" onClick={() => onEdit(row.id)} aria-label={`Edit ${row.lender || "obligation"}`}>Edit</Btn>}<PageActionMenu label={`Manage ${row.lender || "obligation"}`} items={[{ label: "Remove row…", href: fileWorkspace ? fileWorkspace.href({tool:"forms",kind:"debt_schedule",view:"form",debtId:row.id}) : undefined, newTab: Boolean(fileWorkspace), onSelect: () => onEdit(row.id) }, { label: "Mark duplicate of another obligation…", href: fileWorkspace ? fileWorkspace.href({tool:"forms",kind:"debt_schedule",view:"form",debtId:row.id}) : undefined, newTab: Boolean(fileWorkspace), onSelect: () => onEdit(row.id) }, { label: "Link supporting documents", href: fileWorkspace ? fileWorkspace.href({tool:"forms",kind:"debt_schedule",view:"pdf",debtId:row.id}) : undefined, newTab: Boolean(fileWorkspace), onSelect: () => onFiles(row.id) }]} /></div></td>
+              <td>{fileWorkspace ? <FileWorkspaceLink disabled={!canEdit} tool="forms" kind="debt_schedule" view="pdf" debtId={row.id} className={styles.link}>{row.evidence_links?.length ? `${row.evidence_links.length} linked files` : "Link files"}</FileWorkspaceLink> : <button disabled={!canEdit} type="button" className={styles.link} onClick={() => onFiles(row.id)}>{row.evidence_links?.length ? `${row.evidence_links.length} linked ${row.evidence_links.length === 1 ? "file" : "files"}` : "Link files"}</button>}</td>
+              <td><div className={styles.actions}>{fileWorkspace ? <FileWorkspaceLink disabled={!canEdit} tool="forms" kind="debt_schedule" view="form" debtId={row.id}>Edit</FileWorkspaceLink> : <Btn disabled={!canEdit} size="sm" onClick={() => onEdit(row.id)} aria-label={`Edit ${row.lender || "obligation"}`}>Edit</Btn>}{canEdit ? <PageActionMenu label={`Manage ${row.lender || "obligation"}`} items={[{ label: "Remove row…", href: fileWorkspace ? fileWorkspace.href({tool:"forms",kind:"debt_schedule",view:"form",debtId:row.id}) : undefined, newTab: Boolean(fileWorkspace), onSelect: () => onEdit(row.id) }, { label: "Mark duplicate of another obligation…", href: fileWorkspace ? fileWorkspace.href({tool:"forms",kind:"debt_schedule",view:"form",debtId:row.id}) : undefined, newTab: Boolean(fileWorkspace), onSelect: () => onEdit(row.id) }, { label: "Link supporting documents", href: fileWorkspace ? fileWorkspace.href({tool:"forms",kind:"debt_schedule",view:"pdf",debtId:row.id}) : undefined, newTab: Boolean(fileWorkspace), onSelect: () => onFiles(row.id) }]} /> : null}</div></td>
             </tr>;
           })}</tbody>
           <tfoot><tr><th scope="row" colSpan={2}>Totals</th><td>{money(totals.total_balance)}</td><td title="Paid-down percentages are calculated per loan, not combined in totals.">—</td><td colSpan={2}>Active obligations only</td><td>{money(totals.total_monthly_payment)}</td><td colSpan={2}>{summary.removed} excluded</td></tr></tfoot>
@@ -80,11 +81,11 @@ export function DebtScheduleReadback({ workspace, onEdit, onFiles, onHistory }: 
       <ul>{paidOff.map((row) => <li key={row.id}>
         <span>{String(row.lender || "Unnamed obligation")}</span>
         {row.evidence_links?.length ? fileWorkspace
-          ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="pdf" debtId={row.id} className={styles.link}>View documents</FileWorkspaceLink>
-          : <button type="button" className={styles.link} onClick={() => onFiles(row.id)}>View documents</button>
+          ? <FileWorkspaceLink disabled={!canEdit} tool="forms" kind="debt_schedule" view="pdf" debtId={row.id} className={styles.link}>View documents</FileWorkspaceLink>
+          : <button disabled={!canEdit} type="button" className={styles.link} onClick={() => onFiles(row.id)}>View documents</button>
           : null}
       </li>)}</ul>
     </details> : null}
-    {excluded.length ? <details className={styles.excluded}><summary>{excluded.length} excluded {excluded.length === 1 ? "row" : "rows"} · kept for history</summary><ul>{excluded.map((row) => <li key={row.id}><span>{String(row.lender || "Unnamed obligation")} · {isPaidOffDebtAlias(row, allRows) ? "Duplicate of an obligation paid at closing" : row.duplicate_of_id ? "Duplicate" : "Removed"}</span>{isPaidOffDebtAlias(row, allRows) ? null : fileWorkspace ? <FileWorkspaceLink tool="forms" kind="debt_schedule" view="form" debtId={row.id} className={styles.link}>Review or restore</FileWorkspaceLink> : <button type="button" className={styles.link} onClick={() => onEdit(row.id)}>Review or restore</button>}</li>)}</ul></details> : null}
+    {excluded.length ? <details className={styles.excluded}><summary>{excluded.length} excluded {excluded.length === 1 ? "row" : "rows"} · kept for history</summary><ul>{excluded.map((row) => <li key={row.id}><span>{String(row.lender || "Unnamed obligation")} · {isPaidOffDebtAlias(row, allRows) ? "Duplicate of an obligation paid at closing" : row.duplicate_of_id ? "Duplicate" : "Removed"}</span>{isPaidOffDebtAlias(row, allRows) ? null : fileWorkspace ? <FileWorkspaceLink disabled={!canEdit} tool="forms" kind="debt_schedule" view="form" debtId={row.id} className={styles.link}>Review or restore</FileWorkspaceLink> : <button disabled={!canEdit} type="button" className={styles.link} onClick={() => onEdit(row.id)}>Review or restore</button>}</li>)}</ul></details> : null}
   </section>;
 }

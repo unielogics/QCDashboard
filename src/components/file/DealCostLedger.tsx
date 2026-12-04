@@ -135,7 +135,9 @@ export function DealCostLedger({ rows, calculation, pending, confirmed, currency
             <td role="cell"><div className={styles.stack}>
               <span className={styles.mobileTotal}>Full-term amount</span>
               <strong className={styles.amount} aria-label={`${prefix} calculated amount`}>{!row.enabled || result?.status === "excluded" ? "Excluded" : amountText(result?.total_amount, pending, currency)}</strong>
-              <Btn size="sm" className={styles.detailsButton} aria-expanded={isOpen} aria-controls={isOpen ? detailsId : undefined} aria-label={`${isOpen ? "Hide" : "Show"} details for cost ${index + 1}`} onClick={() => setExpanded(isOpen ? null : row.id)}>{isOpen ? "Hide details" : "Details"}</Btn>
+              <div className={styles.rowActions} role="group" aria-label={`${prefix} actions`}><Btn size="sm" aria-expanded={isOpen} aria-controls={isOpen ? detailsId : undefined} aria-label={`${isOpen ? "Hide" : "Show"} details for cost ${index + 1}`} onClick={() => setExpanded(isOpen ? null : row.id)}>{isOpen ? "Hide details" : "Details"}</Btn>
+              <Btn size="sm" aria-label={`Remove cost ${index + 1}`} title={`Remove ${row.label || `cost ${index + 1}`} from this draft`} disabled={disabled} onClick={() => removeCost(row, index)}><Icon name="trash" size={13} />Remove</Btn>
+              </div>
             </div></td>
           </tr>
           {isOpen && <tr className={styles.detailRow} role="row"><td role="cell" colSpan={5} id={detailsId}>
@@ -149,7 +151,6 @@ export function DealCostLedger({ rows, calculation, pending, confirmed, currency
               </>}
               <label className={styles.field}><span>Private notes</span><Textarea rows={2} maxLength={2000} aria-label={`${prefix} notes`} value={row.notes ?? ""} disabled={disabled} onChange={event => change({ notes: event.target.value })} /></label>
             </div>
-            <Btn size="sm" aria-label={`Remove cost ${index + 1}`} disabled={disabled} onClick={() => removeCost(row, index)}>Remove line</Btn>
           </td></tr>}
           </Fragment>;
         })}</tbody>

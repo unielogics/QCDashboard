@@ -33,6 +33,8 @@ export type CoveragePlanCardProps = {
   canEdit: boolean;
   dirty: boolean;
   busy: boolean;
+  /** Draft selection remains available while a debt save is confirmed. */
+  saveBlocked?: boolean;
   /** A plan is saved on the file. */
   hasPlan: boolean;
   totals: RefinanceSelectionTotals;
@@ -296,7 +298,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
       {props.error ? <p className={cx(styles.note, styles.tone_bad)} style={{ margin: 0 }} role="alert">{props.error}</p> : null}
       {obligations.length && canEdit ? (
         <div className={styles.coverageFoot}>
-          <Btn size="sm" variant={dirty ? "pri" : "default"} disabled={!dirty || busy || Boolean(props.blocker)} onClick={props.onSave}>{busy ? "Saving…" : "Save plan"}</Btn>
+          <Btn size="sm" variant={dirty ? "pri" : "default"} disabled={!dirty || busy || props.saveBlocked || Boolean(props.blocker)} onClick={props.onSave}>{busy ? "Saving…" : "Save plan"}</Btn>
           {dirty ? <Btn size="sm" disabled={busy} onClick={props.onReset}>Discard changes</Btn> : null}
           <p className={styles.note} role="status">
             {props.blocker

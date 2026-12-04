@@ -448,7 +448,7 @@ export function FinancialCockpit(props: Props) {
   // deep link (or its card) opens it. Where the cockpit is the only surface, it holds the working panel and starts open.
   // (The file page itself brings the package panel into view for a link that asks for it; the fold only has to be open.)
   const [packageOpen, setPackageOpen] = useState(() => !fileWorkspace || (typeof window !== "undefined" && (new URLSearchParams(window.location.search).get("workspace") === "package" || window.location.hash === "#package-readiness")));
-  const [packageShown, setPackageShown] = useState(0);
+  const [packageShown, setPackageShown] = useState(() => typeof window !== "undefined" && (new URLSearchParams(window.location.search).get("workspace") === "package" || window.location.hash === "#package-readiness") ? 1 : 0);
   const packageRef = useRef<HTMLDetailsElement>(null);
   const packageTarget = useRef<"package" | "marketplace" | null>(null);
   // A file that already has an offer links straight to it (the lookup the offer panel reads); otherwise the link opens
@@ -595,14 +595,8 @@ export function FinancialCockpit(props: Props) {
           onMarketplaceSaveControlsChange={marketplaceControlsChanged}
           setupBudgetSaving={budgetSaving}
           initialFinancialAction={props.initialFinancialAction}
-          programSelection={props.programReadiness ? <details className="fc-card fc-wide" id="fc-programs" open>
-            <summary><strong>Program criteria and use of funds</strong><span className="sub"> · {props.programReadiness.selections?.map((row) => row.program_name).join(", ") || "Choose programs"}</span></summary>
-            <div className="fc-card-h">
-              <div>
-                <h4>Programs and use of funds</h4>
-                <div className="sub">Choose the funding programs for this file and itemize how the money will be used. The programs decide which documents the file needs; those are listed on Evidence &amp; banking.</div>
-              </div>
-            </div>
+          programSelection={props.programReadiness ? <section className="fc-card fc-wide" id="fc-programs" aria-label="Program criteria and use of funds">
+            <div className="fc-card-h"><div><h2>Program criteria and use of funds</h2><p className="sub">Set the funding program and allocation before comparing refinancing scenarios and preparing terms.</p></div></div>
             <ApplicationProgramReadiness
               section="setup"
               initiallyOpenUseOfFunds={props.initialFinancialAction === "use-of-funds" || props.workspaceTool === "use-of-funds"}
@@ -621,7 +615,7 @@ export function FinancialCockpit(props: Props) {
               programVertical={props.programVertical}
               intakeVariant={props.intakeVariant}
             />
-          </details> : null}
+          </section> : null}
           onReviewClose={() => { if (returnToMetric.current) { returnToMetric.current = false; setMetricReview((current) => current ? { ...current, open: true } : null); } }} />);
   if (props.workspaceTool) return <div className="fin-cockpit">{coverageView}{props.workspaceTool === "marketplace" ? <OfferPanel cockpit={cockpit} props={{ ...props, onStructureLoan: structureLoan }} workingFinancing={workingPlan} planSaveControls={marketplacePlanControls} innerRef={marketplaceRef} /> : null}{auxiliaryContent}</div>;
   const openReview = (tab: OverviewReviewTab) => { setReviewTabWanted(tab); setPlanReviewRequest((value) => value + 1); };
@@ -733,12 +727,8 @@ export function FinancialCockpit(props: Props) {
       </details>
 
       <details className={overviewStyles.fold} id="financials-package" ref={packageRef} open={packageOpen} onToggle={(event) => setPackageOpen(event.currentTarget.open)}>
-        <summary>Investor package and capital partners<span>{packageStatus}</span></summary>
-        <div className={overviewStyles.foldBody}>
-          <div className="fc-grid">
-            {props.renderFundingPackage ? props.renderFundingPackage(<OfferPanel cockpit={cockpit} props={{ ...props, onStructureLoan: structureLoan }} workingFinancing={workingPlan} planSaveControls={marketplacePlanControls} innerRef={marketplaceRef} embedded />, cockpit) : <OfferPanel cockpit={cockpit} props={{ ...props, onStructureLoan: structureLoan }} workingFinancing={workingPlan} planSaveControls={marketplacePlanControls} innerRef={marketplaceRef} />}
-          </div>
-        </div>
+        <summary>Investor package<span>{packageStatus}</span></summary>
+        <div className={overviewStyles.foldBody}>{props.renderFundingPackage && (packageShown > 0 || Boolean(fileWorkspace && packageOpen)) ? props.renderFundingPackage(fileWorkspace ? null : <OfferPanel cockpit={cockpit} props={{ ...props, onStructureLoan: structureLoan }} workingFinancing={workingPlan} planSaveControls={marketplacePlanControls} innerRef={marketplaceRef} />, cockpit) : <div className="row" style={{ justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}><p className="sub">Review the saved investor documents and package readiness in the file package workspace.</p><Btn size="sm" onClick={() => { showPackage(); props.onOpenPackage(); }}>Review investor package</Btn></div>}</div>
       </details>
 
       {auxiliaryContent}

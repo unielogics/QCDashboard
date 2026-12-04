@@ -50,6 +50,8 @@ jobs:
       - name: Run financing and catalog helper tests
         run: >-
           pnpm exec vitest run
+          src/lib/__tests__/sessionActivity.test.ts
+          src/lib/__tests__/loanAmountControl.test.ts
           src/lib/__tests__/marketplaceIssues.test.ts
           src/lib/__tests__/marketplacePreparation.test.ts
           src/lib/__tests__/marketplacePublication.test.ts
@@ -60,6 +62,11 @@ jobs:
           src/lib/__tests__/coveragePayoffRange.test.ts
           src/lib/__tests__/debtBalanceEdit.test.ts
           src/lib/__tests__/debtPayoffEdit.test.ts
+          src/components/application/__tests__/DebtScheduleReadback.test.ts
+          src/lib/__tests__/backgroundSaves.test.ts
+          src/lib/__tests__/debtBackgroundSave.test.ts
+          src/lib/__tests__/documentFileSelect.test.ts
+          src/lib/__tests__/documentPickerPreview.test.ts
           src/lib/__tests__/marketplaceRefresh.test.ts
           src/lib/__tests__/packageArtifacts.test.ts
           src/components/file/__tests__/PackageDocumentActions.test.ts
@@ -119,6 +126,55 @@ jobs:
       - name: Lint changed scope
         run: >-
           pnpm exec eslint
+          tests/target-net-full-terms.spec.ts
+          tests/target-net-budget.spec.ts
+          tests/automatic-financed-fees.spec.ts
+          src/components/file/DealCostLedger.tsx
+          src/components/application/SavedTermsDownload.tsx
+          tests/saved-notices.spec.ts
+          src/lib/sessionActivity.ts
+          src/lib/loanAmountControl.ts
+          src/lib/__tests__/sessionActivity.test.ts
+          src/lib/__tests__/loanAmountControl.test.ts
+          src/hooks/useLoanAmountControl.ts
+          src/components/shell/SessionActivityProvider.tsx
+          src/components/file/LoanAmountControl.tsx
+          src/components/ds/WorkspaceTabs.tsx
+          tests/workspace-tabs.spec.ts
+          tests/saved-terms-download.spec.ts
+          tests/internal-notes-access.spec.ts
+          tests/financial-review-source-gating.spec.ts
+          src/components/file/cockpit/FinancialReviewDrawer.tsx
+          src/components/application/DebtScheduleReviewPanel.tsx
+          tests/noi-review.spec.ts
+          src/components/ds/DocumentFileSelect.tsx
+          src/components/shell/BackgroundSaveProvider.tsx
+          src/hooks/useDocumentFilePreview.ts
+          src/lib/backgroundSaves.ts
+          src/lib/debtBackgroundSave.ts
+          src/lib/documentFilePreview.ts
+          src/lib/documentFileSelect.ts
+          src/lib/documentPickerPreview.ts
+          tests/background-saves.spec.ts
+          tests/document-file-select.spec.ts
+          tests/document-picker-domains.spec.ts
+          src/app/loans/[id]/components/LenderSendModal.tsx
+          src/app/loans/[id]/components/LenderThreadAttachmentBar.tsx
+          src/app/providers.tsx
+          src/components/application/LoanImagePreview.tsx
+          src/components/communications/AIIntakeClientCommunications.tsx
+          src/components/communications/OfferDeliveryComposer.tsx
+          src/components/documents/LegacyDocumentVersionControl.tsx
+          src/components/file/__tests__/NoiReviewEditor.test.ts
+          src/components/file/cockpit/EbitdaSourceSelection.tsx
+          src/components/file/cockpit/NoiReviewEditor.tsx
+          src/components/servicing/ExecutedContractPicker.tsx
+          src/hooks/useDealBudgetPreview.ts
+          src/lib/financialMetrics.ts
+          src/lib/noiReview.ts
+          src/lib/types.ts
+          tests/marketplace-panel-save.spec.ts
+          tests/shared-financing-workspace.spec.ts
           src/lib/subjectProperty.ts
           src/lib/__tests__/subjectProperty.test.ts
           src/lib/businessProfile.ts
@@ -262,6 +318,10 @@ jobs:
           src/lib/__tests__/debtBalanceEdit.test.ts
           src/lib/debtPayoffEdit.ts
           src/lib/__tests__/debtPayoffEdit.test.ts
+          src/lib/__tests__/backgroundSaves.test.ts
+          src/lib/__tests__/debtBackgroundSave.test.ts
+          src/lib/__tests__/documentFileSelect.test.ts
+          src/lib/__tests__/documentPickerPreview.test.ts
           src/hooks/useDebtBalanceEditor.ts
           src/hooks/useDebtPayoffEditor.ts
           src/components/file/financials/BalanceEditDrawer.tsx
@@ -371,7 +431,6 @@ jobs:
           tests/earnings-plan.spec.ts
           tests/public-financial-form.spec.ts
           src/lib/operatingPlan.ts
-          'src/app/forms/[kind]/[token]/page.tsx'
           src/hooks/useDocumentWindow.ts
           src/lib/operatingGoal.ts
           src/lib/operatingFundingState.ts
@@ -417,6 +476,7 @@ jobs:
           src/app/admin/ai-underwriter-leads/page.tsx
           src/app/pipeline/page.tsx
           tests/funding-opportunities.spec.ts
+
 
       - name: Build production frontend
         run: pnpm build

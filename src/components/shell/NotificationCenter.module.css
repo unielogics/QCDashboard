@@ -10,6 +10,11 @@
 .item { width: 100%; display: flex; gap: 11px; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; font-family: inherit; }
 .item:hover { background: var(--sunken); }
 .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.localItem { display: block; padding: 0; cursor: default; }
+.localMain { width: 100%; display: flex; gap: 11px; padding: 14px 16px 8px; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.localMain:disabled { cursor: default; }
+.localMain:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.localActions { display: flex; gap: 8px; padding: 0 16px 12px 35px; }
 .unread { background: color-mix(in srgb, var(--danger) 4%, var(--surface)); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); margin-top: 5px; flex-shrink: 0; }
 .content { display: grid; min-width: 0; gap: 5px; }

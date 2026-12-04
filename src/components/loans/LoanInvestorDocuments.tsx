@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Btn, Callout, Input, Loading, Panel, Select, Sub } from "@/components/ds";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Btn, Callout, Loading, Panel, Sub } from "@/components/ds";
+import { DocumentFileSelect } from "@/components/ds/DocumentFileSelect";
+import { loadDocumentPickerPreview } from "@/lib/documentPickerPreview";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
 import { uploadFile, uploadErrorMessage } from "@/lib/fileUpload";
@@ -64,8 +66,10 @@ function DocumentEditor({ loanId, scope }: { loanId: string; scope: string }) {
   const api = useAuthedApi();
   const base = investorLoanAdminPath(loanId);
   const [search, setSearch] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [order, setOrder] = useState<"newest" | "oldest">("newest");
   const [choice, setChoice] = useState("");
+  const [selectedFile, setSelectedFile] = useState<InvestorDocumentCandidate | null>(null);
+  const knownFiles = useRef(new Map<string, InvestorDocumentCandidate>());
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
@@ -79,12 +83,16 @@ function DocumentEditor({ loanId, scope }: { loanId: string; scope: string }) {
     queryFn: ({ signal }) => api<InvestorLoanDocuments>(base + "/documents", { signal }),
     retry: false,
   });
-  const candidates = useQuery({
-    queryKey: ["loan-investor-document-candidates", scope, loanId, search, offset],
-    queryFn: ({ signal }) => api<{ items: InvestorDocumentCandidate[]; has_more: boolean }>(base + "/document-candidates?" + new URLSearchParams({ q: search, offset: String(offset), limit: String(PAGE_SIZE) }), { signal }),
+  const candidates = useInfiniteQuery({
+    queryKey: ["loan-investor-document-candidates", scope, loanId, search, order],
+    initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) => api<{ items: InvestorDocumentCandidate[]; has_more: boolean }>(base + "/document-candidates?" + new URLSearchParams({ q: search, sort: order, offset: String(pageParam), limit: String(PAGE_SIZE) }), { signal }),
+    getNextPageParam: (page, pages) => page.has_more ? pages.length * PAGE_SIZE : undefined,
     enabled: !!documents.data?.bucket,
     retry: false,
   });
+  const availableFiles = candidates.data?.pages.flatMap(page => page.items) ?? [];
+  availableFiles.forEach(file => knownFiles.current.set(file.id, file));
   async function refresh() {
     const results = await Promise.all([documents.refetch(), candidates.refetch()]);
     if (results.some(result => result.isError)) setError("The document change was saved. Refresh the document list to check the latest files.");
@@ -95,6 +103,7 @@ function DocumentEditor({ loanId, scope }: { loanId: string; scope: string }) {
     try {
       await api(`${base}/documents/${encodeURIComponent(fileId)}`, { method: "PUT", body: JSON.stringify({ active }) });
       setChoice("");
+      setSelectedFile(null);
       setNotice(active ? "File shared with all investors assigned to this loan." : "File removed from this loan’s investor documents. The original stays in the bucket.");
       await refresh();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "The shared document could not be updated."); }
@@ -133,11 +142,20 @@ function DocumentEditor({ loanId, scope }: { loanId: string; scope: string }) {
     {documents.data?.bucket && <div className={styles.layout}>
       <Panel title="Link a file" sub={documents.data.bucket.name}>
         <form className={styles.form} aria-label="Link a bucket file to investor documents" onSubmit={event => { event.preventDefault(); if (choice) void link(choice, true); }}>
-          <label>Find a file in the attached bucket<Input value={search} maxLength={180} placeholder="Search file name" disabled={busy} onChange={event => { setSearch(event.target.value); setOffset(0); setChoice(""); }} /></label>
           {candidates.isError ? <div role="alert"><Callout tone="bad">Bucket files could not be loaded. <Btn type="button" size="sm" onClick={() => void candidates.refetch()}>Retry bucket files</Btn></Callout></div> : null}
-          <label>Bucket file<Select aria-label="Bucket file" value={choice} disabled={busy || candidates.isPending || candidates.isError} onChange={event => setChoice(event.target.value)}><option value="">{candidates.isPending ? "Loading files…" : "Choose a file to share"}</option>{candidates.data?.items.map(item => <option key={item.id} value={item.id} disabled={item.linked}>{item.file_name}{item.linked ? " · already shared" : ""}</option>)}</Select></label>
-          {candidates.data?.items.length === 0 && <Sub>{search ? "No matching files in this bucket." : "No completed files in the attached bucket."}</Sub>}
-          {offset > 0 || candidates.data?.has_more ? <div className={styles.actions}><Btn type="button" size="sm" disabled={busy || !offset} onClick={() => { setOffset(offset - PAGE_SIZE); setChoice(""); }}>Previous files</Btn><Btn type="button" size="sm" disabled={busy || !candidates.data?.has_more} onClick={() => { setOffset(offset + PAGE_SIZE); setChoice(""); }}>Next files</Btn></div> : null}
+          <label>Bucket file<DocumentFileSelect ariaLabel="Bucket file" value={choice} disabled={busy || candidates.isError} loading={candidates.isPending}
+            scopeKey={`${scope}:${loanId}:${documents.data.bucket.id}`} placeholder="Choose a file to share"
+            options={availableFiles.map(item => ({ id: item.id, fileName: item.file_name, uploadedAt: item.created_at, contentType: item.content_type, sizeBytes: item.size_bytes, previewPath: item.preview_path, disabled: item.linked, meta: item.linked ? "Already shared" : null }))}
+            selectedOption={selectedFile ? { id: selectedFile.id, fileName: selectedFile.file_name, uploadedAt: selectedFile.created_at, contentType: selectedFile.content_type, sizeBytes: selectedFile.size_bytes, previewPath: selectedFile.preview_path, disabled: selectedFile.linked } : null}
+            query={search} onQueryChange={setSearch} order={order} onOrderChange={setOrder} manualFiltering
+            hasMore={candidates.hasNextPage} loadingMore={candidates.isFetchingNextPage} onLoadMore={() => { void candidates.fetchNextPage(); }}
+            loadPreview={(option, signal) => loadDocumentPickerPreview(api, option, signal)}
+            onChange={id => {
+              const candidate = knownFiles.current.get(id);
+              const selected = candidate?.linked ? undefined : candidate;
+              setChoice(selected?.id ?? ""); setSelectedFile(selected ?? null);
+            }} /></label>
+          {!candidates.isPending && availableFiles.length === 0 && <Sub>{search ? "No matching files in this bucket." : "No completed files in the attached bucket."}</Sub>}
           <div><Btn type="submit" disabled={busy || !choice || candidates.isPending || candidates.isError}>Link selected file</Btn></div>
         </form>
       </Panel>
