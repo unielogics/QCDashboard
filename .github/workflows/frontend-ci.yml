@@ -55,6 +55,7 @@ jobs:
           src/lib/__tests__/statementTrends.test.ts
           src/lib/__tests__/scopedRoomRequest.test.ts
           src/lib/__tests__/dealEconomics.test.ts
+          src/lib/__tests__/filesOverview.test.ts
           src/lib/__tests__/payments.test.ts
           src/components/application/__tests__/PlaidRequestBar.test.ts
           src/lib/__tests__/leadCockpitDocuments.test.ts
@@ -644,6 +645,11 @@ jobs:
           src/app/admin/ai-underwriter-leads/page.tsx
           src/app/pipeline/page.tsx
           tests/funding-opportunities.spec.ts
+          src/lib/filesOverview.ts
+          src/lib/__tests__/filesOverview.test.ts
+          src/hooks/useFilesOverview.ts
+          src/components/operator/FilesOverview.tsx
+          tests/files-overview.spec.ts
 
 
       - name: Build production frontend
