@@ -44,7 +44,7 @@ export type ReviewReply = { body: EarningsPlanBody; draft: { revision: number; b
 export interface PlanTransport {
   /** What is being edited and by whom; a different scope is a different plan. */
   readonly scope: string;
-  readonly viewer: "staff" | "client";
+  readonly viewer: "staff" | "client" | "partner";
   load(): Promise<PlanWorkspace>;
   saveDraft(body: EarningsPlanBody, facts: DraftFacts): Promise<PlanWorkspace>;
   saveVersion(body: EarningsPlanBody, facts: DraftFacts, key: string): Promise<VersionReply>;

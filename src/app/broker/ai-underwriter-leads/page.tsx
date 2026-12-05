@@ -22,8 +22,18 @@ import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields
 // board and an operator's board are visibly the same object. Behaviour,
 // endpoints, the DEALER_PARTNER gate and both deep links are unchanged.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
+import { PartnerFileDirectory } from "@/components/broker/workspace/PartnerFileDirectory";
+import { partnerViewerKey } from "@/lib/partnerWorkspace";
+import type { PartnerLead, PartnerProspect } from "@/lib/partnerWorkspace";
+import { usePartnerRead } from "@/hooks/usePartnerRead";
+import { PartnerRoomAccess } from "@/components/broker/workspace/PartnerRoomAccess";
+import { PartnerMessageAccess } from "@/components/broker/workspace/PartnerMessageAccess";
+import { PartnerDocuments } from "@/components/broker/workspace/PartnerDocuments";
+import { PartnerFinancials } from "@/components/broker/workspace/PartnerFinancials";
+import { PartnerFileOverview, PartnerEnableFinancials } from "@/components/broker/workspace/PartnerFileOverview";
 import {
   Btn,
   Callout,
@@ -31,7 +41,6 @@ import {
   CellChip,
   Field,
   Input,
-  PageHeader,
   Select,
   StatusLine,
   type ChipTone,
@@ -42,6 +51,7 @@ import { IconButton } from "@/components/design-system/IconButton";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { useUI } from "@/store/ui";
 import { ApiError } from "@/lib/api";
+import { OriginatorFileDirectory } from "@/components/broker/workspace/OriginatorFileDirectory";
 import { canUseReferralIntake } from "@/lib/roleAccess";
 import Link from "next/link";
 import { useReferralPrograms, REFERRAL_TYPE_LABELS } from "@/hooks/useReferralPrograms";
@@ -49,7 +59,7 @@ import { MAIN_STREET_INTENTS } from "@/lib/intakeIndustries";
 import { useCurrentUser } from "@/hooks/useApi";
 import { useReviewStanding } from "@/hooks/useReviewStanding";
 import type { ReviewStanding } from "@/lib/reviewStanding";
-import { useAuthedFetch } from "@/hooks/useAuthedFetch";
+import { usePartnerApi, isPartnerAbort } from "@/hooks/usePartnerApi";
 import { LeadCockpit, type LeadCockpitAdapter } from "@/components/admin/LeadCockpit";
 import { RunReviewDialog, type ReviewProgress } from "@/components/admin/RunReviewDialog";
 import { LeadNotesPanel, type LeadNote } from "@/components/broker/LeadNotesPanel";
@@ -80,10 +90,9 @@ type LeadRow = {
   channel_unread_count?: number;
 };
 
-type LeadPage = { items: LeadRow[]; total: number; limit: number; offset: number };
 
 // Files & Review | Messages | Production package (dealer-variant leads only) | Updates.
-type DetailTab = "files" | "messages" | "production" | "updates";
+type DetailTab = "overview" | "financials" | "files" | "messages" | "production" | "updates";
 
 // The file record behind the open lead, resolved lazily when its Updates tab
 // is opened: `id` is null when nobody has opened this intake as a file yet.
@@ -107,6 +116,8 @@ type UploadedFile = {
 };
 
 type LeadDetail = {
+  application_profile_id?: string | null;
+  financial_access_available?: boolean;
   upload_url?: string | null;
   room_delivery_detail?: string | null;
   intake: LeadRow & {
@@ -123,6 +134,7 @@ type LeadDetail = {
 // An operating business states its business profile; a real-estate referral
 // states the property it is for and has no business profile.
 type CreateLeadPayload = Partial<NewBusinessProfile> & {
+  prospect_id?: string;
   variant: string;
   program_key: string;
   full_name: string;
@@ -140,28 +152,6 @@ type CreateLeadPayload = Partial<NewBusinessProfile> & {
   preferred_language: "en" | "es";
 };
 
-const OUTCOME_COLUMNS: Array<{ key: "submitted" | "closed" | "denied"; label: string }> = [
-  { key: "submitted", label: "Submitted" },
-  { key: "closed", label: "Closed" },
-  { key: "denied", label: "Denied" },
-];
-
-// Relative "time ago" for lead cards — banking dashboards always show recency.
-function timeAgo(iso?: string | null): string {
-  if (!iso) return "";
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "";
-  const s = Math.max(0, Math.floor((Date.now() - then) / 1000));
-  if (s < 60) return "just now";
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  if (d < 30) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString();
-}
-
 // Outcome accent: a lifecycle state maps to one chip tone, and the column's
 // stripe reads the matching CSS variable. One mapping, two consumers — the
 // stripe and the pill can no longer disagree about what "denied" looks like.
@@ -170,54 +160,65 @@ function outcomeTone(key: string): ChipTone {
   if (key === "denied") return "bad";
   return "mut";
 }
-const TONE_VAR: Record<ChipTone, string> = {
-  ok: "var(--ok)",
-  warn: "var(--warn)",
-  bad: "var(--danger)",
-  mut: "var(--muted)",
-  acc: "var(--accent)",
-  gold: "var(--gold)",
-  pet: "var(--petrol)",
-};
-
 export default function BrokerAIUnderwriterLeadsPage() {
+  const viewer = useCurrentUser();
+  const scope = partnerViewerKey(viewer);
+  return <BrokerFilesWorkspace key={scope} />;
+}
+
+function BrokerFilesWorkspace() {
   const sidebarCollapsed = useUI((s) => s.sidebarCollapsed);
   const sidebarWidth = sidebarCollapsed ? 68 : 232;
 
-  const authedFetch = useAuthedFetch();
+  const { call: authedFetch } = usePartnerApi();
   const { data: me, isLoading: meLoading } = useCurrentUser();
+  const legacyOriginator = me?.role === "broker";
   const searchParams = useSearchParams();
 
-  const [rows, setRows] = useState<LeadRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
+  const [prospectSeed, setProspectSeed] = useState<PartnerProspect | null>(null);
   const [notice, setNotice] = useState("");
-  const [loaded, setLoaded] = useState(false);
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<LeadDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [rerunOpen, setRerunOpen] = useState(false);
+
   const [notesPosting, setNotesPosting] = useState(false);
   const [notesError, setNotesError] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<DetailTab>("files");
+  const [detailTab, setDetailTab] = useState<DetailTab>("overview");
   const [programKey, setProgramKey] = useState("");
   const [deletionBusy, setDeletionBusy] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [rerunGeneration, setRerunGeneration] = useState<{ id: string | null; sequence: number; controller: AbortController } | null>(null);
+  const detailGeneration = useRef({ id: null as string | null, sequence: 0, controller: new AbortController() });
+  const listGeneration = useRef({ sequence: 0, controller: new AbortController() });
+  const creationGeneration = useRef(new AbortController());
+  const openCreation = () => { creationGeneration.current.abort(); creationGeneration.current = new AbortController(); setCreating(false); setCreateOpen(true); };
+  const closeCreation = () => { creationGeneration.current.abort(); setCreating(false); setCreateOpen(false); setProgramKey(""); };
+  useEffect(() => () => { detailGeneration.current.controller.abort(); listGeneration.current.controller.abort(); creationGeneration.current.abort(); }, []);
   const [fileProfile, setFileProfile] = useState<LeadFileProfile | null>(null);
 
   // Resolve the lead's file record the first time its Updates tab is opened.
   // Read-only: `/find` never creates a file, and a 404 just means there is
   // nothing on this file yet.
+  const partnerRecord = usePartnerRead<PartnerLead>(`/partner-workspace/leads/${encodeURIComponent(selectedId ?? "none")}`, Boolean(selectedId) && !legacyOriginator, selectedId ?? "none");
+  useEffect(() => {
+    if (!selectedId || !partnerRecord.isError || !(partnerRecord.error instanceof ApiError) || ![401, 403, 404].includes(partnerRecord.error.status)) return;
+    detailGeneration.current.controller.abort();
+    setSelectedId(null); setDetail(null); setRerunGeneration(null); setNotice("Access to this client file is no longer available.");
+  }, [selectedId, partnerRecord.isError, partnerRecord.error]);
+  const financialProfileId = detail?.intake.id === selectedId && detail.application_profile_id ? detail.application_profile_id : partnerRecord.data?.intake_id === selectedId ? partnerRecord.data.profile_id ?? (fileProfile?.intakeId === selectedId ? fileProfile.id : null) : fileProfile?.intakeId === selectedId ? fileProfile.id : null;
   const openIntakeId = detail?.intake.id ?? null;
   useEffect(() => {
     if (detailTab !== "updates" || !openIntakeId) return;
+    const generation = detailGeneration.current;
     if (fileProfile?.intakeId === openIntakeId) return;
     let cancelled = false;
     call<{ id: string }>(`/application-profiles/find?source_kind=intake&source_id=${encodeURIComponent(openIntakeId)}`)
-      .then((found) => { if (!cancelled) setFileProfile({ intakeId: openIntakeId, id: found.id }); })
-      .catch(() => { if (!cancelled) setFileProfile({ intakeId: openIntakeId, id: null }); });
+      .then((found) => { if (!cancelled && sameLead(generation)) setFileProfile({ intakeId: openIntakeId, id: found.id }); })
+      .catch(() => { if (!cancelled && sameLead(generation)) setFileProfile({ intakeId: openIntakeId, id: null }); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailTab, openIntakeId]);
@@ -228,7 +229,7 @@ export default function BrokerAIUnderwriterLeadsPage() {
     const slug = searchParams.get("program");
     if (slug) {
       setProgramKey(slug);
-      setCreateOpen(true);
+      openCreation();
     }
   }, [searchParams]);
 
@@ -237,7 +238,7 @@ export default function BrokerAIUnderwriterLeadsPage() {
   useEffect(() => {
     const leadId = searchParams.get("lead");
     if (!leadId) return;
-    const tab = searchParams.get("tab") === "messages" ? "messages" : "files";
+    const tab = searchParams.get("tab") === "messages" ? "messages" : "overview";
     void openLead(leadId, tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
@@ -247,48 +248,31 @@ export default function BrokerAIUnderwriterLeadsPage() {
   }
 
   async function loadLeads() {
-    setLoading(true);
-    setNotice("");
-    try {
-      const items: LeadRow[] = [];
-      let offset = 0;
-      while (true) {
-        const data = await call<LeadPage>(`/broker/ai-underwriter-leads?archived_filter=visible&limit=100&offset=${offset}`);
-        items.push(...data.items);
-        offset += data.items.length;
-        if (!data.items.length || offset >= data.total) break;
-      }
-      setRows(items);
-      setTotal(items.length);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Leads are unavailable.");
-    } finally {
-      setLoading(false);
-      setLoaded(true);
-    }
+    await queryClient.invalidateQueries({ queryKey: ["partner-workspace"] });
   }
 
-  async function openLead(id: string, initialTab: DetailTab = "files") {
-    setSelectedId(id);
-    setDetailTab(initialTab);
-    setDetailLoading(true);
-    setNotice("");
+  const sameLead = (generation: typeof detailGeneration.current) => detailGeneration.current === generation && !generation.controller.signal.aborted;
+  async function openLead(id: string, initialTab: DetailTab = "overview") {
+    detailGeneration.current.controller.abort();
+    const generation = { id, sequence: detailGeneration.current.sequence + 1, controller: new AbortController() };
+    detailGeneration.current = generation;
+    setSelectedId(id); setDetail(null); setDetailTab(initialTab); setDetailLoading(true); setNotice("");
+    setNotesPosting(false); setNotesError(null); setDeletionBusy(false); setConfirmDeleteOpen(false); setRerunGeneration(null);
     if (initialTab === "messages") void markMessagesSeen(id);
     try {
-      const data = await call<LeadDetail>(`/broker/ai-underwriter-leads/${id}`);
-      setDetail(data);
+      const data = await call<LeadDetail>(`/broker/ai-underwriter-leads/${id}`, { signal: generation.controller.signal });
+      if (sameLead(generation) && data.intake.id === id) setDetail(data);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Lead detail is unavailable.");
-    } finally {
-      setDetailLoading(false);
-    }
+      if (sameLead(generation) && !isPartnerAbort(error)) setNotice(error instanceof Error ? error.message : "Lead detail is unavailable.");
+    } finally { if (sameLead(generation)) setDetailLoading(false); }
   }
 
-  // Opening the Messages tab clears this lead's unread badge (server + local).
   async function markMessagesSeen(id: string) {
+    const generation = detailGeneration.current;
+    if (generation.id !== id || !sameLead(generation)) return;
     try {
-      await call(`/broker/ai-underwriter-leads/${id}/messages/seen`, { method: "POST" });
-      setRows((current) => current.map((r) => (r.id === id ? { ...r, channel_unread_count: 0 } : r)));
+      await call(`/broker/ai-underwriter-leads/${id}/messages/seen`, { method: "POST", signal: generation.controller.signal });
+      if (sameLead(generation)) void loadLeads();
     } catch {
       // Non-fatal — the badge just stays until the next load.
     }
@@ -300,28 +284,45 @@ export default function BrokerAIUnderwriterLeadsPage() {
   }
 
   function closeLead() {
+    detailGeneration.current.controller.abort();
+    detailGeneration.current = { id: null, sequence: detailGeneration.current.sequence + 1, controller: new AbortController() };
     setSelectedId(null);
     setDetail(null);
-    setDetailTab("files");
+    setNotesPosting(false); setNotesError(null); setDeletionBusy(false); setConfirmDeleteOpen(false); setRerunGeneration(null);
+    setDetailTab("overview");
     loadLeads().catch(() => undefined);
   }
 
   async function refreshSelectedLead() {
-    if (selectedId) await openLead(selectedId);
+    const generation = detailGeneration.current;
+    if (!generation.id || !sameLead(generation)) return;
+    try {
+      const refreshed = await call<LeadDetail>(`/broker/ai-underwriter-leads/${generation.id}`, { signal: generation.controller.signal });
+      if (sameLead(generation) && refreshed.intake.id === generation.id) setDetail(refreshed);
+    } catch (error) {
+      if (sameLead(generation) && error instanceof ApiError && [401, 403, 404].includes(error.status)) { closeLead(); setNotice("Access to this client file is no longer available."); }
+      if (!isPartnerAbort(error)) throw error;
+    }
   }
 
   async function createLead(payload: CreateLeadPayload) {
+    const generation = creationGeneration.current;
+    if (generation.signal.aborted) return;
     setCreating(true);
     setNotice("");
     try {
       const res = await call<LeadDetail>("/broker/ai-underwriter-leads", {
         method: "POST",
+        signal: generation.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...(prospectSeed ? { prospect_id: prospectSeed.id } : {}) }),
       });
+      if (creationGeneration.current !== generation || generation.signal.aborted) return;
       await loadLeads();
+      if (creationGeneration.current !== generation || generation.signal.aborted) return;
       return res;
     } catch (error) {
+      if (creationGeneration.current !== generation || generation.signal.aborted || isPartnerAbort(error)) return;
       if (error instanceof ApiError && error.status === 409) {
         const body = (error.body as { detail?: { intake_id?: string; message?: string } } | undefined)?.detail;
         if (body?.intake_id) {
@@ -333,30 +334,33 @@ export default function BrokerAIUnderwriterLeadsPage() {
       }
       setNotice(error instanceof Error ? error.message : "Could not create the lead.");
     } finally {
-      setCreating(false);
+      if (creationGeneration.current === generation && !generation.signal.aborted) setCreating(false);
     }
   }
 
   async function postNote(content: string, imageIds: string[] = []) {
-    if (!selectedId) return;
+    if (!selectedId || detailGeneration.current.id !== selectedId) return;
+    const generation = detailGeneration.current;
     setNotesPosting(true);
     setNotesError(null);
     try {
-      await call(`/broker/ai-underwriter-leads/${selectedId}/notes`, {
+      await call(`/broker/ai-underwriter-leads/${generation.id}/notes`, {
+        signal: generation.controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content, image_ids: imageIds }),
       });
-      await refreshSelectedLead();
+      if (sameLead(generation)) await refreshSelectedLead();
     } catch (error) {
+      if (!sameLead(generation) || isPartnerAbort(error)) return;
       setNotesError(error instanceof Error ? error.message : "Could not post the note.");
     } finally {
-      setNotesPosting(false);
+      if (sameLead(generation)) setNotesPosting(false);
     }
   }
 
   function openRerun() {
-    if (selectedId) setRerunOpen(true);
+    if (selectedId && sameLead(detailGeneration.current)) setRerunGeneration(detailGeneration.current);
   }
 
   async function requestDeletion() {
@@ -365,21 +369,22 @@ export default function BrokerAIUnderwriterLeadsPage() {
   }
 
   async function performDeletion() {
-    if (!selectedId) return;
+    if (!selectedId || detailGeneration.current.id !== selectedId) return;
+    const generation = detailGeneration.current;
     setDeletionBusy(true);
     try {
-      await call(`/broker/ai-underwriter-leads/${selectedId}/request-deletion`, {
+      await call(`/broker/ai-underwriter-leads/${generation.id}/request-deletion`, {
+        signal: generation.controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: null }),
       });
       // The lead vanishes from this board once flagged — close and reload.
-      closeLead();
+      if (sameLead(generation)) closeLead();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not flag this lead for deletion.");
+      if (sameLead(generation) && !isPartnerAbort(error)) setNotice(error instanceof Error ? error.message : "Could not flag this lead for deletion.");
     } finally {
-      setDeletionBusy(false);
-      setConfirmDeleteOpen(false);
+      if (sameLead(generation)) { setDeletionBusy(false); setConfirmDeleteOpen(false); }
     }
   }
 
@@ -395,26 +400,26 @@ export default function BrokerAIUnderwriterLeadsPage() {
     },
   });
 
-  async function startRerun(): Promise<{ review_id: string }> {
-    if (!selectedId) throw new Error("No lead selected.");
-    return call<{ review_id: string }>(`/broker/ai-underwriter-leads/${selectedId}/run-review`, { method: "POST" });
+  async function startRerun(generation: typeof detailGeneration.current): Promise<{ review_id: string }> {
+    if (!generation.id || !sameLead(generation)) throw new Error("No lead selected.");
+    return call<{ review_id: string }>(`/broker/ai-underwriter-leads/${generation.id}/run-review`, { method: "POST", signal: generation.controller.signal });
   }
 
-  async function pollRerun(reviewId: string) {
-    if (!selectedId) throw new Error("No lead selected.");
-    return call<ReviewProgress>(`/broker/ai-underwriter-leads/${selectedId}/review-progress?review_id=${reviewId}`);
+  async function pollRerun(reviewId: string, generation: typeof detailGeneration.current) {
+    if (!generation.id || !sameLead(generation)) throw new Error("No lead selected.");
+    return call<ReviewProgress>(`/broker/ai-underwriter-leads/${generation.id}/review-progress?review_id=${reviewId}`, { signal: generation.controller.signal });
   }
 
-  async function onRerunDone(completed: boolean) {
-    if (completed) {
+  async function onRerunDone(completed: boolean, generation: typeof detailGeneration.current) {
+    if (completed && sameLead(generation)) {
       await refreshSelectedLead();
       await loadLeads();
-      setNotice("AI review re-run complete.");
+      if (sameLead(generation)) setNotice("AI review re-run complete.");
     }
   }
 
   const cockpitResponse = useMemo<IntakeResponse | null>(() => {
-    if (!detail) return null;
+    if (!detail || detail.intake.id !== selectedId) return null;
     return {
       token: null,
       session_token: null,
@@ -437,17 +442,23 @@ export default function BrokerAIUnderwriterLeadsPage() {
       assistant_message: "",
       widget: null,
     } as unknown as IntakeResponse;
-  }, [detail]);
+  }, [detail, selectedId]);
 
   const cockpitAdapter = useMemo<LeadCockpitAdapter | null>(() => {
-    if (!selectedId) return null;
+    if (!selectedId || detail?.intake.id !== selectedId) return null;
+    const generation = detailGeneration.current;
     const base = `/broker/ai-underwriter-leads/${selectedId}`;
-    const post = <T,>(path: string, body?: unknown) =>
-      call<T>(`${base}${path}`, {
+    const post = async <T,>(path: string, body?: unknown) => {
+      if (!sameLead(generation)) throw new DOMException("The selected file changed.", "AbortError");
+      const result = await call<T>(`${base}${path}`, {
+        signal: generation.controller.signal,
         method: "POST",
         headers: body ? { "Content-Type": "application/json" } : undefined,
         body: body ? JSON.stringify(body) : undefined,
       });
+      if (!sameLead(generation)) throw new DOMException("The selected file changed.", "AbortError");
+      return result;
+    };
     return {
       sendChat: (message: string) => post<IntakeResponse>("/chat", { message }),
       uploadInit: (payload) => post("/files/upload-init", payload),
@@ -455,7 +466,12 @@ export default function BrokerAIUnderwriterLeadsPage() {
         await post("/files/complete", { file_id: fileId });
       },
       runReview: () => post<IntakeResponse>("/run-review"),
-      reload: () => call<IntakeResponse>(base),
+      reload: async () => {
+        if (!sameLead(generation)) throw new DOMException("The selected file changed.", "AbortError");
+        const result = await call<IntakeResponse>(base, { signal: generation.controller.signal });
+        if (!sameLead(generation)) throw new DOMException("The selected file changed.", "AbortError");
+        return result;
+      },
       // Not offered to dealer partners — the broker page never renders a UI
       // element that would call these, so throwing is safe (never invoked).
       loadClientThread: () => {
@@ -464,15 +480,14 @@ export default function BrokerAIUnderwriterLeadsPage() {
       replyClientThread: () => {
         throw new Error("Client thread is not available in the broker portal.");
       },
-      // Broker leads are always dealer-variant (create_broker_ai_lead never
-      // offers a real-estate path), so these are unconditional here.
+      // The server checks file ownership and requested-form eligibility.
       requestPfs: async (ownerName?: string) => { await post("/request-pfs", { owner_name: ownerName || null }); },
       requestDebtSchedule: async () => { await post("/request-debt-schedule"); },
       submitPfs: async (payload) => { await post("/requested-documents/pfs", payload); },
       submitDebtSchedule: async (payload) => { await post("/requested-documents/debt-schedule", payload); },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+  }, [selectedId, detail?.intake.id]);
 
   if (meLoading) {
     return (
@@ -484,21 +499,14 @@ export default function BrokerAIUnderwriterLeadsPage() {
   if (me && !canUseReferralIntake(me.role)) {
     return <Card>This page is only available to referral partner accounts.</Card>;
   }
-  if (!loaded && !loading) {
-    loadLeads().catch(() => undefined);
-  }
-
-  const columns = OUTCOME_COLUMNS.map((col) => ({
-    ...col,
-    rows: rows.filter((r) => r.outcome_status === col.key),
-  }));
-
-  const selectedUnread = rows.find((r) => r.id === selectedId)?.channel_unread_count ?? 0;
+  const selectedUnread = 0;
 
   // Files & Review | Messages | Production package. The third tab is the
   // stage-one Production Package on the partner's own lead: the partner fills
   // and sends it, the desk picks the sponsor. Dealer-variant leads only.
   const detailTabOptions: TabOption<DetailTab>[] = [
+    { id: "overview", label: "Overview" },
+    { id: "financials", label: "Financials" },
     { id: "files", label: "Documents & AI review" },
     {
       id: "messages",
@@ -511,111 +519,8 @@ export default function BrokerAIUnderwriterLeadsPage() {
 
   return (
     <div className="grid">
-      <PageHeader
-        title="My referral files"
-        lede={`${total} client file${total === 1 ? "" : "s"} and document room${total === 1 ? "" : "s"}`}
-        actions={
-          <Btn variant="pri" onClick={() => setCreateOpen(true)}>
-            New file
-          </Btn>
-        }
-      />
-
+      {legacyOriginator ? <OriginatorFileDirectory onOpen={id => void openLead(id)} onStartFile={() => { setProspectSeed(null); openCreation(); }} /> : <PartnerFileDirectory onOpen={id => void openLead(id)} onStartFile={() => { setProspectSeed(null); openCreation(); }} onConvert={prospect => { setProspectSeed(prospect); setProgramKey(prospect.program_key || ""); openCreation(); }} />}
       {notice ? <Callout tone="acc">{notice}</Callout> : null}
-
-      {/* Bespoke track: exactly three lifecycle columns, never a reflowing
-          auto-fit. `.grid` owns display + gap; the template is the one thing
-          it cannot own. Not `.kanban` — that column set is six wide. */}
-      <div className="grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
-        {columns.map((col) => {
-          const tone = outcomeTone(col.key);
-          return (
-            <div key={col.key} className="kcol">
-              <div className="lbl">
-                {/* `.kcol > .lbl` is a space-between flex row, so the dot and
-                    the label have to travel together as one child. */}
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                  {/* Data-derived: the dot takes the colour of this column's
-                      lifecycle tone, so it cannot be a fixed class. */}
-                  <span className="repdot" style={{ background: TONE_VAR[tone] }} />
-                  {col.label}
-                </span>
-                <CellChip tone={tone}>{col.rows.length}</CellChip>
-              </div>
-              {/* Plain block, not `.grid`: `.kcard + .kcard` carries the
-                  stacking gap and a grid container would double it. */}
-              <div>
-                {col.rows.length === 0 ? (
-                  <span className="sub">No leads here yet.</span>
-                ) : (
-                  col.rows.map((row) => {
-                    const missing = row.missing_required_count > 0;
-                    return (
-                      <button
-                        key={row.id}
-                        type="button"
-                        onClick={() => openLead(row.id)}
-                        className="kcard btnreset"
-                        // `.kcard` owns surface, border, radius, padding,
-                        // shadow and cursor; `.btnreset` owns the box and type
-                        // a <button> would otherwise impose. What is left is
-                        // this tile's own stack and the stripe's positioning
-                        // context.
-                        style={{ position: "relative", display: "grid", gap: 6 }}
-                      >
-                        <span className="sub">{requestedProgramLabel(row) || ({ dealer_gatekeeper_v1: "Auto dealer", real_estate_dscr_v1: "Real estate", main_street_v1: "Operating business", mca_refi_v1: "MCA refinance", commercial_foreclosure_bailout_v1: "Foreclosure rescue" } as Record<string, string>)[row.variant || ""] || "Referral file"}</span>
-                        {/* Left status stripe. Data-derived colour; it overlays
-                            `.kcard`'s own left padding so no padding is
-                            declared twice. */}
-                        <span
-                          style={{
-                            position: "absolute",
-                            left: 0,
-                            top: 8,
-                            bottom: 8,
-                            width: 3,
-                            borderRadius: 999,
-                            background: TONE_VAR[tone],
-                          }}
-                        />
-                        {/* Bespoke: name and recency share a baseline and must
-                            never wrap onto two lines — `.row` wraps and
-                            centres, which is the wrong shape here. */}
-                        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
-                          <b className="trunc">{row.business_name || row.full_name}</b>
-                          <span className="sub" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
-                            {timeAgo(row.updated_at)}
-                          </span>
-                        </div>
-                        <span className="sub trunc">
-                          {row.full_name} · {row.email}
-                        </span>
-                        <div className="row">
-                          <CellChip tone="mut">
-                            <span className="num">{row.file_count}</span>&nbsp;files
-                          </CellChip>
-                          {missing ? (
-                            <CellChip tone="warn">
-                              <span className="num">{row.missing_required_count}</span>&nbsp;missing
-                            </CellChip>
-                          ) : (
-                            <CellChip tone="ok">Complete</CellChip>
-                          )}
-                        </div>
-                        {/* A sentence, not a chip: `.cellchip` is nowrap inside
-                            an overflow-hidden tile and would clip this. */}
-                        <span className="sub" style={{ lineHeight: 1.4 }}>
-                          {row.probability_status || row.one_next_step || "Awaiting AI screen"}
-                        </span>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
 
       <Modal
         open={!!selectedId}
@@ -658,14 +563,18 @@ export default function BrokerAIUnderwriterLeadsPage() {
               />
               {/* Both panels stay mounted (toggled via display) so the cockpit's
                   in-progress chat/uploads survive switching to Messages. */}
-              <div style={{ minHeight: 0 }}>
+              <div style={{ minHeight: 0, overflowY: "auto" }}>
+                {detailTab === "overview" ? <div className="grid"><PartnerFileOverview lead={legacyOriginator && detail ? { ...detail.intake, intake_id: detail.intake.id, contact_name: detail.intake.full_name, program_keys: detail.intake.requested_program_name ? [detail.intake.requested_program_name] : [], status: detail.intake.outcome_status, archived: false, expected_version: 1, created_at: detail.intake.updated_at, assignee_name: null, follow_up_on: null } as unknown as PartnerLead : partnerRecord.data} canEdit={!legacyOriginator} loading={partnerRecord.isPending} onChanged={() => void refreshSelectedLead()} />{financialProfileId ? <PartnerRoomAccess key={`${selectedId}:${financialProfileId}`} profileId={financialProfileId} /> : <PartnerEnableFinancials intakeId={selectedId} onReady={id => { if (detailGeneration.current.id === selectedId) { setFileProfile({ intakeId: selectedId, id }); void partnerRecord.refetch(); } }} />}</div> : null}
+                {detailTab === "financials" && cockpitResponse ? financialProfileId ? <PartnerFinancials key={`${selectedId}:${financialProfileId}`} profileId={financialProfileId} response={cockpitResponse} onReload={() => void refreshSelectedLead()} /> : <PartnerEnableFinancials intakeId={selectedId} onReady={id => { if (detailGeneration.current.id === selectedId) { setFileProfile({ intakeId: selectedId, id }); void partnerRecord.refetch(); } }} /> : null}
                 <div style={{ height: "100%", minHeight: 0, overflow: "hidden", display: detailTab === "files" ? "block" : "none" }}>
-                  <LeadCockpit
+                  <PartnerDocuments profileId={financialProfileId} files={detail?.files ?? []} onAuthorization={() => setDetailTab("financials")}>{canSubmit => <LeadCockpit canRunReview={canSubmit}
                     response={cockpitResponse}
                     adapter={cockpitAdapter}
                     reviewStanding={reviewStanding}
+                    hideFinancialForms
                     initialMessages={detail?.messages}
                     onResponse={(r) => {
+                      if (detailGeneration.current.id !== r.intake?.id) return;
                       // Keep detail in sync with live cockpit turns so any
                       // remount (reopen) seeds the full thread.
                       setDetail((current) =>
@@ -682,10 +591,10 @@ export default function BrokerAIUnderwriterLeadsPage() {
                       );
                     }}
                     onRequestRerun={openRerun}
-                  />
+                  />}</PartnerDocuments>
                 </div>
                 <div style={{ height: "100%", minHeight: 0, overflow: "hidden", display: detailTab === "messages" ? "block" : "none" }}>
-                  <LeadNotesPanel notes={detail?.notes ?? []} onPost={postNote} posting={notesPosting} error={notesError} />
+                  <PartnerMessageAccess profileId={financialProfileId} onAuthorization={() => setDetailTab("financials")}><LeadNotesPanel notes={detail?.notes ?? []} onPost={postNote} posting={notesPosting} error={notesError} /></PartnerMessageAccess>
                 </div>
                 {detailTab === "production" && detail ? (
                   <div style={{ height: "100%", minHeight: 0, overflow: "auto" }}>
@@ -709,7 +618,7 @@ export default function BrokerAIUnderwriterLeadsPage() {
         ) : null}
       </Modal>
 
-      <RunReviewDialog open={rerunOpen} onClose={() => setRerunOpen(false)} onStart={startRerun} poll={pollRerun} onDone={onRerunDone} />
+      {rerunGeneration ? <RunReviewDialog key={rerunGeneration.sequence} open onClose={() => setRerunGeneration(null)} onStart={() => startRerun(rerunGeneration)} poll={id => pollRerun(id, rerunGeneration)} onDone={completed => onRerunDone(completed, rerunGeneration)} /> : null}
 
       <ConfirmDialog
         open={confirmDeleteOpen}
@@ -725,31 +634,33 @@ export default function BrokerAIUnderwriterLeadsPage() {
 
       {createOpen ? (
         <CreateBrokerLeadModal
-          onClose={() => { setCreateOpen(false); setProgramKey(""); }}
+          onClose={closeCreation}
           onCreate={createLead}
           creating={creating}
           initialProgramKey={programKey}
           initialVariant={searchParams.get("variant") || ""}
+          prospect={prospectSeed ?? undefined}
         />
       ) : null}
     </div>
   );
 }
 
-function CreateBrokerLeadModal({ onClose, onCreate, creating, initialProgramKey, initialVariant }: {
+function CreateBrokerLeadModal({ onClose, onCreate, creating, initialProgramKey, initialVariant, prospect }: {
   onClose: () => void;
   onCreate: (payload: CreateLeadPayload) => Promise<LeadDetail | undefined>;
   creating: boolean;
   initialProgramKey: string;
   initialVariant: string;
+  prospect?: PartnerProspect;
 }) {
   const programs = useReferralPrograms();
   const [programKey, setProgramKey] = useState(initialProgramKey);
   const [variant, setVariant] = useState(initialVariant);
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [businessName, setBusinessName] = useState("");
+  const [fullName, setFullName] = useState(prospect?.contact_name ?? "");
+  const [email, setEmail] = useState(prospect?.email ?? "");
+  const [phone, setPhone] = useState(prospect?.phone ?? "");
+  const [businessName, setBusinessName] = useState(prospect?.business_name ?? "");
   const [businessProfile, setBusinessProfile] = useState(emptyBusinessProfile);
   const [propertyAddress, setPropertyAddress] = useState("");
   const [intent, setIntent] = useState("working_capital");

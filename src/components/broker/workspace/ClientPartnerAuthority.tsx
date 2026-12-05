@@ -1,0 +1,32 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
+import { partnerDate } from "@/lib/partnerWorkspace";
+import styles from "./ClientPartnerAuthority.module.css";
+type Grant = { grantee?: { name: string | null; company_name: string | null }; id: string; source: string; status: string; purpose: string; recipient: string; scopes: string[]; expires_at: string | null; authorization_text: string; partner_name?: string | null; company_name?: string | null };
+type State = { profile_id: string; client_acknowledged: boolean; client_acknowledgement_text: string; disclosure: string; current: Grant | null; history: Grant[]; partner_name?: string | null; company_name?: string | null };
+const labels: Record<string, string> = { view_financial_documents: "View financial documents", prepare_financial_forms: "Prepare financial forms", upload_financial_documents: "Upload financial documents", submit_to_qc: "Submit to QC for review" };
+export function ClientPartnerAuthority({ token, passcode, clientName = "" }: { token: string; passcode: string; clientName?: string }) {
+  const scope = `${token}:${passcode}`, live = useRef(scope); live.current = scope;
+  const controller = useRef(new AbortController()), sequence = useRef(0), pending = useRef(false), retry = useRef<{ signature: string; key: string } | null>(null);
+  const [state, setState] = useState<State | null>(null), [name, setName] = useState(clientName), [confirmed, setConfirmed] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
+  const base = `/application-rooms/${encodeURIComponent(token)}/partner-authority`;
+  const load = useCallback(async () => {
+    const request = ++sequence.current;
+    try { const result = await api<State>(`${base}/status`, { method: "POST", body: JSON.stringify({ passcode }), signal: controller.current.signal }); if (live.current === scope && request === sequence.current && !controller.current.signal.aborted) { setState(result); setError(""); } }
+    catch (cause) { if (live.current === scope && request === sequence.current && !controller.current.signal.aborted) { setState(null); setError(cause instanceof Error ? cause.message : "Authorization could not be loaded."); } }
+  }, [base, passcode, scope]);
+  useEffect(() => { controller.current = new AbortController(); void load(); return () => { controller.current.abort(); sequence.current += 1; }; }, [load]);
+  async function decide(acknowledged: boolean) {
+    if (pending.current || !state?.current || live.current !== scope) return;
+    if (name.trim().length < 2 || acknowledged && !confirmed) { setError("Enter your name and confirm that you have reviewed the authorization before continuing."); return; }
+    const payload = { passcode, authority_id: state.current.id, acknowledged, name: name.trim() }; const signature = JSON.stringify(payload); if (retry.current?.signature !== signature) retry.current = { signature, key: crypto.randomUUID() };
+    pending.current = true; setBusy(true); setError(""); setNotice(""); const request = ++sequence.current;
+    try { const result = await api<State>(base, { method: "POST", body: JSON.stringify({ ...payload, idempotency_key: retry.current.key }), signal: controller.current.signal }); if (live.current !== scope || request !== sequence.current || controller.current.signal.aborted) return; setState(result); setConfirmed(false); setNotice(acknowledged ? "Your acknowledgement is recorded." : "Your authorization has been declined or revoked."); }
+    catch (cause) { if (live.current === scope && request === sequence.current && !controller.current.signal.aborted) setError(cause instanceof Error ? cause.message : "Your decision could not be saved."); }
+    finally { if (live.current === scope && request === sequence.current) { pending.current = false; setBusy(false); } }
+  }
+  if (!state?.current) return error ? <section className={styles.panel} aria-label="Partner authorization"><p>Partner authorization could not be checked.</p><button type="button" onClick={() => void load()}>Retry authorization check</button></section> : notice ? <section className={styles.panel} role="status">{notice}</section> : null;
+  const grant = state.current, partner = grant.grantee?.company_name || grant.grantee?.name || grant.company_name || state.company_name || grant.partner_name || state.partner_name || "Your assigned funding partner";
+  return <section className={styles.panel} aria-label="Partner authorization"><div className={styles.heading}><div><span className={styles.eyebrow}>Your authorization</span><h2>{state.client_acknowledged ? "Room acknowledgement recorded" : "Review your partner’s authorization"}</h2></div><span>{state.client_acknowledged ? "Room acknowledgement recorded" : "Acknowledgement pending"}</span></div><p><strong>{partner}</strong> recorded existing authorization evidence for the work below. A partner’s record is not your acknowledgement.</p><dl><div><dt>Purpose</dt><dd>{grant.purpose}</dd></div><div><dt>Recipient</dt><dd>{grant.recipient}</dd></div><div><dt>Permitted work</dt><dd><ul>{grant.scopes.map(value => <li key={value}>{labels[value] || value.replaceAll("_", " ")}</li>)}</ul></dd></div><div><dt>Expires</dt><dd>{grant.expires_at ? partnerDate(grant.expires_at) : "Until revoked or replaced"}</dd></div></dl><blockquote>{state.client_acknowledgement_text || grant.authorization_text}</blockquote>{notice ? <p role="status">{notice}</p> : null}{error ? <p role="alert">{error}</p> : null}<label className={styles.field}>Your full name<input aria-label="Authorization full name" value={name} maxLength={160} onChange={e => setName(e.target.value)} /></label>{!state.client_acknowledged ? <label className={styles.confirm}><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />I have reviewed this authorization and authorize the listed work for the stated purpose and recipient.</label> : null}<div className={styles.actions}><button type="button" disabled={busy} onClick={() => void decide(false)}>{state.client_acknowledged ? "Revoke authorization" : "Decline authorization"}</button>{!state.client_acknowledged ? <button type="button" className={styles.primary} disabled={busy} onClick={() => void decide(true)}>{busy ? "Saving…" : "Confirm authorization"}</button> : null}</div><small>This does not replace separately required tax-information consent, credit authorization or bank-access permission.</small></section>;
+}

@@ -104,6 +104,7 @@ export function LeadCockpit({
   hideFinancialForms = false,
   financialProfileId = null,
   canEditFinancials = false,
+  canRunReview = true,
   onOpenFinancialAction,
   onOpenEvidence,
 }: {
@@ -129,6 +130,7 @@ export function LeadCockpit({
   /** Supplied only by a parent authorized to read the application financial workspace. */
   financialProfileId?: string | null;
   canEditFinancials?: boolean;
+  canRunReview?: boolean;
   onOpenFinancialAction?: (action: FileWorkspaceRequest) => void;
   onOpenEvidence?: () => void;
 }) {
@@ -405,6 +407,7 @@ export function LeadCockpit({
   }
 
   async function handleRunReview() {
+    if (!canRunReview) return;
     if (reviewing) return;
     const confirmed = await confirmAction({
       title: "Re-run AI review",
@@ -589,7 +592,7 @@ export function LeadCockpit({
           <strong>Live intelligence</strong>
           <span className="grow" />
           {reviewStanding?.state === "blocked" || reviewStanding?.state === "needs_answers" ? null : (
-            <ActionIcon icon="refresh" label={reviewing ? "Re-running review…" : reviewStanding?.state === "running" ? "Review updating…" : "Re-run review"} onClick={onRequestRerun ?? handleRunReview} disabled={reviewing || reviewStanding?.state === "running"} />
+            <ActionIcon icon="refresh" label={reviewing ? "Re-running review…" : reviewStanding?.state === "running" ? "Review updating…" : "Re-run review"} onClick={onRequestRerun ?? handleRunReview} disabled={!canRunReview || reviewing || reviewStanding?.state === "running"} disabledReason={!canRunReview ? "Current client authorization must permit submission to QC." : undefined} />
           )}
         </div>
         <ReviewStandingNote standing={reviewStanding} />

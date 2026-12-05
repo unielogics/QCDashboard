@@ -19,6 +19,10 @@ for (const role of ["dealer_partner", "professional_referral_partner"]) {
       };
       else if (path.endsWith("/status")) body = { required: false };
       else if (path.endsWith("/programs")) body = programs;
+      else if (path.endsWith("/partner-workspace/me")) body = { company: { id: "firm", name: "Example firm" }, is_admin: true, can_manage_team: true, can_manage_compensation: false };
+      else if (path.endsWith("/partner-workspace/members")) body = { items: [] };
+      else if (path.endsWith("/partner-workspace/leads")) body = { items: [{ id: "own-file", intake_id: "own-file", client_id: "own-client", contact_name: "Morgan Owner", full_name: "Morgan Owner", business_name: "Morgan Holdings", email: "morgan@example.com", phone: "9735550148", status: "active", program_keys: ["dscr"], archived: false, expected_version: 1, profile_id: null, assigned_user_id: "partner-1", assignee_name: "Pat Referral", follow_up_on: null, updated_at: "2026-11-16T12:00:00Z", created_at: "2026-11-16T12:00:00Z" }], total: 1, offset: 0, limit: 25 };
+
       else if (path.endsWith("/ai-underwriter-leads") && route.request().method() === "POST") {
         posts.push(route.request().postDataJSON());
         body = { intake: { id: "created-file" }, upload_url: "http://localhost:3146/buckets/request/example", room_delivery_detail: "Room created without sending" };

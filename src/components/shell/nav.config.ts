@@ -111,6 +111,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
           { label: "Documents", href: "/admin/buckets", icon: "lock" },
           { label: "Foreclosure rescues", href: "/foreclosure-rescues", icon: "bolt" },
           { label: "Prequalifications", href: "/admin/prequal-requests", icon: "docCheck" },
+          { label: "Partner operations", href: "/admin/partner-compensation", icon: "clients" },
         ],
       },
       {
@@ -181,6 +182,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
           { label: "Working capital reviews", href: "/admin/working-capital", icon: "building" },
           { label: "Foreclosure rescues", href: "/foreclosure-rescues", icon: "bolt" },
           { label: "Prequalifications", href: "/admin/prequal-requests", icon: "docCheck" },
+          { label: "Partner operations", href: "/admin/partner-compensation", icon: "clients" },
         ],
       },
       COMMS,
@@ -333,47 +335,25 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
     scopeNote: "You can see only the document rooms assigned to you.",
   },
 
-  // ── Dealer partner ─────────────────────────────────────────────────────
+  // Partner daily work stays in one compact workspace; occasional tools
+  // remain available in its right-side Actions menu.
   [Role.DEALER_PARTNER]: {
-    shellLabel: "Referral workspace",
+    shellLabel: "Partner workspace",
     roleLabel: "Referral Partner",
-    groups: [
-      {
-        id: "referrals",
-        label: "Referrals",
-        items: [
-          { label: "My files", href: "/broker/ai-underwriter-leads", icon: "spark", badge: "myLeads" },
-          { label: "My clients", href: "/broker/clients", icon: "clients" },
-          { label: "Foreclosure rescues", href: "/foreclosure-rescues", icon: "bolt" },
-          { label: "Documents", href: "/broker/buckets", icon: "lock" },
-          { label: "Messages", href: "/broker/messages", icon: "chat", badge: "dealerUnread" },
-          { label: "Programs and resources", href: "/broker/programs", icon: "docCheck" },
-          { label: "Profile", href: "/profile", icon: "user" },
-        ],
-      },
-    ],
+    groups: [{ id: "referrals", label: "Workspace", items: [
+      { label: "Partner workspace", href: "/broker/ai-underwriter-leads", icon: "clients", badge: "myLeads" },
+    ] }],
     tools: [],
-    scopeNote: "You can start files in any active program and see only your own clients, files, and document rooms.",
+    scopeNote: "Assigned and shared client files. Firm administrators can manage their firm's team and file assignments.",
   },
-
   [Role.PROFESSIONAL_REFERRAL_PARTNER]: {
-    shellLabel: "Referral workspace",
+    shellLabel: "Partner workspace",
     roleLabel: "Referral Partner",
-    groups: [{
-      id: "referrals",
-      label: "Referrals",
-      items: [
-        { label: "My files", href: "/broker/ai-underwriter-leads", icon: "spark", badge: "myLeads" },
-        { label: "My clients", href: "/broker/clients", icon: "clients" },
-        { label: "Documents", href: "/broker/buckets", icon: "lock" },
-        { label: "Messages", href: "/broker/messages", icon: "chat", badge: "dealerUnread" },
-        { label: "Active programs", href: "/broker/programs", icon: "docCheck" },
-        { label: "Firm rescue files", href: "/foreclosure-rescues", icon: "bolt" },
-        { label: "Profile", href: "/profile", icon: "user" },
-      ],
-    }],
+    groups: [{ id: "referrals", label: "Workspace", items: [
+      { label: "Partner workspace", href: "/broker/ai-underwriter-leads", icon: "clients", badge: "myLeads" },
+    ] }],
     tools: [],
-    scopeNote: "Own clients and files across programs. Existing firm access applies only to foreclosure rescues.",
+    scopeNote: "Assigned and shared client files. Firm administrators can manage their firm's team and file assignments.",
   },
 
   [Role.FIELD_REP]: {

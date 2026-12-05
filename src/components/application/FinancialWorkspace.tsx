@@ -1,4 +1,5 @@
 "use client";
+import { canUseReferralIntake } from "@/lib/roleAccess";
 import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -614,7 +615,7 @@ function FinancialFormsWorkspace({ open, onClose, profileId, initialKind = "debt
       </div></LoanImagePreviewProvider>
     </FinancialEditorSurface>
     {newDebt ? <Drawer open onClose={() => { if (!busy) setNewDebt(null); }} title="Add loan row" sub="Save adds this loan to the working draft. Save version publishes financial figures and a dated PDF." width="lg" closeOnBackdrop={false} bodyClass={workspaceStyles.newRowForm} footer={<><Btn disabled={Boolean(busy)} onClick={() => setNewDebt(null)}>Cancel</Btn><span className="sp" /><Btn disabled={Boolean(busy) || conflict || isBlankFinancialDebt(newDebt)} onClick={() => void saveNewDebt(true)}>Add another</Btn><Btn variant="pri" disabled={Boolean(busy) || conflict || isBlankFinancialDebt(newDebt)} onClick={() => void saveNewDebt(false)}>{busy === "add-debt" ? "Saving…" : "Save"}</Btn></>}><DebtScheduleForm key={newDebt.id} singleRow rowEntry scheduleCompletion value={{ business_name: String(body.business_name ?? ""), debts: [{ ...newDebt, editable: true } as DebtRow] }} disabled={Boolean(busy)} onChange={(next) => { const row = next.debts?.[0]; if (row) setNewDebt({ ...newDebt, ...row, id: newDebt.id }); }} />{newDebtError ? <Callout tone="bad">{newDebtError}{conflict ? <p>The shared draft changed. Close this popup and resolve the draft conflict before adding this loan.</p> : <p>Your entered details remain here. Retry Save or Add another.</p>}</Callout> : null}</Drawer> : null}
-    {requestOpen ? <RequestFilesDialog profileId={profileId} open onClose={() => setRequestOpen(false)} onRequested={() => { void onPublished?.(); }} /> : null}
+    {requestOpen ? <RequestFilesDialog canManageRequests={!canUseReferralIntake(actor.data?.role)} profileId={profileId} open onClose={() => setRequestOpen(false)} onRequested={() => { void onPublished?.(); }} /> : null}
   </>;
 }
 

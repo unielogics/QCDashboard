@@ -75,7 +75,7 @@ export function StaffEarningsPlan({ profileId, businessName, inline = false, ope
         </FinancialEditorSurface>
       )}
       {requestOpen ? (
-        <RequestFilesDialog profileId={profileId} open prefill={earningsPlanRequest(requestOpen.name)} prefillKey={`operating-plan:${requestOpen.familyId ?? profileId}`}
+        <RequestFilesDialog canManageRequests={transport?.viewer !== "partner"} profileId={profileId} open prefill={earningsPlanRequest(requestOpen.name)} prefillKey={`operating-plan:${requestOpen.familyId ?? profileId}`}
           onClose={() => setRequestOpen(null)} onRequested={() => { void onPublished?.(); }} />
       ) : null}
     </>

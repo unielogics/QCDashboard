@@ -122,7 +122,7 @@ test.beforeAll(async () => {
     outfile: path.join(directory, "fixture.cjs"), bundle: true, format: "cjs", platform: "node", alias: { "@": path.join(root, "src") },
   });
   linkWorkspace = (projectRequire(path.join(directory, "fixture.cjs")) as { linkWorkspace: () => LinkWorkspace }).linkWorkspace;
-  execFileSync(path.join(root, "node_modules/.bin/tailwindcss"), ["-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  execFileSync(process.execPath, [projectRequire.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   globalCss = await readFile(path.join(directory, "globals.css"));
   extrasCss = await readFile(path.join(root, "src/app/app-extras.css"));
 });
