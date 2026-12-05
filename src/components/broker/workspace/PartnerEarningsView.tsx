@@ -1,19 +1,21 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Btn, Callout, PageHeader } from "@/components/ds";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { usePartnerRead } from "@/hooks/usePartnerRead";
 import { usePartnerApi, isPartnerAbort, partnerError } from "@/hooks/usePartnerApi";
 import { partnerDate, partnerMoney, type PartnerEarnings } from "@/lib/partnerWorkspace";
+import { loadPartnerEarningsStatement } from "@/lib/partnerEarningsStatement";
 import styles from "./PartnerWorkspace.module.css";
 export function PartnerEarningsView() {
   const [offset, setOffset] = useState(0), [expanded, setExpanded] = useState<string | null>(null), [exporting, setExporting] = useState(false), [error, setError] = useState("");
   const { call } = usePartnerApi("earnings");
   const earnings = usePartnerRead<PartnerEarnings>(`/partner-workspace/earnings?offset=${offset}&limit=25`), summary = earnings.data?.summary;
+  const exportPending = useRef(false);
   async function statement() {
-    if (exporting) return; setExporting(true); setError("");
-    try { const content = await call<PartnerEarnings>("/partner-workspace/earnings/statement"); const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" })); const link = document.createElement("a"); link.href = url; link.download = "partner-earnings-statement.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-    catch (cause) { if (!isPartnerAbort(cause)) setError(partnerError(cause)); } finally { setExporting(false); }
+    if (exportPending.current) return; exportPending.current = true; setExporting(true); setError("");
+    try { const content = await loadPartnerEarningsStatement(path => call<PartnerEarnings>(path)); const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: "application/json" })); const link = document.createElement("a"); link.href = url; link.download = "partner-earnings-statement.json"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    catch (cause) { if (!isPartnerAbort(cause)) setError(partnerError(cause)); } finally { exportPending.current = false; setExporting(false); }
   }
   return <div className={styles.detail}><PageHeader title="Partner earnings" lede="Your firm’s compensation under its verified signed agreement. These are separate from QC’s fees." actions={<div className={styles.actions}><ActionIcon icon="refresh" label="Refresh partner earnings" busy={earnings.isFetching} onClick={() => void earnings.refetch()} /><ActionIcon icon="download" label="Download partner earnings statement" busy={exporting} disabled={!earnings.data} onClick={() => void statement()} /></div>} />
     {earnings.error || error ? <Callout tone="bad">{error || "Partner earnings could not be loaded."}<Btn onClick={() => void earnings.refetch()}>Retry</Btn></Callout> : null}
