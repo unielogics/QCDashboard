@@ -40,6 +40,18 @@ function row(fields: Partial<UnifiedFileRow>): UnifiedFileRow {
 }
 
 describe("derivePipelineEconomics", () => {
+  it("projects complete current fees once while keeping accepted forecasts and excluded currencies separate", () => {
+    const projection: FeeEconomics = { source: "deal_budget", budget_revision: 1, currency: "USD", amount_basis: "requested_amount", basis_amount: 200000, origination_amount: 8000, consulting_amount: 500, total_amount: 8500, known_subtotal: 8500, complete: true, rows: [], origination_pricing: null, consulting_pricing: null };
+    const result = derivePipelineEconomics([
+      row({ id: "one", profile_id: "one", pipeline_status: "submitted", projected_fee_economics: projection, forecast_earnings: 2000 }),
+      row({ id: "duplicate", profile_id: "one", pipeline_status: "submitted", projected_fee_economics: projection }),
+      row({ id: "zero", pipeline_status: "submitted", projected_fee_economics: { ...projection, total_amount: 0 } }),
+      row({ id: "partial", pipeline_status: "submitted", projected_fee_economics: { ...projection, total_amount: null, complete: false } }),
+      row({ id: "foreign", pipeline_status: "submitted", projected_fee_economics: { ...projection, currency: "EUR" } }),
+    ]);
+    expect(result.requested).toMatchObject({ count: 4, forecast_earnings: 2000, projected_earnings: 8500, projected_earnings_count: 2, projected_earnings_unknown_count: 1, projected_earnings_excluded_currency_count: 1, projected_earnings_currency: "USD" });
+    expect(result.funded.projected_earnings).toBeNull();
+  });
   it("groups values by lifecycle, calculates earnings, and excludes files without points from earnings", () => {
     const result = derivePipelineEconomics([
       row({ id: "request", profile_id: "p1", pipeline_status: "submitted", forecast_amount: 100_000, forecast_fee_points: 2, forecast_earnings: 2_000 }),

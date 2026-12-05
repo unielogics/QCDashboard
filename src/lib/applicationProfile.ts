@@ -63,6 +63,8 @@ export type ApplicationProfile = {
   forecast_origination_earnings: number | null;
   forecast_consulting_earnings?: number | null;
   fee_economics?: FeeEconomics | null;
+  projected_fee_economics?: import("./dealEconomics").ProjectedFeeEconomics | null;
+  closing_milestone?: import("./dealEconomics").ClosingMilestone | null;
   forecast_earnings: number | null;
   qc_fee_cap_percent: number | null;
   qc_fee_review_required: boolean;
@@ -432,6 +434,8 @@ export type ApplicationUnderwritingState = {
   forecast_origination_earnings: number | null;
   forecast_consulting_earnings?: number | null;
   fee_economics?: FeeEconomics | null;
+  projected_fee_economics?: import("./dealEconomics").ProjectedFeeEconomics | null;
+  closing_milestone?: import("./dealEconomics").ClosingMilestone | null;
   forecast_earnings: number | null;
   qc_fee_cap_percent: number | null;
   qc_fee_review_required: boolean;

@@ -16,9 +16,10 @@ import { Role } from "@/lib/enums.generated";
 import { useCurrentUser, useIntakeCommunicationUnreadBatch, useUnifiedOperatorFiles } from "@/hooks/useApi";
 import { WhatsNewRail } from "@/components/admin/WhatsNewRail";
 import { semanticStatusClass } from "@/lib/semanticStatus";
-import { FileEconomicsDrawer } from "@/components/operator/FileEconomicsDrawer";
+import { FileEconomicsDrawer, type FileEconomicsRow } from "@/components/operator/FileEconomicsDrawer";
+import { FileFeeEconomics, FileClosingMilestone } from "@/components/operator/FileFeeEconomics";
 import { mcaRefinanceReviewState } from "@/lib/mcaRefinanceReview";
-import { originTone, verticalTone, type UnifiedFileRow } from "@/lib/unifiedOperator";
+import { originTone, verticalTone } from "@/lib/unifiedOperator";
 import type { ApplicationProfile } from "@/lib/applicationProfile";
 import { capitalReadinessBandLabel, capitalReadinessBandTone, listReadinessSummary } from "@/lib/capitalReadiness";
 import { resolveIntakeWorkspaceState } from "@/lib/intakeWorkspace";
@@ -26,7 +27,7 @@ import { nonIntakeClientLeadsFromGlobalSearch } from "@/lib/intakeSearch";
 import type { GroupedResults } from "@/lib/types";
 import { usePinnedRows } from "@/lib/tablePinning";
 import { useConsoleAuth } from "@/lib/consoleAuth";
-import { CreateLeadPayload, DEFAULT_PAGE_SIZE, LeadDetail, LeadPage, LeadRow, PAGE_SIZES, PROBABILITY_FILTERS, STATUS_FILTERS, VARIANT_FILTERS, apiErrorMessage, formatMoney, intakeStatusPresentation, presentContact, probabilityTone, variantLabel } from "@/components/file/leadFile";
+import { CreateLeadPayload, DEFAULT_PAGE_SIZE, LeadDetail, LeadPage, LeadRow, PAGE_SIZES, PROBABILITY_FILTERS, STATUS_FILTERS, VARIANT_FILTERS, apiErrorMessage, intakeStatusPresentation, presentContact, probabilityTone, variantLabel } from "@/components/file/leadFile";
 import { ConfirmDeleteLeadModal, Stat } from "@/components/file/LeadDetailPanel";
 import { CreateLeadModal } from "@/components/file/CreateLeadModal";
 import { moneyDigits } from "@/lib/moneyDigits";
@@ -88,7 +89,7 @@ export default function AdminAIUnderwriterLeadsPage() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
-  const [economicsRow, setEconomicsRow] = useState<UnifiedFileRow | null>(null);
+  const [economicsRow, setEconomicsRow] = useState<FileEconomicsRow | null>(null);
   const [opportunityTarget, setOpportunityTarget] = useState<FundingOpportunityTarget | null>(null);
   const listShellRef = useRef<HTMLDivElement | null>(null);
   const leadListRequestRef = useRef(0);
@@ -546,12 +547,13 @@ export default function AdminAIUnderwriterLeadsPage() {
       >
         <div className="tblwrap">
           <table className="tbl file-list-table">
-            <colgroup>{(isIntakeOperator ? [15, 8, 9, 8, 9, 9, 8, 16, 7, 6, 5] : [16, 9, 13, 9, 10, 13, 9, 9, 7, 5]).map((width, i) => <col key={i} style={{ width: `${width}%` }} />)}</colgroup>
+            <colgroup>{(isIntakeOperator ? [15, 8, 8, 8, 8, 8, 8, 16, 10, 6, 5] : [16, 9, 13, 9, 10, 13, 9, 9, 7, 5]).map((width, i) => <col key={i} style={{ width: `${width}%` }} />)}</colgroup>
             <caption className="sr-only">AI intake files</caption>
             <thead><tr><th>File / Owner</th><th className="r">Requested amount</th><th>Contact</th><th>Messages</th><th>Origin / Referral</th><th>Readiness / Review</th><th>Status</th>{isIntakeOperator ? <th>Financials / opportunity</th> : null}<th>Economics</th><th>Evidence</th><th className="r">Actions</th></tr></thead>
             <tbody>
               {loading ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">Loading AI intake...</div></td></tr> : orderedRows.map((row) => {
                 const unified = unifiedByIntake.get(row.id);
+                const economics: FileEconomicsRow = { ...unified, source_kind: "intake", source_id: row.id, intake_id: row.id, label: row.business_name || row.full_name, profile_id: row.profile_id ?? unified?.profile_id, fee_economics: row.fee_economics ?? unified?.fee_economics, projected_fee_economics: row.projected_fee_economics ?? unified?.projected_fee_economics, closing_milestone: row.closing_milestone ?? unified?.closing_milestone };
                 const readiness = listReadinessSummary(unified);
                 const mcaReview = mcaRefinanceReviewState({ intake: row });
                 const workspaceState = resolveIntakeWorkspaceState({
@@ -573,12 +575,6 @@ export default function AdminAIUnderwriterLeadsPage() {
                 );
                 const pinned = isPinned(row.id);
                 const requestedAmount = unified?.requested_amount ?? row.requested_loan_amount;
-                const hasEconomics = Boolean(unified && (
-                  unified.accepted_amount != null
-                  || unified.forecast_fee_points != null
-                  || unified.forecast_consulting_fee != null
-                  || unified.estimated_close_date
-                ));
                 return (
                   <tr
                     key={row.id}
@@ -605,13 +601,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                     <td><CellChip tone={showArchivedStatus ? "mut" : statusPresentation.tone}>{showArchivedStatus ? "Archived" : statusPresentation.label}</CellChip></td>
                     {isIntakeOperator ? <td><FundingOpportunityCell summary={row.funding_opportunity} name={row.business_name || row.full_name} intakeId={row.id} onOpen={setOpportunityTarget} /></td> : null}
                     <td>
-                      {unified && hasEconomics ? (
-                        <button type="button" className="linky" onClick={(event) => { event.stopPropagation(); setEconomicsRow(unified); }}>
-                          <b>{unified.accepted_amount == null ? "Accepted not recorded" : `${formatMoney(unified.accepted_amount)} accepted`}</b>
-                          <span className="sub" style={{ display: "block" }}>{unified.forecast_earnings == null ? "Earnings not configured" : `${formatMoney(unified.forecast_earnings)} expected earnings`}</span>
-                          <span className="sub" style={{ display: "block" }}>{unified.estimated_close_date ? `Est. ${new Date(`${unified.estimated_close_date}T12:00:00`).toLocaleDateString()}` : "Add closing date"}</span>
-                        </button>
-                      ) : unified ? <button type="button" className="linky" onClick={(event) => { event.stopPropagation(); setEconomicsRow(unified); }}>Set economics</button> : <span className="sub">Not configured</span>}
+                      <FileFeeEconomics row={economics} compact name={row.business_name || row.full_name} onEdit={() => setEconomicsRow(economics)} /><FileClosingMilestone milestone={economics.closing_milestone} />
                     </td>
                     <td>{manuallyArchived ? <span className="cellchip c-mut">{row.file_count} retained</span> : <button type="button" className="cellchip c-pet" title={row.bucket_name || "Evidence room"} onClick={(event) => { event.stopPropagation(); router.push(fileHref(row.id, "documents")); }}>{row.file_count} files</button>}<div className={row.missing_required_count ? "sub file-list-missing" : "sub"}>{row.missing_required_count} missing</div></td>
                     <td className="r">

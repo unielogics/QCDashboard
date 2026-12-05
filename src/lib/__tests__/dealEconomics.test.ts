@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateDealEarnings, expectedDealEarnings, feeBasisLabel, feeEconomicsPresentation, feePricingLabel, formatFeeMoney, parseDealEconomicsDraft, type FeeEconomics } from "@/lib/dealEconomics";
+import { calculateDealEarnings, economicsWorkflowHref, expectedDealEarnings, feeBasisLabel, feeEconomicsPresentation, feePricingLabel, formatClosingMilestoneDate, formatFeeMoney, parseDealEconomicsDraft, projectedFeeEconomics, type FeeEconomics } from "@/lib/dealEconomics";
 
 function fees(patch: Partial<FeeEconomics> = {}): FeeEconomics {
   return {
@@ -15,6 +15,36 @@ function fees(patch: Partial<FeeEconomics> = {}): FeeEconomics {
 }
 
 describe("deal economics", () => {
+  it("uses the canonical working projection even when accepted collection scalars disagree", () => {
+    const source = { fee_economics: fees(), forecast_earnings: 8000, forecast_origination_earnings: 6500, projected_fee_economics: { ...fees(), amount_basis: "proposal_amount" as const, basis_amount: 200000, origination_amount: 8000, consulting_amount: 500, total_amount: 8500 } };
+    expect(projectedFeeEconomics(source)).toMatchObject({ total: 8500, origination: 8000, consulting: 500, basisAmount: 200000, basisLabel: "Proposed amount · estimate" });
+    expect(expectedDealEarnings(source)).toBe(8000);
+  });
+
+  it("keeps incomplete canonical projections, explicit zero and currency separate", () => {
+    expect(projectedFeeEconomics({ forecast_earnings: 99000, fee_economics: fees(), projected_fee_economics: { ...fees(), total_amount: null, origination_amount: null, consulting_amount: 500, known_subtotal: 500, complete: false, currency: null } })).toMatchObject({ total: null, origination: null, consulting: 500, knownSubtotal: 500, complete: false, currency: null });
+    expect(projectedFeeEconomics({ fee_economics: fees({ total_amount: 0, basis_amount: 0, origination_amount: 0, consulting_amount: 0 }) })).toMatchObject({ total: 0, basisAmount: 0 });
+    expect(projectedFeeEconomics({})).toMatchObject({ total: null, originationPricing: "Not set" });
+  });
+
+  it("does not require an accepted amount for flat fees or requested projections", () => {
+    expect(projectedFeeEconomics({ fee_economics: fees({ amount_basis: "unavailable", basis_amount: null, origination_amount: 6500, consulting_amount: 0, total_amount: 6500, rows: [fees().rows[0]] }) })).toMatchObject({ total: 6500, originationPricing: "$6,500 fixed", needsAmount: false });
+    expect(projectedFeeEconomics({ projected_fee_economics: { ...fees(), amount_basis: "requested_amount" } })).toMatchObject({ total: 8000, basisLabel: "Requested amount · estimate" });
+    expect(projectedFeeEconomics({ fee_economics: fees({ amount_basis: "unavailable", basis_amount: null, total_amount: null }) }).needsAmount).toBe(true);
+  });
+
+  it("preserves date-only milestones and routes to real workflow tools", () => {
+    expect(formatClosingMilestoneDate("2026-01-01")).toBe("Jan 1, 2026");
+    expect(formatClosingMilestoneDate("2026-11-01")).toBe("Nov 1, 2026");
+    expect(formatClosingMilestoneDate("2026-02-30")).toBeNull();
+    expect(formatClosingMilestoneDate("2026-01-01T00:00:00Z")).toBeNull();
+    expect(economicsWorkflowHref({ source_kind: "intake", source_id: "file-a" })).toBe("/files/file-a/workspace?tool=terms");
+    const milestone = { date: "2026-01-01", source: "closing", label: "Closed", is_actual: true, status: "closed" as const, edit_action: "manage_closing" as const };
+    expect(economicsWorkflowHref({ loan_id: "loan-a", closing_milestone: milestone })).toBe("/loans/loan-a?tab=wire");
+    expect(economicsWorkflowHref({ closing_milestone: { ...milestone, facility_id: "facility-a", edit_action: "view_servicing" } })).toBe("/loans/servicing/facility-a");
+    for (const source_url of ["javascript:alert(1)", "//example.test/path", "/\\example.test"]) expect(economicsWorkflowHref({ source_url })).toBeNull();
+    expect(economicsWorkflowHref({ source_url: "/pipeline" })).toBe("/pipeline");
+  });
   it("uses only the client-accepted amount as the percentage basis", () => {
     expect(calculateDealEarnings(250_000, 2, null)).toBe(5_000);
     expect(calculateDealEarnings(null, 2, null)).toBeNull();

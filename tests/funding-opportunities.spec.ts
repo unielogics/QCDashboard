@@ -57,13 +57,14 @@ const financialMetrics = (id: string): Record<string, unknown> => ({
 });
 const signal = (id: string, state = "opportunity") => ({ profile_id: `profile-${id}`, revision: 1, state, label: state === "opportunity" ? "Opportunity identified" : state === "improving" ? "Improving" : "Check pending", reason: state === "improving" ? "Tax estimate improved; a reconciled P&L is still needed." : state === "pending" ? "Financial changes are queued for a new check." : "Reviewed earnings and lower debt payments support a funding review.", as_of: at, is_new: state === "opportunity", reviewed_at: null, metrics: financialMetrics(id), changes: state === "opportunity" ? [{ metric: "dscr", label: "DSCR", before: 1.05, after: 1.35, delta: 0.3, unit: "x", comparable: true }, { metric: "ebitda_annual", label: "Annual EBITDA", before: 120000, after: 180000, delta: 60000, unit: "currency/year", comparable: true }] : [] });
 const lead = (id: string, name: string, state?: string) => ({ id, variant: "main_street_v1", bucket_id: `bucket-${id}`, bucket_name: `${name} room`, full_name: "Fictional Owner", email: "owner@example.test", business_name: name, phone: "+17025550101", status: "reviewed", outcome_status: "submitted", underwriting_status: "in_underwriting", workspace_state: "active", preferred_language: "en", booking_recommended: false, call_booked: false, file_count: 4, missing_required_count: 0, requested_loan_amount: 250000, created_at: at, updated_at: at, archived_at: null, funding_opportunity: state ? signal(id, state) : null });
+const feeProjection = (basis = 250000) => ({source:"deal_budget",budget_revision:7,currency:"USD",amount_basis:"requested_amount",basis_amount:basis,pricing_loan_amount:basis,origination_amount:basis*.04,consulting_amount:0,total_amount:basis*.04,known_subtotal:basis*.04,complete:true,origination_pricing:{row_id:"fee",method:"percent",value:4,editable:true},consulting_pricing:{row_id:null,method:"fixed",value:0,editable:true},rows:[{id:"fee",label:"QC origination",category:"origination",method:"percent",value:4,basis:"loan_amount",amount:basis*.04,enabled:true,payer:"borrower",recipient_role:"platform",applicability:"all",applies:true}]});
 const leads = [lead("green", "Sample Fabrication LLC", "opportunity"), lead("yellow", "Example Therapy LLC", "improving"), lead("pending", "Sample Distribution LLC", "pending"), lead("missing", "Unscored Workshop LLC"), lead("outside", "Outside projection LLC", "opportunity")];
 const unified = leads.slice(0, 4).map(row => ({ ...row, source_kind: "intake", source_id: row.id, intake_id: row.id, profile_id: `profile-${row.id}`, ref: `QC-${row.id}`, title: row.business_name, label: row.business_name, subtitle: null, client_id: null, client_name: null, vertical: "main_street", vertical_label: "Main Street", origin: "console", origin_label: "House desk", stage: { key: "in_underwriting", label: "In underwriting", index: 2, total: 5, family: "working" }, amount: 250000, pipeline_status: "in_underwriting", health: "On track", health_tone: "ok", coverage: "Complete", program_tags: [], owner_name: null, rep_name: null, dealer_name: null, bucket_id: row.bucket_id, loan_id: null, deal_id: null, dealer_id: null, source_url: null, document_progress: { docs_uploaded: 4, docs_total: 4, signatures_uploaded: 0, signatures_total: 0, bucket_progress_label: "4 files" } }));
-type State = { role: string; revoked: boolean; detailReads: number; listReads: number; filters: string[]; writes: Array<{ path: string; body: unknown }>; conflict: boolean; refreshed: boolean; complete: boolean; revision: number; reviewed: boolean; delay: Promise<void> | null; detailState: string | null; delayedReadsSettled: number; listDelay: Promise<void> | null };
+type State = { role: string; revoked: boolean; detailReads: number; listReads: number; feeReads: string[]; filters: string[]; writes: Array<{ path: string; body: unknown }>; conflict: boolean; refreshed: boolean; complete: boolean; revision: number; reviewed: boolean; delay: Promise<void> | null; detailState: string | null; delayedReadsSettled: number; listDelay: Promise<void> | null };
 type InlineFixture = { state?: string; metrics: Record<string, unknown> };
 async function open(page: Page, view: "files" | "pipeline" = "files", role = "super_admin", inline?: InlineFixture) {
   const errors: string[] = [];
-  const state: State = { role, revoked: false, detailReads: 0, listReads: 0, filters: [], writes: [], conflict: false, refreshed: false, complete: false, revision: 1, reviewed: false, delay: null, detailState: null, delayedReadsSettled: 0, listDelay: null };
+  const state: State = { role, revoked: false, detailReads: 0, listReads: 0, feeReads: [], filters: [], writes: [], conflict: false, refreshed: false, complete: false, revision: 1, reviewed: false, delay: null, detailState: null, delayedReadsSettled: 0, listDelay: null };
   page.on("pageerror", error => errors.push(error.message));
   const detail = (id: string) => {
     const base = signal(id, id === "yellow" ? "improving" : "opportunity");
@@ -74,7 +75,7 @@ async function open(page: Page, view: "files" | "pipeline" = "files", role = "su
   };
   const projected = <T extends (typeof leads)[number]>(row: T) => {
     const summary = row.id === "green" && state.refreshed ? detail("green").summary : row.funding_opportunity;
-    return { ...row, funding_opportunity: row.id === "green" && inline && summary ? { ...summary, state: inline.state || summary.state, metrics: inline.metrics } : summary };
+    return { ...row, profile_id: `profile-${row.id}`, projected_fee_economics: feeProjection(), closing_milestone:{date:"2026-01-01",source:"saved_plan",label:"Planned funding",is_actual:false,status:"planned",edit_action:"edit_plan"}, funding_opportunity: row.id === "green" && inline && summary ? { ...summary, state: inline.state || summary.state, metrics: inline.metrics } : summary };
   };
   await page.route(`${BASE}/**`, async route => {
     const request = route.request(), url = new URL(request.url()), pathname = url.pathname;
@@ -106,6 +107,8 @@ async function open(page: Page, view: "files" | "pipeline" = "files", role = "su
       if (state.listDelay) await state.listDelay;
       return json({ items, total: items.length, limit: 20, offset: 0 });
     }
+    if (pathname.endsWith("/fee-pricing")) { state.feeReads.push(pathname); return json({fee_economics:feeProjection(),projected_fee_economics:feeProjection(),default_origination_percent:4,default_program_key:null,qc_fee_cap_percent:null}); }
+    if (pathname.endsWith("/program-readiness")) return json({profile_id:"profile-outside",selection_mode:"auto",selections:[],candidates:[],requirements:[],programs:[],evidence_policies:[],available_evidence_files:[],automation:{}});
     if (pathname.startsWith("/api/v1/")) return json([]);
     return route.fulfill({ contentType: "text/html", body: '<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>' });
   });
@@ -381,4 +384,13 @@ test("non-staff roles see no signal controls or detail requests", async ({ page 
     expect(state.detailReads).toBe(0);
     expect(errors).toEqual([]);
   }
+});
+
+test("paged Files economics uses its own canonical projection beyond the 500-row unified join", async ({page}, info) => {
+  const {state,errors}=await open(page); const row=page.getByRole("row").filter({has:page.getByRole("button",{name:"Outside projection LLC",exact:true})});
+  const economics=row.getByRole("button",{name:/Edit projected earnings for Outside projection LLC/}); await expect(economics).toContainText("$10,000"); await expect(economics).toContainText("4%"); await expect(row).not.toContainText("Accepted not recorded");
+  await expect(row.getByText("Jan 1, 2026",{exact:true})).toBeVisible(); expect(state.feeReads).toEqual([]); expect(state.writes).toEqual([]);
+  await economics.scrollIntoViewIfNeeded(); await page.screenshot({path:info.outputPath("files-projected-economics.png"),fullPage:false}); await economics.focus(); await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog",{name:"Edit deal economics",exact:true})).toBeVisible(); await expect(page.getByRole("spinbutton",{name:"Origination fee percentage",exact:true})).toHaveValue("4");
+  expect(state.feeReads).toEqual(["/api/v1/application-profiles/profile-outside/fee-pricing"]); expect(await page.evaluate(()=>(window as unknown as {__navigations:unknown[]}).__navigations)).toEqual([]); expect(state.writes).toEqual([]); expect(errors).toEqual([]);
 });

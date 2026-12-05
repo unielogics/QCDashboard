@@ -1,6 +1,6 @@
 import type { ChipTone } from "@/components/ds";
 import { fileHref } from "@/lib/fileRoutes";
-import { expectedDealEarnings, type FeeEconomics, type FeePricingPatch } from "@/lib/dealEconomics";
+import { expectedDealEarnings, projectedFeeEconomics, type FeeEconomics, type FeePricingPatch } from "@/lib/dealEconomics";
 import type { CapitalReadinessBand, CapitalReadinessListSummary, CapitalReadinessReviewStatus } from "@/lib/capitalReadiness";
 import type { FundingOpportunitySummary } from "@/lib/fundingOpportunity";
 
@@ -67,6 +67,8 @@ export type UnifiedFileRow = {
   forecast_origination_earnings?: number | null;
   forecast_consulting_earnings?: number | null;
   fee_economics?: FeeEconomics | null;
+  projected_fee_economics?: import("./dealEconomics").ProjectedFeeEconomics | null;
+  closing_milestone?: import("./dealEconomics").ClosingMilestone | null;
   forecast_amount?: number | null;
   forecast_amount_basis?: "requested" | "approved" | "funded" | string | null;
   forecast_earnings?: number | null;
@@ -143,6 +145,11 @@ export type PipelineEconomicsStage = {
   forecast_earnings: number;
   forecasted_count: number;
   forecast_coverage_pct: number;
+  projected_earnings?: number | null;
+  projected_earnings_count?: number;
+  projected_earnings_unknown_count?: number;
+  projected_earnings_excluded_currency_count?: number;
+  projected_earnings_currency?: "USD";
 };
 
 export type PipelineEconomicsRollup = {
@@ -546,6 +553,11 @@ export function emptyPipelineEconomics(): PipelineEconomicsRollup {
     forecast_earnings: 0,
     forecasted_count: 0,
     forecast_coverage_pct: 0,
+    projected_earnings: null,
+    projected_earnings_count: 0,
+    projected_earnings_unknown_count: 0,
+    projected_earnings_excluded_currency_count: 0,
+    projected_earnings_currency: "USD",
   });
   return { requested: stage(), underwriting: stage(), approved: stage(), funded: stage() };
 }
@@ -599,6 +611,12 @@ export function derivePipelineEconomics(rows: UnifiedFileRow[]): PipelineEconomi
       stage.forecasted_count += 1;
       stage.forecast_earnings += Number(earnings);
     }
+    const projection = projectedFeeEconomics(row);
+    if (projection.currency !== "USD") stage.projected_earnings_excluded_currency_count! += 1;
+    else if (projection.complete && projection.total != null) {
+      stage.projected_earnings = (stage.projected_earnings ?? 0) + projection.total;
+      stage.projected_earnings_count! += 1;
+    } else stage.projected_earnings_unknown_count! += 1;
   }
   for (const stage of Object.values(result)) {
     stage.forecast_coverage_pct = stage.count ? Math.round((stage.forecasted_count / stage.count) * 100) : 0;

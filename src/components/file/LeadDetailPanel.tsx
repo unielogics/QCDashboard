@@ -62,7 +62,9 @@ import type { ApplicationProfile, ApplicationProgramReadiness, ApplicationTermSh
 import { pipelineApprovalDraft, validatePipelineApprovalDraft, type PipelineApprovalDraft } from "@/lib/pipelineApproval";
 import { compactMissingItems, intelligenceActionDestination, reviewDestination, type ReviewDestination } from "@/lib/reviewNavigation";
 import { creditStepProgress } from "@/lib/creditStepSync";
-import { expectedDealEarnings, feePricingLabel } from "@/lib/dealEconomics";
+import { expectedDealEarnings, projectedFeeEconomics, formatFeeMoney } from "@/lib/dealEconomics";
+import { FileFeeEconomics, FileClosingMilestone } from "@/components/operator/FileFeeEconomics";
+import { FileEconomicsDrawer, type FileEconomicsRow } from "@/components/operator/FileEconomicsDrawer";
 import { useFileWorkspace, FileWorkspaceLink } from "@/components/file/FileWorkspaceContext";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { useRoomInvitationStatus } from "@/hooks/useRoomInvitationStatus";
@@ -782,6 +784,8 @@ export function LeadDetailPanel({
   // read from `underwriting`, which only fills once the Underwriting tab has
   // been visited and its state has loaded.
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [economicsEditorScope, setEconomicsEditorScope] = useState<string | null>(null);
+  const economicsScope = `${currentUserState.authScope}:${currentUser?.role}:${detail?.intake.id}`;
   const dealerTermsForFile = dealerTermsRead && dealerTermsRead.profileId === profileId && dealerTermsRead.intakeId === detail?.intake.id ? dealerTermsRead : null;
   const termSheet = dealerTermsForFile?.value ?? null;
   const [applicationOpen, setApplicationOpen] = useState(false);
@@ -907,6 +911,9 @@ export function LeadDetailPanel({
   const mcaAutoReviewBlocked = Boolean(mcaReview && mcaReview.mode !== "automated_review");
   const result = detail ? preferredIntakeReviewResult(detail) : null;
   const forecastEarnings = underwriting ? expectedDealEarnings(underwriting) : null;
+  const economicsSource = underwriting?.profile_id === profileId && (underwriting?.projected_fee_economics || underwriting?.fee_economics) ? underwriting : detail?.intake;
+  const economicsRow: FileEconomicsRow | null = detail ? { source_kind: "intake", source_id: detail.intake.id, intake_id: detail.intake.id, profile_id: profileId ?? detail.application_profile_id ?? detail.intake.profile_id, label: detail.intake.business_name || detail.intake.full_name, fee_economics: economicsSource?.fee_economics, projected_fee_economics: economicsSource?.projected_fee_economics, closing_milestone: economicsSource?.closing_milestone, loan_id: underwriting?.profile_id === profileId ? underwriting?.loan_id : null } : null;
+  const projectedEconomics = projectedFeeEconomics(economicsRow ?? {});
   const dealEconomicsVertical = programVerticalForVariant(detail?.intake.variant);
   const evidence = asRecord(result?.document_evidence_map);
   const missing = arrayOfRecords(result?.missing_or_incomplete_items);
@@ -2009,14 +2016,15 @@ export function LeadDetailPanel({
     : null;
   if (prototypeDetailEnabled) return (
     <div className="intake-file">
+      <FileEconomicsDrawer open={canUnderwrite && economicsEditorScope === economicsScope} row={economicsRow} onClose={() => setEconomicsEditorScope(null)} onFeesSaved={() => { void refreshUnderwritingInPlace(); void onRefresh(); }} />
       <div className="intake-file-head">
         <div className="grid g6">
           <Row>
             <h3>{detail?.intake.business_name || detail?.intake.full_name || "File"}</h3>
             {detail ? <CellChip tone={probabilityTone(String(result?.probability_status || ""))}>{String(result?.probability_status || "Awaiting review")}</CellChip> : null}
             {headerStatus ? <CellChip tone={headerStatus.tone}>{headerStatus.label}</CellChip> : null}
-            {forecastEarnings != null ? <CellChip tone="ok">{formatMoney(forecastEarnings)} expected earnings</CellChip> : null}
-            {underwriting?.estimated_close_date ? <CellChip tone="acc">Est. close {new Date(`${underwriting.estimated_close_date}T12:00:00`).toLocaleDateString()}</CellChip> : null}
+            {canUnderwrite && economicsRow ? <FileFeeEconomics row={economicsRow} compact name={economicsRow.label} onEdit={() => setEconomicsEditorScope(economicsScope)} /> : null}
+            {canUnderwrite ? <FileClosingMilestone milestone={economicsRow?.closing_milestone} /> : null}
           </Row>
           <div className="sub">
             {detail ? `${variantLabel(detail.intake.variant)} · ${detail.intake.referral_source || "Direct"} · ${detail.intake.email}` : "Loading file..."}
@@ -2458,10 +2466,10 @@ export function LeadDetailPanel({
                   <FundingRequestControl profileId={profileId} role={currentUser?.role} fallbackAmount={detail.intake.requested_loan_amount} onSaved={async () => { await onFundingRequestSaved?.(); await refreshProgramReadiness(); }} />
                   <Line label="Approved" value={underwriting?.approved_amount == null ? "Not approved" : formatMoney(underwriting.approved_amount)} />
                   <Line label="Accepted" value={underwriting?.accepted_amount == null ? "Not recorded" : formatMoney(underwriting.accepted_amount)} />
-                  <Line label="Origination fee" value={underwriting?.fee_economics ? feePricingLabel(underwriting.fee_economics, "origination") : underwriting?.forecast_fee_points == null ? "Not configured" : `${underwriting.forecast_fee_points.toFixed(2)}%`} />
-                  <Line label="Consulting fee" value={underwriting?.fee_economics ? feePricingLabel(underwriting.fee_economics, "consulting") : underwriting?.forecast_consulting_fee == null ? "None" : formatMoney(underwriting.forecast_consulting_fee)} />
-                  <Line label="Accepted-basis fee projection" value={formatMoney(forecastEarnings)} />
-                  <Line label="Estimated closing" value={underwriting?.estimated_close_date ? new Date(`${underwriting.estimated_close_date}T12:00:00`).toLocaleDateString() : "Not scheduled"} />
+                  <Line label="Origination fee" value={projectedEconomics.originationPricing} />
+                  <Line label="Consulting fee" value={projectedEconomics.consultingPricing} />
+                  <Line label="Projected earnings" value={formatFeeMoney(projectedEconomics.total, projectedEconomics.currency)} />
+                  <FileClosingMilestone milestone={economicsRow?.closing_milestone} />
                   <Line label="Purpose" value={detail.intake.loan_purpose || "-"} />
                   <Line label="Credit" value={detail.intake.estimated_credit_score ? String(detail.intake.estimated_credit_score) : "-"} />
                   <Line label="Source" value={detail.intake.referral_source || "Direct"} />

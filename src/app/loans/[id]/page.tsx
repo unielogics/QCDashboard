@@ -40,7 +40,7 @@ import { LoanChatTab } from "./components/LoanChatTab";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { ApplicationVerificationWorkspace } from "@/components/application/ApplicationVerificationWorkspace";
 import { FileEconomicsDrawer } from "@/components/operator/FileEconomicsDrawer";
-import { formatUnifiedAmount } from "@/lib/unifiedOperator";
+import { FileFeeEconomics, FileClosingMilestone } from "@/components/operator/FileFeeEconomics";
 import { PaymentsWorkspace } from "@/components/payments/PaymentsWorkspace";
 
 const INTERNAL_TABS = [
@@ -207,8 +207,8 @@ export default function LoanDetailPage() {
           <CellChip tone="mut" className="num">{loan.deal_id}</CellChip>
           <CellChip tone="acc">{FILE_STAGE_LABELS[stageIndex] ?? loan.stage}</CellChip>
           <CellChip tone={completion.score >= 80 ? "ok" : completion.score >= 60 ? "warn" : "bad"}>{completion.label}</CellChip>
-          {isInternal && unifiedLoanFile?.file.forecast_earnings != null ? <CellChip tone="ok">{formatUnifiedAmount(unifiedLoanFile.file.forecast_earnings)} expected earnings</CellChip> : null}
-          {isInternal && unifiedLoanFile?.file.estimated_close_date ? <CellChip tone="acc">Est. close {new Date(`${unifiedLoanFile.file.estimated_close_date}T12:00:00`).toLocaleDateString()}</CellChip> : null}
+          {isInternal && unifiedLoanFile?.file ? <FileFeeEconomics row={unifiedLoanFile.file} name={loan.address} compact onEdit={() => setEconomicsOpen(true)} /> : null}
+          {isInternal ? <FileClosingMilestone milestone={unifiedLoanFile?.file.closing_milestone} /> : null}
           <span className="sp" />
           <span className="sub">{loan.entity_name || client?.name || loan.client_name} · {loan.type.replaceAll("_", " ")} · {QC_FMT.short(Number(loan.amount))}</span>
           <Btn variant="pri" size="sm" onClick={() => setShowBlockers(true)}>
