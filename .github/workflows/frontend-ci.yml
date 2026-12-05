@@ -56,6 +56,7 @@ jobs:
           src/lib/__tests__/scopedRoomRequest.test.ts
           src/lib/__tests__/dealEconomics.test.ts
           src/lib/__tests__/filesOverview.test.ts
+          src/lib/__tests__/fileStatusDrilldown.test.ts
           src/lib/__tests__/payments.test.ts
           src/components/application/__tests__/PlaidRequestBar.test.ts
           src/lib/__tests__/leadCockpitDocuments.test.ts
@@ -646,6 +647,8 @@ jobs:
           src/app/pipeline/page.tsx
           tests/funding-opportunities.spec.ts
           src/lib/filesOverview.ts
+          src/lib/fileStatusDrilldown.ts
+          src/lib/__tests__/fileStatusDrilldown.test.ts
           src/lib/__tests__/filesOverview.test.ts
           src/hooks/useFilesOverview.ts
           src/components/operator/FilesOverview.tsx
