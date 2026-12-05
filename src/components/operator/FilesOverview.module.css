@@ -12,6 +12,14 @@
 .statuses > div { display: flex; justify-content: space-between; gap: 5px; min-width: 0; }
 .statuses dt { color: var(--muted); }
 .statuses dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.statuses > .selectableStatus { position: relative; min-height: 34px; align-items: center; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; }
+.selectableStatus:hover, .selectableStatus[data-selected="true"] { background: var(--accent-100); border-color: var(--accent); }
+.selectableStatus[data-selected="true"] dt, .selectableStatus[data-selected="true"] dd { color: var(--accent); font-weight: 650; }
+.statusButton { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 32px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; }
+.statusButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.statusButton:disabled { cursor: default; }
+.selectableStatus:has(.statusButton:disabled) { opacity: .6; }
+.drilldownContext { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--accent-100); color: var(--ink); font-size: 11px; line-height: 1.5; }
 .period { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
 .headerActions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; max-width: 100%; min-width: 0; }
 .period > select { width: 154px; min-height: 34px; }
@@ -23,3 +31,4 @@
 .error { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 9px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--muted); background: var(--surface); font-size: 11px; }
 @media (max-width: 760px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .headerActions { flex-basis: 100%; } .period { margin-left: auto; } .period > select, .custom input, .custom > button { min-height: 44px; } .card { padding: 12px; } .caption { gap: 2px; } }
 @media (max-width: 460px) { .period:has(.custom) { flex-basis: 100%; align-items: stretch; } .period:has(.custom) > select { width: 100%; } .custom { width: 100%; } .custom label { flex: 1; } .custom input { width: 100%; } .custom > button { flex-shrink: 0; } .dateError { max-width: 100%; } }
+@media (max-width: 600px), (pointer: coarse) { .statuses > .selectableStatus { min-height: 46px; } .statusButton { min-height: 44px; } }

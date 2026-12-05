@@ -29,7 +29,7 @@ test.beforeAll(async () => {
     "@/components/file/LeadDetailPanel": "export const ConfirmDeleteLeadModal=()=>null;",
     "@/components/file/CreateLeadModal": "export const CreateLeadModal=()=>null;",
     "@/components/admin/WhatsNewRail": "export const WhatsNewRail=()=>null;",
-    "@/components/operator/FileEconomicsDrawer": "export function FileEconomicsDrawer({open,onFeesSaved,onClose}){return open?<section role='dialog' aria-label='Synthetic fee save'><button onClick={()=>{window.overviewFeeSaved=true;onFeesSaved();onClose()}}>Complete synthetic fee save</button></section>:null}",
+    "@/components/operator/FileEconomicsDrawer": "export function FileEconomicsDrawer({open,onFeesSaved,onClose}){if(open)window.latestFeeAck=onFeesSaved;return open?<section role='dialog' aria-label='Synthetic fee save'><button onClick={()=>{window.overviewFeeSaved=true;onFeesSaved();onClose()}}>Complete synthetic fee save</button></section>:null}",
   };
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import Files from'@/app/admin/ai-underwriter-leads/page';import{api}from'@/lib/api';const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});window.fixtureApi=(p,o={})=>api(p,{...o,authToken:window.actor.id});function App(){const[revision,setRevision]=useState(0);window.changeActor=change=>{window.actor={...window.actor,...change};window.dispatchEvent(new Event('actor'));setRevision(x=>x+1)};return <main className='content content--wide' data-revision={revision}><Files/></main>}createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` }, outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) }, loader: { ".module.css": "local-css" }, logLevel: "silent", plugins: [{ name: "synthetic-services", setup(build: { onResolve: (o: { filter: RegExp }, cb: (a: { path: string }) => unknown) => void; onLoad: (o: { filter: RegExp; namespace: string }, cb: (a: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, a => a.path in mocks ? { path: a.path, namespace: "synthetic" } : undefined); build.onLoad({ filter: /.*/, namespace: "synthetic" }, a => ({ contents: mocks[a.path], loader: "tsx", resolveDir: root })); } }] });
   execFileSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
@@ -38,14 +38,14 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { mode?: Mode; partner?: boolean; dark?: boolean; blocked?: boolean } = {}) {
+async function fixture(page: Page, options: { mode?: Mode; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
-  const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0 };
+  const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
   page.on("pageerror", error => errors.push(error.message));
   const response = (params: URLSearchParams, actor: string, feeSaved: boolean): FilesOverviewRead => {
-    const scale = actor === "staff-b" ? 5 : params.get("date_from") === "2026-11-06" ? 2 : params.get("date_from") === "2026-10-07" ? 3 : params.get("date_from") === "2026-09-07" ? 4 : params.get("date_from") === "2026-12-03" ? 6 : feeSaved ? 7 : 1;
+    const scale = (options.large ? 10 : 1) * (actor === "staff-b" ? 5 : params.get("date_from") === "2026-11-06" ? 2 : params.get("date_from") === "2026-10-07" ? 3 : params.get("date_from") === "2026-09-07" ? 4 : params.get("date_from") === "2026-12-03" ? 6 : feeSaved ? 7 : 1);
     const empty = state.mode === "empty", known = state.mode === "known", unknown = state.mode === "unknown";
     return { period: { date_from: params.get("date_from")!, date_to: params.get("date_to")!, timezone: "America/New_York", starts_at: "2026-12-01T05:00:00Z", ends_before: "2026-12-06T05:00:00Z" }, files: { total: empty ? 0 : 20 * scale, active: empty ? 0 : 7 * scale, approved: empty ? 0 : 3 * scale, denied: empty ? 0 : 4 * scale, archived: empty ? 0 : 2 * scale, funded: empty ? 0 : 3 * scale, closed: empty ? 0 : scale }, requested_loan: { average_amount: empty ? null : 125000 * scale, total_amount: empty ? 0 : 2000000 * scale * scale, known_count: empty ? 0 : 16 * scale, unknown_count: empty ? 0 : 3 * scale, excluded_currency_count: empty ? 0 : scale, currency: "USD" }, potential_earnings: { total_amount: empty ? 0 : known ? 80000 * scale : null, known_subtotal: empty || unknown ? 0 : 80000 * scale, known_count: empty || unknown ? 0 : (known ? 10 : 8) * scale, unknown_count: empty || known ? 0 : (unknown ? 10 : 1) * scale, excluded_currency_count: empty || known || unknown ? 0 : scale, open_file_count: empty ? 0 : 10 * scale, currency: "USD" }, missing_items: { total: empty ? 0 : 42 * scale, files_with_missing: empty ? 0 : 6 * scale, open_file_count: empty ? 0 : 10 * scale } };
   };
@@ -65,9 +65,12 @@ async function fixture(page: Page, options: { mode?: Mode; partner?: boolean; da
     }
     if (url.pathname === "/api/v1/operator-files") return json({ items: [], rollup: {} });
     if (url.pathname === "/api/v1/admin/ai-underwriter-leads") {
-      const offset = Number(url.searchParams.get("offset") ?? 0), queried = Boolean(url.searchParams.get("q"));
-      const row = (index: number) => ({ id: `intake-${index}`, variant: "main_street_v1", bucket_id: `bucket-${index}`, bucket_name: "Example files", full_name: "Fictional Owner", email: "owner@example.test", business_name: `Example file ${index}`, status: "reviewed", outcome_status: "submitted", underwriting_status: "in_underwriting", workspace_state: "active", preferred_language: "en", file_count: 4, missing_required_count: 99, requested_loan_amount: 999, call_booked: true, created_at: "2024-01-01T00:00:00Z" });
-      return json({ items: [row(offset + 1), row(offset + 2)], total: queried ? 120 : 2450, limit: 50, offset });
+      const offset = Number(url.searchParams.get("offset") ?? 0), queried = Boolean(url.searchParams.get("q")), drilldown = url.searchParams.get("overview_status");
+      const row = (index: number) => ({ id: `intake-${index}`, variant: "main_street_v1", bucket_id: `bucket-${index}`, bucket_name: "Example files", full_name: "Fictional Owner", email: "owner@example.test", business_name: drilldown ? `${drilldown} file ${index}` : `Example file ${index}`, status: "reviewed", outcome_status: "submitted", underwriting_status: drilldown === "approved" ? "approved" : drilldown === "denied" ? "denied" : "in_underwriting", workspace_state: drilldown === "archived" ? "archived" : "active", preferred_language: "en", file_count: 4, missing_required_count: 99, requested_loan_amount: 999, call_booked: true, created_at: "2024-01-01T00:00:00Z" });
+      const count = drilldown ? response(url.searchParams, actor, false).files[drilldown as keyof FilesOverviewRead["files"]] : queried ? 120 : 2450;
+      const result = {items: count > offset ? [row(offset+1), ...(count > offset+1 ? [row(offset+2)] : [])] : [], total:count,limit:50,offset};
+      if(state.holdListNext){state.holdListNext=false;await new Promise<void>(resolve=>{state.releaseList=resolve;});}
+      state.completedLists+=1; return json(result);
     }
     throw new Error(`Unexpected Files overview fixture API ${url.pathname}`);
   });
@@ -137,4 +140,47 @@ test("an explicit fee-save callback refreshes the overview without waiting for p
 
 test("dark mobile reporting controls and all four cards retain readable targets", async ({ page }, info) => {
   const f = await fixture(page, { dark: true }); await expect(value(page, "Files")).toHaveText("20"); await expect(overview(page).getByRole("article")).toHaveCount(4); expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1); await page.screenshot({ path: info.outputPath("files-overview-dark.png"), fullPage: false }); expect(f.errors).toEqual([]);
+});
+
+const statusButton=(page:Page,status:string)=>overview(page).locator(`button[data-overview-status="${status}"]`);
+const context=(page:Page)=>page.locator('[class*="drilldownContext"]');
+
+test("each status count filters the exact summary range with native keyboard selection and coherent totals",async({page},info)=>{
+ const f=await fixture(page);await expect(value(page,"Files")).toHaveText("20"); const reports=reportReads(f).length;
+ for(const [status,count] of [["active",7],["approved",3],["denied",4],["archived",2]] as const){
+  const button=statusButton(page,status);await expect(button).toHaveAccessibleName(`Filter ${status[0].toUpperCase()+status.slice(1)} files: ${count}`);await button.focus();await page.keyboard.press("Enter");
+  await expect(button).toHaveAttribute("aria-pressed","true");await expect(page.getByRole("button",{name:`${status} file 1`,exact:true})).toBeVisible();await expect(page.locator('.ckhead').getByText(`${count} files`,{exact:true})).toBeVisible();
+  expect(tableReads(f).at(-1)?.params).toMatchObject({overview_status:status,date_from:"2026-12-01",date_to:"2026-12-05",timezone:"America/New_York",offset:"0"});expect(tableReads(f).at(-1)?.params).not.toHaveProperty("archived_filter");expect(tableReads(f).at(-1)?.params).not.toHaveProperty("status_filter");
+  await expect(context(page)).toContainText("Files created Dec 1, 2026");await expect(value(page,"Files")).toHaveText("20");expect(reportReads(f)).toHaveLength(reports);
+ }
+ await expect(overview(page).getByRole('button',{name:/Filter Funded|Filter Closed/})).toHaveCount(0);await page.screenshot({path:info.outputPath('status-drilldown.png'),fullPage:false});expect(f.errors).toEqual([]);
+});
+
+test("toggle and clear restore browsing while manual denied and visibility controls exit the mode atomically",async({page})=>{
+ const f=await fixture(page);await expect(value(page,'Files')).toHaveText('20');await statusButton(page,'active').click();await expect(page.getByRole('button',{name:'active file 1',exact:true})).toBeVisible();await statusButton(page,'active').click();await expect(page.getByRole('button',{name:'Example file 1',exact:true})).toBeVisible();expect(new URL(page.url()).searchParams.has('overview_status')).toBe(false);
+ await statusButton(page,'approved').click();await expect(page.getByRole('combobox',{name:'Status',exact:true})).toHaveValue('overview');await page.getByRole('combobox',{name:'Status',exact:true}).selectOption('denied');await expect.poll(()=>tableReads(f).at(-1)?.params.status_filter).toBe('denied');expect(tableReads(f).at(-1)?.params.archived_filter).toBe('archived');expect(tableReads(f).at(-1)?.params).not.toHaveProperty('overview_status');
+ await statusButton(page,'approved').click();await expect(statusButton(page,'approved')).toHaveAttribute('aria-pressed','true');await page.getByRole('button',{name:'Clear status drilldown',exact:true}).click();await expect(page.getByRole('combobox',{name:'Record visibility',exact:true})).toHaveValue('archived');await expect(page.getByRole('combobox',{name:'Status',exact:true})).toHaveValue('denied');
+ await statusButton(page,'denied').click();await page.getByRole('combobox',{name:'Record visibility',exact:true}).selectOption('funded');await expect.poll(()=>tableReads(f).at(-1)?.params.archived_filter).toBe('funded');expect(tableReads(f).at(-1)?.params.status_filter).toBe('all');expect(tableReads(f).at(-1)?.params).not.toHaveProperty('date_from');expect(f.errors).toEqual([]);
+});
+
+test("pagination resets on status change and selected periods and directory scope refresh both summaries and rows",async({page})=>{
+ const f=await fixture(page,{large:true,partner:true});await expect(value(page,'Files')).toHaveText('200');await page.getByRole('button',{name:'Next',exact:true}).click();await expect(page.getByRole('button',{name:'Example file 51',exact:true})).toBeVisible();await statusButton(page,'active').click();await expect(page.getByRole('button',{name:'active file 1',exact:true})).toBeVisible();expect(tableReads(f).at(-1)?.params.offset).toBe('0');
+ await page.getByRole('button',{name:'Next',exact:true}).click();await expect(page.getByRole('button',{name:'active file 51',exact:true})).toBeVisible();await statusButton(page,'approved').click();await expect(page.getByRole('button',{name:'approved file 1',exact:true})).toBeVisible();expect(tableReads(f).at(-1)?.params.offset).toBe('0');
+ await page.getByRole('combobox',{name:'Overview reporting period',exact:true}).selectOption('last_30');await expect(value(page,'Files')).toHaveText('400');await expect(page.locator('.ckhead').getByText('60 files',{exact:true})).toBeVisible();expect(tableReads(f).at(-1)?.params.date_from).toBe('2026-11-06');expect(reportReads(f).at(-1)?.params.date_from).toBe('2026-11-06');
+ await page.getByRole('tab',{name:'Dealer',exact:true}).click();await page.getByRole('textbox',{name:'Search leads',exact:true}).fill('sample');await page.getByRole('button',{name:'Search',exact:true}).click();await expect.poll(()=>tableReads(f).at(-1)?.params.q).toBe('sample');expect(tableReads(f).at(-1)?.params).toMatchObject({overview_status:'approved',partner_user_id:'partner-example',variant_filter:'dealer'});expect(reportReads(f).at(-1)?.params).not.toHaveProperty('overview_status');expect(new URL(page.url()).searchParams.get('overview_status')).toBe('approved');expect(f.errors).toEqual([]);
+});
+
+test("zero counts remain selectable and an empty drilldown never runs unrelated history discovery",async({page})=>{
+ const f=await fixture(page,{mode:'empty'});await expect(value(page,'Files')).toHaveText('0');await expect(statusButton(page,'active')).toBeEnabled();await statusButton(page,'active').click();await expect(page.getByText('No AI intake files match these filters.',{exact:true})).toBeVisible();await page.getByRole('textbox',{name:'Search leads',exact:true}).fill('missing');await page.getByRole('button',{name:'Search',exact:true}).click();await expect.poll(()=>tableReads(f).at(-1)?.params.q).toBe('missing');expect(tableReads(f).filter(x=>x.params.overview_status).every(x=>!x.params.archived_filter)).toBe(true);expect(f.reads.some(x=>x.path==='/api/v1/search')).toBe(false);expect(f.errors).toEqual([]);
+});
+
+test("obsolete status and auth responses cannot restore earlier rows and mobile targets cover the whole count",async({page},info)=>{
+ const f=await fixture(page);await expect(value(page,'Files')).toHaveText('20');f.state.holdListNext=true;await statusButton(page,'active').click();await expect.poll(()=>tableReads(f).at(-1)?.params.overview_status).toBe('active');await expect(page.getByRole('button',{name:'Example file 1',exact:true})).toHaveCount(0);await statusButton(page,'denied').click();await expect(page.getByRole('button',{name:'denied file 1',exact:true})).toBeVisible();f.state.releaseList();await expect(page.getByRole('button',{name:'active file 1',exact:true})).toHaveCount(0);
+ f.state.holdListNext=true;await statusButton(page,'approved').click();await expect.poll(()=>tableReads(f).at(-1)?.params.overview_status).toBe('approved');await page.evaluate(()=>(window as unknown as{changeActor:(x:object)=>void}).changeActor({id:'staff-b'}));await expect(page.locator('.ckhead').getByText('15 files',{exact:true})).toBeVisible();f.state.releaseList();await expect(page.locator('.ckhead').getByText('15 files',{exact:true})).toBeVisible();expect(tableReads(f).at(-1)?.actor).toBe('staff-b');
+ const box=await statusButton(page,'approved').boundingBox();expect(box!.height).toBeGreaterThanOrEqual(info.project.name==='mobile-390'?44:32);expect(await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth)).toBeLessThanOrEqual(1);expect(f.errors).toEqual([]);
+});
+
+test("a late fee-save callback cannot stamp its old list params with the current drilldown scope",async({page})=>{
+ const f=await fixture(page);await expect(value(page,'Files')).toHaveText('20');await page.getByRole('button',{name:/Edit projected earnings for Example file 1:/}).click();await page.evaluate(()=>(window as unknown as{heldFeeAck:()=>void;latestFeeAck:()=>void}).heldFeeAck=(window as unknown as{latestFeeAck:()=>void}).latestFeeAck);
+ await statusButton(page,'denied').click();await expect(page.getByRole('button',{name:'denied file 1',exact:true})).toBeVisible();const before=tableReads(f).length;await page.evaluate(()=>(window as unknown as{heldFeeAck:()=>void}).heldFeeAck());await page.waitForTimeout(150);expect(tableReads(f)).toHaveLength(before);await expect(page.getByRole('button',{name:'denied file 1',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Example file 1',exact:true})).toHaveCount(0);expect(f.errors).toEqual([]);
 });

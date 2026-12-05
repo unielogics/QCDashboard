@@ -7,6 +7,7 @@ import { uploadFile } from "@/lib/fileUpload";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Btn, Callout, CellChip, cx, Input, Select, WarnLine } from "@/components/ds";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { TableWorkspace } from "@/components/ds/TableWorkspace";
 import { Icon } from "@/components/design-system/Icon";
@@ -31,8 +32,9 @@ import { CreateLeadPayload, DEFAULT_PAGE_SIZE, LeadDetail, LeadPage, LeadRow, PA
 import { ConfirmDeleteLeadModal } from "@/components/file/LeadDetailPanel";
 import { FilesOverview, FilesOverviewPeriodControl } from "@/components/operator/FilesOverview";
 import overviewStyles from "@/components/operator/FilesOverview.module.css";
+import { fileStatusDrilldown, drilldownPeriod, filesTableParams, withStatusDrilldown, legacyVisibilityForStatus, FILE_STATUS_LABELS, type FileStatusDrilldown } from "@/lib/fileStatusDrilldown";
 import { useFilesOverview } from "@/hooks/useFilesOverview";
-import { filesOverviewRange, filesOverviewToday, type FilesOverviewPeriod } from "@/lib/filesOverview";
+import { filesOverviewRange, filesOverviewRangeLabel, filesOverviewToday, type FilesOverviewPeriod } from "@/lib/filesOverview";
 import { CreateLeadModal } from "@/components/file/CreateLeadModal";
 import { moneyDigits } from "@/lib/moneyDigits";
 import { fileHref, sectionFromLegacyParams } from "@/lib/fileRoutes";
@@ -54,34 +56,42 @@ export default function AdminAIUnderwriterLeadsPage() {
   const partnerUserId = searchParams.get("partner");
   const requestedStep = searchParams.get("step");
   const isIntakeOperator = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
-  const listScope = isIntakeOperator && authReady ? `${authScope}:${me?.id}` : null;
-  const activeListScope = useRef(listScope); activeListScope.current = listScope;
   const canGovern = me?.role === Role.SUPER_ADMIN;
   // Delete is the desk's — super admin and underwriting — and nobody else's.
   const canDelete = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
   const [deleteRow, setDeleteRow] = useState<LeadRow | null>(null);
   const [rows, setRows] = useState<LeadRow[]>([]);
   const [rowsScope, setRowsScope] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [query, setQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
+  const statusFilter = STATUS_FILTERS.some(item => item.value === searchParams.get("status")) ? searchParams.get("status")! : "all";
+  const overviewStatus = fileStatusDrilldown(searchParams.get("overview_status"));
+  const visibility = searchParams.get("visibility");
+  const archivedFilter: FileView = visibility === "archived" || visibility === "funded" ? visibility : "active";
+  const [variantFilter, setVariantFilter] = useState(searchParams.get("variant") || "all");
+  const [probabilityFilter, setProbabilityFilter] = useState("all");
+  const [opportunityFilter, setOpportunityFilter] = useState<FundingOpportunityFilter>("all");
+  const [localOverviewPeriod, setLocalOverviewPeriod] = useState<FilesOverviewPeriod>({ preset: "current_month" });
+  const reportPreset = searchParams.get("overview_period"), reportFrom = searchParams.get("date_from"), reportTo = searchParams.get("date_to");
+  const overviewPeriod = useMemo(() => overviewStatus ? drilldownPeriod(new URLSearchParams({ overview_period: reportPreset ?? "", date_from: reportFrom ?? "", date_to: reportTo ?? "" })) : localOverviewPeriod, [overviewStatus, reportPreset, reportFrom, reportTo, localOverviewPeriod]);
+  const [overviewToday, setOverviewToday] = useState(filesOverviewToday);
+  const overviewRange = filesOverviewRange(overviewPeriod, overviewToday);
+  const tableParams = filesTableParams({ q: submittedQuery, variant_filter: variantFilter, partner_user_id: partnerUserId, probability_status: probabilityFilter, opportunity_filter: opportunityFilter }, { status: statusFilter, visibility: archivedFilter, drilldown: overviewStatus, range: overviewRange });
+  const listScope = isIntakeOperator && authReady ? `${authScope}:${me?.id}:${me?.role}:${pageSize}:${tableParams}` : null;
+  const activeListScope = useRef(listScope); activeListScope.current = listScope;
   const visibleRows = useMemo(() => rowsScope === listScope ? rows : [], [rows, rowsScope, listScope]);
   const hasPendingOpportunities = visibleRows.some(row => row.funding_opportunity?.state === "pending");
   const communicationCounts = useIntakeCommunicationUnreadBatch(visibleRows.map((row) => row.id), { enabled: isIntakeOperator });
   const communicationCountsByIntake = useMemo(() => new Map(
     (communicationCounts.data?.items ?? []).map((item) => [item.intake_id, item]),
   ), [communicationCounts.data]);
-  const [total, setTotal] = useState(0);
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [query, setQuery] = useState("");
-  const [submittedQuery, setSubmittedQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const visibility = searchParams.get("visibility");
-  const archivedFilter: FileView = visibility === "archived" || visibility === "funded" ? visibility : "active";
-  const [variantFilter, setVariantFilter] = useState(searchParams.get("variant") || "all");
-  const [probabilityFilter, setProbabilityFilter] = useState("all");
-  const [opportunityFilter, setOpportunityFilter] = useState<FundingOpportunityFilter>("all");
-  const [overviewPeriod, setOverviewPeriod] = useState<FilesOverviewPeriod>({ preset: "current_month" });
-  const [overviewToday, setOverviewToday] = useState(filesOverviewToday);
-  const overviewRange = filesOverviewRange(overviewPeriod, overviewToday);
+  const tableLoading = loading || Boolean(listScope && rowsScope !== listScope);
+  const visibleTotal = rowsScope === listScope ? total : 0;
+  const tableFileView = overviewStatus === "archived" ? "archived" : overviewStatus ? "active" : archivedFilter;
   const overview = useFilesOverview({ q: submittedQuery, variant_filter: variantFilter, partner_user_id: partnerUserId, probability_status: probabilityFilter, opportunity_filter: opportunityFilter }, overviewRange);
   useEffect(() => {
     const refresh = () => setOverviewToday(filesOverviewToday());
@@ -89,7 +99,6 @@ export default function AdminAIUnderwriterLeadsPage() {
     window.addEventListener("focus", refresh);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, []);
-  const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [listError, setListError] = useState("");
   const [historyMatch, setHistoryMatch] = useState<{ funded: number; archived: number; query: string } | null>(null);
@@ -111,6 +120,7 @@ export default function AdminAIUnderwriterLeadsPage() {
 
   async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = await getToken();
+    if (init.signal?.aborted) throw new DOMException("The active file scope changed.", "AbortError");
     return api<T>(path, { ...init, authToken: token ?? undefined });
   }
 
@@ -119,17 +129,36 @@ export default function AdminAIUnderwriterLeadsPage() {
     router.push(fileHref(id));
   }
 
-  function setArchivedFilter(view: FileView) {
-    const params = new URLSearchParams(searchParams.toString());
-    if (view === "active") params.delete("visibility");
-    else params.set("visibility", view);
+  function navigateFilters(params: URLSearchParams) {
     setOffset(0);
     router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false });
   }
+  function setOverviewPeriod(period: FilesOverviewPeriod) {
+    if (overviewStatus) navigateFilters(withStatusDrilldown(new URLSearchParams(searchParams.toString()), overviewStatus, period, filesOverviewRange(period, overviewToday)));
+    else setLocalOverviewPeriod(period);
+  }
+  function selectOverviewStatus(status: FileStatusDrilldown | null) {
+    setLocalOverviewPeriod(overviewPeriod);
+    navigateFilters(withStatusDrilldown(new URLSearchParams(searchParams.toString()), status === overviewStatus ? null : status, overviewPeriod, overviewRange));
+  }
+  function setStatusFilter(status: string) {
+    setLocalOverviewPeriod(overviewPeriod);
+    const params = withStatusDrilldown(new URLSearchParams(searchParams.toString()), null);
+    if (overviewStatus) { const view = legacyVisibilityForStatus(status); if (view === "active") params.delete("visibility"); else params.set("visibility", view); }
+    if (status === "all") params.delete("status"); else params.set("status", status);
+    navigateFilters(params);
+  }
+  function setArchivedFilter(view: FileView) {
+    setLocalOverviewPeriod(overviewPeriod);
+    const params = withStatusDrilldown(new URLSearchParams(searchParams.toString()), null);
+    if (overviewStatus) params.delete("status");
+    if (view === "active") params.delete("visibility"); else params.set("visibility", view);
+    navigateFilters(params);
+  }
 
   async function loadLeads(nextOffset = offset, options: { background?: boolean } = {}) {
-    const scope = activeListScope.current;
-    if (!scope) return;
+    const scope = listScope;
+    if (!scope || scope !== activeListScope.current) return;
     if (options.background && leadListInFlight.current) { queuedBackgroundRefresh.current = true; return; }
     if (!options.background) queuedBackgroundRefresh.current = false;
     leadListAbort.current?.abort();
@@ -148,17 +177,8 @@ export default function AdminAIUnderwriterLeadsPage() {
       setNonIntakeLeadMatches([]);
     }
     try {
-      const params = new URLSearchParams({
-        limit: String(pageSize),
-        offset: String(nextOffset),
-        status_filter: archivedFilter === "funded" ? "all" : statusFilter,
-        probability_status: probabilityFilter,
-        variant_filter: variantFilter,
-        archived_filter: archivedFilter,
-        opportunity_filter: opportunityFilter,
-      });
-      if (submittedQuery.trim()) params.set("q", submittedQuery.trim());
-      if (partnerUserId) params.set("partner_user_id", partnerUserId);
+      const params = new URLSearchParams(tableParams);
+      params.set("limit", String(pageSize)); params.set("offset", String(nextOffset));
       let data = await call<LeadPage>(`/admin/ai-underwriter-leads?${params.toString()}`, { signal: controller.signal });
       if (!current()) return;
       if (!data.items.length && nextOffset > 0 && data.total > 0 && nextOffset >= data.total) {
@@ -168,7 +188,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       }
       let matchedHistory: typeof historyMatch = null;
       let clientLeadMatches: Array<{ id: string; name: string }> = [];
-      const identityDiscoveryIsUnfiltered = statusFilter === "all"
+      const identityDiscoveryIsUnfiltered = !overviewStatus && statusFilter === "all"
         && probabilityFilter === "all"
         && opportunityFilter === "all"
         && variantFilter === "all";
@@ -414,7 +434,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       <div className="ckhead" style={{ flexShrink: 0 }}>
         <div className="ckrow">
           <h1>Files</h1>
-          <CellChip tone="mut">{total} files</CellChip>
+          <CellChip tone="mut">{tableLoading ? "Loading files..." : `${visibleTotal} files`}</CellChip>
           <span className="sp" />
           <div className={overviewStyles.headerActions}>
           <FilesOverviewPeriodControl value={overviewPeriod} today={overviewToday} onChange={setOverviewPeriod} />
@@ -430,7 +450,9 @@ export default function AdminAIUnderwriterLeadsPage() {
         </div>
       </div>
 
-      <FilesOverview data={overview.data} range={overviewRange} busy={overview.isFetching || overview.isPending} error={overview.isError} onRetry={() => void overview.refetch()} />
+      <FilesOverview data={overview.data} range={overviewRange} busy={overview.isFetching || overview.isPending} error={overview.isError} selectedStatus={overviewStatus} onSelectStatus={selectOverviewStatus} onRetry={() => void overview.refetch()} />
+
+      {overviewStatus ? <div className={overviewStyles.drilldownContext} role="status"><span><b>{FILE_STATUS_LABELS[overviewStatus]} files</b> &middot; {filesOverviewRangeLabel(overviewRange)}</span><ActionIcon icon="x" label="Clear status drilldown" onClick={() => selectOverviewStatus(null)} /></div> : null}
 
       <div className="panel" style={{ flexShrink: 0 }}>
         <form className={`panel-h file-list-filters ${opportunityStyles.filters}`} onSubmit={submitSearch}>
@@ -440,8 +462,9 @@ export default function AdminAIUnderwriterLeadsPage() {
             placeholder="Search name, owner, email, phone, dealership"
             aria-label="Search leads"
           />
-          {archivedFilter !== "funded" && (
-            <Select value={statusFilter} onChange={(event) => { setOffset(0); setStatusFilter(event.target.value); }} aria-label="Status">
+          {(overviewStatus || archivedFilter !== "funded") && (
+            <Select value={overviewStatus ? "overview" : statusFilter} onChange={(event) => { setOffset(0); setStatusFilter(event.target.value); }} aria-label="Status">
+              {overviewStatus ? <option value="overview" disabled>Overview: {FILE_STATUS_LABELS[overviewStatus]}</option> : null}
               {STATUS_FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </Select>
           )}
@@ -450,10 +473,11 @@ export default function AdminAIUnderwriterLeadsPage() {
           </Select>
           {isIntakeOperator ? <Select value={opportunityFilter} onChange={event => { setOffset(0); setOpportunityFilter(event.target.value as FundingOpportunityFilter); }} aria-label="Funding opportunity filter">{FUNDING_OPPORTUNITY_FILTERS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select> : null}
           <Select
-            value={archivedFilter}
+            value={overviewStatus ? "overview" : archivedFilter}
             onChange={(event) => setArchivedFilter(event.target.value as FileView)}
             aria-label="Record visibility"
           >
+            {overviewStatus ? <option value="overview" disabled>Summary date range</option> : null}
             <option value="active">Active only</option>
             <option value="funded">Funded</option>
             <option value="archived">Closed & archived</option>
@@ -464,7 +488,7 @@ export default function AdminAIUnderwriterLeadsPage() {
 
       {notice ? <WarnLine>{notice}</WarnLine> : null}
       {listError ? <WarnLine>{listError}</WarnLine> : null}
-      {historyMatch ? (
+      {historyMatch && !overviewStatus && rowsScope === listScope ? (
         <div role="status" aria-live="polite">
           <Callout tone="warn" icon={<Icon name="vault" size={16} />}>
             <div className="row" style={{ width: "100%", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -479,7 +503,7 @@ export default function AdminAIUnderwriterLeadsPage() {
           </Callout>
         </div>
       ) : null}
-      {nonIntakeLeadMatches.length ? (
+      {nonIntakeLeadMatches.length && !overviewStatus && rowsScope === listScope ? (
         <div role="status" aria-live="polite">
           <Callout tone="acc" icon={<Icon name="clients" size={16} />}>
             <div className="row" style={{ width: "100%", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -514,7 +538,7 @@ export default function AdminAIUnderwriterLeadsPage() {
         </div>}
         footer={(
           <div className="row" style={{ width: "100%", flexWrap: "nowrap" }}>
-            <span className="sub">{total ? `${offset + 1}-${Math.min(offset + pageSize, total)} of ${total}` : "0 leads"}</span>
+            <span className="sub">{tableLoading ? "Loading files..." : visibleTotal ? `${offset + 1}-${Math.min(offset + pageSize, visibleTotal)} of ${visibleTotal}` : "0 leads"}</span>
             <span className="sp" />
             <label className="row sub" style={{ gap: 6, flexWrap: "nowrap" }}>
               Rows
@@ -529,8 +553,8 @@ export default function AdminAIUnderwriterLeadsPage() {
                 {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
               </Select>
             </label>
-            <Btn disabled={offset === 0 || loading} onClick={() => loadLeads(Math.max(0, offset - pageSize))}>Previous</Btn>
-            <Btn disabled={offset + pageSize >= total || loading} onClick={() => loadLeads(offset + pageSize)}>Next</Btn>
+            <Btn disabled={offset === 0 || tableLoading} onClick={() => loadLeads(Math.max(0, offset - pageSize))}>Previous</Btn>
+            <Btn disabled={offset + pageSize >= visibleTotal || tableLoading} onClick={() => loadLeads(offset + pageSize)}>Next</Btn>
           </div>
         )}
       >
@@ -540,7 +564,7 @@ export default function AdminAIUnderwriterLeadsPage() {
             <caption className="sr-only">AI intake files</caption>
             <thead><tr><th>File / Owner</th><th className="r">Requested amount</th><th>Contact</th><th>Messages</th><th>Origin / Referral</th><th>Readiness / Review</th><th>Status</th>{isIntakeOperator ? <th>Financials / opportunity</th> : null}<th>Economics</th><th>Evidence</th><th className="r">Actions</th></tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">Loading AI intake...</div></td></tr> : orderedRows.map((row) => {
+              {tableLoading ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">Loading AI intake...</div></td></tr> : orderedRows.map((row) => {
                 const unified = unifiedByIntake.get(row.id);
                 const economics: FileEconomicsRow = { ...unified, source_kind: "intake", source_id: row.id, intake_id: row.id, label: row.business_name || row.full_name, profile_id: row.profile_id ?? unified?.profile_id, fee_economics: row.fee_economics ?? unified?.fee_economics, projected_fee_economics: row.projected_fee_economics ?? unified?.projected_fee_economics, closing_milestone: row.closing_milestone ?? unified?.closing_milestone };
                 const readiness = listReadinessSummary(unified);
@@ -554,12 +578,12 @@ export default function AdminAIUnderwriterLeadsPage() {
                   intakeStatus: row.status,
                 });
                 const manuallyArchived = workspaceState === "archived";
-                const showArchivedStatus = manuallyArchived && archivedFilter !== "funded";
+                const showArchivedStatus = manuallyArchived && tableFileView !== "funded";
                 const statusPresentation = intakeStatusPresentation(
                   row.status,
                   row.underwriting_status ?? unified?.pipeline_status,
                   row.outcome_status,
-                  archivedFilter === "funded" ? "funded" : workspaceState,
+                  tableFileView === "funded" ? "funded" : workspaceState,
                   row.workspace_state_reason,
                 );
                 const pinned = isPinned(row.id);
@@ -605,7 +629,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                   </tr>
                 );
               })}
-              {!loading && !orderedRows.length ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">No AI intake files match these filters.</div></td></tr> : null}
+              {!tableLoading && !orderedRows.length ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">No AI intake files match these filters.</div></td></tr> : null}
             </tbody>
           </table>
         </div>
