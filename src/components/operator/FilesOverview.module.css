@@ -1,0 +1,25 @@
+.overview { flex-shrink: 0; min-width: 0; padding: 16px 0; }
+.caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-bottom: 9px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+.caption small { font-size: 10px; }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.card { min-width: 0; padding: 13px 15px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--sh1); }
+.card h2 { margin: 0 0 7px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.value { display: block; font-family: var(--fh); font-size: clamp(22px, 2vw, 28px); font-weight: 650; letter-spacing: -.035em; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.card p { margin: 7px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.card > small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.known { margin-left: 6px; color: var(--muted); font: 500 10px var(--fb); letter-spacing: normal; }
+.statuses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 13px; margin: 9px 0 0; font-size: 10px; }
+.statuses > div { display: flex; justify-content: space-between; gap: 5px; min-width: 0; }
+.statuses dt { color: var(--muted); }
+.statuses dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.period { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
+.headerActions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; max-width: 100%; min-width: 0; }
+.period > select { width: 154px; min-height: 34px; }
+.custom { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.custom label { display: grid; gap: 3px; color: var(--muted); font-size: 10px; min-width: 0; }
+.custom input { width: 140px; min-width: 0; min-height: 34px; font-size: 11px; }
+.custom > button { min-height: 34px; }
+.dateError { flex: 1 0 100%; font-size: 11px; color: var(--danger); max-width: 330px; }
+.error { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 9px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--muted); background: var(--surface); font-size: 11px; }
+@media (max-width: 760px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .headerActions { flex-basis: 100%; } .period { margin-left: auto; } .period > select, .custom input, .custom > button { min-height: 44px; } .card { padding: 12px; } .caption { gap: 2px; } }
+@media (max-width: 460px) { .period:has(.custom) { flex-basis: 100%; align-items: stretch; } .period:has(.custom) > select { width: 100%; } .custom { width: 100%; } .custom label { flex: 1; } .custom input { width: 100%; } .custom > button { flex-shrink: 0; } .dateError { max-width: 100%; } }
