@@ -189,6 +189,7 @@ jobs:
           'src/app/lender/packages/[id]/page.tsx'
           'src/app/loans/[id]/components/EmailDraftsCard.tsx'
           'src/app/loans/[id]/control-room/page.tsx'
+          'src/app/loans/[id]/page.tsx'
           'src/app/loans/[id]/tabs/DocsTab.tsx'
           'src/app/loans/[id]/tabs/HudTab.tsx'
           'src/app/loans/[id]/tabs/PropertyTab.tsx'

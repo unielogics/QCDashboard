@@ -37,6 +37,7 @@ import {
   ORIGIN_OPTIONS,
   VERTICAL_OPTIONS,
   documentPackFor,
+  derivePipelineEconomics,
   formatUnifiedAmount,
   operatorFileHref,
   originTone,
@@ -53,8 +54,8 @@ import { usePinnedRows } from "@/lib/tablePinning";
 import { UnifiedFundingAmounts } from "@/components/file/FundingAmounts";
 import { FundingOpportunityCell } from "./FundingOpportunity";
 import opportunityStyles from "./FundingOpportunity.module.css";
-import { FileFeeEconomics } from "./FileFeeEconomics";
-import { expectedDealEarnings } from "@/lib/dealEconomics";
+import { FileFeeEconomics, FileClosingMilestone } from "./FileFeeEconomics";
+import { formatFeeMoney } from "@/lib/dealEconomics";
 import { FUNDING_OPPORTUNITY_FILTERS, fundingOpportunityStaff, type FundingOpportunityFilter, type FundingOpportunityTarget } from "@/lib/fundingOpportunity";
 
 export type UnifiedFilterState = {
@@ -73,6 +74,13 @@ function lifecycleProgress(row: UnifiedFileRow): number {
   if (status === "closed_won" || status === "closed_lost" || status === "denied") return 100;
   const index = OPEN_PIPELINE_LIFECYCLE.findIndex((item) => item.key === status);
   return index >= 0 ? Math.round(((index + 1) / OPEN_PIPELINE_LIFECYCLE.length) * 100) : 0;
+}
+
+function columnProjection(rows: UnifiedFileRow[]): string {
+  const stages = Object.values(derivePipelineEconomics(rows));
+  const known = stages.reduce((sum, stage) => sum + (stage.projected_earnings_count ?? 0), 0);
+  const missing = stages.reduce((sum, stage) => sum + (stage.projected_earnings_unknown_count ?? 0) + (stage.projected_earnings_excluded_currency_count ?? 0), 0);
+  return `${formatFeeMoney(known ? stages.reduce((sum, stage) => sum + (stage.projected_earnings ?? 0), 0) : null)} projected${missing ? ` · ${missing} unconfirmed` : ""}`;
 }
 
 export function UnifiedFileTags({ row, compact = false }: { row: UnifiedFileRow; compact?: boolean }) {
@@ -188,6 +196,7 @@ export function UnifiedFilesTable({
 }) {
   const { data: currentUser } = useCurrentUser();
   const showOpportunity = fundingOpportunityStaff(currentUser?.role);
+  const showEconomics = fundingOpportunityStaff(currentUser?.role);
   const { rows: orderedRows, isPinned, togglePin } = usePinnedRows({
     rows,
     getId: (row) => row.id,
@@ -201,7 +210,7 @@ export function UnifiedFilesTable({
         { label: "Vertical", width: 120 },
         { label: "Source", width: 120 },
         { label: "Stage", width: "15%" },
-        { label: "Deal economics", width: 230 },
+        ...(showEconomics ? [{ label: "Deal economics", width: 230 }] : []),
         { label: "Program" },
         { label: "Agent", width: 140 },
         { label: "Underwriter", width: 150 },
@@ -219,12 +228,12 @@ export function UnifiedFilesTable({
           <Td><CellChip tone={verticalTone(row.vertical)}>{row.vertical_label}</CellChip></Td>
           <Td><CellChip tone={originTone(row.origin)}>{row.origin_label}</CellChip></Td>
           <Td><UnifiedStageMeter row={row} /></Td>
-          <Td>
+          {showEconomics ? <Td>
             <div className="file-forecast-cell">
-              <FileFeeEconomics row={row} />
-              <span className="sub">{row.accepted_amount == null ? "Accepted not recorded" : `${formatUnifiedAmount(row.accepted_amount)} accepted`} · {formatEstimatedClose(row.estimated_close_date)}</span>
+              <FileFeeEconomics row={row} compact name={row.title || row.label} {...(row.source_kind === "bucket" && !row.profile_id ? { onEdit: onLinkBucketIntake ? () => onLinkBucketIntake(row) : undefined, actionLabel: `Link funding file for ${row.title || row.label}`, hint: "Link a funding file to set fees and a loan amount." } : { onEdit: onEditEconomics ? () => onEditEconomics(row) : undefined })} />
+              <FileClosingMilestone milestone={row.closing_milestone} />
             </div>
-          </Td>
+          </Td> : null}
           <Td><span className="sub">{row.program_tags.slice(0, 2).join(" · ") || "Unassigned"}</span></Td>
           {/* The file's team (services/file_team): who owns it, who is underwriting it. */}
           <Td><span className={row.agent_names?.length || row.agent_name ? undefined : "sub"}>{row.agent_names?.length ? row.agent_names.join(", ") : row.agent_name ?? "—"}</span></Td>
@@ -232,11 +241,11 @@ export function UnifiedFilesTable({
           <Td><UnifiedDocumentPack row={row} /></Td>
           <Td><CellChip tone={row.health_tone}>{row.health}</CellChip></Td>
           {showOpportunity ? <Td><FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} /></Td> : null}
-          <Td align="r"><span className="row" style={{ gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}><PinRowButton pinned={pinned} onToggle={() => togglePin(row.id)} label={row.title || row.label} /><UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} /></span></Td>
+          <Td align="r"><span className="row" style={{ gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}><PinRowButton pinned={pinned} onToggle={() => togglePin(row.id)} label={row.title || row.label} /><UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={showEconomics ? onEditEconomics : undefined} /></span></Td>
         </Tr>
         );
       }) : (
-        <Tr><Td colSpan={showOpportunity ? 12 : 11}><div className="empty">{empty}</div></Td></Tr>
+        <Tr><Td colSpan={10 + Number(showOpportunity) + Number(showEconomics)}><div className="empty">{empty}</div></Td></Tr>
       )}
     </Table>
   );
@@ -244,12 +253,14 @@ export function UnifiedFilesTable({
 
 export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics, onOpenOpportunity }: { row: UnifiedFileRow; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void; onOpenOpportunity?: (target: FundingOpportunityTarget) => void }) {
   const status = lifecycleStatus(row);
+  const { data: currentUser } = useCurrentUser();
+  const showEconomics = fundingOpportunityStaff(currentUser?.role);
   return (
     <div className={`kcard ${semanticStatusClass(status)}`} style={{ cursor: row.can_move_pipeline ? "grab" : "default" }}>
       <div className="row" style={{ gap: 5, marginBottom: 4 }}>
         <UnifiedFileTags row={row} compact />
         <span className="sp" />
-        <UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={onEditEconomics} />
+        <UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={showEconomics ? onEditEconomics : undefined} />
       </div>
       <Link href={operatorFileHref(row)} className="linkreset">
         <div className="trunc" style={{ fontSize: 12.8, fontWeight: 640 }}>{row.title || row.label}</div>
@@ -258,9 +269,9 @@ export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomic
           <UnifiedFundingAmounts row={row} />
           <CellChip tone={row.health_tone}>{row.health}</CellChip>
         </div>
-        <div style={{ marginTop: 10 }}><FileFeeEconomics row={row} /></div>
-        <div className="sub" style={{ marginTop: 7 }}>Closing · {formatEstimatedClose(row.estimated_close_date, true)}</div>
       </Link>
+      {showEconomics ? <div style={{ marginTop: 10 }}><FileFeeEconomics row={row} compact name={row.title || row.label} {...(row.source_kind === "bucket" && !row.profile_id ? { onEdit: onLinkBucketIntake ? () => onLinkBucketIntake(row) : undefined, actionLabel: `Link funding file for ${row.title || row.label}`, hint: "Link a funding file to set fees and a loan amount." } : { onEdit: onEditEconomics ? () => onEditEconomics(row) : undefined })} /></div> : null}
+      <FileClosingMilestone milestone={row.closing_milestone} />
       <FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} />
     </div>
   );
@@ -315,7 +326,7 @@ export function UnifiedKanbanBoard({
               id={column.key}
               label={column.label}
               sub={column.rows.length
-                ? `${formatUnifiedAmount(column.rows.reduce((sum, row) => sum + Number(row.forecast_amount ?? row.amount ?? 0), 0))} value · ${formatUnifiedAmount(column.rows.reduce((sum, row) => sum + (expectedDealEarnings(row) ?? 0), 0))} earnings`
+                ? `${formatUnifiedAmount(column.rows.reduce((sum, row) => sum + Number(row.forecast_amount ?? row.amount ?? 0), 0))} value · ${columnProjection(column.rows)}`
                 : column.sub}
               rows={column.rows}
               onLinkBucketIntake={onLinkBucketIntake}
@@ -376,7 +387,7 @@ export function UnifiedActionMenu({ row, onLinkBucketIntake, onEditEconomics }: 
           { label: "Open file", onSelect: () => { window.location.href = operatorFileHref(row); } },
           {
             label: "Set deal economics",
-            hidden: !onEditEconomics,
+            hidden: !onEditEconomics || row.source_kind === "bucket" && !row.profile_id,
             onSelect: () => onEditEconomics?.(row),
           },
           {
@@ -388,16 +399,6 @@ export function UnifiedActionMenu({ row, onLinkBucketIntake, onEditEconomics }: 
       />
     </span>
   );
-}
-
-function formatEstimatedClose(value: string | null | undefined, compact = false): string {
-  if (!value) return compact ? "Not set" : "No closing date";
-  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value;
-  const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString("en-US", compact
-    ? { month: "short", day: "numeric" }
-    : { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function BucketIntakeLinkDrawer({

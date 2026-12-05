@@ -122,7 +122,7 @@ function OperatorPipeline() {
         economics={isFiltered ? null : rollup?.pipeline_economics}
         rows={rows}
         loading={files.isLoading}
-        title={isFiltered ? "Visible pipeline value and expected earnings" : undefined}
+        title={isFiltered ? "Visible pipeline value and projected earnings" : undefined}
       />
 
       {files.isError ? (

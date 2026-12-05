@@ -1,5 +1,14 @@
 .economics { display: grid; gap: 6px; min-width: 0; color: var(--ink); }
-.headline { display: grid; gap: 2px; }
+.headline { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; text-align: left; }
+.amount, .rate { display: grid; gap: 2px; min-width: 0; }
+.rate { text-align: right; flex-shrink: 0; max-width: 55%; }
+.rate small { white-space: nowrap; }
+.rate b { font-size: 13px; color: var(--accent); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+button.headline { appearance: none; width: 100%; border: 0; border-radius: 5px; background: transparent; padding: 3px 0; color: inherit; cursor: pointer; font: inherit; min-height: 44px; }
+button.headline:hover { color: var(--accent); }
+button.headline:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.amount small svg { display: inline; vertical-align: baseline; color: var(--muted); }
+.compact { min-width: 0; max-width: 100%; }
 .headline small { color: var(--muted); font-size: 10px; }
 .headline strong { font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .bar { display: flex; height: 5px; width: 100%; overflow: hidden; border-radius: 3px; background: var(--line); }

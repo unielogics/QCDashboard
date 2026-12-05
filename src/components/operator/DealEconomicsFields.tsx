@@ -2,7 +2,7 @@
 
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { Field, StatusLine } from "@/components/ds";
-import { feeReviewMessage, formatFeeMoney, type FeeEconomics } from "@/lib/dealEconomics";
+import { feeReviewMessage, formatFeeMoney, type FeeEconomics, type ProjectedFeeEconomics } from "@/lib/dealEconomics";
 import styles from "./DealEconomics.module.css";
 
 type Method = "fixed" | "percent";
@@ -15,7 +15,7 @@ export type DealEconomicsFieldsProps = {
   qcFeeCapPercent?: number | null; qcFeeReviewRequired?: boolean; qcFeeReviewReason?: string | null;
   feeLabel?: string | null; autoFocus?: boolean; feesReadOnly?: boolean; onEditFees?: () => void;
   closeDateDisabled?: boolean; closeDateHint?: string;
-  feeEconomics?: FeeEconomics | null; originationMethod?: Method; consultingMethod?: Method;
+  feeEconomics?: FeeEconomics | ProjectedFeeEconomics | null; originationMethod?: Method; consultingMethod?: Method;
   onOriginationMethodChange?: (method: Method) => void; onConsultingMethodChange?: (method: Method) => void;
   preview?: { origination: number | null; consulting: number | null; total: number | null; basis: number | null; basisLabel: string };
   showMetadata?: boolean;

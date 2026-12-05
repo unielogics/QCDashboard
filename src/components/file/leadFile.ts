@@ -49,6 +49,10 @@ export function productionTermLabel(value: unknown, labels: Record<string, strin
 
 export type LeadRow = {
   id: string;
+  profile_id?: string | null;
+  fee_economics?: import("@/lib/dealEconomics").FeeEconomics | null;
+  projected_fee_economics?: import("@/lib/dealEconomics").ProjectedFeeEconomics | null;
+  closing_milestone?: import("@/lib/dealEconomics").ClosingMilestone | null;
   funding_opportunity?: import("@/lib/fundingOpportunity").FundingOpportunitySummary | null;
   variant: string;
   requested_program_names?: string[] | null;

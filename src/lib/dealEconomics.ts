@@ -1,3 +1,5 @@
+import { fileWorkspaceHref } from "./fileWorkspace";
+
 export type FeeCategory = "origination" | "consulting";
 export type FeePricingControl = {
   row_id: string | null;
@@ -44,18 +46,32 @@ export type FeePricingPatch = {
   origination?: Pick<FeePricingControl, "method" | "value"> & { row_id?: string | null };
   consulting?: Pick<FeePricingControl, "method" | "value"> & { row_id?: string | null };
 };
+export type ProjectedFeeEconomics = Omit<FeeEconomics, "amount_basis"> & {
+  amount_basis: FeeEconomics["amount_basis"] | "actual_funded_amount" | "recorded_funded_amount" | "approved_amount";
+  amount_source?: string | null;
+  financing_ref?: { term_kind?: string | null; term_sheet_id?: string | null; term_sheet_version?: number | null; facility_id?: string | null } | null;
+};
+export type ClosingMilestone = {
+  date: string | null; source: string; label: string; is_actual: boolean;
+  status: "unrecorded" | "planned" | "scheduled" | "closed" | "funded";
+  edit_action: "none" | "manage_closing" | "edit_terms" | "edit_plan" | "edit_loan" | "edit_estimate" | "view_servicing";
+  facility_id?: string | null; term_kind?: string | null; term_sheet_id?: string | null; term_sheet_version?: number | null;
+};
 export type FeePricingRead = {
   fee_economics: FeeEconomics;
+  projected_fee_economics?: ProjectedFeeEconomics | null;
+  closing_milestone?: ClosingMilestone | null;
   default_origination_percent: number;
   default_program_key: string | null;
   qc_fee_cap_percent: number | null;
 };
 
-export function feeBasisLabel(basis: FeeEconomics["amount_basis"]): string {
-  return basis === "accepted_amount" ? "Accepted amount" : basis === "proposal_amount" ? "Proposed amount · estimate" : basis === "requested_amount" ? "Requested amount · estimate" : "Amount not established";
+export function feeBasisLabel(basis: ProjectedFeeEconomics["amount_basis"]): string {
+  return basis === "actual_funded_amount" ? "Funded loan amount" : basis === "recorded_funded_amount" ? "Recorded funded amount" : basis === "approved_amount" ? "Approved loan amount" : basis === "accepted_amount" ? "Accepted amount" : basis === "proposal_amount" ? "Proposed amount · estimate" : basis === "requested_amount" ? "Requested amount · estimate" : "Amount not established";
 }
 export type FeeEconomicsSource = {
   fee_economics?: FeeEconomics | null;
+  projected_fee_economics?: ProjectedFeeEconomics | null;
   accepted_amount?: number | null;
   forecast_fee_points?: number | null;
   origination_fee_points?: number | null;
@@ -64,6 +80,23 @@ export type FeeEconomicsSource = {
   forecast_consulting_earnings?: number | null;
   forecast_earnings?: number | null;
 };
+
+export function formatClosingMilestoneDate(value: string | null | undefined): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T12:00:00Z`);
+  if (!Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== value) return null;
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+export function economicsWorkflowHref(row: { source_kind?: string; source_id?: string; intake_id?: string | null; loan_id?: string | null; deal_id?: string | null; source_url?: string | null; closing_milestone?: ClosingMilestone | null }): string | null {
+  const milestone = row.closing_milestone;
+  if (milestone?.facility_id && (milestone.edit_action === "view_servicing" || milestone.is_actual)) return `/loans/servicing/${encodeURIComponent(milestone.facility_id)}`;
+  const loanId = row.loan_id ?? (row.source_kind === "loan" ? row.source_id : null);
+  if (loanId) return `/loans/${encodeURIComponent(loanId)}${milestone?.edit_action === "manage_closing" || milestone?.is_actual ? "?tab=wire" : ""}`;
+  const intakeId = row.intake_id ?? (row.source_kind === "intake" ? row.source_id : null);
+  if (intakeId) return fileWorkspaceHref(intakeId, { tool: milestone?.edit_action === "edit_plan" ? "coverage" : "terms" });
+  return row.deal_id ? `/deals/${encodeURIComponent(row.deal_id)}` : row.source_url?.startsWith("/") && !row.source_url.startsWith("//") && !row.source_url.includes("\\") ? row.source_url : null;
+}
 
 export function formatFeeMoney(amount: number | null | undefined, currency: string | null = "USD"): string {
   if (amount == null || !Number.isFinite(amount)) return "Not available";
@@ -75,7 +108,7 @@ export function formatFeeMoney(amount: number | null | undefined, currency: stri
 }
 
 /** Show the saved method, including itemized rows; labels never determine payee. */
-export function feePricingLabel(economics: FeeEconomics, category: FeeCategory): string {
+export function feePricingLabel(economics: FeeEconomics | ProjectedFeeEconomics, category: FeeCategory): string {
   const rows = economics.rows.filter(row => row.category === category && row.enabled);
   const pricing = economics[`${category}_pricing`];
   const label = (method: "fixed" | "percent", value: number | null) => value == null || !Number.isFinite(value)
@@ -90,6 +123,27 @@ export function feePricingLabel(economics: FeeEconomics, category: FeeCategory):
 export function expectedDealEarnings(source: FeeEconomicsSource): number | null {
   if (source.fee_economics != null) return finiteAmount(source.forecast_earnings);
   return finiteAmount(source.forecast_earnings) ?? calculateDealEarnings(source.accepted_amount, source.forecast_fee_points ?? source.origination_fee_points, source.forecast_consulting_fee);
+}
+
+/** Current working projection. Accepted-only collection forecasts remain separate. */
+export function projectedFeeEconomics(source: FeeEconomicsSource) {
+  const economics = source.projected_fee_economics ?? source.fee_economics;
+  if (economics) return {
+    total: finiteAmount(economics.total_amount),
+    origination: finiteAmount(economics.origination_amount),
+    consulting: finiteAmount(economics.consulting_amount),
+    originationPricing: feePricingLabel(economics, "origination"),
+    consultingPricing: feePricingLabel(economics, "consulting"),
+    currency: economics.currency,
+    complete: economics.complete,
+    knownSubtotal: finiteAmount(economics.known_subtotal),
+    basisAmount: finiteAmount(economics.basis_amount),
+    basisLabel: feeBasisLabel(economics.amount_basis),
+    needsAmount: economics.amount_basis === "unavailable" && economics.rows.some(row => row.enabled && row.applies !== false && row.method === "percent" && row.value != null && row.value !== 0),
+  };
+  // Older responses may only contain accepted forecasts; never invent a default rate.
+  const legacy = feeEconomicsPresentation(source);
+  return { total: legacy.earnings, origination: legacy.origination, consulting: legacy.consulting, originationPricing: legacy.originationPricing, consultingPricing: legacy.consultingPricing, currency: legacy.currency, complete: legacy.complete, knownSubtotal: legacy.knownSubtotal, basisAmount: finiteAmount(source.accepted_amount), basisLabel: "Saved file pricing", needsAmount: false };
 }
 
 function finiteAmount(value: number | null | undefined): number | null {

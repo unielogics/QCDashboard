@@ -11,7 +11,7 @@ const OTHER_PROFILE = "99000000-0000-4000-8000-000000000052";
 const ORIGINATION = "99000000-0000-4000-8000-000000000053";
 const CONSULTING = "99000000-0000-4000-8000-000000000054";
 type FeeRow = { id: string; label: string; category: string; method: "fixed" | "percent"; value: number | null; basis: string; amount: number | null; enabled: boolean; payer: string; recipient_role: string; applicability: string; applies: boolean; origin?: string };
-type Options = { percent?: boolean; unavailable?: boolean; noAccepted?: boolean; acceptedAmount?: number; pricingLoanAmount?: number; originationValue?: number; zero?: boolean; missing?: boolean; cap?: number; multiple?: boolean; readonlyFees?: boolean; noCollection?: boolean; noWaiver?: boolean; holdPatch?: boolean; conflict?: boolean; cell?: "pricing" | "unavailable" | "proposal" | "zero"; defaultPricing?: boolean; privateProgram?: boolean; requestedAmount?: number; proposedAmount?: number; issued?: boolean; profileless?: boolean; atomic?: boolean; standalone?: boolean; holdRead?: boolean };
+type Options = { percent?: boolean; unavailable?: boolean; noAccepted?: boolean; acceptedAmount?: number; pricingLoanAmount?: number; originationValue?: number; zero?: boolean; missing?: boolean; cap?: number; multiple?: boolean; readonlyFees?: boolean; noCollection?: boolean; noWaiver?: boolean; holdPatch?: boolean; conflict?: boolean; cell?: "pricing" | "unavailable" | "proposal" | "zero" | "table" | "card"; projectedAmount?: number | null; projectedBasis?: "proposal_amount" | "requested_amount" | "approved_amount" | "actual_funded_amount"; projectedCurrency?: string | null; bucket?: boolean; virtualDefault?: boolean; defaultPricing?: boolean; privateProgram?: boolean; requestedAmount?: number; proposedAmount?: number; issued?: boolean; profileless?: boolean; atomic?: boolean; standalone?: boolean; holdRead?: boolean };
 type RecordRow = Record<string, unknown> & { id: string; source_id: string; profile_id: string; accepted_amount: number | null; fee_economics: ReturnType<typeof economics> };
 let script: Buffer, css: Buffer;
 
@@ -37,7 +37,7 @@ function calculateEconomics(input: FeeRow[], accepted: number | null, revision: 
 }
 function record(options: Options, other = false): RecordRow {
   const fee = economics(options, other);
-  return { id: other ? "file-b" : "file-a", source_kind: "intake", source_id: other ? "file-b" : "file-a", profile_id: other ? OTHER_PROFILE : PROFILE, title: other ? "Example second file" : "Example fixed-fee file", label: "Example file", vertical: "mca", pipeline_status: options.issued ? "term_sheet_provided" : "in_underwriting", approved_amount: 300_000, accepted_amount: options.noAccepted || options.unavailable ? null : fee.basis_amount, requested_amount: options.requestedAmount ?? null, forecast_fee_points: options.percent ? 5 : null, forecast_consulting_fee: options.zero ? 0 : 500, estimated_close_date: null, funded_amount: null, qc_fee_cap_percent: options.cap ?? null, qc_fee_review_required: options.cap != null, qc_fee_review_reason: options.cap == null ? null : "Review this recorded fee against the configured program cap.", fee_label: "Origination fee", fee_economics: fee, forecast_earnings: fee.total_amount };
+  return { id: other ? "file-b" : "file-a", source_kind: "intake", source_id: other ? "file-b" : "file-a", profile_id: other ? OTHER_PROFILE : PROFILE, title: other ? "Example second file" : "Example fixed-fee file", label: "Example file", vertical: "mca", pipeline_status: options.issued ? "term_sheet_provided" : "in_underwriting", approved_amount: 300_000, accepted_amount: options.noAccepted || options.unavailable ? null : fee.basis_amount, requested_amount: options.requestedAmount ?? null, forecast_fee_points: options.percent ? 5 : null, forecast_consulting_fee: options.zero ? 0 : 500, estimated_close_date: null, funded_amount: null, qc_fee_cap_percent: options.cap ?? null, qc_fee_review_required: options.cap != null, qc_fee_review_reason: options.cap == null ? null : "Review this recorded fee against the configured program cap.", fee_label: "Origination fee", fee_economics: fee, forecast_earnings: fee.total_amount, ...("projectedAmount" in options ? {projected_fee_economics: {...calculateEconomics(fee.rows, options.projectedAmount ?? null, fee.budget_revision), amount_basis: options.projectedBasis ?? "requested_amount", currency: options.projectedCurrency === undefined ? "USD" : options.projectedCurrency}} : {}), intake_id: other ? "file-b" : "file-a", ref: "QC-SAMPLE", vertical_label: "Working capital", origin: "console", origin_label: "House desk", stage: {key:"in_underwriting",label:"In underwriting",index:2,total:5,family:"working"}, program_tags: [], health: "On track", health_tone: "ok", document_progress: {docs_uploaded:1,docs_total:1,signatures_uploaded:0,signatures_total:0}, closing_milestone: {date:"2026-01-01",label:"Planned funding",source:"saved_plan",is_actual:false,status:"planned",edit_action:"edit_plan"} };
 }
 
 test.beforeAll(async () => {
@@ -53,9 +53,9 @@ test.beforeAll(async () => {
   };
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `
 import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';
-import{SessionActivityProvider,useSessionActivity}from'@/components/shell/SessionActivityProvider';import{FileEconomicsDrawer}from'@/components/operator/FileEconomicsDrawer';import{FileFeeEconomics}from'@/components/operator/FileFeeEconomics';import{WorkingFeeDrawer}from'@/components/operator/WorkingFeeEditor';import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';import{api}from'@/lib/api';import'@/app/globals.css';import'@/app/app-extras.css';
+import{SessionActivityProvider,useSessionActivity}from'@/components/shell/SessionActivityProvider';import{FileEconomicsDrawer}from'@/components/operator/FileEconomicsDrawer';import{FileFeeEconomics}from'@/components/operator/FileFeeEconomics';import{WorkingFeeDrawer}from'@/components/operator/WorkingFeeEditor';import{UnifiedFilesTable,UnifiedFileSummaryCard}from'@/components/operator/UnifiedOperator';import{PipelineEconomicsStrip}from'@/components/operator/PipelineEconomicsStrip';import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';import{api}from'@/lib/api';import'@/app/globals.css';import'@/app/app-extras.css';
 const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});window.fixtureApi=(p,o={})=>api(p,{...o,authToken:'synthetic-staff-token'});
-function Alerts(){const{items}=useSessionActivity();return <aside aria-label='Session alerts'>{items.map(item=><article key={item.id}><strong>{item.title}</strong><p>{item.body}</p></article>)}</aside>}function App(){const[row,setRow]=useState(window.fixtureRows[0]),[open,setOpen]=useState(!location.search.includes('cell'));window.fixtureSwitchFile=()=>setRow(window.fixtureRows[1]);window.fixtureReopen=()=>setOpen(true);window.fixtureApprovedChange=()=>setRow(value=>({...value,approved_amount:900000}));return <main className='app' style={{display:'block',padding:16}}><button onClick={()=>setOpen(true)}>Open economics</button><section aria-label='Pipeline fee economics' style={{width:'min(360px,100%)',marginTop:16,padding:12,border:'1px solid var(--line)'}}><FileFeeEconomics row={row}/></section><Alerts/>{location.search.includes('standalone')?<WorkingFeeDrawer open={open} profileId={row.profile_id} onClose={()=>setOpen(false)}/>:<FileEconomicsDrawer open={open} row={row} onClose={()=>setOpen(false)} onSaved={result=>{window.fixtureSaved.push(result);setRow(value=>({...value,...result}))}}/>}</main>}
+function Alerts(){const{items}=useSessionActivity();return <aside aria-label='Session alerts'>{items.map(item=><article key={item.id}><strong>{item.title}</strong><p>{item.body}</p></article>)}</aside>}function App(){const[row,setRow]=useState(window.fixtureRows[0]),[open,setOpen]=useState(!location.search.includes('cell'));window.fixtureSwitchFile=()=>setRow(window.fixtureRows[1]);window.fixtureReopen=()=>setOpen(true);window.fixtureApprovedChange=()=>setRow(value=>({...value,approved_amount:900000}));return <main className='app' style={{display:'block',padding:16}}><button onClick={()=>setOpen(true)}>Open economics</button><section aria-label='Pipeline fee economics' style={{width:location.search.includes('table')?'100%':'min(360px,100%)',marginTop:16,padding:12,border:'1px solid var(--line)'}}>{location.search.includes('table')?<><PipelineEconomicsStrip rows={[row]}/><UnifiedFilesTable rows={[row]} onLinkBucketIntake={()=>window.fixtureLinked++} onEditEconomics={()=>setOpen(true)}/></>:location.search.includes('card')?<UnifiedFileSummaryCard row={row} onLinkBucketIntake={()=>window.fixtureLinked++} onEditEconomics={()=>setOpen(true)}/>:<FileFeeEconomics row={row} name={row.title} onEdit={()=>setOpen(true)}/>}</section><Alerts/>{location.search.includes('standalone')?<WorkingFeeDrawer open={open} profileId={row.profile_id} onClose={()=>setOpen(false)}/>:<FileEconomicsDrawer open={open} row={row} onClose={()=>setOpen(false)} onSaved={result=>{window.fixtureSaved.push(result);setRow(value=>({...value,...result}))}}/>}</main>}
 createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><SessionActivityProvider><ConfirmationProvider><App/></ConfirmationProvider></SessionActivityProvider></QueryClientProvider>);
 ` }, outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@/app/globals.css": path.join(directory, "globals.css"), "@": path.join(root, "src") }, define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) }, loader: { ".module.css": "local-css" }, logLevel: "silent", plugins: [{ name: "synthetic-hooks", setup(build: { onResolve: (o: { filter: RegExp }, cb: (a: { path: string }) => unknown) => void; onLoad: (o: { filter: RegExp; namespace: string }, cb: (a: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, a => a.path in mocks ? { path: a.path, namespace: "synthetic" } : undefined); build.onLoad({ filter: /.*/, namespace: "synthetic" }, a => ({ contents: mocks[a.path], loader: "tsx", resolveDir: root })); } }] });
   [script, css] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css"))]);
@@ -67,8 +67,9 @@ async function fixture(page: Page, options: Options = {}) {
   const programs = new Map([[PROFILE, [options.privateProgram ? "private_funding" : "general_working_capital"]], [OTHER_PROFILE, ["general_working_capital"]]]);
   const names: Record<string, string> = { general_working_capital: "General working capital", private_funding: "Private funding", small_business_fast_working_capital: "Quidity 2 Yrs Working Capital Loan" };
   const readiness = (profile: string) => ({ profile_id: profile, selection_mode: "manual", selection_signature: "a".repeat(64), selections: (programs.get(profile) ?? []).map(key => ({ id: key, program_key: key, program_name: names[key], playbook_id: "criteria-" + key, playbook_version: 1, source: "staff_manual" })), candidates: Object.keys(names).map(key => ({ program_key: key, program_name: names[key], playbook_id: "criteria-" + key, playbook_version: 1, eligible: true, recommendation_status: "recommended", fit_score: 100, priority: 1, reasons: ["Synthetic published criteria"] })), requirements: [], programs: [], evidence_policies: [], available_evidence_files: [], automation: {} });
-  const pricingRead = (current: RecordRow) => ({ fee_economics: current.fee_economics, default_origination_percent: programs.get(current.profile_id)?.includes("private_funding") ? 6.5 : 4, default_program_key: programs.get(current.profile_id)?.[0] ?? null, qc_fee_cap_percent: programs.get(current.profile_id)?.includes("small_business_fast_working_capital") ? 4 : current.qc_fee_cap_percent });
-  if (options.cell) {
+  if(options.virtualDefault){records[0].fee_economics=calculateEconomics(records[0].fee_economics.rows.map(row=>({...row,value:row.category==="origination"?null:0})),100000,7);}
+  const pricingRead = (current: RecordRow) => ({ fee_economics: current.fee_economics, ...(current.projected_fee_economics ? {projected_fee_economics: {...calculateEconomics(current.fee_economics.rows, (current.projected_fee_economics as Record<string, unknown>).basis_amount as number | null, current.fee_economics.budget_revision),amount_basis:(current.projected_fee_economics as Record<string, unknown>).amount_basis,currency:(current.projected_fee_economics as Record<string, unknown>).currency}} : {}), ...(options.virtualDefault?{projected_fee_economics:{...calculateEconomics(current.fee_economics.rows.map(row=>({...row,method:row.category==="origination"?"percent":"fixed",value:row.category==="origination"?4:0})),200000,7),amount_basis:"requested_amount"}}:{}), default_origination_percent: programs.get(current.profile_id)?.includes("private_funding") ? 6.5 : 4, default_program_key: programs.get(current.profile_id)?.[0] ?? null, qc_fee_cap_percent: programs.get(current.profile_id)?.includes("small_business_fast_working_capital") ? 4 : current.qc_fee_cap_percent });
+  if (options.cell && !["table", "card"].includes(options.cell)) {
     const current = records[0];
     const rows = current.fee_economics.rows.map(row => options.cell === "unavailable" ? { ...row, value: null } : options.cell === "zero" ? { ...row, value: 0 } : row.category === "consulting" ? { ...row, method: "percent" as const, value: 1.5 } : row);
     current.fee_economics = calculateEconomics(rows, current.accepted_amount, 7);
@@ -86,7 +87,7 @@ async function fixture(page: Page, options: Options = {}) {
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url()); expect(url.origin).toBe(ORIGIN);
-    if (!url.pathname.startsWith("/api/v1/")) return route.fulfill(url.pathname === "/app.js" ? { contentType: "text/javascript", body: script } : url.pathname === "/app.css" ? { contentType: "text/css", body: css } : { contentType: "text/html", body: `<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script>window.fixtureRows=${JSON.stringify(options.profileless ? [{ ...records[0], profile_id: null }, records[1]] : records)};window.fixtureSaved=[];window.fixtureOpened=[];window.open=url=>{window.fixtureOpened.push(url);return null};window.fixtureActor={id:'synthetic-staff',role:'super_admin',scope:'clerk:synthetic:session'};window.fixtureActorChange=change=>{window.fixtureActor={...window.fixtureActor,...change};window.dispatchEvent(new Event('fixture-actor'))};</script><script src="/app.js"></script></body></html>` });
+    if (!url.pathname.startsWith("/api/v1/")) return route.fulfill(url.pathname === "/app.js" ? { contentType: "text/javascript", body: script } : url.pathname === "/app.css" ? { contentType: "text/css", body: css } : { contentType: "text/html", body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script>window.fixtureRows=${JSON.stringify(options.bucket ? [{...records[0],source_kind:"bucket",source_id:"bucket-a",profile_id:null,fee_economics:null,projected_fee_economics:null,forecast_earnings:null,forecast_fee_points:null,forecast_consulting_fee:null,intake_id:null,closing_milestone:null},records[1]] : options.profileless ? [{ ...records[0], profile_id: null }, records[1]] : records)};window.fixtureSaved=[];window.fixtureLinked=0;window.fixtureOpened=[];window.open=url=>{window.fixtureOpened.push(url);return null};window.fixtureActor={id:'synthetic-staff',role:'super_admin',scope:'clerk:synthetic:session'};window.fixtureActorChange=change=>{window.fixtureActor={...window.fixtureActor,...change};window.dispatchEvent(new Event('fixture-actor'))};</script><script src="/app.js"></script></body></html>` });
     expect(request.headers().authorization).toBe("Bearer synthetic-staff-token");
     const p = url.pathname.slice(7), method = request.method(), body = method === "GET" ? undefined : request.postDataJSON(); requests.push({ path: p, method, ...(body ? { body } : {}) });
     const current = records[p.includes(OTHER_PROFILE) || p.includes("file-b") ? 1 : 0];
@@ -143,7 +144,7 @@ async function fixture(page: Page, options: Options = {}) {
     }
     throw new Error(`Unexpected deal economics fixture request: ${method} ${p}`);
   });
-  await page.goto(ORIGIN + (options.cell ? "/?cell" : options.standalone ? "/?standalone" : "/")); await expect(options.cell ? page.getByRole("region", { name: "Pipeline fee economics", exact: true }) : options.standalone ? page.getByRole("dialog", { name: "Edit working fees", exact: true }) : drawer(page)).toBeVisible();
+  await page.goto(ORIGIN + (options.cell ? "/?cell="+options.cell : options.standalone ? "/?standalone" : "/")); await expect(options.cell ? page.getByRole("region", { name: "Pipeline fee economics", exact: true }) : options.standalone ? page.getByRole("dialog", { name: "Edit working fees", exact: true }) : drawer(page)).toBeVisible();
   return { requests, errors, release: () => release?.(), releaseRead: () => releaseRead?.(), completed: () => completed, records };
 }
 const drawer = (page: Page) => page.getByRole("dialog", { name: "Edit deal economics", exact: true });
@@ -152,7 +153,6 @@ const forecast = (page: Page) => drawer(page).getByLabel("Deal economics summary
 const value = (page: Page, category = "Origination") => drawer(page).getByRole("region", { name: `${category} fee`, exact: true }).getByRole("spinbutton");
 const method = (page: Page, category = "Origination") => ({ selectOption: (choice: string) => drawer(page).getByRole("group", { name: `${category} fee method`, exact: true }).getByRole("button", { name: choice === "percent" ? "Percentage" : "Flat fee", exact: true }).click() });
 const save = (page: Page) => drawer(page).getByRole("button", { name: "Save working fees", exact: true });
-async function metadata(page: Page) { await drawer(page).getByText("Accepted amounts and closing timeline", { exact: true }).click(); }
 async function collection(page: Page) { await drawer(page).getByRole("tab", { name: "Collection", exact: true }).click(); return drawer(page).getByRole("region", { name: "How will QC receive these fees?", exact: true }); }
 
 test("fixed canonical fees show one compact forecast, with collection kept on its own tab", async ({ page }, info) => {
@@ -184,12 +184,12 @@ test("fixed and percentage fee methods save exact canonical rows with their revi
   await expect.poll(() => f.records[0].fee_economics.budget_revision).toBe(8); expect(f.records[0].fee_economics.rows).toHaveLength(2); expect(f.errors).toEqual([]);
 });
 
-test("MCA pricing above the former default is allowed without an explicit cap and uses accepted amount only", async ({ page }) => {
-  const f = await fixture(page, { percent: true }); await expect(value(page)).toHaveValue("5"); await expect(forecast(page)).toContainText("$5,500"); await expect(drawer(page)).not.toContainText("3.00%");
-  await value(page).fill("6"); await metadata(page); await drawer(page).getByRole("spinbutton", { name: "Accepted amount", exact: true }).fill("200000");
-  await expect(forecast(page)).toContainText("$6,500"); await drawer(page).getByRole("button", { name: "Save amounts and timing", exact: true }).click();
-  await expect(forecast(page)).toContainText("$12,500"); await expect(save(page)).toBeEnabled(); await save(page).click();
-  await expect.poll(() => writes(f).length).toBe(2); expect(writes(f)[0].body).toEqual({ accepted_amount: 200000 }); expect(writes(f)[1].body).toMatchObject({ origination: { method: "percent", value: 6 } }); expect(f.errors).toEqual([]);
+test("MCA pricing above the former default saves projected fees without unrelated workflow writes", async ({ page }) => {
+  const f = await fixture(page, { percent: true, projectedAmount: 200000 }); await expect(value(page)).toHaveValue("5"); await expect(forecast(page)).toContainText("$10,500");
+  await value(page).fill("6"); await expect(forecast(page)).toContainText("$12,500"); await save(page).click(); await expect.poll(() => writes(f).length).toBe(1);
+  expect(writes(f)[0].body).toEqual({ expected_budget_revision: 7, origination: {row_id: ORIGINATION, method: "percent", value: 6} });
+  await expect(drawer(page).getByRole("spinbutton", {name:"Accepted amount",exact:true})).toHaveCount(0); await expect(drawer(page).getByLabel("Expected closing date")).toHaveCount(0);
+  expect(f.records[0].accepted_amount).toBe(100000); expect(f.errors).toEqual([]);
 });
 
 test("an explicitly configured cap preserves the historical fee for review and blocks new excess pricing", async ({ page }) => {
@@ -220,12 +220,13 @@ for (const scenario of ["flat-without-basis", "percentage-without-basis", "zero"
 }
 
 for (const scenario of ["multiple", "readonly"] as const) {
-  test(`${scenario} pricing supports metadata saves without rewriting aggregate fees`, async ({ page }) => {
+  test(`${scenario} pricing stays itemized and links to workflow without metadata mutation`, async ({ page }) => {
     const f = await fixture(page, scenario === "multiple" ? { multiple: true } : { readonlyFees: true });
     const origination = value(page); if (await origination.count()) await expect(origination).toBeDisabled();
     if (scenario === "multiple") await expect(drawer(page)).toContainText("Separate origination line");
-    await metadata(page); await drawer(page).getByLabel("Expected closing date", { exact: true }).fill("2026-12-20"); await drawer(page).getByRole("button", { name: "Save amounts and timing", exact: true }).click(); await expect.poll(() => writes(f).length).toBe(1);
-    expect(writes(f)[0].body).not.toHaveProperty("fee_pricing"); expect(writes(f)[0].body).not.toHaveProperty("forecast_fee_points"); expect(writes(f)[0].body).not.toHaveProperty("forecast_consulting_fee"); expect(f.records[0].fee_economics.rows).toHaveLength(scenario === "multiple" ? 3 : 2); expect(f.errors).toEqual([]);
+    await expect(drawer(page).getByRole("link", {name:"Open loan workflow",exact:true})).toHaveAttribute("href", "/files/file-a/workspace?tool=coverage");
+    await expect(drawer(page).getByRole("spinbutton",{name:"Accepted amount",exact:true})).toHaveCount(0); await expect(drawer(page)).not.toContainText("Accepted not recorded");
+    expect(writes(f)).toEqual([]); expect(f.records[0].fee_economics.rows).toHaveLength(scenario === "multiple" ? 3 : 2); expect(f.errors).toEqual([]);
   });
 }
 
@@ -265,13 +266,13 @@ test("switching files clears an unsaved fee draft and ignores a late saved ackno
 });
 
 for (const scenario of ["pricing", "unavailable", "proposal", "zero"] as const) {
-  test(`pipeline ${scenario} displays canonical pricing and exact accepted earnings without extra reads`, async ({ page }, info) => {
+  test(`pipeline ${scenario} displays canonical pricing and working projections without extra reads`, async ({ page }, info) => {
     const f = await fixture(page, { cell: scenario }), cell = page.getByRole("region", { name: "Pipeline fee economics", exact: true });
     if (scenario === "pricing") {
-      await expect(cell).toContainText("$8,000"); await expect(cell).toContainText("$6,500 fixed"); await expect(cell).toContainText("1.5%"); await expect(cell.getByRole("img", { name: /Accepted fee breakdown/ })).toHaveCount(1);
+      await expect(cell).toContainText("$8,000"); await expect(cell).toContainText("$6,500 fixed"); await expect(cell).toContainText("1.5%"); await expect(cell.getByRole("img", { name: /Projected fee breakdown/ })).toHaveCount(1);
       await page.screenshot({ path: info.outputPath("pipeline-fee-economics.png"), fullPage: false });
     } else if (scenario === "zero") { await expect(cell).toContainText("$0"); await expect(cell.getByRole("img")).toHaveCount(0); }
-    else if (scenario === "proposal") { await expect(cell).toContainText("Estimated QC payout"); await expect(cell.locator("strong").first()).toHaveText("$8,000"); await expect(cell).toContainText("Proposed amount"); }
+    else if (scenario === "proposal") { await expect(cell).toContainText("Projected earnings"); await expect(cell.locator("strong").first()).toHaveText("$8,000"); await expect(cell.getByRole("button", { name: /Edit projected earnings/ })).toHaveAttribute("title", /Proposed amount/); }
     else { await expect(cell.locator("strong").first()).toHaveText("Not available"); await expect(cell).not.toContainText("99%"); }
     expect(await cell.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1); expect(f.requests).toEqual([]); expect(f.errors).toEqual([]);
   });
@@ -288,7 +289,7 @@ for (const privateProgram of [false, true]) {
 
 test("proposed amount precedes requested amount without treating either as accepted", async ({ page }) => {
   const f = await fixture(page, { defaultPricing: true, noAccepted: true, proposedAmount: 300_000, requestedAmount: 200_000 });
-  await expect(forecast(page)).toContainText("Proposed amount"); await expect(forecast(page)).toContainText("$12,500"); await expect(drawer(page)).toContainText("Not recorded"); expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
+  await expect(forecast(page)).toContainText("Proposed amount"); await expect(forecast(page)).toContainText("$12,500"); await expect(drawer(page)).not.toContainText("Not recorded"); expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
 });
 
 async function choosePrivate(page: Page, key = "Private funding", screenshot?: string) {
@@ -330,7 +331,7 @@ test("profile-less files resolve only after explicit edit intent and then show c
 
 test("target-net principal conflicts retain the fee draft and offer the shared budget-and-loan editor", async ({ page }) => {
   const f = await fixture(page, { atomic: true }); await value(page).fill("6600"); await save(page).click(); await expect(drawer(page)).toContainText("target-net loan principal"); await expect(value(page)).toHaveValue("6600");
-  await drawer(page).getByRole("button", { name: "Edit budget and shared loan", exact: true }).click(); expect(await page.evaluate(() => (window as unknown as { fixtureOpened: string[] }).fixtureOpened)).toEqual(["/files/file-a?workspace=terms"]); expect(writes(f)).toHaveLength(1); expect(f.errors).toEqual([]);
+  await drawer(page).getByRole("button", { name: "Edit budget and shared loan", exact: true }).click(); expect(await page.evaluate(() => (window as unknown as { fixtureOpened: string[] }).fixtureOpened)).toEqual(["/files/file-a/workspace?tool=terms"]); expect(writes(f)).toHaveLength(1); expect(f.errors).toEqual([]);
 });
 
 test("the expanded working-fee drawer clears old drafts on account and role changes", async ({ page }) => {
@@ -363,12 +364,10 @@ test("a local percentage draft and its review notice survive a program refresh a
   await expect(save(page)).toBeEnabled(); expect(writes(f)).toHaveLength(1); expect(f.errors).toEqual([]);
 });
 
-test("working fees and accepted-amount writes serialize so an old fee receipt cannot restore the previous basis", async ({ page }) => {
-  const f = await fixture(page, { percent: true, holdPatch: true }); await metadata(page); await drawer(page).getByRole("spinbutton", { name: "Accepted amount", exact: true }).fill("200000");
-  await value(page).fill("6"); await save(page).click(); await expect.poll(() => writes(f).length).toBe(1);
-  const saveAmounts = drawer(page).getByRole("button", { name: "Save amounts and timing", exact: true }); await expect(saveAmounts).toBeDisabled(); expect(writes(f)[0].path).toBe(`/application-profiles/${PROFILE}/fee-pricing`);
-  f.release(); await expect(saveAmounts).toBeEnabled(); await saveAmounts.click(); await expect(forecast(page)).toContainText("$12,500"); await expect(value(page)).toHaveValue("6");
-  expect(writes(f)).toHaveLength(2); expect(writes(f)[1].body).toEqual({ accepted_amount: 200000 }); expect(f.errors).toEqual([]);
+test("a held fee save has no incidental amount or timing write path", async ({ page }) => {
+  const f = await fixture(page, { percent: true, holdPatch: true, projectedAmount: 200000 }); await value(page).fill("6"); await save(page).click(); await expect.poll(() => writes(f).length).toBe(1);
+  await expect(drawer(page).getByRole("button",{name:/Saving working fees/})).toBeDisabled(); await expect(drawer(page).getByLabel("Accepted amount", {exact:true})).toHaveCount(0); await expect(drawer(page).getByLabel("Expected closing date")).toHaveCount(0);
+  f.release(); await expect(forecast(page)).toContainText("$12,500"); await expect(value(page)).toHaveValue("6"); expect(writes(f)).toHaveLength(1); expect(f.errors).toEqual([]);
 });
 
 test("a program-default change refreshes the cached collection authority immediately", async ({ page }) => {
@@ -378,3 +377,47 @@ test("a program-default change refreshes the cached collection authority immedia
   expect(f.requests.filter(row => row.method === "GET" && row.path.endsWith("/payments/summary"))).toHaveLength(2); expect(writes(f)).toHaveLength(1); expect(f.errors).toEqual([]);
 });
 
+
+for (const view of ["table", "card"] as const) {
+  test(`actual pipeline ${view} shows requested projection and opens pricing without row navigation`, async ({ page }, info) => {
+    const f = await fixture(page, { cell: view, percent: true, noAccepted: true, requestedAmount: 200000, projectedAmount: 200000 });
+    const area = page.getByRole("region", {name:"Pipeline fee economics",exact:true}), edit = area.getByRole("button", {name:/Edit projected earnings for Example fixed-fee file/});
+    await expect(edit).toContainText("$10,500"); await expect(edit).toContainText("5%"); await expect(area).not.toContainText("Accepted not recorded");
+    if (view === "table") await expect(area.getByRole("region", {name:"Pipeline value and projected earnings",exact:true})).toContainText("$10,500");
+    await expect(area.getByText("Jan 1, 2026", {exact:true})).toBeVisible(); expect(f.requests).toEqual([]);
+    await page.screenshot({path:info.outputPath(`projected-economics-${view}.png`),fullPage:false});
+    await edit.focus(); await page.keyboard.press("Enter"); await expect(drawer(page)).toBeVisible(); await expect(forecast(page)).toContainText("$10,500"); await expect(value(page)).toHaveValue("5");
+    expect(new URL(page.url()).pathname).toBe("/"); expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
+  });
+}
+
+test("an unavailable amount keeps the rate and opens the specific loan-amount workflow", async ({page}) => {
+  const f = await fixture(page, {unavailable:true,projectedAmount:null}); await expect(value(page)).toHaveValue("5"); await expect(forecast(page).locator("strong").first()).toHaveText("Not available");
+  await drawer(page).getByRole("button",{name:"Set loan amount",exact:true}).click(); expect(await page.evaluate(()=>(window as unknown as {fixtureOpened:string[]}).fixtureOpened)).toEqual(["/files/file-a/workspace?tool=coverage"]);
+  await expect(drawer(page).getByRole("spinbutton",{name:"Accepted amount",exact:true})).toHaveCount(0); expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test("collection still uses accepted authority while current fees preview a different requested principal", async ({page}) => {
+  const f = await fixture(page, {percent:true,projectedAmount:200000}); await expect(forecast(page)).toContainText("$10,500");
+  const allocations = await collection(page); await expect(allocations.getByLabel("Expected fee components",{exact:true})).toContainText("$5,500.00");
+  expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test("external roles have no internal economics card or edit target", async ({page}) => {
+  const f = await fixture(page, {cell:"card",projectedAmount:200000}); await page.evaluate(()=>(window as unknown as {fixtureActorChange:(change:object)=>void}).fixtureActorChange({role:"broker"}));
+  const area=page.getByRole("region",{name:"Pipeline fee economics",exact:true}); await expect(area.getByRole("button",{name:/Edit projected earnings/})).toHaveCount(0); await expect(area).not.toContainText("Projected earnings");
+  expect(f.requests).toEqual([]); expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test("an unlinked room routes economics intent to linking a funding file instead of a disabled fee editor", async ({page})=>{
+  const f=await fixture(page,{cell:"card",bucket:true}); const area=page.getByRole("region",{name:"Pipeline fee economics",exact:true});
+  await expect(area).toContainText("Not available"); await expect(area).toContainText("Link a funding file"); await expect(area).not.toContainText("4%");
+  await area.getByRole("button",{name:"Link funding file for Example fixed-fee file",exact:true}).click(); expect(await page.evaluate(()=>(window as unknown as {fixtureLinked:number}).fixtureLinked)).toBe(1);
+  await expect(drawer(page)).toHaveCount(0); expect(f.requests).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test("a projected virtual default never becomes a saved fee control until explicitly applied", async ({page})=>{
+  const f=await fixture(page,{virtualDefault:true}); await expect(value(page)).toHaveValue(""); await expect(save(page)).toBeDisabled();
+  await drawer(page).getByRole("button",{name:"Use program default (4%)",exact:true}).click(); await expect(value(page)).toHaveValue("4"); await expect(forecast(page)).toContainText("$8,000"); await expect(save(page)).toBeEnabled();
+  expect(f.records[0].fee_economics.origination_pricing?.value).toBeNull(); expect(writes(f)).toEqual([]); expect(f.errors).toEqual([]);
+});

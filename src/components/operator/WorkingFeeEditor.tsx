@@ -21,14 +21,14 @@ const draft = (control: FeePricingControl | null | undefined, category: FeeCateg
 const differs = (a: Price, b: Price) => a.method !== b.method || numeric(a.value) !== numeric(b.value);
 
 type WorkingFeeEditorProps = {
-  profileId: string; approvedAmount?: number | null; onSaved?: (read: FeePricingRead) => void; onDirty?: (dirty: boolean) => void; onPending?: (pending: boolean) => void; writeGate?: WorkingFeeWriteGate; externalPending?: boolean; refreshVersion?: number; onOpenAtomicBudget?: () => void;
+  profileId: string; approvedAmount?: number | null; onSaved?: (read: FeePricingRead) => void; onDirty?: (dirty: boolean) => void; onPending?: (pending: boolean) => void; writeGate?: WorkingFeeWriteGate; externalPending?: boolean; refreshVersion?: number; onOpenAtomicBudget?: () => void; onOpenLoanAmount?: () => void;
 };
 export function WorkingFeeEditor(props: WorkingFeeEditorProps) {
   const viewer = useCurrentUser();
   if (!viewer.authReady || !viewer.authScope) return <p role="status">Checking working fee access…</p>;
   return <ScopedWorkingFeeEditor key={`${viewer.authScope}:${viewer.data?.role}:${props.profileId}`} {...props} />;
 }
-function ScopedWorkingFeeEditor({ profileId, approvedAmount, onSaved, onDirty, onPending, writeGate, externalPending = false, refreshVersion = 0, onOpenAtomicBudget }: WorkingFeeEditorProps) {
+function ScopedWorkingFeeEditor({ profileId, approvedAmount, onSaved, onDirty, onPending, writeGate, externalPending = false, refreshVersion = 0, onOpenAtomicBudget, onOpenLoanAmount }: WorkingFeeEditorProps) {
   const pricing = useWorkingFeePricing(profileId);
   const { add: addActivity } = useSessionActivity();
   const [base, setBase] = useState<FeePricingRead | null>(null), [origination, setOrigination] = useState<Price>({ method: "percent", value: "" }), [consulting, setConsulting] = useState<Price>({ method: "fixed", value: "" });
@@ -48,6 +48,7 @@ function ScopedWorkingFeeEditor({ profileId, approvedAmount, onSaved, onDirty, o
     initialized.current = true; load(pricing.data);
   }, [pricing.data, pricing.isFetching]);
   const fees = base?.fee_economics;
+  const projection = base?.projected_fee_economics ?? fees;
   const oldOrigination = draft(fees?.origination_pricing, "origination"), oldConsulting = draft(fees?.consulting_pricing, "consulting");
   const originationDirty = differs(origination, oldOrigination), consultingDirty = differs(consulting, oldConsulting), dirty = Boolean(base && (originationDirty || consultingDirty));
   useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
@@ -79,7 +80,7 @@ function ScopedWorkingFeeEditor({ profileId, approvedAmount, onSaved, onDirty, o
     // A saved amount refresh uses the latest draft through currentDraft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshVersion]);
-  const basis = fees?.basis_amount ?? null;
+  const basis = projection?.basis_amount ?? null;
   function categoryAmount(category: FeeCategory, price: Price) {
     if (!fees) return null;
     const control = fees[`${category}_pricing`];
@@ -128,7 +129,7 @@ function ScopedWorkingFeeEditor({ profileId, approvedAmount, onSaved, onDirty, o
   return <section className={styles.workingFees} aria-label="Working program and fees">
     <WorkingFeePrograms profileId={profileId} disabled={busy} defaultPercent={base?.default_origination_percent} cap={base?.qc_fee_cap_percent} writeGate={gate} onPending={pending => { setProgramPending(pending); onPending?.(pending); }} onSaved={() => refresh("program")} onRefreshPricing={() => void refresh("manual")} refreshingPricing={pricing.isFetching || refreshing} />
     {error || pricing.isError ? <Callout tone="warn">{error || "Working pricing could not be loaded. Retry to check current fees."}</Callout> : null}
-    {requiresAtomicBudget && onOpenAtomicBudget ? <div className={styles.utilityActions}><ActionIcon icon="pencil" label="Edit budget and shared loan" onClick={onOpenAtomicBudget} /></div> : null}
+    {requiresAtomicBudget && onOpenAtomicBudget ? <div className={styles.utilityActions}><ActionIcon icon="pencil" label="Edit budget and shared loan" onClick={onOpenAtomicBudget} /></div> : basis == null && fees?.rows.some(row => row.enabled && row.applies !== false && row.method === "percent") && (onOpenLoanAmount || onOpenAtomicBudget) ? <div className={styles.utilityActions}><ActionIcon icon="pencil" label="Set loan amount" onClick={onOpenLoanAmount || onOpenAtomicBudget} /></div> : null}
     {notice ? <p role="status" className={styles.note}>{notice}</p> : null}
     {success ? <p role="status" className={styles.note}>{success}</p> : null}
     {review ? <Callout tone="warn">Review the current program and amount basis before keeping your draft.<div className={styles.reviewActions}><Btn onClick={() => { setBase(review); setReview(null); setNotice("Your draft now uses current pricing policy. Review the payout and save when ready."); }}>Keep draft with current pricing</Btn><Btn onClick={() => { load(review); setNotice("Current saved pricing loaded."); }}>Load latest working fees</Btn></div></Callout> : null}
@@ -137,9 +138,9 @@ function ScopedWorkingFeeEditor({ profileId, approvedAmount, onSaved, onDirty, o
       <DealEconomicsFields approvedAmount={approvedAmount} acceptedAmount={fees?.amount_basis === "accepted_amount" && basis != null ? String(basis) : ""} originationFeePoints={origination.value} consultingFee={consulting.value} estimatedCloseDate=""
         onAcceptedAmountChange={() => {}} onEstimatedCloseDateChange={() => {}} onOriginationFeePointsChange={value => setOrigination(current => ({ ...current, value }))} onConsultingFeeChange={value => setConsulting(current => ({ ...current, value }))}
         originationMethod={origination.method} consultingMethod={consulting.method} onOriginationMethodChange={method => changeMethod("origination", method)} onConsultingMethodChange={method => changeMethod("consulting", method)}
-        feeEconomics={fees} feesReadOnly={busy || pricing.isFetching || Boolean(review)} qcFeeCapPercent={base.qc_fee_cap_percent} showMetadata={false} showFacts={false}
+        feeEconomics={fees && projection ? { ...fees, currency: projection.currency } : fees} feesReadOnly={busy || pricing.isFetching || Boolean(review)} qcFeeCapPercent={base.qc_fee_cap_percent} showMetadata={false} showFacts={false}
         originationDefaultPercent={base.default_origination_percent} onUseOriginationDefault={fees?.origination_pricing?.editable && (origination.method !== "percent" || numeric(origination.value) !== base.default_origination_percent) ? () => { setOrigination({ method: "percent", value: String(base.default_origination_percent) }); setNotice("Program default previewed. Review the dollar payout and save working fees to apply it."); setError(""); } : undefined}
-        preview={{ origination: originationAmount, consulting: consultingAmount, total, basis, basisLabel: feeBasisLabel(fees!.amount_basis) }} />
+        preview={{ origination: originationAmount, consulting: consultingAmount, total, basis, basisLabel: feeBasisLabel(projection!.amount_basis) }} />
       {overCap ? <p className="warnline" role="alert">Origination pricing exceeds the configured {base.qc_fee_cap_percent}% program limit.</p> : null}
       {!valid(origination) || !valid(consulting) ? <p className="warnline" role="alert">Enter a nonnegative fee; percentage values must be at most 100.</p> : null}
       <div className={styles.saveWorking}><span>{dirty ? "Unsaved working fee changes" : `Saved pricing · revision ${fees!.budget_revision}`}</span><Btn variant="pri" disabled={!canSave} onClick={() => void save()}>{pricing.saving ? "Saving working fees…" : "Save working fees"}</Btn></div>
