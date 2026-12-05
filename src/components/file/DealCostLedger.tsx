@@ -30,6 +30,7 @@ type Props = {
   onRemove: (row: DealCostRow) => void;
   onChange: (id: string, patch: Partial<DealCostRow>) => void;
   onConfirm: (confirmed: boolean) => void;
+  onEditWorkingFees?: () => void;
 };
 
 function Choice<T extends string>({ label, name, value, options, disabled, onChange }: {
@@ -49,7 +50,7 @@ function amountText(value: unknown, pending: boolean, currency: string) {
   return currency === "USD" ? money(amount, 2) : investorMoney(amount, currency);
 }
 
-export function DealCostLedger({ rows, calculation, pending, confirmed, currency, disabled, onAdd, onRemove, onChange, onConfirm }: Props) {
+export function DealCostLedger({ rows, calculation, pending, confirmed, currency, disabled, onAdd, onRemove, onChange, onConfirm, onEditWorkingFees }: Props) {
   const [preset, setPreset] = useState<keyof typeof presets>("custom");
   const [expanded, setExpanded] = useState<string | null>(null);
   const nextFocus = useRef<string | null>(null);
@@ -87,6 +88,7 @@ export function DealCostLedger({ rows, calculation, pending, confirmed, currency
     <header className={styles.header}>
       <div><h3>Closing costs and recurring fees</h3><p>{rows.length ? `${includedCount} of ${rows.length} lines included` : "Add the fees and reserves for this financing."}</p></div>
       <div className={styles.add}>
+        {onEditWorkingFees ? <ActionIcon icon="pencil" label="Edit working QC fees" onClick={onEditWorkingFees} /> : null}
         <label className={styles.field}><span>New cost</span>
           <Select aria-label="New cost template" value={preset} disabled={disabled || rows.length >= 100} onChange={event => setPreset(event.target.value as keyof typeof presets)}>
             {Object.entries(presets).map(([key, item]) => <option key={key} value={key}>{item.label || "Custom line item"}</option>)}

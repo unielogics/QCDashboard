@@ -250,6 +250,9 @@ jobs:
           src/components/loans/LoanCommunications.tsx
           src/components/operator/DealEconomicsFields.tsx
           src/components/operator/FileEconomicsDrawer.tsx
+          src/components/operator/WorkingFeeEditor.tsx
+          src/components/operator/WorkingFeePrograms.tsx
+          src/hooks/useWorkingFeePricing.ts
           src/components/operator/FileFeeEconomics.tsx
           src/components/payments/FeeAllocationEditor.tsx
           src/lib/dealEconomics.ts

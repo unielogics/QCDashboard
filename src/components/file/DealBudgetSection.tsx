@@ -23,6 +23,7 @@ import styles from "./DealBudgetSection.module.css";
 import { hasNewerMarketplaceBudgetDraft, marketplaceBudgetDraftFingerprint, type MarketplaceBudgetControls, type MarketplaceBudgetReceipt } from "@/lib/marketplacePreparation";
 import { DealCostLedger } from "./DealCostLedger";
 import { CompanyFeeControls } from "./CompanyFeeControls";
+import { WorkingFeeDrawer } from "@/components/operator/WorkingFeeEditor";
 import { InvestorEconomicsPanel } from "./InvestorEconomicsPanel";
 import { focusMarketplaceControl } from "@/lib/marketplaceGuidanceFocus";
 import type { InvestorProjectionRequest, InvestorReturnProjection } from "@/components/investor/investorReturnModel";
@@ -43,6 +44,7 @@ export function DealBudgetSection({ profileId, disabled, onSaved, compact = true
   const [open, setOpen] = useState(inline), [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState("");
   const [refreshWarning, setRefreshWarning] = useState("");
   const [returnsOpen, setReturnsOpen] = useState(false);
+  const [workingFeesOpen, setWorkingFeesOpen] = useState(false);
   const [returnsMode, setReturnsMode] = useState<"saved" | "working">("saved");
   const liveRef = useRef<HTMLElement | null>(null);
   const companyFeesHeading = useRef<HTMLHeadingElement | null>(null);
@@ -213,6 +215,7 @@ export function DealBudgetSection({ profileId, disabled, onSaved, compact = true
         <div className={styles.stats} aria-label="Closing cost breakdown"><Metric label="Fees financed" value={numeric(solution?.financed_closing_costs)} /><Metric label="Fees deducted" value={numeric(solution?.withheld_closing_costs)} /><Metric label="Cash after separate closing costs" value={amount(calc, "borrower_cash_after_separate_costs")} /></div>
         <DealCostLedger
           rows={value.rows} currency={value.currency} calculation={calc} pending={previewing} confirmed={value.costs_confirmed} disabled={!canEdit}
+          onEditWorkingFees={!disabled && !busy && !dirty && staff.authReady === true && ["super_admin", "loan_exec"].includes(staff.data?.role ?? "") ? () => setWorkingFeesOpen(true) : undefined}
           onChange={rowChange} onConfirm={costs_confirmed => update({ costs_confirmed })}
           onAdd={row => update({ rows: [...value.rows, row] })}
           onRemove={row => remember({ ...value, rows: value.rows.filter(item => item.id !== row.id) }, [...draft?.removed ?? [], row])}
@@ -250,5 +253,6 @@ export function DealBudgetSection({ profileId, disabled, onSaved, compact = true
     <FinancialEditorSurface open={returnsOpen} onClose={() => setReturnsOpen(false)} title="Monthly investor returns" sub={returnsMode === "working" ? "Unsaved editor preview · server-calculated working illustration" : "Saved financing and fee schedule · separate from returned principal"} fullscreen width="xl" ariaLabel="Monthly investor returns explorer">
       {returnsOpen && canViewReturns ? <InvestorReturnExplorer key={`${returnsScope}:${returnsMode}`} sourceKey={`${returnsScope}:${returnsMode}:${returnsMode === "working" ? live.fingerprint : saved?.revision ?? "loading"}`} sourceLabel="Saved loan and fee schedule" preview={returnsMode === "working"} loadProjection={returnsMode === "working" ? loadWorkingReturns : loadSavedReturns} onReviewAssumptions={disabled ? undefined : missing => { setReturnsOpen(false); setOpen(true); if (missing.some(code => ["interest_policy", "charge_amount", "charge_recipient", "minimum_interest_months", "reserve_release"].includes(code))) setPayoffFocus(current => current + 1); else setCompanyFeesFocus(current => current + 1); }} /> : <p role="status">Verifying access to the saved source…</p>}
     </FinancialEditorSurface>
+    <WorkingFeeDrawer open={workingFeesOpen} profileId={profileId} onClose={() => setWorkingFeesOpen(false)} onSaved={() => { void query.refetch(); }} onOpenAtomicBudget={() => { setWorkingFeesOpen(false); setOpen(true); setCompanyFeesFocus(current => current + 1); }} />
   </>;
 }

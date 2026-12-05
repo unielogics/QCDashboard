@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateDealEarnings, expectedDealEarnings, feeEconomicsPresentation, feePricingLabel, formatFeeMoney, parseDealEconomicsDraft, type FeeEconomics } from "@/lib/dealEconomics";
+import { calculateDealEarnings, expectedDealEarnings, feeBasisLabel, feeEconomicsPresentation, feePricingLabel, formatFeeMoney, parseDealEconomicsDraft, type FeeEconomics } from "@/lib/dealEconomics";
 
 function fees(patch: Partial<FeeEconomics> = {}): FeeEconomics {
   return {
@@ -80,6 +80,19 @@ describe("deal economics", () => {
     const source = { accepted_amount: null, forecast_fee_points: 3, forecast_consulting_fee: 5_000, forecast_earnings: 6_500, forecast_origination_earnings: 6_500, forecast_consulting_earnings: null, fee_economics: fees({ amount_basis: "proposal_amount" }) };
     expect(feeEconomicsPresentation(source)).toMatchObject({ earnings: 6_500, origination: 6_500, consulting: null, preview: true, previewTotal: 8_000 });
     expect(expectedDealEarnings({ ...source, forecast_earnings: null })).toBeNull();
+  });
+
+  it("keeps requested payouts visible without inventing accepted earnings or using stale fee aliases", () => {
+    const source = { accepted_amount: null, forecast_fee_points: 99, forecast_consulting_fee: 9000, forecast_earnings: null, fee_economics: fees({ amount_basis: "requested_amount", basis_amount: 200000, origination_amount: 8000, consulting_amount: 500, total_amount: 8500 }) };
+    expect(expectedDealEarnings(source)).toBeNull();
+    expect(feeEconomicsPresentation(source)).toMatchObject({ earnings: null, origination: null, consulting: null, preview: true, previewTotal: 8500, previewOrigination: 8000, previewConsulting: 500, previewLabel: "Requested amount · estimate" });
+  });
+
+  it("names accepted, proposed, requested and unavailable bases explicitly", () => {
+    expect(feeBasisLabel("accepted_amount")).toBe("Accepted amount");
+    expect(feeBasisLabel("proposal_amount")).toBe("Proposed amount · estimate");
+    expect(feeBasisLabel("requested_amount")).toBe("Requested amount · estimate");
+    expect(feeBasisLabel("unavailable")).toBe("Amount not established");
   });
 
   it("preserves explicit zero amounts and unknown amounts independently", () => {

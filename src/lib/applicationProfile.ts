@@ -369,6 +369,7 @@ export type ApplicationEvidenceSummary = {
 
 export type ApplicationProgramReadiness = {
   profile_id: string;
+  selection_signature?: string | null;
   lending_applicable: boolean;
   selection_mode: "auto" | "manual";
   selections: ApplicationProgramSelection[];

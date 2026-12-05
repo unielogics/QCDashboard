@@ -31,3 +31,19 @@
 .items { font-size:12px; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }.items summary { cursor:pointer; color:var(--muted); }.items > div { margin-top:10px; }.items > div > div { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:10px 0; border-bottom:1px solid var(--line); }.items > div > div:last-child { border:0; }.items small { display:block; color:var(--muted); margin-top:3px; }.items strong { white-space:nowrap; }
 
 .collection > :global(.payment-allocation) { margin-top:0; padding-top:0; border-top:0; }
+.workingFees { display:grid; gap:18px; min-width:0; }
+.workingFees .fields > .feeHeading { display:none; }
+.program { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:15px 16px; border:1px solid var(--line); border-radius:10px; background:var(--sunken2); }
+.program > div:first-child { display:grid; gap:4px; min-width:0; }
+.program small { font-size:10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.program strong { font-size:14px; overflow-wrap:anywhere; }
+.program span { font-size:11px; color:var(--muted); line-height:1.5; }
+.utilityActions { display:flex; gap:6px; align-items:center; justify-content:flex-end; flex-shrink:0; margin-left:auto; }
+.defaultAction { justify-self:end; background:none; border:0; padding:4px 0; min-height:32px; color:var(--accent); font-family:inherit; font-weight:600; font-size:11px; cursor:pointer; text-align:right; }.defaultAction:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }.defaultAction:disabled { color:var(--muted); cursor:default; }
+.saveWorking { display:flex; gap:12px; align-items:center; justify-content:flex-end; padding-top:8px; }
+.saveWorking > span { margin-right:auto; color:var(--muted); font-size:11px; }
+.reviewActions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:12px; }
+.metadataSection { margin-top:24px; border-top:1px solid var(--line); padding-top:16px; font-size:12px; }
+.metadataSection summary { cursor:pointer; color:var(--muted); }
+.metadataSection[open] > .metadata { margin-top:14px; }
+@media(max-width:520px) { .program { padding:12px; gap:10px; } .saveWorking { flex-wrap:wrap; } .saveWorking > span { flex-basis:100%; } .workingFees .hero { flex-direction:row; align-items:center; gap:12px; padding:14px; } .workingFees .hero > div:first-child { min-width:0; flex:1; } .workingFees .hero strong { font-size:28px; } .workingFees .breakdown { grid-template-columns:1fr; min-width:76px; gap:8px; } .workingFees .breakdown span { font-size:10px; gap:2px; } }
