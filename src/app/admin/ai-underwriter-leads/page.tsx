@@ -28,7 +28,11 @@ import type { GroupedResults } from "@/lib/types";
 import { usePinnedRows } from "@/lib/tablePinning";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { CreateLeadPayload, DEFAULT_PAGE_SIZE, LeadDetail, LeadPage, LeadRow, PAGE_SIZES, PROBABILITY_FILTERS, STATUS_FILTERS, VARIANT_FILTERS, apiErrorMessage, intakeStatusPresentation, presentContact, probabilityTone, variantLabel } from "@/components/file/leadFile";
-import { ConfirmDeleteLeadModal, Stat } from "@/components/file/LeadDetailPanel";
+import { ConfirmDeleteLeadModal } from "@/components/file/LeadDetailPanel";
+import { FilesOverview, FilesOverviewPeriodControl } from "@/components/operator/FilesOverview";
+import overviewStyles from "@/components/operator/FilesOverview.module.css";
+import { useFilesOverview } from "@/hooks/useFilesOverview";
+import { filesOverviewRange, filesOverviewToday, type FilesOverviewPeriod } from "@/lib/filesOverview";
 import { CreateLeadModal } from "@/components/file/CreateLeadModal";
 import { moneyDigits } from "@/lib/moneyDigits";
 import { fileHref, sectionFromLegacyParams } from "@/lib/fileRoutes";
@@ -38,11 +42,6 @@ import { FUNDING_OPPORTUNITY_FILTERS, type FundingOpportunityFilter, type Fundin
 import opportunityStyles from "./FundingOpportunityList.module.css";
 
 type FileView = "active" | "funded" | "archived";
-const FILE_VIEW_TITLES: Record<FileView, string> = {
-  active: "Active files",
-  funded: "Funded files",
-  archived: "Closed & archived files",
-};
 
 export default function AdminAIUnderwriterLeadsPage() {
   const router = useRouter();
@@ -80,6 +79,16 @@ export default function AdminAIUnderwriterLeadsPage() {
   const [variantFilter, setVariantFilter] = useState(searchParams.get("variant") || "all");
   const [probabilityFilter, setProbabilityFilter] = useState("all");
   const [opportunityFilter, setOpportunityFilter] = useState<FundingOpportunityFilter>("all");
+  const [overviewPeriod, setOverviewPeriod] = useState<FilesOverviewPeriod>({ preset: "current_month" });
+  const [overviewToday, setOverviewToday] = useState(filesOverviewToday);
+  const overviewRange = filesOverviewRange(overviewPeriod, overviewToday);
+  const overview = useFilesOverview({ q: submittedQuery, variant_filter: variantFilter, partner_user_id: partnerUserId, probability_status: probabilityFilter, opportunity_filter: opportunityFilter }, overviewRange);
+  useEffect(() => {
+    const refresh = () => setOverviewToday(filesOverviewToday());
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, []);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [listError, setListError] = useState("");
@@ -252,6 +261,7 @@ export default function AdminAIUnderwriterLeadsPage() {
         lockedNotice, ...warnings,
       ].filter(Boolean).join(" "));
       await loadLeads(0);
+      void overview.refetch();
       return { ...res, creation_warning: [lockedNotice, ...warnings].filter(Boolean).join(" ") || undefined };
     } catch (error) {
       // Duplicate email → backend returns 409 with the existing intake_id; open it.
@@ -276,6 +286,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       await call<LeadRow>(`/admin/ai-underwriter-leads/${id}/restore`, { method: "POST" });
       setNotice("AI Intake file restored with its existing documents and history.");
       await loadLeads(offset);
+      void overview.refetch();
     } catch (error) {
       setNotice(apiErrorMessage(error, "This AI Intake file could not be restored."));
     }
@@ -288,6 +299,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       body: JSON.stringify({ confirm_name: confirmName }),
     });
     await loadLeads(offset);
+    void overview.refetch();
   }
 
   // From the table row: the same reversible archive and confirmation dialog.
@@ -348,17 +360,6 @@ export default function AdminAIUnderwriterLeadsPage() {
   const unifiedByIntake = useMemo(() => new Map(
     (unifiedFiles?.items ?? []).filter((file) => file.intake_id).map((file) => [file.intake_id as string, file]),
   ), [unifiedFiles]);
-  const counts = useMemo(() => {
-    const readiness = visibleRows.map((row) => listReadinessSummary(unifiedByIntake.get(row.id))).filter((item) => item !== null);
-    return {
-      total,
-      good: visibleRows.filter((row) => row.probability_status === "Good probability - book call").length,
-      booked: visibleRows.filter((row) => row.call_booked).length,
-      missing: visibleRows.reduce((sum, row) => sum + row.missing_required_count, 0),
-      readinessScored: readiness.length,
-      readySoon: readiness.filter((item) => item.band === "ready_soon").length,
-    };
-  }, [visibleRows, total, unifiedByIntake]);
   const aiIntakeTableStorageKey = me?.id ? `ai-intake:${me.id}` : null;
   const {
     rows: orderedRows,
@@ -395,9 +396,9 @@ export default function AdminAIUnderwriterLeadsPage() {
         row={economicsRow}
         onClose={() => setEconomicsRow(null)}
         onSaved={() => void refetchUnifiedFiles()}
-        onFeesSaved={() => { void loadLeads(offset, { background: true }); void refetchUnifiedFiles(); }}
+        onFeesSaved={() => { void loadLeads(offset, { background: true }); void refetchUnifiedFiles(); void overview.refetch(); }}
       />
-      <FundingOpportunityDrawer target={opportunityTarget} onClose={() => setOpportunityTarget(null)} onChanged={() => { void loadLeads(offset, { background: true }); void refetchUnifiedFiles(); }} />
+      <FundingOpportunityDrawer target={opportunityTarget} onClose={() => setOpportunityTarget(null)} onChanged={() => { void loadLeads(offset, { background: true }); void refetchUnifiedFiles(); void overview.refetch(); }} />
 
     </>
   );
@@ -413,35 +414,23 @@ export default function AdminAIUnderwriterLeadsPage() {
       <div className="ckhead" style={{ flexShrink: 0 }}>
         <div className="ckrow">
           <h1>Files</h1>
-          <CellChip tone="mut">{counts.total} files</CellChip>
+          <CellChip tone="mut">{total} files</CellChip>
           <span className="sp" />
+          <div className={overviewStyles.headerActions}>
+          <FilesOverviewPeriodControl value={overviewPeriod} today={overviewToday} onChange={setOverviewPeriod} />
           {canGovern ? <Btn variant="pri" size="sm" onClick={() => { setCreateError(""); setCreateOpen(true); }}><Icon name="plus" size={13} /> New file</Btn> : null}
           <PageActionMenu label="File actions" items={[
             { label: "What changed", onSelect: () => setWhatsNewOpen(true) },
             ...(canGovern ? [{ label: "All documents", href: "/admin/buckets" }] : []),
           ]} />
+          </div>
         </div>
         <div className="cktabs" role="tablist" aria-label="File vertical">
           {VARIANT_FILTERS.map((item) => <button type="button" role="tab" aria-selected={variantFilter === item.value} className={variantFilter === item.value ? "on" : undefined} key={item.value} onClick={() => { setOffset(0); setVariantFilter(item.value); }}>{item.label}</button>)}
         </div>
       </div>
 
-      <div className="kpis ai-intake-stats" style={{ flexShrink: 0 }} aria-label="Files overview">
-        <Stat
-          title={FILE_VIEW_TITLES[archivedFilter]}
-          value={String(counts.total)}
-          sub="matching the current filters"
-          tone="accent"
-        />
-        <Stat
-          title={counts.readinessScored ? "Capital ready" : "Good probability"}
-          value={String(counts.readinessScored ? counts.readySoon : counts.good)}
-          sub={counts.readinessScored ? `${counts.readinessScored} scored · advisory` : "ready for the next action"}
-          tone="good"
-        />
-        <Stat title="Booked calls" value={String(counts.booked)} sub="appointments on this page" tone="neutral" />
-        <Stat title="Missing items" value={String(counts.missing)} sub="requirements still unresolved" tone="warn" />
-      </div>
+      <FilesOverview data={overview.data} range={overviewRange} busy={overview.isFetching || overview.isPending} error={overview.isError} onRetry={() => void overview.refetch()} />
 
       <div className="panel" style={{ flexShrink: 0 }}>
         <form className={`panel-h file-list-filters ${opportunityStyles.filters}`} onSubmit={submitSearch}>
