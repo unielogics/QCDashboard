@@ -6,6 +6,7 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 import { formatFeeMoney } from "@/lib/dealEconomics";
 import { FILES_OVERVIEW_PRESETS, filesOverviewDateError, filesOverviewRange, filesOverviewRangeLabel, type FilesOverviewPeriod, type FilesOverviewPreset, type FilesOverviewRange, type FilesOverviewRead } from "@/lib/filesOverview";
 import styles from "./FilesOverview.module.css";
+import { fileStatusDrilldown, type FileStatusDrilldown } from "@/lib/fileStatusDrilldown";
 
 export function FilesOverviewPeriodControl({ value, today, onChange }: { value: FilesOverviewPeriod; today: string; onChange: (value: FilesOverviewPeriod) => void }) {
   const [mode, setMode] = useState<FilesOverviewPreset>(value.preset);
@@ -29,7 +30,7 @@ export function FilesOverviewPeriodControl({ value, today, onChange }: { value: 
   </div>;
 }
 
-export function FilesOverview({ data, range, busy, error, onRetry }: { data?: FilesOverviewRead; range: FilesOverviewRange; busy: boolean; error: boolean; onRetry: () => void }) {
+export function FilesOverview({ data, range, busy, error, onRetry, selectedStatus = null, onSelectStatus }: { data?: FilesOverviewRead; range: FilesOverviewRange; busy: boolean; error: boolean; onRetry: () => void; selectedStatus?: FileStatusDrilldown | null; onSelectStatus?: (status: FileStatusDrilldown) => void }) {
   const files = data?.files, requests = data?.requested_loan, earnings = data?.potential_earnings, missing = data?.missing_items;
   const caption = filesOverviewRangeLabel(range);
   const statuses = [
@@ -41,10 +42,10 @@ export function FilesOverview({ data, range, busy, error, onRetry }: { data?: Fi
   const coverage = (unknown = 0, currencies = 0) => [unknown ? `${unknown} unavailable` : null, currencies ? `${currencies} excluded for currency` : null].filter(Boolean).join(" · ");
   const fallback = error ? "Overview unavailable" : "Loading overview…";
   return <section className={styles.overview} aria-label="Files overview" aria-busy={busy}>
-    <div className={styles.caption}><span title="Current amounts and workflow status for files created in this inclusive New York date range. The reporting period changes these four cards only.">{caption}</span><small>Current figures · cards only · New York dates</small></div>
+    <div className={styles.caption}><span title={selectedStatus ? "Current figures for all files created in this inclusive New York date range. The selected table status uses the same reporting dates." : "Current amounts and workflow status for files created in this inclusive New York date range. The reporting period changes these four cards only."}>{caption}</span><small>Current figures · {selectedStatus ? "selected table status uses these dates" : "cards only"} · New York dates</small></div>
     {error ? <div className={styles.error} role="alert"><span>The overview could not refresh. The file table remains available.</span><ActionIcon icon="refresh" label="Retry Files overview" onClick={onRetry} busy={busy} /></div> : null}
     <div className={styles.grid}>
-      <article className={styles.card} aria-label="Files"><h2>Files</h2><strong className={styles.value}>{files ? files.total.toLocaleString("en-US") : "—"}</strong><dl className={styles.statuses}>{statuses.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count == null ? "—" : count.toLocaleString("en-US")}</dd></div>)}</dl></article>
+      <article className={styles.card} aria-label="Files"><h2>Files</h2><strong className={styles.value}>{files ? files.total.toLocaleString("en-US") : "—"}</strong><dl className={styles.statuses}>{statuses.map(([label, count]) => { const status = fileStatusDrilldown(label.toLowerCase()); return <div key={label} className={status && onSelectStatus ? styles.selectableStatus : undefined} data-selected={status && status === selectedStatus || undefined}><dt>{label}</dt><dd>{count == null ? "—" : count.toLocaleString("en-US")}</dd>{status && onSelectStatus ? <button type="button" className={styles.statusButton} data-overview-status={status} aria-label={`Filter ${label} files: ${count == null ? "unavailable" : count.toLocaleString("en-US")}`} aria-pressed={selectedStatus === status} disabled={count == null} onClick={() => onSelectStatus(status)} /> : null}</div>; })}</dl></article>
       <article className={styles.card} aria-label="Avg request" title="Average of known positive current USD loan requests across all statuses in this creation cohort."><h2>Avg request</h2><strong className={styles.value}>{requests?.average_amount == null ? "—" : formatFeeMoney(requests.average_amount, "USD")}</strong><p>{requests ? requests.known_count ? `${requests.known_count} positive current requests` : "No confirmed positive requests" : fallback}</p>{requests && coverage(requests.unknown_count, requests.excluded_currency_count) ? <small>{coverage(requests.unknown_count, requests.excluded_currency_count)}</small> : null}</article>
       <article className={styles.card} aria-label="Potential earnings" title="Current projected fees on active and approved files only. This is not collected revenue."><h2>Potential earnings</h2><strong className={styles.value}>{potential}{partialEarnings ? <small className={styles.known}>known</small> : null}</strong><p>{earnings ? `Projected fees · ${earnings.open_file_count} open files` : fallback}</p>{earnings && coverage(earnings.unknown_count, earnings.excluded_currency_count) ? <small>{coverage(earnings.unknown_count, earnings.excluded_currency_count)}</small> : null}</article>
       <article className={styles.card} aria-label="Missing items" title="Unresolved requirements on active and approved files only."><h2>Missing items</h2><strong className={styles.value}>{missing ? missing.total.toLocaleString("en-US") : "—"}</strong><p>{missing ? `${missing.files_with_missing} files with missing items` : fallback}</p>{missing ? <small>Across {missing.open_file_count} open files</small> : null}</article>
