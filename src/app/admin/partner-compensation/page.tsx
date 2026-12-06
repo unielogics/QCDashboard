@@ -7,5 +7,5 @@ export default function PartnerCompensationPage() {
   const viewer = useCurrentUser();
   if (!viewer.authReady || !viewer.authScope || !viewer.data) return <Card>Checking partner operations access…</Card>;
   if (viewer.data.role !== Role.SUPER_ADMIN && viewer.data.role !== Role.LOAN_EXEC) return <Card>Partner compensation is managed by authorized QC staff.</Card>;
-  return <PartnerCompensationDesk key={`${viewer.authScope}:${viewer.data.id}`} authScope={viewer.authScope} />;
+  return <PartnerCompensationDesk key={`${viewer.authScope}:${viewer.data.id}:${viewer.data.role}`} authScope={`${viewer.authScope}:${viewer.data.id}:${viewer.data.role}`} />;
 }

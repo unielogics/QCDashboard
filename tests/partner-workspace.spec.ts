@@ -129,7 +129,7 @@ test("client acknowledgement requires an explicit decision and supports revocati
 });
 
 test("missing compensation agreement never invents a projected payout", async ({ page }, info) => {
-  const f = await fixture(page, { route: "/broker/earnings" }); await expect(page.getByText(/A verified signed compensation agreement is required/)).toBeVisible(); await expect(page.getByRole("cell", { name: "Agreement required", exact: true })).toBeVisible(); await expect(page.getByRole("cell", { name: "—", exact: true })).toBeVisible(); await expect(page.getByText("4%", { exact: true })).toHaveCount(0); await page.screenshot({ style: "[data-audit-tools]{display:none!important}", path: `${ARTIFACTS}/earnings-agreement-required-${info.project.name}.png` }); expect(f.errors).toEqual([]);
+  const f = await fixture(page, { route: "/broker/earnings" }); await expect(page.getByText(/A verified signed compensation agreement is required/)).toBeVisible(); await expect(page.getByRole("cell", { name: "Terms not configured", exact: true })).toBeVisible(); await expect(page.getByRole("cell", { name: "—", exact: true })).toBeVisible(); await expect(page.getByText("4%", { exact: true })).toHaveCount(0); await page.screenshot({ style: "[data-audit-tools]{display:none!important}", path: `${ARTIFACTS}/earnings-agreement-required-${info.project.name}.png` }); expect(f.errors).toEqual([]);
 });
 
 test("signed partner agreement shows its rate and separate projected, earned and paid amounts", async ({ page }, info) => {
