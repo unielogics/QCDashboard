@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileCompensationDirty, fileCompensationDraft, fileCompensationIntent, fileCompensationSource, fileCompensationValue, type FileCompensationRead } from "../partnerFileCompensation";
+import { fileCompensationDirty, fileCompensationDraft, fileCompensationIntent, fileCompensationSource, fileCompensationValue, partnerTermsLabel, type FileCompensationRead } from "../partnerFileCompensation";
 const read = (patch: Partial<FileCompensationRead> = {}): FileCompensationRead => ({ intake_id: "file", company_id: "firm", program_keys: ["dscr"], program_key: "dscr", expected_version: 2, expected_context: "a".repeat(64), source: "file_override", method: "percent", value: 1.5, basis: "funded_principal", require_qc_collected: true, projected_cents: 150000, currency: "USD", earned_cents: 100000, paid_cents: 25000, outstanding_cents: 75000, earned_basis: null, requires_review: false, can_edit: true, earning_eligible: true, requires_amendment: true, ...patch });
 describe("per-file partner compensation inputs", () => {
   it("retains exact percent precision and explicit zero waivers", () => {
@@ -44,5 +44,19 @@ describe("per-file partner compensation inputs", () => {
     expect(fileCompensationDirty(base, draft)).toBe(false);
     expect(fileCompensationDirty(base, { ...draft, pin: true })).toBe(true);
     expect(fileCompensationIntent(base, { ...draft, pin: true })).not.toHaveProperty("pin");
+  });
+  it("preserves an exact origination share and treats value zero as its sentinel", () => {
+    const base = read({ method: "ratio", basis: "qc_origination_fee", value: 0, share_numerator: 1, share_denominator: 3, require_qc_collected: false });
+    const draft = fileCompensationDraft(base);
+    expect(partnerTermsLabel(base)).toBe("1/3 of QC origination points");
+    expect(fileCompensationDirty(base, draft)).toBe(false);
+    expect(fileCompensationIntent(base, draft)).toMatchObject({ method: "ratio", basis: "qc_origination_fee", value: 0, share_numerator: 1, share_denominator: 3, require_qc_collected: false });
+    expect(fileCompensationIntent(base, { ...draft, numerator: "0" })).toMatchObject({ share_numerator: 0, share_denominator: 3 });
+  });
+  it("does not round a share or accept an invalid denominator", () => {
+    const base = read(), draft = { ...fileCompensationDraft(base), method: "ratio" as const, numerator: "1", denominator: "3" };
+    for (const denominator of ["0", "", "1.5", "1e3", "1000001"]) expect(fileCompensationIntent(base, { ...draft, denominator })).toBeNull();
+    expect(fileCompensationIntent(base, { ...draft, numerator: "1.5" })).toBeNull();
+    expect(partnerTermsLabel({ method: "ratio", value: 0 })).toBe("Origination share not confirmed");
   });
 });

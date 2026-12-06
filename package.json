@@ -2,7 +2,7 @@
   "name": "qcdesktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Qualified Commercial — operator desktop console (AE / UW / Admin / Borrower-view).",
+  "description": "Qualified Commercial \u2014 operator desktop console (AE / UW / Admin / Borrower-view).",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:visual": "playwright test tests/prototype-parity.spec.ts",
-    "postinstall": "node scripts/copy-pdfjs-assets.mjs"
+    "postinstall": "node scripts/copy-pdfjs-assets.mjs",
+    "test:tax-partner-operations": "node scripts/check-tax-partner-operations.cjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.0.0",

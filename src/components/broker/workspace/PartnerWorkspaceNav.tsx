@@ -22,6 +22,8 @@ export function PartnerWorkspaceNav() {
       { label: "Documents", href: "/broker/buckets" },
       { label: "Team messages", href: "/broker/messages" },
       { label: "Firm & team", href: "/broker/team" },
+      { label: "Local introductions", href: "/broker/referrals" },
+      { label: "Referral preferences", href: "/broker/referrals?view=preferences" },
       { label: "Foreclosure rescue files", href: "/foreclosure-rescues" },
       { label: "Profile & settings", href: "/profile" },
     ]} />
