@@ -50,6 +50,11 @@ jobs:
       - name: Run financing and catalog helper tests
         run: >-
           pnpm exec vitest run
+          src/components/application/__tests__/financialSourceCitations.test.ts
+          src/components/file/__tests__/ObligationPlanRow.test.ts
+          src/lib/__tests__/partnerApplicationDraft.test.ts
+          src/lib/__tests__/partnerReferrals.test.ts
+          src/lib/__tests__/partnerDraftTask.test.ts
           src/lib/__tests__/partnerFileCompensation.test.ts
           src/lib/__tests__/partnerEarningsStatement.test.ts
           src/lib/__tests__/partnerCompensationInput.test.ts
@@ -692,6 +697,37 @@ jobs:
           src/components/operator/FilesOverview.tsx
           tests/files-overview.spec.ts
 
+
+      - name: Validate tax-partner workflow scope
+        run: >-
+          pnpm exec eslint
+          src/app/broker/applications/new/page.tsx
+          src/app/broker/referrals/page.tsx
+          src/components/operator/TaxPartnerClientEvidence.tsx
+          src/components/operator/TaxPartnerOperations.tsx
+          src/lib/partnerApplicationDraft.ts
+          src/lib/partnerDraftTask.ts
+          src/lib/partnerReferrals.ts
+          src/components/application/__tests__/financialSourceCitations.test.ts
+          src/components/file/__tests__/ObligationPlanRow.test.ts
+          src/lib/__tests__/partnerApplicationDraft.test.ts
+          src/lib/__tests__/partnerReferrals.test.ts
+          src/lib/__tests__/partnerDraftTask.test.ts
+          tests/tax-partner-workspace.spec.ts
+          src/components/broker/workspace/PartnerDraftApplicationFields.tsx
+          src/components/broker/workspace/PartnerDraftAuthorityForm.tsx
+          src/components/broker/workspace/PartnerDraftDocuments.tsx
+          src/components/broker/workspace/PartnerApplicationWorkspace.tsx
+          src/components/broker/workspace/PartnerApplicationDraftList.tsx
+          src/components/broker/workspace/PartnerReferralPreferences.tsx
+          src/components/broker/workspace/PartnerReferralCases.tsx
+          src/components/broker/workspace/PartnerPayoutStatus.tsx
+
+      - name: Install synthetic browser test runtime
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Verify staff tax-partner operations with synthetic APIs
+        run: pnpm test:tax-partner-operations
 
       - name: Build production frontend
         run: pnpm build

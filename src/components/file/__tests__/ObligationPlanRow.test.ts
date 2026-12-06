@@ -3,9 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ObligationPlanRow } from "../cockpit/ObligationRowEditor";
 import type { Obligation } from "@/lib/financialCockpit";
+import { coveragePayoffRange } from "@/lib/coveragePayoffRange";
 
 const obligation = { id: "row:a", kind: "row", lender: "Oakwood", category: "term_loan", monthly: 1000, balance: 80000, payoff: 79000, in_debt_service: true, count_in_dscr: true, linked_payee: "Oakwood bank debits" } as Obligation;
-const render = (canEdit: boolean, on: boolean) => renderToStaticMarkup(createElement(ObligationPlanRow, { o: obligation, canEdit, on, onToggleRetire: () => undefined }));
+const render = (canEdit: boolean, on: boolean) => renderToStaticMarkup(createElement(ObligationPlanRow, {
+  o: obligation, canEdit, on, onToggleRetire: () => undefined, closingPayoffAmount: 79000,
+  payoffRange: coveragePayoffRange({ obligations: [obligation], retire: [obligation.id], recordedPayoffs: { [obligation.id]: 79000 } }),
+}));
 
 describe("financial coverage obligations", () => {
   it("shows the exact loan date and balance reduction separately from its payoff quote", () => {
@@ -25,7 +29,8 @@ describe("financial coverage obligations", () => {
     expect(html).toContain("Oakwood");
     expect(html).toContain("$1,000");
     expect(html).toContain("$80,000");
-    expect(html).toContain("Payoff $79,000");
+    expect(html).toContain("Closing payoff");
+    expect(html).toContain("$79,000");
     expect(html.match(/<input/g)).toHaveLength(1);
     expect(html).toContain('type="checkbox"');
     expect(html).toContain('checked=""');
@@ -38,9 +43,10 @@ describe("financial coverage obligations", () => {
   });
   it("shows review guidance instead of reusing a payoff from a historical document", () => {
     const html = renderToStaticMarkup(createElement(ObligationPlanRow, { o: { ...obligation, payoff_requires_review: true, payoff_review_reason: "A newer payoff must be reviewed and saved." }, canEdit: true, on: false, onToggleRetire: () => undefined }));
-    expect(html).toContain("Payoff needs review");
+    expect(html).toContain("Recorded payoff");
+    expect(html).toContain("Needs review · not used for closing");
     expect(html).toContain("A newer payoff must be reviewed and saved.");
     expect(html).toContain("$80,000");
-    expect(html).not.toContain("Payoff $79,000");
+    expect(html).not.toContain("$79,000");
   });
 });

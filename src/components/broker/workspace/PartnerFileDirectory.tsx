@@ -6,6 +6,7 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 import { usePartnerRead } from "@/hooks/usePartnerRead";
 import { useReferralPrograms } from "@/hooks/useReferralPrograms";
 import { partnerDate, partnerListQuery, type PartnerLead, type PartnerMember, type PartnerPage, type PartnerProspect, type PartnerWorkspace } from "@/lib/partnerWorkspace";
+import { PartnerApplicationDraftList } from "./PartnerApplicationDraftList";
 import { PartnerProspectDialog } from "./PartnerProspectDialog";
 import { PartnerLeadEditor } from "./PartnerLeadEditor";
 import styles from "./PartnerWorkspace.module.css";
@@ -22,7 +23,8 @@ export function PartnerFileDirectory({ onOpen, onStartFile, onConvert }: { onOpe
   const open = (row: PartnerLead | PartnerProspect) => kind === "prospects" ? setProspect(row as PartnerProspect) : onOpen((row as PartnerLead).intake_id);
   const card = (row: PartnerLead | PartnerProspect) => <div className={styles.file} key={row.id}><button type="button" className={`btnreset ${styles.fileMain}`} onClick={() => open(row)} aria-label={`Open ${row.business_name || row.contact_name || row.email || "prospect"}`}><strong>{row.business_name || row.contact_name || row.email || "Untitled prospect"}</strong><span className={styles.muted}>{row.contact_name || "Name not recorded"}{row.email ? ` · ${row.email}` : ""}</span><span className={styles.status}>{row.archived ? "Archived" : row.status.replaceAll("_", " ")}{"program_keys" in row && row.program_keys.length ? ` · ${row.program_keys.map(key => programs.data?.find(p => p.program_key === key)?.name || key.replaceAll("_", " ")).join(", ")}` : ""}</span></button><div className={styles.fileMeta}><span>{"assignee_name" in row ? row.assignee_name || "Unassigned" : members.data?.items.find(m => m.id === row.assigned_user_id)?.name || "Assigned member"}</span><span>{row.follow_up_on ? `Follow up ${partnerDate(row.follow_up_on)}` : "No follow-up date"}</span></div>{kind === "leads" ? <ActionIcon icon="pencil" label={`Manage ${row.business_name || row.contact_name}`} onClick={() => setEditing(row as PartnerLead)} /> : null}</div>;
   return <div className={styles.detail}>
-    <PageHeader title="Files" lede={workspace.data ? `${workspace.data.company.name} · ${workspace.data.is_admin ? "Firm files" : "Your assigned and shared files"}` : "Your clients and funding applications"} actions={<div className={styles.actions}><Btn onClick={() => setProspect("new")}>Capture prospect</Btn><Btn variant="pri" onClick={onStartFile}>New file</Btn></div>} />
+    <PageHeader title="Files" lede={workspace.data ? `${workspace.data.company.name} · ${workspace.data.is_admin ? "Firm files" : "Your assigned and shared files"}` : "Your clients and funding applications"} actions={<div className={styles.actions}><Btn onClick={() => setProspect("new")}>Capture prospect</Btn><Btn onClick={onStartFile}>New file</Btn><a className="btn pri" href="/broker/applications/new">New application</a></div>} />
+    <PartnerApplicationDraftList />
     <div className={styles.filters}>
       <Field label="Search files" className={styles.search}><Input aria-label="Search partner files" placeholder="Client, business, email or phone" value={filters.q} onChange={e => set("q", e.target.value)} /></Field>
       <Field label="Show"><Select aria-label="File type" value={kind} onChange={e => { setKind(e.target.value as typeof kind); setFilters(old => ({ ...old, status: "all", offset: 0 })); }}><option value="leads">Applications</option><option value="prospects">Saved prospects</option></Select></Field>

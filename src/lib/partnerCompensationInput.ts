@@ -7,5 +7,5 @@ export function settlementCents(value: string): number | null {
   return Number.isSafeInteger(cents) && cents > 0 && cents <= 10000000000 ? cents : null;
 }
 export function compensationBasisLabel(value: string | null | undefined): string {
-  return value === "funded_principal" ? "funded principal" : value === "qc_collected_fees" ? "QC collected fees" : value === "flat" ? "flat fee" : "basis not configured";
+  return value === "qc_origination_fee" ? "QC origination points" : value === "funded_principal" ? "funded principal" : value === "qc_collected_fees" ? "QC collected fees" : value === "flat" ? "flat fee" : "basis not configured";
 }

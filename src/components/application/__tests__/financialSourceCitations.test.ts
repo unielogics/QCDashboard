@@ -10,6 +10,7 @@ import { pdfSourcePageReady, scrollToPdfSourcePage, validPdfSourcePage } from "@
 import { loadFinancialSourcePreview, restoreFinancialSourceFocus } from "@/lib/financialSourcePreview";
 import { programRuleCitations } from "@/lib/programOpportunityPresentation";
 import { ApiError } from "@/lib/api";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import type { ApplicationEvidenceWorkspace } from "@/lib/applicationProfile";
 import type { ApplicationCapitalReadinessSnapshot, CapitalReadinessFundingPath, FinancialFactCitation } from "@/lib/capitalReadiness";
 
@@ -27,7 +28,7 @@ function sourceButtons(node: ReactNode): Array<{ onClick: () => void }> {
   const buttons: Array<{ onClick: () => void }> = [];
   Children.forEach(node, (child) => {
     if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(child)) return;
-    if (child.type === "button" && child.props.onClick) buttons.push({ onClick: child.props.onClick });
+    if ((child.type === "button" || child.type === ActionIcon) && child.props.onClick) buttons.push({ onClick: child.props.onClick });
     buttons.push(...sourceButtons(child.props.children));
   });
   return buttons;
