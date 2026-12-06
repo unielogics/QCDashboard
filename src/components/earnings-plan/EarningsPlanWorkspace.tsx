@@ -56,7 +56,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
 }) {
   const plan = useEarningsPlan(transport);
   const { body, facts, result, save, busy, edit } = plan;
-  const staff = transport.viewer === "staff";
+  const staff = transport.viewer === "staff", partner = transport.viewer === "partner", client = transport.viewer === "client";
   const [step, setStep] = useState<StepIndex>(0);
   const [view, setView] = useState<PlanView>("proposed");
   const [applyTerms, setApplyTerms] = useState(true);
@@ -116,7 +116,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
   const unsavedInReport = !facts.draft || facts.draft.dirty || save.state === "unsaved" || save.state === "saving" || save.state === "error";
   const notices = planNotices({
     body, baseline, result, sourceChanged: facts.sourceChanged, staleReviews: facts.staleReviews, origin: facts.origin,
-    submitted: !staff && facts.completed && !unsavedInReport && !saved,
+    submitted: client && facts.completed && !unsavedInReport && !saved,
   });
 
   const act = (work: () => Promise<unknown>) => { setProblem(""); work().catch(error => { if (!isPlanConflict(error)) setProblem(error instanceof Error ? error.message : "That did not go through. Try again."); }); };
@@ -143,7 +143,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
           <div className={styles.headerContext}>
             {lead}
             <span>{name}</span>
-            <span className={cx(styles.tag, styles.tag_mut)}>{staff ? "Staff view" : facts.canEdit ? "Client view" : "View only"}</span>
+            <span className={cx(styles.tag, styles.tag_mut)}>{staff ? "Staff view" : partner ? "Partner preparation" : facts.canEdit ? "Client view" : "View only"}</span>
           </div>
           <h1>Operating expenses and earnings plan</h1>
         </div>
@@ -152,7 +152,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
           {tools?.({ flush: () => flush(), goalSet: facts.goal?.status === "set", businessName: name, familyId: facts.familyId, busy: Boolean(busy) })}
           {facts.canEdit ? (
             <button type="button" className={cx(styles.btn, styles.primary)} disabled={Boolean(busy) || save.state === "conflict"} onClick={saveVersion}>
-              {busy === "version" ? "Saving version…" : saveLabel(issues, !staff)}
+              {busy === "version" ? "Saving version…" : saveLabel(issues, client)}
             </button>
           ) : null}
         </div>
@@ -216,7 +216,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
             <span className={styles.num}>Step {step + 1} of 4</span>
             {step < 3
               ? <button type="button" className={styles.btn} onClick={() => go((step + 1) as StepIndex)}>Continue to {STEP_TITLES[step + 1].toLowerCase()}</button>
-              : facts.canEdit ? <button type="button" className={styles.btn} disabled={Boolean(busy) || save.state === "conflict"} onClick={saveVersion}>{issues.length ? "Complete required items" : staff ? "Save version" : "Submit plan"}</button> : <span />}
+              : facts.canEdit ? <button type="button" className={styles.btn} disabled={Boolean(busy) || save.state === "conflict"} onClick={saveVersion}>{issues.length ? "Complete required items" : staff || partner ? "Save version" : "Submit plan"}</button> : <span />}
           </div>
         </div>
         <PlanAside baseline={baseline} result={result} view={view} basis={basis} staff={staff} onView={setView} onIssue={goIssue} />

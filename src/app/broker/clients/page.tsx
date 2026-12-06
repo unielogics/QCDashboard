@@ -1,71 +1,24 @@
 "use client";
-
-import { requestedProgramLabel } from "@/lib/requestedProgramLabel";
-
+import { useState } from "react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Callout, Card, Input, PageHeader } from "@/components/ds";
-import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
-import { canUseReferralIntake } from "@/lib/roleAccess";
-
-type ReferralFile = {
-  id: string;
-  client_id?: string | null;
-  full_name: string;
-  business_name?: string | null;
-  email: string;
-  phone?: string | null;
-  requested_program_names?: string[] | null;
-  requested_program_name?: string | null;
-  variant: string;
-  archived_at?: string | null;
-};
-
-export default function ReferralClientsPage() {
-  const api = useAuthedApi();
-  const { data: user } = useCurrentUser();
-  const [query, setQuery] = useState("");
-  const files = useQuery({
-    queryKey: ["referral-client-files", user?.id],
-    enabled: canUseReferralIntake(user?.role),
-    queryFn: async () => {
-      const result: ReferralFile[] = [];
-      let offset = 0;
-      while (true) {
-        const page = await api<{ items: ReferralFile[]; total: number }>(`/broker/ai-underwriter-leads?archived_filter=all&limit=100&offset=${offset}`);
-        result.push(...page.items);
-        offset += page.items.length;
-        if (!page.items.length || offset >= page.total) return result;
-      }
-    },
-  });
-  const clients = useMemo(() => {
-    const grouped = new Map<string, ReferralFile[]>();
-    for (const file of files.data || []) {
-      // Files without a linked client (including rescue matters) remain
-      // separate; a submitter's email can represent several borrowers.
-      const key = file.client_id || file.id;
-      grouped.set(key, [...(grouped.get(key) || []), file]);
-    }
-    const needle = query.trim().toLowerCase();
-    return [...grouped.entries()].filter(([, rows]) => rows.some((row) =>
-      [row.full_name, row.business_name, row.email, row.phone].some((value) => value?.toLowerCase().includes(needle))));
-  }, [files.data, query]);
-
-  return <div className="grid">
-    <PageHeader title="My clients" lede="Clients and matters from files assigned to your account, across programs." actions={<Link className="btn pri" href="/broker/programs">Start a file</Link>} />
-    <Input aria-label="Search my clients" placeholder="Search client, business, email, or phone" value={query} onChange={(event) => setQuery(event.target.value)} />
-    {files.isLoading ? <Card>Loading clients…</Card> : null}
-    {files.error ? <Callout tone="bad">Clients could not be loaded. <button className="btn" onClick={() => void files.refetch()}>Try again</button></Callout> : null}
-    {files.data && !clients.length ? <Card>No matching clients. Start a file to add your first referral.</Card> : null}
-    {clients.map(([id, rows]) => <Card key={id}>
-      <h2>{rows[0].business_name || rows[0].full_name}</h2>
-      <p className="sub">{rows[0].full_name} · {rows[0].email}{rows[0].phone ? ` · ${rows[0].phone}` : ""}</p>
-      <div className="grid g8">{rows.map((file) => <div key={file.id} className="row">
-        <span className="grow">{requestedProgramLabel(file) || "Funding file"}</span>
-        {file.archived_at ? <span className="sub">Archived</span> : <Link className="btn" href={`/broker/ai-underwriter-leads?lead=${file.id}`}>Open file</Link>}
-      </div>)}</div>
-    </Card>)}
+import { Btn, Callout, Field, Input, PageHeader } from "@/components/ds";
+import { isReferralPartner } from "@/lib/roleAccess";
+import { partnerViewerKey } from "@/lib/partnerWorkspace";
+import { useCurrentUser } from "@/hooks/useApi";
+import { usePartnerRead } from "@/hooks/usePartnerRead";
+import { partnerDate, type PartnerLead, type PartnerPage, type PartnerWorkspace } from "@/lib/partnerWorkspace";
+import styles from "@/components/broker/workspace/PartnerWorkspace.module.css";
+function Clients() {
+  const [query, setQuery] = useState(""), [offset, setOffset] = useState(0);
+  const workspace = usePartnerRead<PartnerWorkspace>("/partner-workspace/me");
+  const files = usePartnerRead<PartnerPage<PartnerLead>>(`/partner-workspace/leads?${new URLSearchParams({ q: query.trim(), status: "all", sort: "updated", offset: String(offset), limit: "25" })}`);
+  return <div className={styles.detail}><PageHeader title="My clients" lede={workspace.data?.is_admin ? `${workspace.data.company.name} · client matters across your firm` : "Client matters assigned or shared with you, across programs"} actions={<Link className="btn pri" href="/broker/programs">Start a file</Link>} />
+    <Field label="Search clients"><Input aria-label="Search my clients" placeholder="Client, business, email or phone" value={query} onChange={e => { setQuery(e.target.value); setOffset(0); }} /></Field>
+    {files.isPending ? <p>Loading clients…</p> : null}{files.error ? <Callout tone="bad">Clients could not be loaded.<Btn onClick={() => void files.refetch()}>Try again</Btn></Callout> : null}
+    {files.data && !files.data.items.length ? <div className={styles.empty}>No matching client matters. Capture a prospect or start a file from Files.</div> : null}
+    <div className={styles.list}>{files.data?.items.map(file => <article className={styles.file} key={file.intake_id}><div className={styles.fileMain}><h2>{file.business_name || file.contact_name}</h2><span>{file.contact_name} · {file.email}{file.phone ? ` · ${file.phone}` : ""}</span><span className={styles.muted}>{file.program_keys.map(key => key.replaceAll("_", " ")).join(", ") || "Program review pending"}{file.archived ? " · Archived" : ""}</span><small>Assigned to {file.assignee_name || "unassigned"}{file.follow_up_on ? ` · Follow up ${partnerDate(file.follow_up_on)}` : ""}</small></div><Link className="btn" href={`/broker/ai-underwriter-leads?lead=${encodeURIComponent(file.intake_id)}`}>Open file</Link></article>)}</div>
+    <p className={styles.muted}>Each matter stays separate so one contact representing multiple businesses does not merge client files.</p>
+    {files.data ? <div className={styles.pagination}><span>{files.data.total} client matters</span><div className={styles.actions}><Btn disabled={!offset || files.isFetching} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Btn><Btn disabled={offset + files.data.items.length >= files.data.total || files.isFetching} onClick={() => setOffset(offset + 25)}>Next</Btn></div></div> : null}
   </div>;
 }
+export default function ReferralClientsPage() { const viewer = useCurrentUser(); if (viewer.data && !isReferralPartner(viewer.data.role)) return <p><Link href="/clients">Open your existing client directory</Link></p>; return <Clients key={partnerViewerKey(viewer)} />; }

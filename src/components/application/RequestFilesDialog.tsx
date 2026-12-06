@@ -27,13 +27,14 @@ const blank = (): FileRequestItem => ({ document_type: "bank_statement", name: "
 const message = (error: unknown) => error instanceof Error ? error.message : "The file request could not be saved.";
 const typeValue = (type: string) => (({ p_and_l: "profit_and_loss", personal_financial_statement: "pfs" } as Record<string, string>)[type] ?? type);
 
-export function RequestFilesDialog({ profileId, open, onClose, onRequested, prefill, prefillKey }: {
+export function RequestFilesDialog({ profileId, open, onClose, onRequested, prefill, prefillKey, canManageRequests = true }: {
   profileId: string;
   open: boolean;
   onClose: () => void;
   onRequested?: () => void;
   prefill?: FileRequestItem;
   prefillKey?: string;
+  canManageRequests?: boolean;
 }) {
   const call = useAuthedApi();
   const api = useMemo(() => fileRequestsApi(call, profileId), [call, profileId]);
@@ -80,7 +81,7 @@ export function RequestFilesDialog({ profileId, open, onClose, onRequested, pref
       if (activeProfile.current !== profileId) return;
       setHistory(response.requests);
       const failed = response.notification?.status === "failed";
-      setNotice(failed ? "Requests saved. The email could not be delivered; retry it below." : response.notification?.status === "sent" ? "Requests saved. The client email was accepted for delivery." : notify ? "Requests saved. Email delivery is pending." : "Requests saved in the client’s secure room.");
+      setNotice(failed ? canManageRequests ? "Requests saved. The email could not be delivered; retry it below." : "Requests saved. Ask the QC team to review failed email delivery." : response.notification?.status === "sent" ? "Requests saved. The client email was accepted for delivery." : notify ? "Requests saved. Email delivery is pending." : "Requests saved in the client’s secure room.");
       setItems([blank()]); setRequestId(null);
       onRequested?.();
     } catch (reason) { if (activeProfile.current === profileId) setError(message(reason)); }
@@ -88,6 +89,7 @@ export function RequestFilesDialog({ profileId, open, onClose, onRequested, pref
   }
 
   async function action(row: FileRequestRead, kind: "retry" | "cancel") {
+    if (!canManageRequests) return;
     setBusy(`${kind}:${row.request_id}`); setError("");
     try {
       if (kind === "retry") {
@@ -133,8 +135,8 @@ export function RequestFilesDialog({ profileId, open, onClose, onRequested, pref
         const cancelled = row.items.every((item) => item.status === "cancelled");
         return <div key={row.request_id} style={{ padding: "14px 0", borderTop: "1px solid var(--line)" }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><b>{new Date(row.created_at).toLocaleString()}</b><CellChip tone={last?.status === "failed" ? "warn" : "mut"}>{cancelled ? "Cancelled" : last?.status === "sent" ? "Email accepted by provider" : last?.status === "failed" ? "Email failed" : "Saved"}</CellChip>
-            {!cancelled && last?.status === "failed" ? <ActionIcon icon="refresh" label={"Retry email"} disabled={!!busy} onClick={() => void action(row, "retry")} /> : null}
-            {!cancelled && row.items.some((item) => !["verified", "waived", "not_applicable"].includes(item.status)) ? <Btn size="sm" disabled={!!busy} onClick={() => void action(row, "cancel")}>Cancel request</Btn> : null}</div>
+            {canManageRequests && !cancelled && last?.status === "failed" ? <ActionIcon icon="refresh" label={"Retry email"} disabled={!!busy} onClick={() => void action(row, "retry")} /> : null}
+            {canManageRequests && !cancelled && row.items.some((item) => !["verified", "waived", "not_applicable"].includes(item.status)) ? <Btn size="sm" disabled={!!busy} onClick={() => void action(row, "cancel")}>Cancel request</Btn> : null}</div>
           {row.items.map((item) => <div key={item.requirement_key} style={{ margin: "8px 0 0" }}><span>{item.label}</span> <span className="sub">· {item.verified_coverage.current ?? item.coverage.current ?? 0}/{item.verified_coverage.required ?? item.coverage.required ?? item.quantity} {item.coverage.unit ?? item.unit} · {item.status.replaceAll("_", " ")}</span>{!cancelled && !["verified", "waived", "not_applicable"].includes(item.status) ? <div className="sub">Next reminder: {item.next_reminder_at ? new Date(item.next_reminder_at).toLocaleString() : "Not scheduled"}</div> : null}</div>)}
           {last ? <p className="sub">{last.recipient_email ? `Email to ${last.recipient_email} · ` : ""}{new Date(last.created_at).toLocaleString()}{last.detail ? ` · ${last.detail}` : ""}</p> : null}
         </div>;

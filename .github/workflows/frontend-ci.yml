@@ -50,6 +50,10 @@ jobs:
       - name: Run financing and catalog helper tests
         run: >-
           pnpm exec vitest run
+          src/lib/__tests__/partnerFileCompensation.test.ts
+          src/lib/__tests__/partnerEarningsStatement.test.ts
+          src/lib/__tests__/partnerCompensationInput.test.ts
+          src/lib/__tests__/partnerWorkspace.test.ts
           src/lib/__tests__/financialStatementRequests.test.ts
           src/lib/__tests__/financialIntelligence.test.ts
           src/lib/__tests__/statementTrends.test.ts
@@ -138,6 +142,40 @@ jobs:
       - name: Lint changed scope
         run: >-
           pnpm exec eslint
+          src/lib/__tests__/partnerFileCompensation.test.ts
+          src/lib/__tests__/partnerEarningsStatement.test.ts
+          src/lib/partnerEarningsStatement.ts
+          src/components/broker/workspace/PartnerMessageAccess.tsx
+          src/components/broker/workspace/OriginatorFileDirectory.tsx
+          src/app/admin/partner-compensation/page.tsx
+          src/app/broker/ai-underwriter-leads/page.tsx
+          src/app/broker/clients/page.tsx
+          src/app/broker/earnings/page.tsx
+          src/app/broker/layout.tsx
+          src/app/broker/team/page.tsx
+          src/components/broker/workspace/ClientPartnerAuthority.tsx
+          src/components/broker/workspace/PartnerDocuments.tsx
+          src/components/broker/workspace/PartnerEarningsView.tsx
+          src/components/broker/workspace/PartnerFileDirectory.tsx
+          src/components/broker/workspace/PartnerFileOverview.tsx
+          src/components/broker/workspace/PartnerFinancials.tsx
+          src/components/broker/workspace/PartnerLeadEditor.tsx
+          src/components/broker/workspace/PartnerProspectDialog.tsx
+          src/components/broker/workspace/PartnerRoomAccess.tsx
+          src/components/broker/workspace/PartnerTeamView.tsx
+          src/components/broker/workspace/PartnerWorkspaceNav.tsx
+          src/components/operator/PartnerFileCompensationDialog.tsx
+          src/components/operator/PartnerCompensationDesk.tsx
+          src/components/shell/nav.config.ts
+          src/hooks/usePartnerApi.ts
+          src/hooks/usePartnerRead.ts
+          src/lib/__tests__/partnerCompensationInput.test.ts
+          src/lib/__tests__/partnerWorkspace.test.ts
+          src/lib/partnerFileCompensation.ts
+          src/lib/partnerCompensationInput.ts
+          src/lib/partnerWorkspace.ts
+          tests/partner-file-compensation.spec.ts
+          tests/partner-workspace.spec.ts
           src/components/room/RoomCollectionTasks.tsx
           src/lib/__tests__/financialStatementRequests.test.ts
           src/lib/fileRequestsApi.ts

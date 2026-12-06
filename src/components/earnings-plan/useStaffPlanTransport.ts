@@ -1,5 +1,6 @@
 "use client";
 
+import { canUseReferralIntake } from "@/lib/roleAccess";
 import { useMemo, useRef } from "react";
 import { useAuthedApi, useCurrentUser, useDevUser } from "@/hooks/useApi";
 import { ApiError, apiBase, type ApiOptions } from "@/lib/api";
@@ -23,7 +24,7 @@ export function useStaffPlanTransport(profileId: string): PlanTransport | null {
   const authScope = actor.authReady !== false ? actor.authScope ?? actor.data?.id ?? null : null;
   return useMemo(() => {
     if (!authScope) return null;
-    return staffPlanTransport({
+    const transport = staffPlanTransport({
       profileId, authScope: String(authScope),
       api: <T,>(path: string, options?: ApiOptions) => access.current.api<T>(path, options),
       // The PDF route returns bytes, so it is fetched directly with the same credentials.
@@ -35,5 +36,7 @@ export function useStaffPlanTransport(profileId: string): PlanTransport | null {
         return { blob: await response.blob(), filename: /filename="?([^";]+)"?/i.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? null };
       },
     });
-  }, [authScope, profileId]);
+    if (!canUseReferralIntake(actor.data?.role)) return transport;
+    return { ...transport, scope: `partner:${String(authScope)}:${profileId}`, viewer: "partner", review: undefined, setGoal: undefined };
+  }, [authScope, profileId, actor.data?.role]);
 }
