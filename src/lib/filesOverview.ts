@@ -10,11 +10,14 @@ export type FilesOverviewPreset = typeof FILES_OVERVIEW_PRESETS[number]["value"]
 export type FilesOverviewPeriod = { preset: Exclude<FilesOverviewPreset, "custom"> } | { preset: "custom"; from: string; to: string };
 export type FilesOverviewRange = { from: string; to: string };
 export type FilesOverviewScope = { q?: string; variant_filter?: string; partner_user_id?: string | null; probability_status?: string; opportunity_filter?: string };
+export type FilesOverviewEarnings = { total_amount: number | null; known_subtotal: number; known_count: number; unknown_count: number; excluded_currency_count: number; open_file_count: number; currency: "USD" };
 export type FilesOverviewRead = {
   period: { date_from: string; date_to: string; timezone: string; starts_at: string; ends_before: string };
   files: { total: number; active: number; approved: number; denied: number; archived: number; funded: number; closed: number };
   requested_loan: { average_amount: number | null; total_amount: number; known_count: number; unknown_count: number; excluded_currency_count: number; currency: "USD" };
-  potential_earnings: { total_amount: number | null; known_subtotal: number; known_count: number; unknown_count: number; excluded_currency_count: number; open_file_count: number; currency: "USD" };
+  potential_earnings: FilesOverviewEarnings;
+  // Older API versions omit this; never substitute the dated total for it.
+  pipeline_earnings?: FilesOverviewEarnings;
   missing_items: { total: number; files_with_missing: number; open_file_count: number };
 };
 
@@ -61,7 +64,8 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
     && row.files && [row.files.total, row.files.active, row.files.approved, row.files.denied, row.files.archived, row.files.funded, row.files.closed].every(count)
     && row.requested_loan && money(row.requested_loan.average_amount) && amount(row.requested_loan.total_amount) && [row.requested_loan.known_count, row.requested_loan.unknown_count, row.requested_loan.excluded_currency_count].every(count) && row.requested_loan.currency === "USD"
     && row.potential_earnings && money(row.potential_earnings.total_amount) && amount(row.potential_earnings.known_subtotal) && [row.potential_earnings.known_count, row.potential_earnings.unknown_count, row.potential_earnings.excluded_currency_count, row.potential_earnings.open_file_count].every(count) && row.potential_earnings.currency === "USD"
-    && row.missing_items && [row.missing_items.total, row.missing_items.files_with_missing, row.missing_items.open_file_count].every(count));
+    && row.missing_items && [row.missing_items.total, row.missing_items.files_with_missing, row.missing_items.open_file_count].every(count)
+    && (row.pipeline_earnings === undefined || isFilesOverviewEarnings(row.pipeline_earnings)));
   if (!shape) return false;
   const data = row as FilesOverviewRead;
   const files = data.files, requests = data.requested_loan, earnings = data.potential_earnings, missing = data.missing_items;
@@ -72,4 +76,16 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
     && earnings.open_file_count === open && earnings.known_count + earnings.unknown_count + earnings.excluded_currency_count === open
     && (!(earnings.unknown_count || earnings.excluded_currency_count) || earnings.total_amount === null)
     && missing.open_file_count === open && missing.files_with_missing <= open && missing.total >= missing.files_with_missing;
+}
+
+function isFilesOverviewEarnings(value: unknown): value is FilesOverviewEarnings {
+  if (!value || typeof value !== "object") return false;
+  const earnings = value as FilesOverviewEarnings;
+  const amount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+  const counts = [earnings.known_count, earnings.unknown_count, earnings.excluded_currency_count, earnings.open_file_count];
+  return counts.every(value => Number.isSafeInteger(value) && value >= 0)
+    && amount(earnings.known_subtotal) && (earnings.total_amount === null || amount(earnings.total_amount))
+    && earnings.currency === "USD"
+    && earnings.known_count + earnings.unknown_count + earnings.excluded_currency_count === earnings.open_file_count
+    && (!(earnings.unknown_count || earnings.excluded_currency_count) || earnings.total_amount === null);
 }

@@ -33,6 +33,21 @@ describe("Files overview reporting periods", () => {
 });
 
 describe("Files overview response boundaries", () => {
+  it("accepts an all-dates pipeline independently of the reporting-period counts", () => {
+    const row = overview();
+    row.pipeline_earnings = { total_amount: 250000, known_subtotal: 250000, known_count: 40, unknown_count: 0, excluded_currency_count: 0, open_file_count: 40, currency: "USD" };
+    expect(isFilesOverviewRead(row)).toBe(true);
+    row.pipeline_earnings = { total_amount: null, known_subtotal: 250000, known_count: 40, unknown_count: 1, excluded_currency_count: 2, open_file_count: 43, currency: "USD" };
+    expect(isFilesOverviewRead(row)).toBe(true);
+    row.pipeline_earnings = { total_amount: 0, known_subtotal: 0, known_count: 0, unknown_count: 0, excluded_currency_count: 0, open_file_count: 0, currency: "USD" };
+    expect(isFilesOverviewRead(row)).toBe(true);
+  });
+  it("rejects malformed pipeline totals without confusing missing backend support with zero", () => {
+    expect(isFilesOverviewRead(overview())).toBe(true);
+    for (const pipeline of [null, {}, { total_amount: 1000, known_subtotal: 1000, known_count: 2, unknown_count: 1, excluded_currency_count: 0, open_file_count: 3, currency: "USD" }, { total_amount: null, known_subtotal: 1000, known_count: 2, unknown_count: 1, excluded_currency_count: 0, open_file_count: 2, currency: "USD" }, { total_amount: 0, known_subtotal: 0, known_count: 0.5, unknown_count: 0, excluded_currency_count: 0, open_file_count: 0.5, currency: "USD" }]) {
+      expect(isFilesOverviewRead({ ...overview(), pipeline_earnings: pipeline })).toBe(false);
+    }
+  });
   it("accepts fractional money with integer cohort counts and honest partial pricing", () => { expect(isFilesOverviewRead(overview())).toBe(true); });
   it("rejects fractional/unsafe counts and impossible status or pricing coverage", () => {
     for (const mutate of [(row: FilesOverviewRead) => { row.files.total = 20.5; }, (row: FilesOverviewRead) => { row.files.total = Number.MAX_SAFE_INTEGER + 1; }, (row: FilesOverviewRead) => { row.files.archived = 4; }, (row: FilesOverviewRead) => { row.requested_loan.unknown_count = 0; }, (row: FilesOverviewRead) => { row.potential_earnings.total_amount = 80000; }, (row: FilesOverviewRead) => { row.missing_items.open_file_count = 20; }]) { const row = overview(); mutate(row); expect(isFilesOverviewRead(row)).toBe(false); }

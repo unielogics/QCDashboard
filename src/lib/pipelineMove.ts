@@ -11,12 +11,17 @@ export type PipelineMoveVariables = {
   sourceKind: UnifiedSourceKind;
   sourceId: string;
   body: PipelineMoveRequest;
+  signal?: AbortSignal;
 };
 
 export async function moveOperatorPipelineFile(
   apiCall: typeof api,
-  { sourceKind, sourceId, body }: PipelineMoveVariables,
+  { sourceKind, sourceId, body, signal }: PipelineMoveVariables,
 ): Promise<PipelineMoveResult> {
+  const requireActive = () => {
+    if (signal?.aborted) throw new DOMException("The active file scope changed.", "AbortError");
+  };
+  requireActive();
   let expectedStatus = body.expected_status;
   if (expectedStatus == null) {
     // Board rows can be old or show a derived status before a profile exists.
@@ -24,7 +29,9 @@ export async function moveOperatorPipelineFile(
     const profile = await apiCall<ApplicationProfile>("/application-profiles/resolve", {
       method: "POST",
       body: JSON.stringify({ source_kind: sourceKind, source_id: sourceId }),
+      ...(signal ? { signal } : {}),
     });
+    requireActive();
     expectedStatus = profile.underwriting_status;
     if (!PIPELINE_LIFECYCLE.some((item) => item.key === expectedStatus)) {
       throw new Error("The current file status could not be loaded. Refresh and try again.");
@@ -36,5 +43,6 @@ export async function moveOperatorPipelineFile(
   return apiCall<PipelineMoveResult>(`/operator-files/${sourceKind}/${sourceId}/pipeline-move`, {
     method: "POST",
     body: JSON.stringify({ ...body, expected_status: expectedStatus }),
+    ...(signal ? { signal } : {}),
   });
 }

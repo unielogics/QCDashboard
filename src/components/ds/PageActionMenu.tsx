@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/design-system/Icon";
 import { restoreTransientFocus } from "@/lib/focusManagement";
@@ -20,7 +20,7 @@ const MENU_WIDTH = 320;
 const MENU_GAP = 8;
 const VIEWPORT_MARGIN = 12;
 
-export function PageActionMenu({ items, label = "More actions", showLabel = false }: { items: PageActionMenuItem[]; label?: string; showLabel?: boolean }) {
+export function PageActionMenu({ items, label = "More actions", showLabel = false, triggerLabel, disabled = false }: { items: PageActionMenuItem[]; label?: string; showLabel?: boolean; triggerLabel?: ReactNode; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0, width: MENU_WIDTH });
   const triggerWrapRef = useRef<HTMLSpanElement>(null);
@@ -121,6 +121,7 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
   return (
     <span className="popwrap" ref={triggerWrapRef}>
       <Trigger
+        disabled={disabled}
         aria-label={label}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -129,7 +130,7 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
           setOpen((value) => !value);
         }}
       >
-        {showLabel ? <>{label}<Icon name="chevD" size={14} aria-hidden="true" /></> : <Icon name="dots" size={15} />}
+        {showLabel ? <>{triggerLabel ?? label}<Icon name="chevD" size={14} aria-hidden="true" /></> : <Icon name="dots" size={15} />}
       </Trigger>
       {open && portalHost ? createPortal(
         <>
