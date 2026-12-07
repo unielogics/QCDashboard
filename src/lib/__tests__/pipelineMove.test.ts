@@ -14,6 +14,41 @@ const result = {
 const mockApi = () => vi.fn<typeof api>() as ReturnType<typeof vi.fn<typeof api>> & typeof api;
 
 describe("pipeline status moves", () => {
+  it("forwards scope cancellation through resolve and the guarded write", async () => {
+    const controller = new AbortController();
+    const apiCall = mockApi().mockResolvedValueOnce({ id: "profile-123", underwriting_status: "collecting_docs" }).mockResolvedValueOnce(result);
+    await moveOperatorPipelineFile(apiCall, { ...source, body: { target_status: "in_underwriting" }, signal: controller.signal });
+    expect(apiCall.mock.calls).toHaveLength(2);
+    expect(apiCall.mock.calls[0][1]?.signal).toBe(controller.signal);
+    expect(apiCall.mock.calls[1][1]?.signal).toBe(controller.signal);
+    expect(JSON.parse(String(apiCall.mock.calls[1][1]?.body))).toEqual({ target_status: "in_underwriting", expected_status: "collecting_docs" });
+  });
+
+  it("forwards scope cancellation when a caller already captured canonical status", async () => {
+    const controller = new AbortController();
+    const apiCall = mockApi().mockResolvedValue(result);
+    await moveOperatorPipelineFile(apiCall, { ...source, body: { target_status: "closed_lost", expected_status: "collecting_docs", note: "Client unresponsive" }, signal: controller.signal });
+    expect(apiCall).toHaveBeenCalledTimes(1);
+    expect(apiCall.mock.calls[0][1]?.signal).toBe(controller.signal);
+  });
+
+  it("does not begin a resolve or mutation after its file scope was canceled", async () => {
+    const controller = new AbortController(); controller.abort();
+    const apiCall = mockApi();
+    await expect(moveOperatorPipelineFile(apiCall, { ...source, body: { target_status: "closed_lost" }, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(apiCall).not.toHaveBeenCalled();
+  });
+
+  it("does not continue a mutation if scope cancellation arrives during resolve", async () => {
+    const controller = new AbortController();
+    const apiCall = mockApi().mockImplementationOnce(async () => {
+      controller.abort();
+      return { id: "profile-123", underwriting_status: "collecting_docs" };
+    });
+    await expect(moveOperatorPipelineFile(apiCall, { ...source, body: { target_status: "closed_lost" }, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(apiCall).toHaveBeenCalledTimes(1);
+  });
+
   it.each([undefined, null])("reads canonical state when the caller has no precondition (%s)", async (expectedStatus) => {
     const apiCall = mockApi()
       .mockResolvedValueOnce({ id: "profile-123", underwriting_status: "term_sheet_provided" })

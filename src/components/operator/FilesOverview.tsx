@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Btn, Input, Select } from "@/components/ds";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { formatFeeMoney } from "@/lib/dealEconomics";
-import { FILES_OVERVIEW_PRESETS, filesOverviewDateError, filesOverviewRange, filesOverviewRangeLabel, type FilesOverviewPeriod, type FilesOverviewPreset, type FilesOverviewRange, type FilesOverviewRead } from "@/lib/filesOverview";
+import { FILES_OVERVIEW_PRESETS, filesOverviewDateError, filesOverviewRange, filesOverviewRangeLabel, type FilesOverviewEarnings, type FilesOverviewPeriod, type FilesOverviewPreset, type FilesOverviewRange, type FilesOverviewRead } from "@/lib/filesOverview";
 import styles from "./FilesOverview.module.css";
 import { fileStatusDrilldown, type FileStatusDrilldown } from "@/lib/fileStatusDrilldown";
 
@@ -31,24 +31,38 @@ export function FilesOverviewPeriodControl({ value, today, onChange }: { value: 
 }
 
 export function FilesOverview({ data, range, busy, error, onRetry, selectedStatus = null, onSelectStatus }: { data?: FilesOverviewRead; range: FilesOverviewRange; busy: boolean; error: boolean; onRetry: () => void; selectedStatus?: FileStatusDrilldown | null; onSelectStatus?: (status: FileStatusDrilldown) => void }) {
-  const files = data?.files, requests = data?.requested_loan, earnings = data?.potential_earnings, missing = data?.missing_items;
+  const files = data?.files, requests = data?.requested_loan, missing = data?.missing_items;
   const caption = filesOverviewRangeLabel(range);
   const statuses = [
     ["Active", files?.active], ["Approved", files?.approved], ["Denied", files?.denied], ["Archived", files?.archived],
     ...(files?.funded ? [["Funded", files.funded]] : []), ...(files?.closed ? [["Closed", files.closed]] : []),
   ] as Array<[string, number | undefined]>;
-  const partialEarnings = earnings?.total_amount == null && Boolean(earnings?.known_count);
-  const potential = !earnings ? "—" : earnings.total_amount != null ? formatFeeMoney(earnings.total_amount, "USD") : partialEarnings ? formatFeeMoney(earnings.known_subtotal, "USD") : "Not available";
   const coverage = (unknown = 0, currencies = 0) => [unknown ? `${unknown} unavailable` : null, currencies ? `${currencies} excluded for currency` : null].filter(Boolean).join(" · ");
   const fallback = error ? "Overview unavailable" : "Loading overview…";
   return <section className={styles.overview} aria-label="Files overview" aria-busy={busy}>
-    <div className={styles.caption}><span title={selectedStatus ? "Current figures for all files created in this inclusive New York date range. The selected table status uses the same reporting dates." : "Current amounts and workflow status for files created in this inclusive New York date range. The reporting period changes these four cards only."}>{caption}</span><small>Current figures · {selectedStatus ? "selected table status uses these dates" : "cards only"} · New York dates</small></div>
+    <div className={styles.caption}><span title={`Current figures for files created in this inclusive New York date range. ${selectedStatus ? "The selected table status uses the same reporting dates. " : ""}Pipeline potential earnings includes all matching active and approved files across all creation dates.`}>{caption}</span><small>Current figures · {selectedStatus ? "selected table status uses these dates · " : ""}Pipeline: all dates · New York dates</small></div>
     {error ? <div className={styles.error} role="alert"><span>The overview could not refresh. The file table remains available.</span><ActionIcon icon="refresh" label="Retry Files overview" onClick={onRetry} busy={busy} /></div> : null}
     <div className={styles.grid}>
       <article className={styles.card} aria-label="Files"><h2>Files</h2><strong className={styles.value}>{files ? files.total.toLocaleString("en-US") : "—"}</strong><dl className={styles.statuses}>{statuses.map(([label, count]) => { const status = fileStatusDrilldown(label.toLowerCase()); return <div key={label} className={status && onSelectStatus ? styles.selectableStatus : undefined} data-selected={status && status === selectedStatus || undefined}><dt>{label}</dt><dd>{count == null ? "—" : count.toLocaleString("en-US")}</dd>{status && onSelectStatus ? <button type="button" className={styles.statusButton} data-overview-status={status} aria-label={`Filter ${label} files: ${count == null ? "unavailable" : count.toLocaleString("en-US")}`} aria-pressed={selectedStatus === status} disabled={count == null} onClick={() => onSelectStatus(status)} /> : null}</div>; })}</dl></article>
       <article className={styles.card} aria-label="Avg request" title="Average of known positive current USD loan requests across all statuses in this creation cohort."><h2>Avg request</h2><strong className={styles.value}>{requests?.average_amount == null ? "—" : formatFeeMoney(requests.average_amount, "USD")}</strong><p>{requests ? requests.known_count ? `${requests.known_count} positive current requests` : "No confirmed positive requests" : fallback}</p>{requests && coverage(requests.unknown_count, requests.excluded_currency_count) ? <small>{coverage(requests.unknown_count, requests.excluded_currency_count)}</small> : null}</article>
-      <article className={styles.card} aria-label="Potential earnings" title="Current projected fees on active and approved files only. This is not collected revenue."><h2>Potential earnings</h2><strong className={styles.value}>{potential}{partialEarnings ? <small className={styles.known}>known</small> : null}</strong><p>{earnings ? `Projected fees · ${earnings.open_file_count} open files` : fallback}</p>{earnings && coverage(earnings.unknown_count, earnings.excluded_currency_count) ? <small>{coverage(earnings.unknown_count, earnings.excluded_currency_count)}</small> : null}</article>
+      <article className={styles.card} aria-label="Potential earnings" title="Current projected fees on active and approved files only. Pipeline includes all creation dates; Selected period follows the reporting dates. These figures are not collected revenue.">
+        <h2>Potential earnings</h2>
+        <EarningsFigure label="Pipeline" earnings={data?.pipeline_earnings} fallback={fallback} unavailable={Boolean(data && !data.pipeline_earnings)} />
+        <EarningsFigure label="Selected period" earnings={data?.potential_earnings} fallback={fallback} />
+      </article>
       <article className={styles.card} aria-label="Missing items" title="Unresolved requirements on active and approved files only."><h2>Missing items</h2><strong className={styles.value}>{missing ? missing.total.toLocaleString("en-US") : "—"}</strong><p>{missing ? `${missing.files_with_missing} files with missing items` : fallback}</p>{missing ? <small>Across {missing.open_file_count} open files</small> : null}</article>
     </div>
+  </section>;
+}
+
+function EarningsFigure({ label, earnings, fallback, unavailable = false }: { label: "Pipeline" | "Selected period"; earnings?: FilesOverviewEarnings; fallback: string; unavailable?: boolean }) {
+  const partial = earnings?.total_amount == null && Boolean(earnings?.known_count);
+  const amount = !earnings ? unavailable ? "Not available" : "—" : earnings.total_amount != null ? formatFeeMoney(earnings.total_amount, "USD") : partial ? formatFeeMoney(earnings.known_subtotal, "USD") : "Not available";
+  const coverage = earnings ? [earnings.unknown_count ? `${earnings.unknown_count} unavailable` : null, earnings.excluded_currency_count ? `${earnings.excluded_currency_count} excluded for currency` : null].filter(Boolean).join(" · ") : "";
+  return <section className={styles.earningsFigure} aria-label={`${label} potential earnings`}>
+    <h3>{label}</h3>
+    <strong className={label === "Pipeline" ? styles.value : styles.periodValue}>{amount}{partial ? <small className={styles.known}>known</small> : null}</strong>
+    <p>{earnings ? label === "Pipeline" ? `${earnings.open_file_count} open files · all creation dates` : `Projected fees · ${earnings.open_file_count} open files` : unavailable ? "Pipeline total unavailable" : fallback}</p>
+    {coverage ? <small>{coverage}</small> : null}
   </section>;
 }

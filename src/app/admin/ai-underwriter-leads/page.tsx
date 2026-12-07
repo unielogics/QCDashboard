@@ -2,7 +2,7 @@
 
 import { requestedProgramLabel } from "@/lib/requestedProgramLabel";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { uploadFile } from "@/lib/fileUpload";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -14,13 +14,13 @@ import { Icon } from "@/components/design-system/Icon";
 import { api, ApiError } from "@/lib/api";
 import { documentUploadErrorMessage, passwordProtectedPdfUploadNotice, screenPdfUploads } from "@/lib/documentUpload";
 import { Role } from "@/lib/enums.generated";
-import { useCurrentUser, useIntakeCommunicationUnreadBatch, useUnifiedOperatorFiles } from "@/hooks/useApi";
+import { useCurrentUser, useIntakeCommunicationUnreadBatch, useMoveOperatorPipelineFile, useUnifiedOperatorFiles } from "@/hooks/useApi";
 import { WhatsNewRail } from "@/components/admin/WhatsNewRail";
 import { semanticStatusClass } from "@/lib/semanticStatus";
 import { FileEconomicsDrawer, type FileEconomicsRow } from "@/components/operator/FileEconomicsDrawer";
 import { FileFeeEconomics, FileClosingMilestone } from "@/components/operator/FileFeeEconomics";
 import { mcaRefinanceReviewState } from "@/lib/mcaRefinanceReview";
-import { originTone, verticalTone } from "@/lib/unifiedOperator";
+import { originTone, underwritingStatusLabel, verticalTone } from "@/lib/unifiedOperator";
 import type { ApplicationProfile } from "@/lib/applicationProfile";
 import { capitalReadinessBandLabel, capitalReadinessBandTone, listReadinessSummary } from "@/lib/capitalReadiness";
 import { resolveIntakeWorkspaceState } from "@/lib/intakeWorkspace";
@@ -42,8 +42,12 @@ import { FileCommunicationCounts } from "@/components/communications/FileCommuni
 import { FundingOpportunityCell, FundingOpportunityDrawer } from "@/components/operator/FundingOpportunity";
 import { FUNDING_OPPORTUNITY_FILTERS, type FundingOpportunityFilter, type FundingOpportunityTarget } from "@/lib/fundingOpportunity";
 import opportunityStyles from "./FundingOpportunityList.module.css";
+import { FileTableStatus, FileStatusUndoBar } from "@/components/operator/FileTableStatus";
+import { useDelayedFileStatus } from "@/hooks/useDelayedFileStatus";
+import { fileTableStatusCandidate, fileTableStatusMove, type FileTableStatusAction, type FileTableStatusCandidate } from "@/lib/fileTableStatus";
 
 type FileView = "active" | "funded" | "archived";
+type QueuedFileStatus = FileTableStatusCandidate & FileTableStatusAction & { targetLabel: string };
 
 export default function AdminAIUnderwriterLeadsPage() {
   const router = useRouter();
@@ -117,6 +121,56 @@ export default function AdminAIUnderwriterLeadsPage() {
   const queuedBackgroundRefresh = useRef(false);
   const reloadAfterBusy = useRef<(nextOffset: number) => void>(() => {});
   const refreshCurrentPage = useRef<() => void>(() => {});
+  const movePipeline = useMoveOperatorPipelineFile();
+  const statusScope = listScope && !createOpen && !whatsNewOpen && !economicsRow && !opportunityTarget && !deleteRow
+    ? `${listScope}:${pathname}:${searchParams.toString()}:${offset}:${overviewRange.from}:${overviewRange.to}` : null;
+  const activeStatusScope = useRef(statusScope); activeStatusScope.current = statusScope;
+  const currentStatusCandidates = useRef(new Map<string, FileTableStatusCandidate>());
+  const statusWrite = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => { statusWrite.current?.abort(); statusWrite.current = null; }, [statusScope]);
+  const delayedStatus = useDelayedFileStatus<QueuedFileStatus>({
+    scope: statusScope,
+    onCommit: async (change) => {
+      const scope = statusScope;
+      const controller = new AbortController();
+      statusWrite.current = controller;
+      const current = () => Boolean(scope && activeStatusScope.current === scope && !controller.signal.aborted);
+      if (!current()) throw new Error("The file view changed. Choose the status again.");
+      try {
+        const requireWorkingFile = () => {
+          const latest = currentStatusCandidates.current.get(change.fileId);
+          if (!current() || !latest || latest.fromStatus !== change.fromStatus) {
+            throw new Error("This file is no longer in the same working status. Refresh the table and try again.");
+          }
+        };
+        requireWorkingFile();
+        let resolvedStatus: ApplicationProfile["underwriting_status"] | undefined;
+        if (change.expectedStatus == null) {
+          const profile = await call<ApplicationProfile>("/application-profiles/resolve", {
+            method: "POST",
+            body: JSON.stringify({ source_kind: "intake", source_id: change.fileId }),
+            signal: controller.signal,
+          });
+          if (!current()) throw new Error("The file view changed. Choose the status again.");
+          resolvedStatus = profile.underwriting_status;
+        }
+        requireWorkingFile();
+        await movePipeline.mutateAsync({ ...fileTableStatusMove(change, change, resolvedStatus), signal: controller.signal });
+        if (current()) await Promise.all([loadLeads(offset, { background: true }), refetchUnifiedFiles(), overview.refetch()]);
+      } catch (error) {
+        if (current()) {
+          void loadLeads(offset, { background: true });
+          void refetchUnifiedFiles();
+          void overview.refetch();
+        }
+        const detail = error instanceof ApiError ? (error.body as { detail?: unknown } | null)?.detail : null;
+        const message = detail && typeof detail === "object" && "message" in detail && typeof detail.message === "string" ? detail.message : apiErrorMessage(error, "The status could not be confirmed. Refresh the table before trying again.");
+        throw new Error(message);
+      } finally {
+        if (statusWrite.current === controller) statusWrite.current = null;
+      }
+    },
+  });
 
   async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = await getToken();
@@ -380,6 +434,11 @@ export default function AdminAIUnderwriterLeadsPage() {
   const unifiedByIntake = useMemo(() => new Map(
     (unifiedFiles?.items ?? []).filter((file) => file.intake_id).map((file) => [file.intake_id as string, file]),
   ), [unifiedFiles]);
+  currentStatusCandidates.current = new Map(visibleRows.flatMap(row => {
+    if (tableFileView === "funded") return [];
+    const candidate = fileTableStatusCandidate(row, me?.role, unifiedByIntake.get(row.id)?.pipeline_status);
+    return candidate ? [[row.id, candidate] as const] : [];
+  }));
   const aiIntakeTableStorageKey = me?.id ? `ai-intake:${me.id}` : null;
   const {
     rows: orderedRows,
@@ -586,6 +645,9 @@ export default function AdminAIUnderwriterLeadsPage() {
                   tableFileView === "funded" ? "funded" : workspaceState,
                   row.workspace_state_reason,
                 );
+                const statusCandidate = !showArchivedStatus && tableFileView !== "funded"
+                  && (statusPresentation.effectiveStatus === "collecting_docs" || statusPresentation.effectiveStatus === "in_underwriting")
+                  ? fileTableStatusCandidate(row, me?.role, unified?.pipeline_status) : null;
                 const pinned = isPinned(row.id);
                 const requestedAmount = unified?.requested_amount ?? row.requested_loan_amount;
                 return (
@@ -611,7 +673,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                     <td><FileCommunicationCounts intakeId={row.id} name={row.business_name || row.full_name} counts={communicationCountsByIntake.get(row.id)} loading={communicationCounts.isPending} unavailable={communicationCounts.isError} /></td>
                     <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || "Internal"}</div><div className="sub">{row.referral_source || unified?.dealer_name || "Direct"}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}</td>
                     <td>{readiness ? <div className="capital-readiness-list-summary"><div><b>{readiness.score == null ? "—" : Math.round(readiness.score)}</b><CellChip tone={capitalReadinessBandTone(readiness.band)}>{capitalReadinessBandLabel(readiness.band)}</CellChip></div><small>{readiness.evidence_coverage_pct == null ? "Coverage unavailable" : `${Math.round(readiness.evidence_coverage_pct)}% evidence coverage`}</small></div> : <span className="sub">Not calculated</span>}<div className="sub">{mcaReview && mcaReview.mode !== "automated_review" ? mcaReview.title : row.probability_status || "Awaiting review"}</div></td>
-                    <td><CellChip tone={showArchivedStatus ? "mut" : statusPresentation.tone}>{showArchivedStatus ? "Archived" : statusPresentation.label}</CellChip></td>
+                    <td>{statusCandidate ? <FileTableStatus fileName={statusCandidate.fileName} status={statusCandidate.fromStatus} disabled={delayedStatus.busy || movePipeline.isPending} onSelect={(action) => delayedStatus.schedule({ ...statusCandidate, ...action, targetLabel: underwritingStatusLabel(action.targetStatus) })} /> : <CellChip tone={showArchivedStatus ? "mut" : statusPresentation.tone}>{showArchivedStatus ? "Archived" : statusPresentation.label}</CellChip>}</td>
                     {isIntakeOperator ? <td><FundingOpportunityCell summary={row.funding_opportunity} name={row.business_name || row.full_name} intakeId={row.id} onOpen={setOpportunityTarget} /></td> : null}
                     <td>
                       <FileFeeEconomics row={economics} compact name={row.business_name || row.full_name} onEdit={() => setEconomicsRow(economics)} /><FileClosingMilestone milestone={economics.closing_milestone} />
@@ -657,6 +719,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       ) : null}
     </div>
     {leadOverlays}
+    <FileStatusUndoBar state={delayedStatus.state} onUndo={delayedStatus.cancel} onDismiss={delayedStatus.dismiss} onRetry={delayedStatus.retry} />
     </>
   );
 }
