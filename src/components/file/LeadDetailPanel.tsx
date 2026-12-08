@@ -42,6 +42,7 @@ import { CommunicationUnreadBadge, CommunicationUnreadBar } from "@/components/c
 import { EmailContact, PhoneContact } from "@/components/file/ContactActions";
 import { PropertyAddressLine } from "@/components/file/PropertyAddressLine";
 import { BusinessContactDetails, BusinessContactFields, businessContactChanges, businessContactDraft } from "@/components/file/BusinessContactDetails";
+import { FileEinControl } from "@/components/file/FileEinControl";
 import { PROPERTY_ADDRESS_MAX, cleanPropertyAddress } from "@/lib/subjectProperty";
 import { ReviewStandingNote } from "@/components/admin/ReviewStandingNote";
 import type { ReviewStanding } from "@/lib/reviewStanding";
@@ -2456,6 +2457,7 @@ export function LeadDetailPanel({
                   }
                 >
                   <Line label="Legal entity / LLC" value={detail.intake.business_name || "-"} />
+                  <FileEinControl profileId={profileId} canEdit={canUnderwrite} refreshKey={`${fileRevision}:${detail.intake.updated_at}:${detail.intake.business_name}:${detail.latest_review?.status}:${detail.files.map(file => `${file.id}:${file.status}`).join(",")}`} />
                   {/* A real-estate file is about a property: it shows the property address, and business
                       details only where the file holds some. */}
                   {isRealEstate ? <PropertyAddressLine address={detail.intake.target_property_address} /> : null}
