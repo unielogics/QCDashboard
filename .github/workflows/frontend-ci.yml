@@ -408,6 +408,7 @@ jobs:
           src/components/file/__tests__/ContactActions.test.ts
           tests/contact-actions.spec.ts
           src/components/file/FileEinControl.tsx
+          src/components/file/FileTableEin.tsx
           src/lib/fileEin.ts
           tests/file-ein.spec.ts
           scripts/check-file-ein.cjs
