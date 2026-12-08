@@ -43,6 +43,7 @@ import { FundingOpportunityCell, FundingOpportunityDrawer } from "@/components/o
 import { FUNDING_OPPORTUNITY_FILTERS, type FundingOpportunityFilter, type FundingOpportunityTarget } from "@/lib/fundingOpportunity";
 import opportunityStyles from "./FundingOpportunityList.module.css";
 import { FileTableStatus, FileStatusUndoBar } from "@/components/operator/FileTableStatus";
+import { FileTableEin } from "@/components/file/FileTableEin";
 import { useDelayedFileStatus } from "@/hooks/useDelayedFileStatus";
 import { fileTableStatusCandidate, fileTableStatusMove, type FileTableStatusAction, type FileTableStatusCandidate } from "@/lib/fileTableStatus";
 
@@ -659,6 +660,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                   >
                     <td className="lead-file-cell">
                       <button type="button" className="linky" disabled={manuallyArchived} onClick={(event) => { event.stopPropagation(); void openLead(row.id); }}>{row.business_name || row.full_name}</button>
+                      <FileTableEin profileId={row.profile_id ?? unified?.profile_id ?? null} fileName={row.business_name || row.full_name} />
                       <div className="sub num">{unified?.ref || row.id.slice(0, 8)}</div>
                       <CellChip tone={unified ? verticalTone(unified.vertical) : "acc"}>{unified?.vertical_label || variantLabel(row.variant)}</CellChip>
                       {(row.requested_program_names?.length || row.requested_program_name) ? <div className="sub">Requested: {requestedProgramLabel(row)}</div> : null}

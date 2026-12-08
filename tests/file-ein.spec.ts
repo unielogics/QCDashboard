@@ -5,7 +5,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-// Real Contact-card component, styles, fetcher and clipboard in a browser.
+// Real Contact-card and Files-table components, styles, fetcher and clipboard.
 // Every request is intercepted. All EINs and identities below are fictional.
 const ORIGIN = "https://file-ein.test";
 const PROFILE = "synthetic-profile-a";
@@ -26,14 +26,18 @@ test.beforeAll(async () => {
   await esbuild.build({
     stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
       import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{FileEinControl}from'@/components/file/FileEinControl';
+      import{FileTableEin}from'@/components/file/FileTableEin';
       const query=new URLSearchParams(location.search);const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
       window.fixtureRefetch=()=>client.refetchQueries({queryKey:['file-ein'],type:'active'});
-      window.fixtureScope='synthetic-staff-a';window.fixtureChangeAccount=scope=>{window.fixtureScope=scope;window.dispatchEvent(new Event('fixture-account'))};
+      window.fixtureScope='synthetic-staff-a';window.fixtureChangeAccount=scope=>{window.fixtureScope=scope;window.dispatchEvent(new Event('fixture-account'))};window.fixtureRowOpens=0;
       function App(){const[profileId,setProfileId]=useState(query.has('unlinked')?null:'${PROFILE}');const[revision,setRevision]=useState(0);
         window.fixtureChangeProfile=setProfileId;window.fixtureRefresh=()=>setRevision(value=>value+1);
         return <div className='app' data-dark={query.has('dark')?'1':undefined} style={{display:'block',minHeight:'100vh',padding:16}}>
-          <aside aria-label='Contact' style={{width:'min(320px,100%)',marginLeft:'auto'}}><h2>Contact</h2>
-            <FileEinControl profileId={profileId} canEdit={!query.has('readonly')} refreshKey={String(revision)}/></aside></div>}
+          {query.has('table')?<div className='tblwrap'><table className='tbl file-list-table' style={{minWidth:760}}><thead><tr><th>File / Owner</th><th>Requested amount</th></tr></thead>
+            <tbody><tr onClick={()=>window.fixtureRowOpens++}><td className='lead-file-cell' style={{width:260}}><button type='button' className='linky'>Synthetic Fixture LLC</button>
+              <FileTableEin profileId={profileId} fileName='Synthetic Fixture LLC'/><div className='sub num'>QC-SYNTHETIC</div></td><td>$250,000</td></tr></tbody></table></div>:null}
+          {!query.has('table')||query.has('withContact')?<aside aria-label='Contact' style={{width:'min(320px,100%)',marginLeft:'auto'}}><h2>Contact</h2>
+            <FileEinControl profileId={profileId} canEdit={!query.has('readonly')} refreshKey={String(revision)}/></aside>:null}</div>}
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -56,7 +60,7 @@ test.beforeAll(async () => {
 
 type Ein = { ein: string | null; source: "manual" | "file" | null; source_label: string | null; conflict: boolean };
 type ApiCall = { method: string; path: string; actor: string; body: unknown };
-type FixtureOptions = { value?: Ein; readonly?: boolean; unlinked?: boolean; dark?: boolean; failRead?: boolean; failSave?: boolean; holdRead?: boolean };
+type FixtureOptions = { value?: Ein; readonly?: boolean; unlinked?: boolean; dark?: boolean; failRead?: boolean; failSave?: boolean; holdRead?: boolean; table?: boolean; withContact?: boolean };
 const manual = (ein = SHOWN): Ein => ({ ein, source: "manual", source_label: null, conflict: false });
 const empty = (): Ein => ({ ein: null, source: null, source_label: null, conflict: false });
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -107,12 +111,16 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
   if (options.readonly) query.set("readonly", "");
   if (options.unlinked) query.set("unlinked", "");
   if (options.dark) query.set("dark", "");
+  if (options.table) query.set("table", "");
+  if (options.withContact) query.set("withContact", "");
   await page.goto(`${ORIGIN}/?${query}`);
-  await expect(control(page)).toBeVisible();
+  await expect(options.table ? tableEin(page) : control(page)).toBeVisible();
   return { calls, errors, unexpected, state };
 }
 
 const control = (page: Page) => page.getByRole("region", { name: "Business EIN", exact: true });
+const tableEin = (page: Page) => page.getByRole("group", { name: "EIN for Synthetic Fixture LLC", exact: true });
+const tableCopy = (page: Page) => tableEin(page).getByRole("button", { name: /^(Copy EIN|EIN copied) for Synthetic Fixture LLC$/ });
 const field = (page: Page) => control(page).getByRole("textbox", { name: "EIN", exact: true });
 const save = (page: Page) => control(page).getByRole("button", { name: "Save EIN", exact: true });
 const writes = (f: Awaited<ReturnType<typeof fixture>>) => f.calls.filter(call => call.method !== "GET");
@@ -324,4 +332,123 @@ test("the value and inline editor fit the Contact card and remain clickable at e
   await page.screenshot({ path: info.outputPath("file-ein-editor.png"), fullPage: false });
   await control(page).getByRole("button", { name: "Cancel", exact: true }).focus(); await page.keyboard.press("Enter");
   await expect(field(page)).toHaveCount(0); expect(writes(f)).toEqual([]); clean(f);
+});
+
+for (const source of ["manual", "file"] as const) test(`Files table displays the canonical ${source} EIN in the file name cell`, async ({ page }) => {
+  const f = await fixture(page, { table: true, value: { ein: "123456789", source, source_label: source === "file" ? "Synthetic taxes.pdf" : null, conflict: false } });
+  await expect(tableEin(page)).toContainText(SHOWN);
+  const nameCell = page.getByRole("cell").filter({ has: page.getByRole("button", { name: "Synthetic Fixture LLC", exact: true }) });
+  await expect(nameCell).toContainText(SHOWN);
+  await expect(nameCell.getByRole("group", { name: "EIN for Synthetic Fixture LLC", exact: true })).toBeVisible();
+  await expect(tableCopy(page)).toBeVisible();
+  await expect(tableEin(page).getByRole("textbox")).toHaveCount(0);
+  expect(reads(f)).toHaveLength(1); expect(writes(f)).toEqual([]); clean(f);
+});
+
+test("Files table Copy supports mouse and keyboard without opening the file or writing client data", async ({ page }) => {
+  const f = await fixture(page, { table: true });
+  await expect(tableEin(page)).toContainText(SHOWN);
+  for (const activation of ["mouse", "keyboard"] as const) {
+    await page.evaluate(() => navigator.clipboard.writeText("previous synthetic clipboard"));
+    if (activation === "mouse") await tableCopy(page).click();
+    else { await tableCopy(page).focus(); await page.keyboard.press("Enter"); }
+    await expect(tableEin(page).getByRole("status")).toContainText("EIN copied.");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(SHOWN);
+    expect(await page.evaluate(() => (window as unknown as { fixtureRowOpens: number }).fixtureRowOpens)).toBe(0);
+  }
+  expect(writes(f)).toEqual([]); clean(f);
+});
+
+for (const missing of ["empty", "conflict"] as const) test(`Files table ${missing} EIN has no Copy button and does not make a manual entry`, async ({ page }) => {
+  const f = await fixture(page, { table: true, value: { ...empty(), conflict: missing === "conflict" } });
+  await expect(tableEin(page)).toContainText(missing === "conflict" ? "Needs review" : "Not provided");
+  await expect(tableCopy(page)).toHaveCount(0);
+  expect(writes(f)).toEqual([]); clean(f);
+});
+
+test("Files table unlinked files remain unavailable without resolving or creating a profile", async ({ page }) => {
+  const f = await fixture(page, { table: true, unlinked: true });
+  await expect(tableEin(page)).toContainText("Unavailable");
+  await expect(tableCopy(page)).toHaveCount(0);
+  expect(f.calls).toEqual([]); clean(f);
+});
+
+test("Files table loading and failed reads never expose a stale Copy button and can be retried", async ({ page }) => {
+  const f = await fixture(page, { table: true, holdRead: true, failRead: true });
+  await expect.poll(() => reads(f).length).toBe(1);
+  await expect(tableEin(page)).toContainText("Loading");
+  await expect(tableCopy(page)).toHaveCount(0);
+  f.state.releaseRead();
+  await expect(tableEin(page)).toContainText("Unavailable");
+  await expect(tableCopy(page)).toHaveCount(0);
+  f.state.failRead = false;
+  await tableEin(page).getByRole("button", { name: "Retry EIN for Synthetic Fixture LLC", exact: true }).click();
+  await expect(tableEin(page)).toContainText(SHOWN);
+  await expect(tableCopy(page)).toBeVisible();
+  expect(writes(f)).toEqual([]); clean(f);
+});
+
+for (const change of ["profile", "account"] as const) test(`Files table delayed read from a previous ${change} cannot expose another file's EIN`, async ({ page }) => {
+  const f = await fixture(page, { table: true, holdRead: true });
+  await expect.poll(() => reads(f).length).toBe(1);
+  await changeScope(page, change);
+  await expect(tableEin(page)).toContainText(OTHER);
+  f.state.releaseRead(); await expect.poll(() => f.state.settledReads).toBe(2); await paint(page);
+  await expect(tableEin(page)).toContainText(OTHER);
+  await expect(tableEin(page)).not.toContainText(SHOWN);
+  await tableCopy(page).click();
+  await expect(tableEin(page).getByRole("status")).toContainText("EIN copied.");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(OTHER);
+  expect(writes(f)).toEqual([]); clean(f);
+});
+
+for (const target of ["save", "clear"] as const) test(`Files table shares a Contact ${target} immediately without a second canonical read`, async ({ page }) => {
+  const f = await fixture(page, { table: true, withContact: true });
+  await expect(tableEin(page)).toContainText(SHOWN);
+  await expect(control(page)).toContainText(SHOWN);
+  expect(reads(f)).toHaveLength(1);
+  await edit(page); await field(page).fill(target === "save" ? OTHER : ""); await save(page).click();
+  await expect(field(page)).toHaveCount(0);
+  await expect(tableEin(page)).toContainText(target === "save" ? OTHER : "Not provided");
+  if (target === "clear") await expect(tableCopy(page)).toHaveCount(0);
+  else {
+    await tableCopy(page).click();
+    await expect(tableEin(page).getByRole("status")).toContainText("EIN copied.");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(OTHER);
+  }
+  expect(reads(f)).toHaveLength(1);
+  expect(writes(f)).toHaveLength(1); // Only the explicit synthetic Contact save writes.
+  expect(writes(f)[0].body).toEqual({ ein: target === "save" ? "987654321" : null }); clean(f);
+});
+
+test("Files table EIN and Copy fit the name column in dark mode at each viewport", async ({ page }, info) => {
+  const f = await fixture(page, { table: true, dark: true });
+  await expect(tableEin(page)).toContainText(SHOWN);
+  const cell = page.getByRole("cell").filter({ has: tableEin(page) });
+  const bounds = await cell.boundingBox();
+  const hit = await tableCopy(page).evaluate(element => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return { left: box.left, right: box.right, hit: hit === element || element.contains(hit) };
+  });
+  expect(hit.left).toBeGreaterThanOrEqual(bounds!.x);
+  expect(hit.right).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+  expect(hit.hit).toBe(true);
+  await page.screenshot({ path: info.outputPath("file-table-ein.png"), fullPage: false });
+  expect(writes(f)).toEqual([]); clean(f);
+});
+
+test("Files table resets copied confirmation when the canonical Contact EIN changes", async ({ page }) => {
+  const f = await fixture(page, { table: true, withContact: true });
+  await expect(tableEin(page)).toContainText(SHOWN);
+  await tableCopy(page).click();
+  await expect(tableEin(page).getByRole("status")).toContainText("EIN copied.");
+  await edit(page); await field(page).fill(OTHER); await save(page).click();
+  await expect(tableEin(page)).toContainText(OTHER);
+  await expect(tableEin(page).getByRole("status")).toHaveCount(0);
+  await expect(tableEin(page).getByRole("button", { name: "Copy EIN for Synthetic Fixture LLC", exact: true })).toBeVisible();
+  await tableCopy(page).click();
+  await expect(tableEin(page).getByRole("status")).toContainText("EIN copied.");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(OTHER);
+  expect(writes(f)).toHaveLength(1); expect(writes(f)[0].body).toEqual({ ein: "987654321" }); clean(f);
 });

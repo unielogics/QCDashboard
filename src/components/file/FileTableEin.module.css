@@ -1,0 +1,8 @@
+.control { margin: 4px 0; font-size: 12px; line-height: 1.4; }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.label, .empty { color: var(--muted); }
+.number { font-variant-numeric: tabular-nums; white-space: nowrap; user-select: text; }
+.control .copy { width: 28px; height: 28px; min-width: 28px; }
+.feedback, .error { display: block; margin-top: 2px; }
+.feedback { color: var(--ok); }
+.error { color: var(--danger); }
