@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:visual": "playwright test tests/prototype-parity.spec.ts",
     "postinstall": "node scripts/copy-pdfjs-assets.mjs",
-    "test:tax-partner-operations": "node scripts/check-tax-partner-operations.cjs"
+    "test:tax-partner-operations": "node scripts/check-tax-partner-operations.cjs",
+    "test:file-ein": "node scripts/check-file-ein.cjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.0.0",

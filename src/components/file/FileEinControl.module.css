@@ -1,0 +1,15 @@
+.control { min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 7px; }
+.row { align-items: center; border: 0; padding-bottom: 0; }
+.value { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.number { font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: .015em; }
+.source { margin: 3px 0 0; color: var(--mut); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.editor { display: grid; gap: 8px; min-width: 0; padding-top: 8px; }
+.editor input { width: 100%; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.notice { margin: 4px 0 0; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.error { color: var(--bad); }
+.copied { color: var(--ok); }
+@media (max-width: 420px) {
+  .value { gap: 4px; }
+  .value button { min-width: 34px; min-height: 34px; }
+}

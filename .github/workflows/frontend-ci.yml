@@ -407,6 +407,10 @@ jobs:
           src/components/file/ContactActions.tsx
           src/components/file/__tests__/ContactActions.test.ts
           tests/contact-actions.spec.ts
+          src/components/file/FileEinControl.tsx
+          src/lib/fileEin.ts
+          tests/file-ein.spec.ts
+          scripts/check-file-ein.cjs
           src/lib/evidenceReviewDecision.ts
           src/lib/__tests__/evidenceReviewDecision.test.ts
           src/lib/evidenceDecision.ts
@@ -725,6 +729,9 @@ jobs:
 
       - name: Install synthetic browser test runtime
         run: pnpm exec playwright install --with-deps chromium
+
+      - name: Verify file EIN controls with synthetic APIs
+        run: pnpm test:file-ein
 
       - name: Verify staff tax-partner operations with synthetic APIs
         run: pnpm test:tax-partner-operations
