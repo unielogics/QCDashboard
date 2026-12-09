@@ -2046,7 +2046,7 @@ export function LeadDetailPanel({
         {detail && canUnderwrite ? (
           <Select
             value={underwriting ? underwritingDraft.underwriting_status : ""}
-            disabled={underwritingLoading || underwritingSaving || !underwriting}
+            disabled={underwritingLoading || underwritingSaving || !underwriting || detail.intake.outcome_status === "screening"}
             onChange={(event) => changeUnderwritingStatus(event.target.value as UnderwritingLifecycleStatus)}
             aria-label="Underwriting lifecycle status"
           >
@@ -2054,7 +2054,7 @@ export function LeadDetailPanel({
             {PIPELINE_LIFECYCLE.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
           </Select>
         ) : detail ? (
-          <Select value={detail.intake.outcome_status} disabled={outcomeBusy} onChange={(event) => changeOutcomeStatus(event.target.value)} aria-label="Outcome status"><option value="submitted">Submitted</option><option value="closed">Closed</option><option value="denied">Denied</option></Select>
+          <Select value={detail.intake.outcome_status} disabled={outcomeBusy || detail.intake.outcome_status === "screening"} title={detail.intake.outcome_status === "screening" ? "Use the file type control to convert this Screening blueprint." : undefined} onChange={(event) => changeOutcomeStatus(event.target.value)} aria-label="Outcome status"><option value="screening">Screening</option><option value="submitted">Submitted</option><option value="closed">Closed</option><option value="denied">Denied</option></Select>
         ) : null}
         {detail && canUnderwrite && merchantOfferStatus && ["sent", "accepted", "declined"].includes(merchantOfferStatus) ? (
           <CellChip tone={merchantOfferStatus === "accepted" ? "ok" : merchantOfferStatus === "declined" ? "bad" : "warn"}>
@@ -2681,10 +2681,11 @@ export function LeadDetailPanel({
         {detail ? (
           <Select
             value={detail.intake.outcome_status}
-            disabled={outcomeBusy}
+            disabled={outcomeBusy || detail.intake.outcome_status === "screening"}
             onChange={(e) => changeOutcomeStatus(e.target.value)}
             aria-label="Outcome status"
           >
+            <option value="screening">Screening</option>
             <option value="submitted">Submitted</option>
             <option value="closed">Closed</option>
             <option value="denied">Denied</option>

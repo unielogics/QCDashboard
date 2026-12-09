@@ -2,6 +2,7 @@ import type { RepaymentConfig } from "./loanSchedule";
 import type { FeeEconomics, FeePricingPatch } from "./dealEconomics";
 export type ApplicationSourceKind = "deal" | "loan" | "intake" | "dealer";
 export type UnderwritingLifecycleStatus =
+  | "screening"
   | "submitted"
   | "collecting_docs"
   | "in_underwriting"

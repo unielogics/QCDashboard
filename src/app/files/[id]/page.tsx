@@ -18,6 +18,7 @@ import { parseMarketplaceFinancialAction } from "@/lib/marketplaceIssues";
 import { needsFullFileAnalysis } from "@/lib/fileOpening";
 import { FileWorkspaceProvider } from "@/components/file/FileWorkspaceContext";
 import { RequestedFundingProgram } from "@/components/file/RequestedFundingProgram";
+import { BlueprintTypeChange } from "@/components/file/BlueprintTypeChange";
 
 const LIST_HREF = "/admin/ai-underwriter-leads";
 
@@ -88,6 +89,9 @@ export default function FilePage() {
       {suggestionsOpen && bucketId ? <AiSuggestionsPanel bucketId={bucketId} /> : null}
       {file.detail?.intake.id === leadId && file.detail.application_source?.campaign === "small_business_loans" && (
         <RequestedFundingProgram intakeId={leadId} actorId={me.id} canOpenCatalog={canGovern} />
+      )}
+      {file.detail?.intake.intake_state?.experience_mode === "blueprint" && file.detail.intake.outcome_status === "screening" && (
+        <BlueprintTypeChange intakeId={leadId} revision={Number((file.detail.intake.intake_state.blueprint as { revision?: number } | undefined)?.revision ?? 1)} onChanged={() => file.reload({ background: false })} />
       )}
       <LeadDetailPanel
         key={`${leadId}:${section}:${packageWorkspace}`}

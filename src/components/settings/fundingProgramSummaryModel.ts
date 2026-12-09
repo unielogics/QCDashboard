@@ -2,7 +2,7 @@ import type { FundingProgramCatalogItem, FundingProgramScope } from "@/lib/fundi
 import { ANNUAL_EBITDA_POLICY, FIT_FIELDS, objectValue } from "./fundingProgramEditorModel";
 import { currentProgramDraft, WORKSPACE_LABELS } from "./fundingProgramValidationModel";
 
-export type ProgramStatusBadge = { label: string; tone: "ok" | "warn" | "mut" };
+export type ProgramStatusBadge = { label: string; tone: "ok" | "warn" | "bad" | "mut" };
 
 /** Published state is independent of unpublished work, including stale sibling drafts. */
 export function fundingProgramStatusBadges(program: FundingProgramCatalogItem, unsaved = false): ProgramStatusBadge[] {
@@ -13,6 +13,11 @@ export function fundingProgramStatusBadges(program: FundingProgramCatalogItem, u
   const draft = currentProgramDraft(program);
   if (draft) badges.push({ label: `Draft v${draft.version} saved`, tone: "warn" });
   if (unsaved) badges.push({ label: "Unsaved changes", tone: "warn" });
+  const readiness = program.blueprint_readiness;
+  if (readiness && readiness.status !== "not_applicable") badges.push({
+    label: readiness.status === "ready" ? "Blueprint ready" : readiness.status === "partial" ? "Blueprint partial" : "Blueprint setup required",
+    tone: readiness.status === "ready" ? "ok" : readiness.status === "partial" ? "warn" : "bad",
+  });
   return badges;
 }
 

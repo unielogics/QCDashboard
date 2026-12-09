@@ -10,6 +10,7 @@ export type UnifiedSourceKind = "deal" | "loan" | "intake" | "bucket" | "dealer"
 export type UnifiedStageFamily = "working" | "funding";
 export type UnifiedTone = ChipTone;
 export type UnderwritingLifecycleStatus =
+  | "screening"
   | "submitted"
   | "collecting_docs"
   | "in_underwriting"
@@ -57,6 +58,8 @@ export type UnifiedFileRow = {
   amount: number | null;
   /** Canonical application-profile forecast fields. These are internal only. */
   profile_id?: string | null;
+  experience_mode?: "blueprint" | "application";
+  blueprint_revision?: number;
   funding_opportunity?: FundingOpportunitySummary | null;
   requested_amount?: number | null;
   funded_amount?: number | null;
@@ -397,6 +400,7 @@ export const ORIGIN_OPTIONS: Array<{ value: UnifiedOrigin | "all"; label: string
 ];
 
 export const PIPELINE_LIFECYCLE: Array<{ key: UnderwritingLifecycleStatus; label: string; sub: string; open: boolean }> = [
+  { key: "screening", label: "Screening", sub: "Blueprint and financial preparation", open: true },
   { key: "submitted", label: "Submitted", sub: "Opened or awaiting first review", open: true },
   { key: "collecting_docs", label: "Collecting docs", sub: "Evidence and client items", open: true },
   { key: "in_underwriting", label: "In underwriting", sub: "Underwriter actively reviewing", open: true },
