@@ -53,3 +53,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.returnFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 0 12px;
+}
+.returnFields select {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #d1dfd8;
+  border-radius: 8px;
+  background: #fbfdfc;
+  font: inherit;
+}
