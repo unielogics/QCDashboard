@@ -108,3 +108,21 @@
 /* Catalog count and the New program action sit together, wrapping on narrow
    screens rather than crowding the heading. */
 .headerActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.programTabs { display: flex; gap: 4px; overflow-x: auto; padding: 8px 16px 0; border-bottom: 1px solid var(--line); background: var(--surface); scrollbar-width: thin; }
+.programTabs > button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 0 0 auto; padding: 10px 12px; border: 0; border-bottom: 3px solid transparent; border-radius: 6px 6px 0 0; color: var(--muted); background: transparent; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.programTabs > button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.programTabs > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.tabPending { color: var(--accent); font-size: 18px; line-height: 1; }
+.tabAttention { color: var(--danger); background: var(--danger-tint); border-radius: 10px; padding: 2px 6px; font-size: 11px; }
+.root :global(.funding-program-editor) > .tabPanel[hidden] { display: none; }
+.overviewPanel > section { min-width: 0; display: grid; gap: 16px; }
+@media (max-width: 700px) { .programTabs { padding: 6px 8px 0; } .programTabs > button { padding: 10px; } }
+
+.programNavigation { position: sticky; top: 0; z-index: 4; background: var(--surface); border-radius: 6px 6px 0 0; }
+.programNavigation .workspaceActions { position: static; box-shadow: none; }
+
+.root :global(.funding-program-editor) { grid-template-columns: minmax(0, 1fr); }
+.programNavigation, .programTabs { min-width: 0; max-width: 100%; }
+.root > header { flex-wrap: wrap; }
+.root > header > div:first-child { flex: 1 1 280px; min-width: 0; }

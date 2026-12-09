@@ -737,5 +737,8 @@ jobs:
       - name: Verify staff tax-partner operations with synthetic APIs
         run: pnpm test:tax-partner-operations
 
+      - name: Verify program tabs and calculation policy with synthetic APIs
+        run: pnpm test:program-settings
+
       - name: Build production frontend
         run: pnpm build

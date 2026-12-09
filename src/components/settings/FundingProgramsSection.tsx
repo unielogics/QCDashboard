@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { Icon } from "@/components/design-system/Icon";
 import { useConfirmAction } from "@/components/design-system/ConfirmationProvider";
@@ -21,6 +21,7 @@ import { nextDisplayOrder, type FundingProgramDraftInput } from "./fundingProgra
 import { programLogicWarnings, type ProgramLogicAction } from "./fundingProgramConsistencyModel";
 import { fundingProgramStatusBadges, programSaveEffect, summarizeProgramEffects } from "./fundingProgramSummaryModel";
 import { applySharedIndustryExclusions, baselineNoteGroups, baselineReferenceFromRules, industryPrefixes, jsonEquivalent, sharedIndustryExclusions, validateEditorContent } from "./fundingProgramEditorModel";
+import { FundingProgramTabs, FundingProgramTabPanel, isProgramTab, type ProgramTab } from "./FundingProgramTabs";
 import styles from "./FundingProgramEditor.module.css";
 import summaryStyles from "./FundingProgramSummary.module.css";
 
@@ -77,6 +78,16 @@ export function FundingProgramsSection() {
   const [rows, setRows] = useState<FundingProgramCatalogItem[]>([]);
   const [selectedKey, setSelectedKey] = useState("");
   const hydratedKey = useRef("");
+  const tabPrefix = useId();
+  const [activeTab, setActiveTab] = useState<ProgramTab>("overview");
+  useEffect(() => { const tab = new URLSearchParams(window.location.search).get("program_tab"); if (isProgramTab(tab)) setActiveTab(tab); }, []);
+  const chooseTab = useCallback((tab: ProgramTab) => {
+    setActiveTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("program_tab", tab);
+    if (selectedKey) url.searchParams.set("program", selectedKey);
+    window.history.replaceState(window.history.state, "", url);
+  }, [selectedKey]);
   const [query, setQuery] = useState("");
   const [vertical, setVertical] = useState<FundingProgramVertical | "all">("all");
   const [catalog, setCatalog] = useState<CatalogDraft | null>(null);
@@ -161,6 +172,10 @@ export function FundingProgramsSection() {
     return [...(action === "status" ? [] : [...catalogIssues, ...criteriaIssues]), ...reviewIssues, ...(action === "publish" ? publicationIssues : [])];
   }
   const focusIssue = useCallback((issue: ProgramValidationIssue) => {
+    const target = Array.from(editorRef.current?.querySelectorAll<HTMLElement>("[data-validation-target]") ?? []).find(element => element.dataset.validationTarget === issue.target);
+    const panel = target?.closest<HTMLElement>("[data-program-tab]")?.dataset.programTab;
+    const fallback = issue.section === "details" ? "overview" : issue.section || (issue.target === "Blueprint calculation" || issue.target === "Commercial terms" || issue.target === "Bank statement checks" ? "blueprint" : "criteria");
+    chooseTab(isProgramTab(panel || null) ? panel as ProgramTab : fallback as ProgramTab);
     if (issue.routeIndex !== undefined) setRequestedRoute((current) => ({ index: issue.routeIndex!, sequence: (current?.sequence ?? 0) + 1 }));
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       const target = Array.from(editorRef.current?.querySelectorAll<HTMLElement>("[data-validation-target]") ?? []).find((element) => element.dataset.validationTarget === issue.target);
@@ -175,7 +190,7 @@ export function FundingProgramsSection() {
       control.focus({ preventScroll: true });
       control.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
     }));
-  }, []);
+  }, [chooseTab]);
   useEffect(() => {
     if (!busy && pendingFocus.current) { const issue = pendingFocus.current; pendingFocus.current = null; focusIssue(issue); }
   }, [busy, serverValidation, selectedKey, version.rules, version.requirements, focusIssue]);
@@ -196,6 +211,8 @@ export function FundingProgramsSection() {
     if (busy || saveUncertain || key === selectedKey) return;
     if (dirty && !await confirmAction({ title: "Discard unsaved program changes?", body: "The changes on this screen have not been saved. Switching programs will discard them.", confirmLabel: "Discard and switch" })) return;
     if (focusTarget) pendingFocus.current = { target: focusTarget, message: "", area: "criteria" };
+    const url = new URL(window.location.href); url.searchParams.set("program", key); url.searchParams.set("program_tab", activeTab);
+    window.history.replaceState(window.history.state, "", url);
     setSelectedKey(key);
   }
   async function chooseVersion(playbookId: string) {
@@ -389,11 +406,16 @@ export function FundingProgramsSection() {
     <div className="funding-program-layout">
       <aside className="funding-program-list" aria-label="Funding programs">{filtered.map((item) => <div key={item.program_key} className="funding-program-row"><button type="button" disabled={Boolean(busy)} aria-pressed={selectedKey === item.program_key} className={cx("funding-program-pick", selectedKey === item.program_key && "on")} onClick={() => void chooseProgram(item.program_key)}><span><strong>{item.name}</strong><small>{workspaceNames(item)}</small></span><span className={summaryStyles.sidebarBadges}>{fundingProgramStatusBadges(item, selectedKey === item.program_key && dirty).map((badge) => <CellChip key={badge.label} tone={badge.tone}>{badge.label}</CellChip>)}</span></button><button type="button" className={cx("funding-program-retire", item.status === "active" && "danger")} disabled={Boolean(busy)} title={item.status === "active" ? `Retire ${item.name}` : `Restore ${item.name}`} aria-label={item.status === "active" ? `Retire ${item.name}` : `Restore ${item.name}`} onClick={() => void retireProgram(item, item.status === "active")}><Icon name={item.status === "active" ? "trash" : "refresh"} size={14} /></button></div>)}{!filtered.length && busy === "load" ? <div className="funding-program-row-skeleton" aria-live="polite" aria-label="Loading programs">{[0, 1, 2, 3, 4].map((row) => <span key={row} className="skeleton" />)}</div> : null}{!filtered.length && busy !== "load" ? <div className="empty">{rows.length ? "No programs match these filters." : "No funding programs yet. Choose New program to add the first one."}</div> : null}</aside>
       <fieldset className="funding-program-editor" disabled={Boolean(busy) || saveUncertain} aria-label="Edit funding program">{selected && catalog ? <>
-        <div className={styles.workspaceActions}><div><div className={summaryStyles.badges}>{fundingProgramStatusBadges(selected, dirty).map((badge) => <CellChip key={badge.label} tone={badge.tone}>{badge.label}</CellChip>)}</div><p>{dirty ? "Save changes keeps changed criteria in draft. Save & enable makes them live." : savedVersion?.status === "draft" ? "Review the saved draft, then enable when ready." : "Changes to published criteria are saved in a new version."}</p></div><div className={styles.actionRow}><Btn onClick={() => void saveProgram(false)}>{busy === "save" ? "Saving…" : "Save changes"}</Btn><Btn variant="pri" onClick={() => void saveProgram(true)}>{busy === "enable" ? "Enabling…" : "Save & enable"}</Btn></div></div>
+        <div className={styles.programNavigation}><div className={styles.workspaceActions}><div><strong>{selected.name}</strong><div className={summaryStyles.badges}>{fundingProgramStatusBadges(selected, dirty).map((badge) => <CellChip key={badge.label} tone={badge.tone}>{badge.label}</CellChip>)}</div><p>{activeTab === "blueprint" ? "Calculation drafts publish separately from eligibility and document settings." : dirty ? "Save changes keeps changed criteria in draft. Save & enable makes them live." : savedVersion?.status === "draft" ? "Review the saved draft, then enable when ready." : "Changes to published criteria are saved in a new version."}</p></div>{activeTab !== "blueprint" ? <div className={styles.actionRow}><Btn onClick={() => void saveProgram(false)}>{busy === "save" ? "Saving…" : "Save changes"}</Btn><Btn variant="pri" onClick={() => void saveProgram(true)}>{busy === "enable" ? "Enabling…" : "Save & enable"}</Btn></div> : null}</div>
+        <FundingProgramTabs prefix={tabPrefix} active={activeTab} onChange={chooseTab}
+          pending={{ overview: catalogDirty, availability: catalogDirty, criteria: criteriaDirty, blueprint: calculationDirty }}
+          attention={Object.fromEntries(["details", "availability", "criteria", "review"].map(section => [section === "details" ? "overview" : section, visibleIssues.filter(issue => issue.section === section).length]))} />
+        </div>
+        <FundingProgramTabPanel prefix={tabPrefix} tab="overview" active={activeTab} className={styles.overviewPanel}>
         <FundingProgramEffectSummary title="What these settings do" effects={effectSummary} note={actionGuidance} />
         {selected.program_key === "quidity_working_capital" ? <WorkingCapitalProgramGuide publication={[selected.status, selected.published_version?.playbook_id, selected.published_commercial_terms?.id, selected.updated_at].join("/")} /> : null}
         <FundingProgramLogicWarnings warnings={logicWarnings} onSelect={selectLogicAction} />
-        <section className={sectionClass("details")}><div className="funding-program-section-head"><div><span className="lbl">1 · Program details</span><h3>{selected.name}</h3><SectionAttention section="details" onSelect={focusIssue} /></div><CellChip tone={selected.status === "active" ? "ok" : "mut"}>{selected.status === "active" ? "Catalog active" : "Retired"}</CellChip></div>
+        <section className={cx(styles.stack, sectionClass("details"))}><div className="funding-program-section-head"><div><span className="lbl">1 · Program details</span><h3>{selected.name}</h3><SectionAttention section="details" onSelect={focusIssue} /></div><CellChip tone={selected.status === "active" ? "ok" : "mut"}>{selected.status === "active" ? "Catalog active" : "Retired"}</CellChip></div>
           <div className={styles.status}><Icon name="spark" size={18} /><div><strong>{selected.status === "retired" ? "Retired from new selections" : publishedHasFit ? `Published v${selected.published_version?.version} · eligibility checks in use` : "Criteria are not live yet"}</strong><p>{selected.status === "retired" ? "Existing selections remain available in file history. Save & enable restores this program with the criteria shown." : publishedHasFit ? "Program matching applies the published eligibility checks. Document instructions guide AI review. Existing files retain their selected version." : "Review eligibility checks and each document’s instructions below, then choose Save & enable. Saving alone keeps a draft; it does not make new criteria live."}</p></div></div>
           <div className="fldgrid two"><Field label="Program name"><Input aria-label="Program name" value={catalog.name} maxLength={160} onChange={(event) => setCatalog({ ...catalog, name: event.target.value })} /></Field><Field label="Display order"><Input aria-label="Display order" type="number" min={0} max={10000} value={catalog.order} onChange={(event) => setCatalog({ ...catalog, order: event.target.value })} /></Field></div><Field label="Short description"><Textarea aria-label="Short description" rows={2} maxLength={1000} value={catalog.description} onChange={(event) => setCatalog({ ...catalog, description: event.target.value })} placeholder="Describe the program in plain language. Eligibility is configured below." /></Field>
           {selected.published_commercial_terms ? <div className={styles.commercialTerms} aria-label="Published commercial terms">
@@ -403,14 +425,20 @@ export function FundingProgramsSection() {
             <div><span className="lbl">Terms version</span><strong>v{selected.published_commercial_terms.version}{selected.published_commercial_terms.effective_date ? ` · ${selected.published_commercial_terms.effective_date}` : ""}</strong></div>
           </div> : <Callout tone="warn">Commercial terms are not published for this program. The public site and AI should not state an amount, term, or pricing range until reviewed terms are live.</Callout>}
         </section>
-        <section className={sectionClass("availability")}><div className="funding-program-section-head"><div><span className="lbl">2 · Availability</span><h3>Which businesses can see this program?</h3><p>Choose the workspaces, then add any prohibited industries. Specialized routing is optional.</p><SectionAttention section="availability" onSelect={focusIssue} /></div></div><ValidationTarget target="Program workspaces"><div className="funding-program-verticals">{VERTICALS.map((item) => <label key={item.key}><input type="checkbox" checked={catalog.scopes.some((scope) => scope.vertical === item.key)} onChange={(event) => toggleVertical(item.key, event.target.checked)} />{item.label}</label>)}</div></ValidationTarget><FundingProgramScopeEditor key={selected.program_key} scopes={catalog.scopes} requestedRoute={requestedRoute} onScopeChange={updateScope} onExclusionsChange={(codes) => setCatalog((current) => current ? { ...current, scopes: applySharedIndustryExclusions(current.scopes, codes) } : current)} call={call} /></section>
-        <section className={sectionClass("criteria")}><div className="funding-program-section-head"><div><span className="lbl">3 · Eligibility and documents</span><h3>What does the client need to qualify?</h3><p>{criteriaDirty ? "Unsaved changes · use Save changes or Save & enable above." : savedVersion?.status === "draft" ? `Saved draft v${savedVersion.version} · not enabled yet` : savedVersion?.status === "published" ? `Viewing published v${savedVersion.version} · edits create a new draft` : "New criteria · not saved"}</p><SectionAttention section="criteria" onSelect={focusIssue} /></div><Select aria-label="Criteria version" value={selectedVersionId} onChange={(event) => void chooseVersion(event.target.value)}><option value="">Start with blank criteria</option>{selected.draft_versions.map((item) => <option key={item.playbook_id} value={item.playbook_id}>{selected.published_version && item.version < selected.published_version.version ? "Older draft" : "Draft"} v{item.version}</option>)}{selected.published_version ? <option value={selected.published_version.playbook_id}>Published v{selected.published_version.version}</option> : null}</Select></div>
+        </FundingProgramTabPanel>
+        <FundingProgramTabPanel prefix={tabPrefix} tab="availability" active={activeTab} className={sectionClass("availability")}><div className="funding-program-section-head"><div><span className="lbl">2 · Availability</span><h3>Which businesses can see this program?</h3><p>Choose the workspaces, then add any prohibited industries. Specialized routing is optional.</p><SectionAttention section="availability" onSelect={focusIssue} /></div></div><ValidationTarget target="Program workspaces"><div className="funding-program-verticals">{VERTICALS.map((item) => <label key={item.key}><input type="checkbox" checked={catalog.scopes.some((scope) => scope.vertical === item.key)} onChange={(event) => toggleVertical(item.key, event.target.checked)} />{item.label}</label>)}</div></ValidationTarget><FundingProgramScopeEditor key={selected.program_key} scopes={catalog.scopes} requestedRoute={requestedRoute} onScopeChange={updateScope} onExclusionsChange={(codes) => setCatalog((current) => current ? { ...current, scopes: applySharedIndustryExclusions(current.scopes, codes) } : current)} call={call} /></FundingProgramTabPanel>
+        <FundingProgramTabPanel prefix={tabPrefix} tab="criteria" active={activeTab} className={sectionClass("criteria")}><div className="funding-program-section-head"><div><span className="lbl">3 · Eligibility and documents</span><h3>What does the client need to qualify?</h3><p>{criteriaDirty ? "Unsaved changes · use Save changes or Save & enable above." : savedVersion?.status === "draft" ? `Saved draft v${savedVersion.version} · not enabled yet` : savedVersion?.status === "published" ? `Viewing published v${savedVersion.version} · edits create a new draft` : "New criteria · not saved"}</p><SectionAttention section="criteria" onSelect={focusIssue} /></div><Select aria-label="Criteria version" value={selectedVersionId} onChange={(event) => void chooseVersion(event.target.value)}><option value="">Start with blank criteria</option>{selected.draft_versions.map((item) => <option key={item.playbook_id} value={item.playbook_id}>{selected.published_version && item.version < selected.published_version.version ? "Older draft" : "Draft"} v{item.version}</option>)}{selected.published_version ? <option value={selected.published_version.playbook_id}>Published v{selected.published_version.version}</option> : null}</Select></div>
           <div className={styles.row}><Btn onClick={() => void loadSuggestedBaseline()}><Icon name="spark" size={15} />{busy === "baseline" ? "Loading suggestion…" : "Load suggested baseline"}</Btn><span className={styles.muted}>Editable starting point from website references and proposed QC policy. Never published automatically.</span></div>
           {selected.program_key === "sba_express" ? <p className={styles.muted}>SBA Express has a published maximum of $500,000. A $350,000 maximum would be a stricter QC policy, not the SBA program limit. Set only the approved limit you want to enforce; this guidance does not change your checks. <a href="https://www.sba.gov/sba-lenders/" target="_blank" rel="noopener noreferrer">Review SBA terms</a>.</p> : null}
           {baselineReference ? <details className={styles.details}><summary className={styles.baselineSummary}><span>Baseline reference · {baselineReference.version}</span><CellChip tone="warn">Review before publishing</CellChip></summary><div className={styles.baseline}>{baselineNotes.website.length ? <><strong>Website facts</strong><ul>{baselineNotes.website.map((note, index) => <li key={index}>{note}</li>)}</ul></> : null}{baselineNotes.proposed.length ? <><strong>Proposed QC policy · editable</strong><ul>{baselineNotes.proposed.map((note, index) => <li key={index}>{note}</li>)}</ul></> : null}{baselineNotes.review.length ? <><strong>Items needing review</strong><ul>{baselineNotes.review.map((note, index) => <li key={index}>{note}</li>)}</ul></> : null}<div className={styles.row}>{baselineReference.source_urls.filter((url) => /^https?:\/\//i.test(url)).map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer">Website reference {index + 1}</a>)}</div></div></details> : null}
-          <FundingProgramCriteriaEditor programKey={selected.program_key} rules={version.rules} requirements={version.requirements} onRules={(rules) => setVersion((current) => ({ ...current, rules }))} onRequirements={(requirements) => setVersion((current) => ({ ...current, requirements }))} /></section>
-        <FundingProgramBlueprintSettings key={selected.program_key} program={selected} call={call} onChange={setRows} onDirtyChange={setCalculationDirty} disabled={criteriaDirty || catalogDirty} />
-        <section className={cx(styles.actions, sectionClass("review"))}>
+          <FundingProgramCriteriaEditor programKey={selected.program_key} rules={version.rules} requirements={version.requirements} onRules={(rules) => setVersion((current) => ({ ...current, rules }))} onRequirements={(requirements) => setVersion((current) => ({ ...current, requirements }))} /></FundingProgramTabPanel>
+        <FundingProgramTabPanel prefix={tabPrefix} tab="blueprint" active={activeTab}>
+          <FundingProgramBlueprintSettings key={selected.program_key} program={selected} call={call} onChange={setRows} onDirtyChange={setCalculationDirty} disabled={criteriaDirty || catalogDirty} onNavigate={(target) => focusIssue({ target, message: "", area: "criteria" })} />
+        </FundingProgramTabPanel>
+        <FundingProgramTabPanel prefix={tabPrefix} tab="review" active={activeTab} className={cx(styles.actions, sectionClass("review"))}>
+          <h3>Review & publish</h3>
+          <p className={styles.muted}>Save & enable publishes eligibility and document rules. Blueprint calculation settings have their own saved and published versions.</p>
+          <div className={styles.row}><CellChip tone="mut">Live criteria: {selected.published_version ? `v${selected.published_version.version}` : "not published"}</CellChip><CellChip tone="mut">Live calculation: {selected.published_commercial_terms ? `v${selected.published_commercial_terms.version}` : "not published"}</CellChip><Btn onClick={() => chooseTab("blueprint")}>Review blueprint analysis →</Btn></div>
           <SectionAttention section="review" onSelect={focusIssue} />
           <Field label="Review note (optional)"><Textarea aria-label="Program review note" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Optional context for the audit history." /></Field>
           <p className={styles.muted}>{actionGuidance}</p>
@@ -418,7 +446,7 @@ export function FundingProgramsSection() {
             <Btn className={selected.status === "active" ? "danger" : undefined} onClick={() => void setRetired(selected.status === "active")}>{selected.status === "active" ? "Retire program" : "Restore program"}</Btn>
           </div>
           <p id="program-action-help" className={styles.muted}>If an action needs more information, select it to jump to the first item that needs attention. No changes are submitted until all its checks pass.</p>
-        </section>
+        </FundingProgramTabPanel>
       </> : <div className="empty">{rows.length ? "Select a funding program to get started." : "No funding programs yet. Choose New program to add the first one."}</div>}</fieldset>
     </div>
     {importOpen && <FundingProgramImportDrawer call={call} onClose={() => setImportOpen(false)} onOpen={openImported} />}
