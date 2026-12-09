@@ -744,7 +744,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
             </div>
           ) : local.newPayment && canRecordTerms ? (
             <div className="fc-chips" style={{ alignItems: "center" }}>
-              <CellChip tone="mut">Not recorded on the Underwriting tab yet</CellChip>
+              <CellChip tone="mut">These terms have not been recorded yet</CellChip>
               {fileWorkspace ? <FileWorkspaceLink tool="terms">Record these terms</FileWorkspaceLink> : <Btn size="sm" onClick={() => { if (setupBudgetSaving) return; setReviewOpen(false); onRecordTerms(); }}>Record these terms</Btn>}
             </div>
           ) : null}

@@ -30,7 +30,7 @@ test.beforeAll(async () => {
       window.fixtureQueryIdle=()=>client.getQueryCache().getAll().every(query=>query.state.fetchStatus==='idle');
       function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');window.fixtureChangeProfile=setProfile;
         return <div className='app' data-dark={params.has('dark')?'1':undefined} style={{display:'block',minHeight:'100vh',padding:16}}>
-          <MiddeskSandboxResearch profileId={profile}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
+          <MiddeskSandboxResearch profileId={profile} fallback={params.has('fallback')?<p>Research is unavailable for this file.</p>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -54,14 +54,15 @@ const run = (id = "synthetic-run-a", status: MiddeskRun["status"] = "completed")
 });
 type Call = { method: string; path: string; actor: string; body: unknown };
 type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
-  enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean };
+  enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
+  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean };
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 async function fixture(page: Page, options: Options = {}) {
   const calls: Call[] = [], errors: string[] = [], unexpected: string[] = [];
   const state = { visible: options.visible === undefined ? true : options.visible, enabled: options.enabled ?? true, failRead: options.failRead ?? false, failRun: options.failRun ?? false,
     holdRun: options.holdRun ?? false, holdRead: options.holdRead ?? false, releaseRun: () => {}, releaseRead: () => {},
-    settledReads: 0, settledRuns: 0, runs: options.runs ?? [] };
+    settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun };
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -71,11 +72,16 @@ async function fixture(page: Page, options: Options = {}) {
       if (url.pathname === pathname) return route.fulfill({ contentType, body });
     }
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
-    const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk(?:\/runs(?:\/([^/]+)\/refresh)?)?$/);
+    const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf))?)?$/);
     if (!match) { unexpected.push(`${request.method()} ${url.pathname}`); return json({ detail: "Unexpected synthetic request" }, 404); }
     const method = request.method(), profile = match[1], actor = request.headers().authorization ?? "";
     const body = method === "POST" && !match[2] ? request.postDataJSON() : null;
     calls.push({ method, path: url.pathname, actor, body });
+    if (method === "GET" && match[3] === "report.pdf") {
+      const report = state.runs.find(run => run.id === match[2] && run.report_available);
+      if (!report || request.headers().accept !== "application/pdf") return json({ detail: SECRET }, 404);
+      return route.fulfill({ contentType: "application/pdf", body: options.invalidPdf ? SECRET : "%PDF-1.7\n%%EOF" });
+    }
     if (method === "GET") {
       const records = profile === OTHER_PROFILE || actor === "Bearer synthetic-staff-b" ? [run("synthetic-other-run", "needs_review")] : [...state.runs];
       if (state.holdRead) { state.holdRead = false; await new Promise<void>(resolve => { state.releaseRead = resolve; }); }
@@ -87,6 +93,11 @@ async function fixture(page: Page, options: Options = {}) {
       const result = run(match[2]); state.runs = [result, ...state.runs.filter(item => item.id !== result.id)]; return json(result);
     }
     if (method === "POST") {
+      if (state.conflictRun) {
+        state.runs = [state.conflictRun, ...state.runs];
+        state.conflictRun = undefined;
+        return json({ detail: SECRET }, 409);
+      }
       if (state.holdRun) { state.holdRun = false; await new Promise<void>(resolve => { state.releaseRun = resolve; }); }
       const payload = body as { fixture: MiddeskRun["fixture"]; include_ein: boolean };
       const result = { ...run("synthetic-new-run", "pending"), fixture: payload.fixture, include_ein: payload.include_ein };
@@ -96,7 +107,7 @@ async function fixture(page: Page, options: Options = {}) {
     }
     unexpected.push(`${method} ${url.pathname}`); return json({}, 405);
   });
-  const query = new URLSearchParams(); if (options.role) query.set("role", options.role); if (options.unlinked) query.set("unlinked", ""); if (options.dark) query.set("dark", "");
+  const query = new URLSearchParams(); if (options.role) query.set("role", options.role); if (options.unlinked) query.set("unlinked", ""); if (options.dark) query.set("dark", ""); if (options.fallback) query.set("fallback", "");
   await page.goto(`${ORIGIN}/?${query}`);
   return { calls, errors, unexpected, state };
 }
@@ -138,10 +149,61 @@ test("fixture and EIN controls are local until the explicit run action", async (
 });
 
 test("manual refresh updates a pending synthetic report without starting another run", async ({ page }) => {
-  const f = await fixture(page, { runs: [run("synthetic-existing", "pending")] }); await ready(page);
+  const f = await fixture(page, { runs: [run("synthetic-existing", "pending")] });
+  await expect(start(page)).toBeDisabled();
   await panel(page).getByRole("button", { name: "Refresh sandbox result" }).click();
   await expect(result(page)).toContainText("Synthetic registration"); await expect(result(page)).toContainText("Passed");
   expect(posts(f)).toHaveLength(1); expect(posts(f)[0].path.endsWith("/runs/synthetic-existing/refresh")).toBe(true); clean(f);
+});
+
+test("only a read polls a pending run and completion unlocks the next manual request", async ({ page }) => {
+  const f = await fixture(page, { runs: [run("synthetic-existing", "pending")] });
+  await expect(start(page)).toBeDisabled();
+  f.state.runs = [run("synthetic-existing")];
+  await expect(result(page)).toContainText("Synthetic registration");
+  await expect(start(page)).toBeEnabled();
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("conflict shows the active run from another session and permits in-place refresh", async ({ page }) => {
+  const active = { ...run("synthetic-other-session", "needs_review"), blocks_new_run: true };
+  const f = await fixture(page, { runs: [run("synthetic-older")], conflictRun: active });
+  await ready(page); await start(page).click();
+  await expect(panel(page)).toContainText("Another sandbox run is still active");
+  await expect(panel(page)).not.toContainText(SECRET);
+  await expect(start(page)).toBeDisabled();
+  await expect(panel(page).getByRole("combobox", { name: "Sandbox run history" })).toHaveValue(active.id);
+  expect(posts(f)).toHaveLength(1);
+  await panel(page).getByRole("button", { name: "Refresh sandbox result" }).click();
+  await expect(start(page)).toBeEnabled();
+  expect(posts(f).map(call => call.path.split("/middesk")[1])).toEqual(["/runs", "/runs/synthetic-other-session/refresh"]);
+  clean(f);
+});
+
+test("the selected available report downloads by authenticated GET only after a click", async ({ page }) => {
+  const available = { ...run("synthetic-old-report", "needs_review"), report_available: true };
+  const f = await fixture(page, { runs: [run("synthetic-latest"), available] });
+  await ready(page);
+  const downloadButton = panel(page).getByRole("button", { name: "Download Middesk report" });
+  await expect(downloadButton).toHaveCount(0);
+  await panel(page).getByRole("combobox", { name: "Sandbox run history" }).selectOption(available.id);
+  await expect(downloadButton).toBeEnabled();
+  expect(f.calls.filter(call => call.path.endsWith(".pdf"))).toEqual([]);
+  const [download] = await Promise.all([page.waitForEvent("download"), downloadButton.click()]);
+  expect(download.suggestedFilename()).toBe("middesk-sandbox-report-synthetic-old-report.pdf");
+  expect(f.calls.filter(call => call.path.endsWith(".pdf"))).toEqual([
+    { method: "GET", path: `/api/v1/application-profiles/${PROFILE}/middesk/runs/${available.id}/report.pdf`, actor: "Bearer synthetic-staff-a", body: null },
+  ]);
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("a non-PDF download is rejected with a safe error", async ({ page }) => {
+  const available = { ...run(), report_available: true };
+  const f = await fixture(page, { runs: [available], invalidPdf: true });
+  await panel(page).getByRole("button", { name: "Download Middesk report" }).click();
+  await expect(panel(page).getByRole("alert")).toContainText("The Middesk report could not be downloaded");
+  await expect(panel(page)).not.toContainText(SECRET);
+  expect(posts(f)).toEqual([]); clean(f);
 });
 
 test("rapid repeat clicks create one operation and lock its controls", async ({ page }) => {
@@ -185,6 +247,17 @@ test("the panel remains hidden until explicit pilot visibility has loaded", asyn
   const f = await fixture(page, { holdRead: true }); await expect.poll(() => f.calls.length).toBe(1);
   await expect(panel(page)).toHaveCount(0); expect(posts(f)).toEqual([]);
   f.state.releaseRead(); await ready(page); await expect(panel(page)).toBeVisible(); clean(f);
+});
+
+test("the ordinary-file fallback appears only after research availability is resolved", async ({ page }) => {
+  const f = await fixture(page, { holdRead: true, visible: false, fallback: true });
+  await expect.poll(() => f.calls.length).toBe(1);
+  const fallback = page.getByText("Research is unavailable for this file.", { exact: true });
+  await expect(fallback).toHaveCount(0);
+  f.state.releaseRead();
+  await expect(fallback).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([]); clean(f);
 });
 
 for (const role of ["borrower", "broker"]) test(`${role} has no research controls or API calls`, async ({ page }) => {

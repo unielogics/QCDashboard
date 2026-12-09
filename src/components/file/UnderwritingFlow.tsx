@@ -45,7 +45,7 @@ function Step({ n, title, state, chip, sub, children, step, active }: { n: numbe
   </section>;
 }
 
-export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions, programSelection, onEditTerms, financing, requestedAmount, onCoveragePlan, coverageNotice, onOpenEarningsPlan, underwriting, statusLabel, saving, error, onStatusChange, onResponseRecorded, forecastEarnings, feeInfo, offer, marketplace, publication, loanId, initialStep = "terms", onOpenFinancials, canUnderwrite }: {
+export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions, programSelection, onEditTerms, financing, requestedAmount, onCoveragePlan, coverageNotice, onOpenEarningsPlan, underwriting, statusLabel, saving, error, onStatusChange, onResponseRecorded, forecastEarnings, feeInfo, offer, marketplace, publication, loanId, initialStep = "terms", stepRequest = 0, onOpenFinancials, canUnderwrite, embeddedInFinancials = false }: {
   profileId: string; terms: TermsOnFile | null; termsLoading: boolean; termsActions?: ReactNode; programSelection?: ReactNode; onEditTerms: () => void;
   financing?: WorkingFinancing | null; requestedAmount?: number | null; onCoveragePlan?: () => void;
   /** Coverage after these terms, worked out on the Financials tab from the same figures as its strip. */
@@ -59,7 +59,9 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
   feeInfo: { vertical?: "real_estate" | "main_street" | "dealer" | "mca"; capPercent?: number | null; reviewRequired?: boolean; reviewReason?: string | null; label?: string | null };
   marketplace?: ReactNode; publication?: { published: boolean; label?: string };
   offer: { termsSelection: OfferSelection | null; merchantSelection: OfferSelection | null; merchantStatus: string | null; merchantStrip: ReactNode; selectedKeys: string[]; onSelectedKeys: (keys: string[]) => void; onCompose: () => void; receipt: OfferDeliveryReceipt | null; contactSuppressed: boolean };
-  loanId: string | null; initialStep?: "terms" | "close"; onOpenFinancials?: () => void; canUnderwrite: boolean;
+  loanId: string | null; initialStep?: "terms" | "close"; stepRequest?: number; onOpenFinancials?: () => void; canUnderwrite: boolean;
+  /** Financials already owns the loan structure, program selection and live preview. */
+  embeddedInFinancials?: boolean;
 }) {
   const fileWorkspace = useFileWorkspace();
   const [active, setActive] = useState<StepKey>(initialStep);
@@ -69,7 +71,7 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
   const [merchantOpen, setMerchantOpen] = useState(false);
   const [desk, setDesk] = useState<{ response: DeskDecisionResponse; mode: "client" | "internal"; terms: DeskDecisionTerms } | null>(null);
   const [deskRecorded, setDeskRecorded] = useState(0);
-  useEffect(() => { setActive(initialStep); }, [profileId, initialStep]);
+  useEffect(() => { setActive(initialStep); }, [profileId, initialStep, stepRequest]);
   useEffect(() => { setDeliveries(null); setHistoryError(""); setAchOpen(false); setMerchantOpen(false); setDesk(null); }, [profileId]);
   const closing = useCoverageClosing(terms && { profileId, kind: terms.kind, termSheetId: terms.id, version: terms.version }, Boolean(terms));
   const response = useMemo(() => currentTermsDelivery(deliveries ?? [], terms), [deliveries, terms]);
@@ -117,12 +119,12 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
   const consulting = feeEconomics ? underwriting?.forecast_consulting_earnings ?? (feeEconomics.amount_basis !== "proposal_amount" ? feeEconomics.consulting_amount : null) : underwriting?.forecast_consulting_fee ?? null;
   const originationFee = feeEconomics ? underwriting?.forecast_origination_earnings ?? (feeEconomics.amount_basis !== "proposal_amount" ? feeEconomics.origination_amount : null) : underwriting?.accepted_amount != null && points != null ? underwriting.accepted_amount * points / 100 : null;
   const rail = [
-    { key: "terms", title: "Client terms", summary: terms ? `v${terms.version} · ${money(terms.amount)} · ${responseLabel}` : "Set up financing and record a decision" },
+    { key: "terms", title: embeddedInFinancials ? "Client decision" : "Client terms", summary: terms ? `v${terms.version} · ${money(terms.amount)} · ${responseLabel}` : "Set up financing and record a decision" },
     { key: "close", title: "Closing", summary: closed ? "Closed / funded" : closingStatus === "scheduled" ? "Closing scheduled" : currentAccepted ? (openStips == null ? "Review closing conditions" : readyToClose ? "Ready to close" : `${openStips} conditions open`) : "After terms approval" },
     { key: "offer", title: "Marketplace", summary: publication?.published ? publication.label ?? "Published" : "Optional investor listing" },
   ] as const;
   return <div className="uw-flow">
-    <div className="uw-workspace-bar"><span className="sub">One shared loan · {fileWorkspace ? <a className="linky" href={fileHref(fileWorkspace.intakeId, "financials")} target="_blank" rel="noopener noreferrer">View Financials</a> : onOpenFinancials ? <button type="button" className="linklike" onClick={onOpenFinancials}>View Financials</button> : "Financials and Underwriting"}</span><CellChip tone={closed ? "ok" : "mut"}>{statusLabel}</CellChip></div>
+    <div className="uw-workspace-bar"><span className="sub">{embeddedInFinancials ? "Decisions use the saved terms version" : <>One shared loan · {fileWorkspace ? <a className="linky" href={fileHref(fileWorkspace.intakeId, "financials")} target="_blank" rel="noopener noreferrer">View Financials</a> : onOpenFinancials ? <button type="button" className="linklike" onClick={onOpenFinancials}>View Financials</button> : "Financials and Underwriting"}</>}</span><CellChip tone={closed ? "ok" : "mut"}>{statusLabel}</CellChip></div>
     <div className="uw-rail" role="tablist" aria-label="Underwriting steps">
       {rail.map((step, i) => <button type="button" key={step.key} id={`uw-tab-${step.key}`} role="tab" aria-selected={active === step.key} aria-controls={`uw-${step.key}`} tabIndex={active === step.key ? 0 : -1} className={cx("uw-rail-step", states[step.key], active === step.key && "on")} onClick={() => setActive(step.key)} onKeyDown={event => {
         const next = event.key === "ArrowRight" ? (i + 1) % rail.length : event.key === "ArrowLeft" ? (i + rail.length - 1) % rail.length : event.key === "Home" ? 0 : event.key === "End" ? rail.length - 1 : null;
@@ -131,7 +133,7 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
     </div>
     {error ? <Callout tone="bad">{error}</Callout> : null}
 
-    <Step n={1} step="terms" active={active} title="Client terms" state={states.terms} chip={financing?.dirty ? "Working draft" : terms ? `Saved v${terms.version}` : "Not started"} sub="Set up the loan in Financials, save its terms, and record the decision on that version.">
+    <Step n={1} step="terms" active={active} title={embeddedInFinancials ? "Client decision" : "Client terms"} state={states.terms} chip={financing?.dirty ? "Working draft" : terms ? `Saved v${terms.version}` : "Not started"} sub={embeddedInFinancials ? "Record the decision on the saved terms. Loan structure and pricing stay in the shared terms editor." : "Set up the loan in Financials, save its terms, and record the decision on that version."}>
       <section className="uw-client-decision" aria-label="Client decision">
         <div className="uw-decision-heading"><div><strong>Client decision</strong><p className="sub">{terms ? `Saved v${terms.version} · ${money(terms.amount)}${terms.ratePct != null ? ` · ${terms.ratePct}%` : ""}${terms.termMonths ? ` · ${terms.termMonths} months` : ""}` : "Save a terms version to record the client’s response."}</p></div>
           <CellChip tone={declined ? "warn" : currentAccepted ? "ok" : "mut"}>{responseLabel}</CellChip></div>
@@ -155,6 +157,11 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
         </div> : null}
         {currentAccepted && <div className="uw-actions"><Btn variant="pri" onClick={() => setActive("close")}>{closed ? "Review funded closing" : "Continue to closing"}<Icon name="chevR" size={14} /></Btn></div>}
       </section>
+      {embeddedInFinancials ? <div className="uw-actions">
+        <Btn size="sm" onClick={onEditTerms} disabled={termsLoading || saving}>{terms ? "Review saved terms" : "Set client terms"}</Btn>
+        <SavedTermsDownload profileId={profileId} kind={terms?.kind ?? "application_term_sheet"} version={terms?.version} disabled={termsLoading || saving} />
+        {financing?.dirty ? <Callout tone="warn">Working changes are not part of this saved version. Save revised terms before recording a decision on those changes.</Callout> : null}
+      </div> : <>
       {fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="use-of-funds">Program criteria and use of funds</FileWorkspaceLink> : programSelection}
       <div className="uw-terms-layout">
         <div className="grid g12">
@@ -173,11 +180,13 @@ export function UnderwritingFlow({ profileId, terms, termsLoading, termsActions,
           <div className="uw-preview-content"><small>{!preview.working && termsLoading ? "Reading saved terms…" : preview.label}</small><strong>{preview.pending ? "Calculating…" : preview.working ? preview.hasLoan ? money(preview.amount) : "No working loan" : terms ? money(preview.amount) : "Create client terms"}</strong><span>{preview.working ? "Shared financing plan" : terms?.label ?? "Structure the loan in the full editor"}</span><div className="uw-terms-figures"><div><small>Rate</small><b>{preview.ratePct != null ? `${preview.ratePct}%` : "—"}</b></div><div><small>Maturity</small><b>{preview.termMonths ? `${preview.termMonths} months` : "—"}</b></div><div><small>{preview.paymentLabel}</small><b>{preview.pending ? "Calculating…" : money(preview.paymentAmount, 2)}</b></div><div><small>Coverage after</small><b>{preview.pending ? "Calculating…" : ratio(preview.coverageAfter)}</b></div></div><small>{preview.structureLabel}{preview.interestOnlyMonths ? ` · ${preview.interestOnlyMonths} interest-only months` : ""}{!preview.working && terms?.recordedAt ? ` · ${when(terms.recordedAt)}` : ""}</small>{preview.working && terms ? <small aria-label="Saved terms reference">Saved terms v{terms.version} · {money(terms.amount)}. Delivery and acceptance remain linked to that version.</small> : null}<span className="uw-preview-edit"><Icon name="pencil" size={13} />Open to edit and view the full preview</span></div>
         </button>}
       </div>
+      </>}
       <details className="uw-delivery-disclosure">
         <summary>Client delivery and history</summary>
       <section className="uw-delivery" aria-label="Deliver terms to client"><div className="uw-terms-actions"><strong>Client delivery</strong><CellChip tone={offerSent ? "ok" : "mut"}>{offerSent ? "Available to client" : "Not delivered"}</CellChip></div>
+        {embeddedInFinancials && termsActions ? <div className="uw-terms-actions">{termsActions}</div> : null}
         <div className="uw-offer-items">{[offer.termsSelection, offer.merchantSelection].filter((item): item is OfferSelection => Boolean(item)).map(item => <label className="uw-offer-item" key={item.key}><input type="checkbox" checked={offer.selectedKeys.includes(item.key)} onChange={event => offer.onSelectedKeys(event.target.checked ? [...new Set([...offer.selectedKeys, item.key])] : offer.selectedKeys.filter(key => key !== item.key))} /><span><b>{item.label}</b><small>{item.description}</small></span></label>)}</div>
-        {!terms ? <p className="sub">Save a terms version in Client terms first.</p> : null}
+        {!terms ? <p className="sub">Save a terms version before preparing delivery.</p> : null}
         <div className="uw-actions"><Btn variant="pri" disabled={!canUnderwrite || !offer.selectedKeys.length || offer.contactSuppressed || saving} onClick={offer.onCompose} title={offer.contactSuppressed ? "Direct client contact is suppressed on this file" : undefined}><Icon name="send" size={14} />{offerSent ? "Review client delivery" : "Prepare client delivery"}</Btn><button type="button" className="linklike" onClick={() => setMerchantOpen(value => !value)}>{merchantOpen ? "Hide processing offer" : "Processing offer (optional)"}</button></div>
         {offer.contactSuppressed && <p className="sub">Direct client contact is turned off on this file. You can record a response received through another channel.</p>}
         {merchantOpen ? <div className="uw-sub">{offer.merchantStrip}</div> : null}
