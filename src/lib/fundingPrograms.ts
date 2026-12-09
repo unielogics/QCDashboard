@@ -47,12 +47,46 @@ export type FundingProgramCommercialTerms = {
   pricing_basis: "apr" | "interest_rate" | "factor_rate" | "file_specific" | null;
   minimum_pricing: number | null;
   maximum_pricing: number | null;
+  analysis_config?: FundingProgramAnalysisConfig | null;
   qc_fee_cap_percent: number | null;
   qc_fee_default_percent: number | null;
   disclosures: string[];
   source_reference: string | null;
   effective_date: string | null;
   published_at: string | null;
+};
+
+export type FundingProgramAnalysisConfig = {
+  amortization?: "level_payment" | null;
+  pricing_mode?: "fixed" | "indexed" | null;
+  index_name?: string | null;
+  index_rate_pct?: number | null;
+  index_as_of?: string | null;
+  index_valid_through?: string | null;
+  minimum_margin_pct?: number | null;
+  maximum_margin_pct?: number | null;
+  fee_treatment?: "none" | "deducted" | "financed" | null;
+  fee_basis?: "gross_principal" | "net_proceeds" | null;
+  minimum_fee_pct?: number | null;
+  maximum_fee_pct?: number | null;
+  minimum_fixed_fee?: number | null;
+  maximum_fixed_fee?: number | null;
+  sizing_method?: "dscr" | "revenue_percentage" | "dscr_and_revenue" | null;
+  minimum_dscr?: number | null;
+  revenue_multiplier?: number | null;
+  debt_balance_treatment?: "none" | "subtract" | null;
+  earnings_basis?: "reported_profit" | "profit_plus_addbacks" | null;
+  allowed_addbacks?: Array<"interest" | "depreciation" | "amortization">;
+  policy_source?: string | null;
+};
+
+export type FundingProgramReadiness = {
+  status: "ready" | "partial" | "blocked" | "not_applicable";
+  capabilities: Record<string, boolean>;
+  issues: Array<{ code: string; message: string; target: string; capability: string }>;
+  criteria_version: number | null;
+  terms_version: number | null;
+  checked_at?: string | null;
 };
 
 export type FundingProgramReviewCheck = {
@@ -90,6 +124,7 @@ export type FundingProgramCatalogItem = {
   draft_versions: FundingProgramVersion[];
   published_commercial_terms?: FundingProgramCommercialTerms | null;
   draft_commercial_terms?: FundingProgramCommercialTerms[];
+  blueprint_readiness?: FundingProgramReadiness | null;
   created_at: string;
   updated_at: string;
 };
@@ -97,6 +132,7 @@ export type FundingProgramCatalogItem = {
 export type PublicFundingProgram = Pick<FundingProgramCatalogItem, "program_key" | "public_slug" | "name" | "short_description" | "display_order"> & {
   verticals: FundingProgramVertical[];
   commercial_terms?: FundingProgramCommercialTerms | null;
+  blueprint_readiness?: FundingProgramReadiness | null;
 };
 
 /**

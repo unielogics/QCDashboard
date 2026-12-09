@@ -2,7 +2,7 @@ export type SemanticStatusTone = "gathering" | "processing" | "approved" | "deni
 
 const STATUS_TONES: Record<SemanticStatusTone, Set<string>> = {
   gathering: new Set(["new", "open", "proposed", "missing", "requested", "submitted", "scheduled", "collecting_docs", "not_started", "not_ready", "awaiting", "awaiting_applicant", "awaiting_response", "not_enough_evidence_yet"]),
-  processing: new Set(["confirmed", "follow_up", "queued", "uploading", "analyzing", "reviewing", "received_unverified", "stale", "processing", "pending", "in_progress", "qualifying", "in_underwriting", "needs_attention", "term_sheet_provided", "promising"]),
+  processing: new Set(["screening", "confirmed", "follow_up", "queued", "uploading", "analyzing", "reviewing", "received_unverified", "stale", "processing", "pending", "in_progress", "qualifying", "in_underwriting", "needs_attention", "term_sheet_provided", "promising"]),
   approved: new Set(["active", "recommended", "indexed", "extracted", "prequalified", "verified", "waived", "not_applicable", "approved", "reviewed", "converted", "closed_won", "complete", "completed", "ready", "ready_for_funding", "funded", "sent", "delivered"]),
   denied: new Set(["error", "undelivered", "no_show", "not_qualified", "failed", "failed_review", "denied", "closed_lost", "rejected", "blocked"]),
   neutral: new Set(["cancelled", "canceled", "expired", "disabled", "draft"]),

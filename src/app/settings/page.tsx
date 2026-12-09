@@ -78,6 +78,7 @@ import { DealAnalyzerSection } from "./DealAnalyzerSection";
 import { BookingPageSettingsSection } from "@/components/settings/BookingPageSettingsSection";
 import { ClientAccessSection } from "@/components/settings/ClientAccessSection";
 import { FundingProgramsSection } from "@/components/settings/FundingProgramsSection";
+import { BlueprintBrandingSection, defaultBlueprintBranding } from "@/components/settings/BlueprintBrandingSection";
 import { CreditLinkingSection } from "@/components/settings/CreditLinkingSection";
 import { SignedFormsApprovalSection } from "@/components/settings/SignedFormsApprovalSection";
 import { ChatgptProductFeedSection } from "@/components/settings/ChatgptProductFeedSection";
@@ -93,6 +94,7 @@ const SECTIONS = [
   { id: "booking", label: "Booking page", icon: "cal" as const, hidden: false },
   { id: "client_access", label: "Client access", icon: "shield" as const, hidden: false },
   { id: "funding_programs", label: "Funding programs", icon: "vault" as const, hidden: false },
+  { id: "blueprint_branding", label: "Blueprint PDFs", icon: "doc" as const, hidden: false },
   { id: "chatgpt_product_feed", label: "ChatGPT product feed", icon: "link" as const, hidden: false },
   { id: "file_updates", label: "File updates", icon: "bell" as const, hidden: false },
   { id: "auto_review", label: "AI review", icon: "ai" as const, hidden: false },
@@ -124,6 +126,7 @@ const SECTION_SETTINGS_KEY: Partial<Record<SectionId, keyof AppSettingsData>> = 
   simulator: "simulator",
   security: "security",
   letterhead: "letterhead",
+  blueprint_branding: "blueprint_branding",
   email_footer: "email_footer",
   file_updates: "file_updates",
   auto_review: "auto_review",
@@ -245,6 +248,7 @@ export default function SettingsPage() {
           show_ltv_toggle: true,
         },
         letterhead: defaultLetterhead(),
+        blueprint_branding: defaultBlueprintBranding(),
         email_footer: defaultEmailFooter(),
         file_updates: defaultFileUpdates(),
         auto_review: defaultAutoReview(),
@@ -454,6 +458,7 @@ export default function SettingsPage() {
         {section === "client_access" && !canEdit ? <WarnLine>Super-admin access is required to manage client logins.</WarnLine> : null}
         {section === "funding_programs" && canEdit ? <FundingProgramsSection /> : null}
         {section === "funding_programs" && !canEdit ? <WarnLine>Super-admin access is required to publish funding criteria.</WarnLine> : null}
+        {section === "blueprint_branding" ? <BlueprintBrandingSection value={draft.blueprint_branding || defaultBlueprintBranding()} onChange={(value) => setDraft((current) => current ? { ...current, blueprint_branding: value } : current)} canEdit={canEdit} dirty={isDirty("blueprint_branding")} onSave={() => void handleSaveSection("blueprint_branding")} saving={update.isPending} /> : null}
         {section === "chatgpt_product_feed" ? <ChatgptProductFeedSection /> : null}
         {section === "credit_linking" && canEdit ? <CreditLinkingSection /> : null}
         {section === "credit_linking" && !canEdit ? <WarnLine>Super-admin access is required to decide how credit pulls link to owners.</WarnLine> : null}
@@ -2336,6 +2341,7 @@ function withDefaults(data: AppSettingsData): AppSettingsData {
       show_ltv_toggle: true,
     },
     letterhead: data.letterhead ?? defaultLetterhead(),
+    blueprint_branding: { ...defaultBlueprintBranding(), ...data.blueprint_branding },
     email_footer: data.email_footer ?? defaultEmailFooter(),
     file_updates: data.file_updates ?? defaultFileUpdates(),
     auto_review: { ...defaultAutoReview(), ...(data.auto_review ?? {}) },

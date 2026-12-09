@@ -43,6 +43,20 @@ const program = (patch: Partial<FundingProgramCatalogItem> = {}): FundingProgram
 });
 
 describe("funding program effect summary", () => {
+  it.each([
+    ["ready", "Blueprint ready", "ok"],
+    ["partial", "Blueprint partial", "warn"],
+    ["blocked", "Blueprint setup required", "bad"],
+  ] as const)("shows backend-owned %s blueprint configuration independently of publication", (status, label, tone) => {
+    const row = program({ blueprint_readiness: { status, capabilities: { screening: true }, issues: [], criteria_version: 2, terms_version: 1 } });
+    expect(fundingProgramStatusBadges(row)).toContainEqual({ label, tone });
+    expect(fundingProgramStatusBadges(row)).toContainEqual({ label: "Published v2", tone: "ok" });
+  });
+
+  it("does not flag deliberately excluded programs as broken blueprint configuration", () => {
+    const row = program({ blueprint_readiness: { status: "not_applicable", capabilities: {}, issues: [], criteria_version: null, terms_version: null } });
+    expect(fundingProgramStatusBadges(row)).toEqual([{ label: "Published v2", tone: "ok" }]);
+  });
   it("keeps a live program green and ignores stale sibling drafts", () => {
     const stale = { ...program().published_version!, playbook_id: "draft-1", version: 1, status: "draft" as const, published_at: null };
     expect(fundingProgramStatusBadges(program({ draft_versions: [stale] }))).toEqual([

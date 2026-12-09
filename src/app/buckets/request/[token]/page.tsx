@@ -1,4 +1,5 @@
 "use client";
+import { BlueprintRoomPanel } from "@/components/room/BlueprintRoomPanel";
 import { ClientPartnerAuthority } from "@/components/broker/workspace/ClientPartnerAuthority";
 
 import type { DragEvent } from "react";
@@ -33,7 +34,7 @@ import { lockedEvidencePresentation, unlockedCopyActionState } from "@/lib/locke
 type RequestedDoc = { id: string; name: string; category?: string | null; description?: string | null; required: boolean; allow_multiple_files?: boolean; status: string; requirement_key?: string | null; request_kind?: "unlocked_copy" | null; source_file_id?: string | null; replacement_review_state?: "requested" | "checking" | "received" | "needs_another_copy" | null };
 type BucketSummary = { name: string; client_name?: string | null; purpose?: string | null };
 type UploadedFile = DocumentVersionMetadata & { id: string; requested_document_id?: string | null; file_name: string; content_type: string; size_bytes: number; uploaded_by_name?: string | null; uploaded_by_email?: string | null; status: string; created_at: string; analysis_status?: string | null; analysis_reason_code?: string | null; analysis_classification?: string | null; analysis_review_state?: "checking" | "received" | "needs_another_copy" | null; is_password_protected?: boolean; unlocked_copy_request?: { requested_document_id?: string | null; request_status?: string | null; delivery_status?: string | null; requested_at?: string | null; last_delivery_at?: string | null; replacement_review_state?: "requested" | "checking" | "received" | "needs_another_copy" | null } | null };
-type RequestInfo = { bucket: BucketSummary; recipient_name: string; recipient_email?: string | null; requires_passcode: boolean; status: string };
+type RequestInfo = { bucket: BucketSummary; recipient_name: string; recipient_email?: string | null; requires_passcode: boolean; status: string; locale?: "en" | "es"; experience_mode?: "blueprint" | "application" };
 type ClientRequirementSummary = { requirement_key: string; label: string; required_level: "required" | "recommended" | "optional"; status: string; complete: boolean; coverage_complete?: boolean; evidence_count: number; accepted_evidence_count: number; processing_evidence_count: number; coverage?: ClientRequirementCoverage };
 type ClientEvidenceBankingSummary = {
   requirements: ClientRequirementSummary[];
@@ -57,7 +58,7 @@ type ClientEvidenceBankingSummary = {
   };
 };
 type ClientRoomKind = RoomKind | "basic";
-type UploadSession = { room_kind: ClientRoomKind; capabilities?: string[]; bucket: BucketSummary; recipient_name: string; recipient_email?: string | null; allow_notes: boolean; passcode_needs_setup?: boolean; requested_documents: RequestedDoc[]; files?: UploadedFile[]; evidence_banking_summary?: ClientEvidenceBankingSummary | null };
+type UploadSession = { locale?: string; room_kind: ClientRoomKind; capabilities?: string[]; bucket: BucketSummary; recipient_name: string; recipient_email?: string | null; allow_notes: boolean; passcode_needs_setup?: boolean; requested_documents: RequestedDoc[]; files?: UploadedFile[]; evidence_banking_summary?: ClientEvidenceBankingSummary | null };
 type RoomTab = "ai-review" | "application" | "inbox" | "precall" | "offer" | "updates" | "todo" | "documents" | "budget" | "banking" | "agreements" | "payments";
 type QueuedFile = { id: string; file: File; requestedDocumentId: string; status: "ready" | "uploading" | "uploaded" | "error"; message?: string; requiresRetarget?: boolean };
 
@@ -126,6 +127,9 @@ export default function BucketRequestPage() {
   const [reviewKind, setReviewKind] = useState<"mca" | "business">("mca");
   const [hasMcaAgreements, setHasMcaAgreements] = useState(false);
   const [hasMcaPayments, setHasMcaPayments] = useState(false);
+  const blueprintGate = info?.experience_mode === "blueprint" || Boolean(session?.capabilities?.includes("blueprint"));
+  const gateLocale = blueprintGate && (session?.locale || info?.locale) === "es" ? "es" : "en";
+  const gateText = (english: string, spanish: string) => gateLocale === "es" ? spanish : english;
 
   useEffect(() => {
     // Theme is journey-local. A preference from another application on the
@@ -459,7 +463,7 @@ export default function BucketRequestPage() {
       } else if (searchParams.get("tab") === "ai-review" && !context.hasMcaReview) {
         setActiveTab(context.hasApplication ? "application" : "documents");
       }
-    } catch (error) { setStatus(error instanceof Error ? error.message : "The room PIN did not work."); }
+    } catch (error) { setStatus(blueprintGate ? gateText("The room PIN did not work. Please check it and try again.", "El PIN no funcionó. Revíselo e intente de nuevo.") : error instanceof Error ? error.message : "The room PIN did not work."); }
     finally { setIsAccessing(false); }
   }
   const visibleTabs = useMemo(() => ROOM_TABS.filter((tab) => (!offerOnlyAccess || tab.id === "inbox") && (!hasMcaReview || !["precall", "budget"].includes(tab.id) && (tab.id !== "agreements" || hasMcaAgreements) && (tab.id !== "payments" || hasMcaPayments) && (tab.id !== "inbox" || Boolean(offer))) && (tab.id !== "ai-review" || hasMcaReview) && (tab.id !== "application" || hasApplication) && (tab.id !== "budget" || Boolean(session && session.room_kind !== "basic")) && (tab.id !== "payments" || Boolean(session && session.room_kind !== "basic")) && (tab.id !== "precall" || Boolean(precall)) && (tab.id !== "offer" || Boolean(offer)) && (tab.id !== "updates" || updates !== null)).map((tab) => tab.id === "ai-review" && reviewKind === "business" ? { ...tab, label: "Business AI review" } : tab.id === "precall" && precall?.scheduled === false ? { ...tab, label: "Owners and verification" } : tab), [hasApplication, hasMcaReview, reviewKind, hasMcaAgreements, hasMcaPayments, offerOnlyAccess, precall, offer, updates, session]);
@@ -536,29 +540,31 @@ export default function BucketRequestPage() {
     } finally { submitInFlightRef.current = false; setIsUploading(false); }
   }
 
-  if (session && pinSetup === "required") return <main className={`application-room ${theme === "obsidian" ? "is-obsidian" : "is-light"}`}>
+  if (session && pinSetup === "required") return <main lang={blueprintGate ? gateLocale : undefined} className={`application-room ${theme === "obsidian" ? "is-obsidian" : "is-light"}`}>
     <div className="application-room-topline" />
-    <section className="application-room-shell is-pin-setup"><header className="application-room-header"><RoomBrand /></header>
-      <RoomPinSetup token={token} passcode={passcode.trim()} onSaved={(pin) => {
+    <section className="application-room-shell is-pin-setup"><header className="application-room-header"><RoomBrand locale={gateLocale} /></header>
+      <RoomPinSetup token={token} passcode={passcode.trim()} locale={gateLocale} experienceMode={blueprintGate ? "blueprint" : "application"} onSaved={(pin) => {
         setPasscode(pin); setSession((current) => current ? { ...current, passcode_needs_setup: false } : current);
-        void refreshRoomWithCode(pin).catch((error) => setStatus(error instanceof Error ? error.message : "Your PIN was saved. Refresh the room to continue."));
+        void refreshRoomWithCode(pin).catch((error) => setStatus(blueprintGate ? gateText("Your PIN was saved. Refresh the room to continue.", "Su PIN se guardó. Actualice la sala para continuar.") : error instanceof Error ? error.message : "Your PIN was saved. Refresh the room to continue."));
       }} />
     </section>
   </main>;
 
-  return <main className={`application-room ${theme === "obsidian" ? "is-obsidian" : "is-light"}`}>
+  if (session?.capabilities?.includes("blueprint")) return <BlueprintRoomPanel token={token} passcode={passcode.trim()} recipient={session.recipient_name} locale={session.locale} />;
+
+  return <main lang={blueprintGate ? gateLocale : undefined} className={`application-room ${theme === "obsidian" ? "is-obsidian" : "is-light"}`}>
     <div className="application-room-topline" />
     {!session ? <section className="application-room-gate">
-      <RoomBrand />
-      <div className="application-room-gate-copy"><span className="application-room-eyebrow">Secure application room</span><h1>Welcome{info?.recipient_name ? `, ${info.recipient_name}` : ""}</h1><p>{!info ? "Opening your secure application room." : olderCode ? <>Enter the access code you were sent for <strong>{info.bucket.name}</strong>. You will choose a six-digit PIN next.</> : <>Enter the six-digit room PIN for <strong>{info.bucket.name}</strong>.</>}</p></div>
-      {info && !info.requires_passcode ? <div className="application-room-alert bad">Ask Qualified Commercial to regenerate this room with a PIN.</div> : null}
+      <RoomBrand locale={gateLocale} />
+      <div className="application-room-gate-copy"><span className="application-room-eyebrow">{!info ? "…" : blueprintGate ? gateText("Secure blueprint room", "Sala privada de su plan") : "Secure application room"}</span><h1>{info ? gateText("Welcome", "Bienvenido") : "…"}{info?.recipient_name ? `, ${info.recipient_name}` : ""}</h1><p>{!info ? "…" : olderCode ? <>{gateText("Enter the access code you were sent for", "Ingrese el código de acceso que recibió para")} <strong>{info.bucket.name}</strong>. {gateText("You will choose a six-digit PIN next.", "Después elegirá un PIN de seis dígitos.")}</> : <>{gateText("Enter the six-digit room PIN for", "Ingrese el PIN de seis dígitos para")} <strong>{info.bucket.name}</strong>.</>}</p></div>
+      {info && !info.requires_passcode ? <div className="application-room-alert bad">{gateText("Ask Qualified Commercial to regenerate this room with a PIN.", "Pídale a Qualified Commercial que genere un nuevo acceso a esta sala con un PIN.")}</div> : null}
       {olderCode
-        ? <label className="application-room-field"><span>Older access code</span><input value={passcode} onChange={(event) => setPasscode(event.target.value.slice(0, OLDER_ACCESS_CODE_MAX_LENGTH))} onKeyDown={(event) => { if (event.key === "Enter") void openInvite(); }} placeholder="Letters and numbers" type="password" autoComplete="current-password" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={OLDER_ACCESS_CODE_MAX_LENGTH} disabled={!info || !info.requires_passcode || isAccessing} /></label>
-        : <label className="application-room-field"><span>Room PIN</span><input value={passcode} onChange={(event) => setPasscode(normalizeRoomPin(event.target.value))} onKeyDown={(event) => { if (event.key === "Enter") void openInvite(); }} placeholder="6-digit PIN" type="password" autoComplete="current-password" inputMode="numeric" pattern="[0-9]*" maxLength={6} disabled={!info || !info.requires_passcode || isAccessing} /></label>}
-      {info?.requires_passcode ? <button type="button" className="application-room-alt-link" onClick={() => { setOlderCode((value) => !value); setPasscode(""); setStatus(""); }} disabled={isAccessing}>{olderCode ? "Use my 6-digit PIN instead" : "Have an older code with letters? Enter it here"}</button> : null}
-      <button className="application-room-primary" onClick={() => void openInvite()} disabled={!info || !info.requires_passcode || !roomEntryCodeReady(passcode, olderCode) || isAccessing}>{isAccessing ? "Checking PIN..." : "Open application room"}</button>
+        ? <label className="application-room-field"><span>{gateText("Older access code", "Código de acceso anterior")}</span><input value={passcode} onChange={(event) => setPasscode(event.target.value.slice(0, OLDER_ACCESS_CODE_MAX_LENGTH))} onKeyDown={(event) => { if (event.key === "Enter") void openInvite(); }} placeholder={gateText("Letters and numbers", "Letras y números")} type="password" autoComplete="current-password" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={OLDER_ACCESS_CODE_MAX_LENGTH} disabled={!info || !info.requires_passcode || isAccessing} /></label>
+        : <label className="application-room-field"><span>{gateText("Room PIN", "PIN de la sala")}</span><input value={passcode} onChange={(event) => setPasscode(normalizeRoomPin(event.target.value))} onKeyDown={(event) => { if (event.key === "Enter") void openInvite(); }} placeholder={gateText("6-digit PIN", "PIN de 6 dígitos")} type="password" autoComplete="current-password" inputMode="numeric" pattern="[0-9]*" maxLength={6} disabled={!info || !info.requires_passcode || isAccessing} /></label>}
+      {info?.requires_passcode ? <button type="button" className="application-room-alt-link" onClick={() => { setOlderCode((value) => !value); setPasscode(""); setStatus(""); }} disabled={isAccessing}>{olderCode ? gateText("Use my 6-digit PIN instead", "Usar mi PIN de 6 dígitos") : gateText("Have an older code with letters? Enter it here", "¿Tiene un código anterior con letras? Ingréselo aquí")}</button> : null}
+      <button className="application-room-primary" onClick={() => void openInvite()} disabled={!info || !info.requires_passcode || !roomEntryCodeReady(passcode, olderCode) || isAccessing}>{isAccessing ? gateText("Checking PIN...", "Verificando PIN...") : blueprintGate ? gateText("Open blueprint room", "Abrir mi sala del plan") : "Open application room"}</button>
       {status ? <div className={`application-room-status ${status.toLowerCase().includes("not") || status.toLowerCase().includes("unavailable") ? "bad" : ""}`}>{status}</div> : null}
-      <button className="application-room-theme-link" onClick={() => chooseTheme(theme === "light" ? "obsidian" : "light")}><Icon name={theme === "light" ? "moon" : "sun"} size={14} />{theme === "light" ? "Use Obsidian" : "Use light theme"}</button>
+      <button className="application-room-theme-link" onClick={() => chooseTheme(theme === "light" ? "obsidian" : "light")}><Icon name={theme === "light" ? "moon" : "sun"} size={14} />{theme === "light" ? gateText("Use Obsidian", "Usar tema oscuro") : gateText("Use light theme", "Usar tema claro")}</button>
     </section> : <section className={`application-room-shell${pinSetup === "required" ? " is-pin-setup" : ""}`}>
       <header className="application-room-header"><div className="application-room-header-main"><RoomBrand /><div><span className="application-room-eyebrow">Secure application room</span><h1>{session.bucket.name}</h1><p>{session.bucket.purpose || `Prepared for ${session.recipient_name}`}</p></div></div><div className="application-room-header-actions"><span className={`application-room-count ${totalPending || (hasApplication && !precall?.complete) ? "attention" : ""}`}>{totalPending ? `${totalPending} action${totalPending === 1 ? "" : "s"} needed` : hasMcaReview ? "Source verification pending" : hasApplication && !precall?.complete ? "Application in progress" : "Up to date"}</span><button className="application-room-icon-button" title={theme === "light" ? "Use Obsidian" : "Use light theme"} aria-label={theme === "light" ? "Use Obsidian" : "Use light theme"} onClick={() => chooseTheme(theme === "light" ? "obsidian" : "light")}><Icon name={theme === "light" ? "moon" : "sun"} size={17} /></button></div></header>
       <nav className="application-room-tabs" aria-label="Application room sections">{visibleTabs.map((tab) => <button key={tab.id} className={activeTab === tab.id ? "on" : undefined} onClick={() => setActiveTab(tab.id)}><Icon name={tab.icon} size={15} />{tab.label}{tab.id === "todo" && totalPending ? <span>{totalPending}</span> : null}</button>)}</nav>
@@ -598,7 +604,7 @@ export default function BucketRequestPage() {
   </main>;
 }
 
-function RoomBrand() { return <div className="application-room-brand"><QCMark size={36} /><div><b>QUALIFIED COMMERCIAL</b><span>Financing & Capital Advisory</span></div></div>; }
+function RoomBrand({locale = "en"}: {locale?: "en" | "es"}) { return <div className="application-room-brand"><QCMark size={36} /><div><b>QUALIFIED COMMERCIAL</b><span>{locale === "es" ? "Financiamiento y asesoría de capital" : "Financing & Capital Advisory"}</span></div></div>; }
 function ReceivedFileRow({ file, versions, onChanged }: { file: UploadedFile; versions: DocumentVersionService; onChanged: () => Promise<unknown> }) {
   const locked = lockedEvidencePresentation({ fileName: file.file_name, isPasswordProtected: file.is_password_protected });
   const requestState = unlockedCopyActionState(file.unlocked_copy_request);

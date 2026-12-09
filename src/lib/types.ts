@@ -1505,6 +1505,14 @@ export interface DscrPricingSettings {
   tax_insurance_annual_pct_of_value: number;
 }
 
+export interface BlueprintBrandingSettings {
+  company_name: string;
+  address_line1: string;
+  address_line2: string;
+  support_email: string;
+  support_phone: string;
+}
+
 export interface AppSettingsData {
   checklists: Record<string, LoanTypeChecklist>;
   // Transaction-side defaults (alembic 0025 / realtor overhaul). Keyed
@@ -1519,6 +1527,7 @@ export interface AppSettingsData {
   security: SecuritySettings;
   simulator: SimulatorSettings;
   letterhead: LetterheadSettings;
+  blueprint_branding?: BlueprintBrandingSettings;
   // The sign-off appended to email sent from a file's communications tab.
   // One firm template with the sender substituted in — {name} {title}
   // {email} {phone}. Optional: rows written before the block existed have
@@ -1557,6 +1566,7 @@ export type AppSettingsUpdate = Partial<{
   security: SecuritySettings;
   simulator: SimulatorSettings;
   letterhead: LetterheadSettings;
+  blueprint_branding: BlueprintBrandingSettings;
 }>;
 // POST /settings/letterhead/signature/upload-init
 export interface SignatureUploadInitResponse {
