@@ -141,6 +141,17 @@ jobs:
           src/lib/__tests__/fileOpening.test.ts
           src/lib/__tests__/offerDeliveryState.test.ts
 
+      - name: Validate Quidity application rules
+        run: pnpm exec vitest run src/lib/__tests__/quiditySubmission.test.ts
+
+      - name: Lint Quidity submission controls
+        run: >-
+          pnpm exec eslint
+          src/components/file/QuiditySubmissionDrawer.tsx
+          src/lib/quiditySubmission.ts
+          src/lib/__tests__/quiditySubmission.test.ts
+          tests/quidity-submission.spec.ts
+
       - name: Check TypeScript
         run: pnpm exec tsc --noEmit --pretty false
 
@@ -746,6 +757,9 @@ jobs:
 
       - name: Verify program tabs and calculation policy with synthetic APIs
         run: pnpm test:program-settings
+
+      - name: Verify manual Quidity submissions with synthetic APIs
+        run: pnpm test:quidity-submission
 
       - name: Build production frontend
         run: pnpm build
