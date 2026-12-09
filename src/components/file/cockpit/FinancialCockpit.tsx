@@ -106,9 +106,8 @@ type Props = {
   onRecordTerms: () => void;
   onOpenEvidence: () => void;
   onOpenPackage: () => void;
-  /** Go to the Underwriting tab, where the client terms are the first step. */
-  onOpenUnderwriting?: () => void;
-  closingSummary?: ReactNode;
+  /** Focus the client decision and closing workspace in Financials. */
+  onOpenClientDecision?: () => void;
   /** Bumped by the file page to unfold the package workspace and bring it into view. */
   packageRequest?: number;
   /** Coverage after the terms, in one sentence, for the Underwriting tab (the same figures as the strip here). */
@@ -585,11 +584,11 @@ export function FinancialCockpit(props: Props) {
       {statementRequest?.profileId === props.profileId ? <RequestFilesDialog key={props.profileId} open={statementRequest.open} profileId={props.profileId}
         prefill={financialStatementRequest(statementRequest.kind, props.businessName)} prefillKey={statementRequest.key}
         onClose={() => setStatementRequest((current) => current ? { ...current, open: false } : null)} onRequested={refreshFileRequests} /> : null}</>;
-  const openTerms = props.termsKind !== "production" && props.onOpenUnderwriting ? props.onOpenUnderwriting : structureLoan;
+  const openTerms = props.onOpenClientDecision ?? structureLoan;
   // On the tab itself the coverage view draws the coverage plan card (the first thing under the metrics) as well as
   // holding the drawers; in a workspace tab it is the whole plan.
   const coverageView = (<CoverageCard workspaceTool={props.workspaceTool} key={props.profileId}
-          entry={!props.workspaceTool} entryActions={fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="terms">Review term sheet and closing</FileWorkspaceLink> : <Btn size="sm" onClick={openTerms}>Review term sheet and closing</Btn>}
+          entry={!props.workspaceTool} entryActions={props.onOpenClientDecision ? <Btn size="sm" onClick={openTerms}>Client decision &amp; closing</Btn> : fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="terms">Review term sheet and closing</FileWorkspaceLink> : <Btn size="sm" onClick={openTerms}>Review term sheet and closing</Btn>}
           entryEmpty={cockpit.debt?.schedule ? <DebtScheduleControls cockpit={cockpit} profileId={profileId} canEdit={props.canUnderwrite} onOpenEvidence={props.onOpenEvidence} compact /> : undefined} businessName={props.businessName} cockpit={cockpit} months={selection.months} summary={selection.summary} accountLabel={selection.label} accountKey={resolvedAccountChoice} canEdit={props.canUnderwrite || props.canRecordTerms || props.canPublish} canReviewDebt={props.canUnderwrite} canCorrectMetrics={props.canUnderwrite} profileId={props.profileId} canRecordTerms={props.canRecordTerms} onRecordTerms={props.onRecordTerms} onEconomicsSaved={props.onEconomicsSaved} termsKind={props.termsKind} onOpenEvidence={props.onOpenEvidence} onRefresh={refreshFinancialFacts} onPreviewSource={openSourcePreview} onRequestStatement={props.canUnderwrite ? requestFinancialStatement : undefined} onWorkingPlanChange={workingPlanChanged} reviewRequest={planReviewRequest} reviewTab={reviewTabWanted} showSummary={false} termsRequest={termsOpenRequest}
           onMarketplaceSaveControlsChange={marketplaceControlsChanged}
           setupBudgetSaving={budgetSaving}
@@ -669,7 +668,7 @@ export function FinancialCockpit(props: Props) {
         summary={selection.summary}
         accountLabel={cockpit.bank.accounts.length > 1 ? selection.label : null}
         canUnderwrite={props.canUnderwrite}
-        coveragePlan={<>{coverageView}{props.closingSummary}</>}
+        coveragePlan={coverageView}
         programReadiness={props.programReadiness}
         packageState={props.packageState}
         onOpenReview={openReview}

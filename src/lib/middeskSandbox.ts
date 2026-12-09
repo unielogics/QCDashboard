@@ -9,6 +9,8 @@ export type MiddeskRun = {
   created_at: string;
   updated_at: string;
   findings: MiddeskFinding[];
+  blocks_new_run?: boolean;
+  report_available?: boolean;
   error?: string | null;
 };
 export type MiddeskSandboxRead = { visible: boolean; enabled: boolean; disabled_reason?: string | null; runs: MiddeskRun[] };
@@ -25,10 +27,16 @@ export function isMiddeskRun(value: unknown): value is MiddeskRun {
   if (!record(value) || typeof value.id !== "string" || !value.id
     || !MIDDESK_FIXTURES.some(fixture => fixture.value === value.fixture)
     || typeof value.include_ein !== "boolean" || !statuses.has(value.status as MiddeskRunStatus)
-    || typeof value.created_at !== "string" || typeof value.updated_at !== "string" || !Array.isArray(value.findings)) return false;
+    || typeof value.created_at !== "string" || typeof value.updated_at !== "string" || !Array.isArray(value.findings)
+    || (value.blocks_new_run !== undefined && typeof value.blocks_new_run !== "boolean")
+    || (value.report_available !== undefined && typeof value.report_available !== "boolean")) return false;
   return value.findings.every(finding => record(finding) && typeof finding.key === "string"
     && typeof finding.label === "string" && typeof finding.status === "string"
     && (finding.detail == null || typeof finding.detail === "string"));
+}
+
+export function isMiddeskRunInProgress(run: MiddeskRun): boolean {
+  return run.status === "submitting" || run.status === "pending" || run.blocks_new_run === true;
 }
 
 export function isMiddeskSandboxRead(value: unknown): value is MiddeskSandboxRead {

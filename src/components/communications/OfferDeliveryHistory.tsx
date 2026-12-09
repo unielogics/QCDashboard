@@ -229,7 +229,7 @@ export function OfferDeliveryHistory({ profileId, terms, refreshKey = "", expand
       <summary><span><Icon name="audit" size={14} /><b>{terms ? `Deliveries for term sheet v${terms.version}` : "Client offer delivery history"}</b><small>{loading ? "Loading…" : counts}</small></span><Icon name="chevD" size={14} /></summary>
       <div className="offer-delivery-history-body">
         {error ? <Callout tone="bad"><span role="alert">{error}</span></Callout> : null}
-        {!loading && !visible.length ? <div className="empty">{terms ? "No delivery or decision is on file for this version. Open Client terms in Underwriting to record a decision or prepare delivery." : "No client offer packages have been sent from this file."}</div> : null}
+        {!loading && !visible.length ? <div className="empty">{terms ? "No delivery or decision is on file for this version. Open Client decision & closing in Financials to record a decision or prepare delivery." : "No client offer packages have been sent from this file."}</div> : null}
         {deskTerms && !loading && undecided && canRecordResponse ? <div className="uw-actions">
           <Btn size="sm" disabled={busy !== ""} onClick={() => setDeskMode("client")}><Icon name="docCheck" size={14} />Record client decision</Btn>
           <button type="button" className="linklike" disabled={busy !== ""} onClick={() => setDeskMode("internal")}>Internal desk approval</button>

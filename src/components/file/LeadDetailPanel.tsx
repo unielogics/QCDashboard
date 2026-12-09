@@ -34,7 +34,6 @@ import { LeadProgramFitPanel } from "@/components/admin/LeadProgramFitPanel";
 import { LeadDscrPanel } from "@/components/admin/LeadDscrPanel";
 import { FundingRequestControl } from "@/components/application/FundingRequestControl";
 import type { TermsOnFile } from "@/components/file/UnderwritingFlow";
-import { FinancialTermsHandoff } from "@/components/file/financials/FinancialTermsHandoff";
 import { FinancingProposalSummary } from "@/components/file/FinancingProposalSummary";
 import type { WorkingFinancing } from "@/lib/workingFinancing";
 import type { CoverageNoticeValue } from "@/components/file/financials/CoverageNotice";
@@ -103,7 +102,6 @@ const FileInternalNotesDock = dynamic(() => import("@/components/file/FileIntern
 const BucketWorkspaceOverlay = dynamic(() => import("@/components/buckets/BucketWorkspaceOverlay").then(m => m.BucketWorkspaceOverlay));
 const PaymentsWorkspace = dynamic(() => import("@/components/payments/PaymentsWorkspace").then(m => m.PaymentsWorkspace), { loading: sectionLoading });
 const FinancialCockpit = dynamic(() => import("@/components/file/cockpit/FinancialCockpit").then(m => m.FinancialCockpit), { loading: sectionLoading });
-const FundingProgramSetup = dynamic(() => import("@/components/application/ApplicationProgramReadiness").then(m => m.ApplicationProgramReadiness), { loading: sectionLoading });
 
 function OpenedWorkspace({ open, children }: { open: boolean; children: ReactNode }) {
   const [visited, setVisited] = useState(open);
@@ -802,10 +800,20 @@ export function LeadDetailPanel({
   const requestApplicationLink = useApplicationLink();
   const [workingFinancing, setWorkingFinancing] = useState<WorkingFinancing | null>(null);
   const [financingRefreshRevision, setFinancingRefreshRevision] = useState(0);
-  const [requestedUnderwritingStep, setRequestedUnderwritingStep] = useState<{ profileId: string; step: "terms" | "close" } | null>(null);
-  // Underwriting keeps its passive publication badge without mounting publish controls.
+  const [requestedFinancialStep, setRequestedFinancialStep] = useState<{ profileId: string; step: "terms" | "close"; sequence: number } | null>(null);
+  const financialDecisionRef = useRef<HTMLElement>(null);
+  const openFinancialDecision = (step: "terms" | "close" = "terms") => {
+    if (profileId) setRequestedFinancialStep(previous => ({ profileId, step, sequence: (previous?.sequence ?? 0) + 1 }));
+    setPrototypeView("financials");
+  };
+  useEffect(() => {
+    if (prototypeView !== "financials" || requestedFinancialStep?.profileId !== profileId) return;
+    const frame = requestAnimationFrame(() => financialDecisionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [prototypeView, profileId, requestedFinancialStep]);
+  // Financials keeps the passive publication badge separate from publish controls.
   const publicationProfileId = underwriting?.profile_id === profileId ? profileId : null;
-  const publication = useCpProfilePublication(publicationProfileId, canUnderwrite && prototypeView === "underwriting");
+  const publication = useCpProfilePublication(publicationProfileId, canUnderwrite && prototypeView === "financials");
   const marketplacePublication = marketplacePublicationState(publication.data?.profile_id === publicationProfileId ? publication.data?.listing : null, { profileId: publicationProfileId, loading: publication.isLoading, error: publication.isError });
   const [financingTermsRequest, setFinancingTermsRequest] = useState<{ profileId: string; sequence: number } | null>(null);
   const [financingCoverageRequest, setFinancingCoverageRequest] = useState<{ profileId: string; sequence: number } | null>(null);
@@ -2018,6 +2026,91 @@ export function LeadDetailPanel({
     deliveryContent={<div className="package-delivery"><Callout tone={packageInSync ? "acc" : "warn"}>{packageInSync && packet ? `Synchronized package version ${artifactVersion(packet, packetHistory.length)} is ready to send.` : "Refresh required: rebuild the presentation and supporting PDFs from the latest evidence and program conditions before delivery."}</Callout><p className="sub">{condensedInvestorReport ? "The condensed investor report is the primary delivery PDF. The detailed underwriting packet and full ZIP remain available as supporting files." : "The current lender packet is the primary delivery PDF. Refresh the package to create the condensed investor report."}</p><div className="fldgrid two"><Field label="To"><Input value={toEmails} onChange={(event) => setToEmails(event.target.value)} placeholder="lender@bank.com" /></Field><Field label="Cc"><Input value={ccEmails} onChange={(event) => setCcEmails(event.target.value)} placeholder="optional" /></Field></div><Field label="Subject"><Input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Prepare a lender submission" /></Field><Field label="Message"><Textarea value={body} onChange={(event) => setBody(event.target.value)} rows={7} placeholder="Draft the reviewed submission message" /></Field><Row><Btn onClick={previewEmail} disabled={!packageInSync || busy !== ""}><Icon name="spark" size={14} />{busy === "preview" ? "Drafting..." : "Draft with Elara"}</Btn><Btn variant="pri" disabled={!toEmails.trim() || !subject.trim() || !body.trim() || !packageInSync || busy !== ""} onClick={() => setSendReviewOpen(true)}><Icon name="send" size={14} />Review and send</Btn><ActionIcon icon="download" label={(zipBusy ? "Building..." : "Download package")} onClick={downloadZip} disabled={zipBusy || !packageInSync || busy !== ""} /></Row>{artifactOperation === "zip" && artifactPreparation ? <PreparationProgress {...artifactPreparation} compact /> : null}</div>}
   /> : null;
 
+  const financialDecisionWorkspace = detail && canUnderwrite && prototypeView === "financials" ? (
+    <section ref={financialDecisionRef} aria-label="Client decision and closing" style={{ marginTop: 16, scrollMarginTop: 110 }}>
+      <Panel
+        title="Client decision & closing"
+        sub="Record decisions, deliver saved terms, and manage closing."
+        actions={underwriting?.loan_id ? <Link href={`/loans/${underwriting.loan_id}`} className="btn">Open funding file</Link> : undefined}
+      >
+        {(isDealerFile ? Boolean(dealerTermsForFile?.error) : clientTermsQuery.isError) ? <Callout tone="warn">
+          The saved client terms could not be loaded. <Btn size="sm" onClick={() => { if (isDealerFile && profileId) void loadTermSheet(profileId); else void clientTermsQuery.refetch(); }}>Retry saved terms</Btn>
+        </Callout> : null}
+        {underwritingLoading || !underwriting?.profile_id ? <div className="empty">Loading client decisions and closing…</div> : (
+          <UnderwritingFlow
+            embeddedInFinancials
+            stepRequest={requestedFinancialStep?.profileId === underwriting.profile_id ? requestedFinancialStep.sequence : 0}
+            key={underwriting.profile_id}
+            profileId={underwriting.profile_id}
+            initialStep={requestedFinancialStep?.profileId === underwriting.profile_id ? requestedFinancialStep.step : undefined}
+            terms={termsOnFile}
+            termsLoading={isDealerFile ? !dealerTermsForFile : clientTermsQuery.isLoading}
+            financing={currentFinancing}
+            requestedAmount={detail.intake.requested_loan_amount}
+            onCoveragePlan={requestSharedCoverage}
+            onOpenFinancials={() => setPrototypeView("financials")}
+            coverageNotice={coverageNotice?.profileId === underwriting.profile_id ? coverageNotice : null}
+            onOpenEarningsPlan={() => setPrototypeView("financials")}
+            termsActions={isDealerFile && termSheet?.current ? (
+              <DealerTermSheetDocumentActions
+                profileId={underwriting.profile_id}
+                terms={termSheet.current}
+                contactSuppressed={Boolean(detail.intake.client_contact_suppressed)}
+                onEdit={openTermSheet}
+                selected={Boolean(productionTermSelection && selectedOfferKeys.includes(productionTermSelection.key))}
+                onSelectedChange={(selected) => setOfferSelected(productionTermSelection, selected)}
+                onCompose={() => openOfferComposer(productionTermSelection)}
+              />
+            ) : null}
+            onEditTerms={requestSharedTerms}
+            publication={marketplacePublication?.profileId === underwriting.profile_id ? {
+              published: marketplacePublication.isPublished,
+              label: marketplacePublication.loading ? "Reading publication…" : marketplacePublication.error ? "Publication status unavailable" : marketplacePublicationLabel(marketplacePublication.status),
+            } : undefined}
+            marketplace={<div className="grid g12">
+              <Row><Btn onClick={openPackageWorkspace}><Icon name="file" size={14} />{packageInSync ? "Review investor package" : "Prepare investor package"}</Btn></Row>
+            </div>}
+            underwriting={underwriting}
+            statusLabel={underwritingStatusLabel(underwriting?.underwriting_status ?? underwritingDraft.underwriting_status)}
+            saving={underwritingSaving}
+            error={underwritingError}
+            onStatusChange={changeUnderwritingStatus}
+            onResponseRecorded={() => refreshUnderwritingInPlace(true)}
+            onEditFees={() => setPrototypeView("financials")}
+            forecastEarnings={forecastEarnings}
+            feeInfo={{ vertical: dealEconomicsVertical, capPercent: underwriting?.qc_fee_cap_percent, reviewRequired: underwriting?.qc_fee_review_required, reviewReason: underwriting?.qc_fee_review_reason, label: underwriting?.fee_label }}
+            offer={{
+              termsSelection: productionTermSelection ?? applicationTermSelection ?? clientTermsSelection,
+              merchantSelection: merchantOfferSelection,
+              merchantStatus: merchantOfferStatus,
+              merchantStrip: (
+                <MerchantOfferStrip
+                  profileId={underwriting.profile_id}
+                  onStatus={setMerchantOfferStatus}
+                  selected={Boolean(merchantOfferSelection && selectedOfferKeys.includes(merchantOfferSelection.key))}
+                  onSelectedChange={(selected) => setOfferSelected(merchantOfferSelection, selected)}
+                  onOfferReady={handleMerchantOfferReady}
+                  onCompose={() => openOfferComposer(merchantOfferSelection)}
+                  onTargetDscr={(value) => {
+                    setUnderwritingDraft((current) => ({ ...current, target_dscr: value.toFixed(2) }));
+                    setPrototypeView("reviewer");
+                  }}
+                />
+              ),
+              selectedKeys: selectedOfferKeys,
+              onSelectedKeys: setSelectedOfferKeys,
+              onCompose: () => openOfferComposer(),
+              receipt: offerDeliveryReceipt,
+              contactSuppressed: Boolean(detail.intake.client_contact_suppressed),
+            }}
+            loanId={underwriting?.loan_id ?? null}
+            canUnderwrite={canUnderwrite}
+          />
+        )}
+      </Panel>
+    </section>
+  ) : null;
+
   const prototypeDetailEnabled = Boolean(workflowSteps.length);
   const headerStatus = detail
     ? intakeStatusPresentation(detail.intake.status, underwriting?.underwriting_status)
@@ -2225,6 +2318,7 @@ export function LeadDetailPanel({
               {canUnderwrite && (needsUnderwriting || financialWorkspaceActivated) ? (
                 <div hidden={prototypeView !== "financials"}>
                 {profileId ? (
+                  <>
                   <FinancialCockpit
                     key={profileId}
                     profileId={profileId}
@@ -2260,15 +2354,10 @@ export function LeadDetailPanel({
                     onOpenPackage={openPackageWorkspace}
                     packageRequest={packageRequest}
                     onCoverageNotice={setCoverageNotice}
-                    onOpenUnderwriting={() => { setRequestedUnderwritingStep({ profileId, step: "terms" }); setPrototypeView("underwriting"); }}
-                    closingSummary={prototypeView === "financials" && <FinancialTermsHandoff
-                      profileId={profileId} intakeId={detail.intake.id} terms={termsOnFile}
-                      termsLoading={isDealerFile ? !dealerTermsForFile : clientTermsQuery.isLoading} termsError={isDealerFile ? Boolean(dealerTermsForFile?.error) : clientTermsQuery.isError}
-                      onRetryTerms={() => { if (isDealerFile) void loadTermSheet(profileId); else void clientTermsQuery.refetch(); }}
-                      dirty={Boolean(currentFinancing?.dirty)}
-                      onOpenStep={step => { setRequestedUnderwritingStep({ profileId, step }); setPrototypeView("underwriting"); }}
-                    />}
+                    onOpenClientDecision={() => openFinancialDecision()}
                   />
+                  {financialDecisionWorkspace}
+                  </>
                 ) : <div className="empty">{underwritingLoading ? "Resolving the application profile..." : "The application profile could not be resolved."}</div>}
                 </div>
               ) : null}
@@ -2288,89 +2377,10 @@ export function LeadDetailPanel({
               ) : null}
               {prototypeView === "underwriting" && canUnderwrite ? (
                 <div className="grid g12">
-                <MiddeskSandboxResearch profileId={profileId} />
-                <Panel
-                  title="Underwriting"
-                  sub="Set client terms, record the client’s decision, and manage closing."
-                  actions={underwriting?.loan_id ? <Link href={`/loans/${underwriting.loan_id}`} className="btn">Open underwriting file</Link> : undefined}
-                >
-                  {underwritingLoading || !underwriting?.profile_id ? <div className="empty">Loading underwriting…</div> : (
-                    <UnderwritingFlow
-                      key={underwriting.profile_id}
-                      profileId={underwriting.profile_id}
-                      initialStep={requestedUnderwritingStep?.profileId === underwriting.profile_id ? requestedUnderwritingStep.step : undefined}
-                      terms={termsOnFile}
-                      termsLoading={isDealerFile ? !dealerTermsForFile : clientTermsQuery.isLoading}
-                      financing={currentFinancing}
-                      requestedAmount={detail.intake.requested_loan_amount}
-                      onCoveragePlan={requestSharedCoverage}
-                      onOpenFinancials={() => setPrototypeView("financials")}
-                      coverageNotice={coverageNotice?.profileId === underwriting.profile_id ? coverageNotice : null}
-                      onOpenEarningsPlan={() => setPrototypeView("financials")}
-                      programSelection={programReadiness ? <FundingProgramSetup
-                        section="programs" profileId={underwriting.profile_id} files={[]}
-                        value={programReadiness} onValueChange={setProgramReadiness}
-                        onRefresh={refreshProgramReadiness} showUploader={false}
-                        canEditPrograms={canUnderwrite} canCreatePrograms={currentUser?.role === Role.SUPER_ADMIN}
-                        programVertical={programVerticalForVariant(detail.intake.variant)} intakeVariant={detail.intake.variant}
-                      /> : null}
-                      termsActions={isDealerFile && termSheet?.current ? (
-                        <DealerTermSheetDocumentActions
-                          profileId={underwriting.profile_id}
-                          terms={termSheet.current}
-                          contactSuppressed={Boolean(detail.intake.client_contact_suppressed)}
-                          onEdit={openTermSheet}
-                          selected={Boolean(productionTermSelection && selectedOfferKeys.includes(productionTermSelection.key))}
-                          onSelectedChange={(selected) => setOfferSelected(productionTermSelection, selected)}
-                          onCompose={() => openOfferComposer(productionTermSelection)}
-                        />
-                      ) : null}
-                      onEditTerms={requestSharedTerms}
-                      publication={marketplacePublication?.profileId === underwriting.profile_id ? {
-                        published: marketplacePublication.isPublished,
-                        label: marketplacePublication.loading ? "Reading publication…" : marketplacePublication.error ? "Publication status unavailable" : marketplacePublicationLabel(marketplacePublication.status),
-                      } : undefined}
-                      marketplace={<div className="grid g12">
-                        <Row><Btn onClick={openPackageWorkspace}><Icon name="file" size={14} />{packageInSync ? "Review investor package" : "Prepare investor package"}</Btn></Row>
-                      </div>}
-                      underwriting={underwriting}
-                      statusLabel={underwritingStatusLabel(underwriting?.underwriting_status ?? underwritingDraft.underwriting_status)}
-                      saving={underwritingSaving}
-                      error={underwritingError}
-                      onStatusChange={changeUnderwritingStatus}
-                      onResponseRecorded={() => refreshUnderwritingInPlace(true)}
-                      onEditFees={() => setPrototypeView("financials")}
-                      forecastEarnings={forecastEarnings}
-                      feeInfo={{ vertical: dealEconomicsVertical, capPercent: underwriting?.qc_fee_cap_percent, reviewRequired: underwriting?.qc_fee_review_required, reviewReason: underwriting?.qc_fee_review_reason, label: underwriting?.fee_label }}
-                      offer={{
-                        termsSelection: productionTermSelection ?? applicationTermSelection ?? clientTermsSelection,
-                        merchantSelection: merchantOfferSelection,
-                        merchantStatus: merchantOfferStatus,
-                        merchantStrip: (
-                          <MerchantOfferStrip
-                            profileId={underwriting.profile_id}
-                            onStatus={setMerchantOfferStatus}
-                            selected={Boolean(merchantOfferSelection && selectedOfferKeys.includes(merchantOfferSelection.key))}
-                            onSelectedChange={(selected) => setOfferSelected(merchantOfferSelection, selected)}
-                            onOfferReady={handleMerchantOfferReady}
-                            onCompose={() => openOfferComposer(merchantOfferSelection)}
-                            onTargetDscr={(value) => {
-                              setUnderwritingDraft((current) => ({ ...current, target_dscr: value.toFixed(2) }));
-                              setPrototypeView("reviewer");
-                            }}
-                          />
-                        ),
-                        selectedKeys: selectedOfferKeys,
-                        onSelectedKeys: setSelectedOfferKeys,
-                        onCompose: () => openOfferComposer(),
-                        receipt: offerDeliveryReceipt,
-                        contactSuppressed: Boolean(detail.intake.client_contact_suppressed),
-                      }}
-                      loanId={underwriting?.loan_id ?? null}
-                      canUnderwrite={canUnderwrite}
-                    />
-                  )}
-                </Panel>
+                  <MiddeskSandboxResearch profileId={profileId} fallback={<Panel title="Extended Research" sub="Business research for underwriting.">
+                    <p className="sub">Extended research is not available for this file. Review its loan structure, client decision, and closing in Financials.</p>
+                    <Btn onClick={() => setPrototypeView("financials")}>Open Financials</Btn>
+                  </Panel>} />
                 </div>
               ) : null}
 
@@ -2385,7 +2395,7 @@ export function LeadDetailPanel({
               {prototypeView === "reviewer" && canUnderwrite ? (
                 <Panel
                   title="Reviewer controls"
-                  sub="Set the policy target, record internal notes, and make the desk's lifecycle decision. Deal economics are managed in Underwriting."
+                  sub="Set the policy target, record internal notes, and make the desk's lifecycle decision. Deal economics are managed in Financials."
                   actions={<Btn variant="pri" onClick={saveUnderwritingDraft} disabled={underwritingLoading || underwritingSaving}>{underwritingSaving ? "Saving..." : "Save review"}</Btn>}
                 >
                   {underwritingError ? <WarnLine>{underwritingError}</WarnLine> : null}

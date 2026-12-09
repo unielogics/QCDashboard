@@ -537,6 +537,9 @@ jobs:
           src/components/file/FinancingProposalSummary.tsx
           src/components/file/InvestorCollateralEditor.tsx
           src/components/file/UnderwritingFlow.tsx
+          tests/underwriting-workspace.spec.ts
+          tests/financial-decision-consolidation.spec.ts
+          scripts/check-financial-decisions.cjs
           src/components/file/cockpit/ClientTermsStrip.tsx
           src/components/file/cockpit/DebtScheduleControls.tsx
           src/components/file/cockpit/OfferPanel.tsx
@@ -751,6 +754,9 @@ jobs:
 
       - name: Verify manual Middesk sandbox research with synthetic APIs
         run: pnpm test:middesk-sandbox
+
+      - name: Verify financial decisions, closing and saved terms with synthetic APIs
+        run: pnpm test:financial-decisions
 
       - name: Verify staff tax-partner operations with synthetic APIs
         run: pnpm test:tax-partner-operations

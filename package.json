@@ -16,6 +16,7 @@
     "test:file-ein": "node scripts/check-file-ein.cjs",
     "test:middesk-sandbox": "node scripts/check-middesk-sandbox.cjs",
     "test:quidity-submission": "node scripts/check-quidity-submission.cjs",
+    "test:financial-decisions": "node scripts/check-financial-decisions.cjs",
     "test:program-settings": "node scripts/check-program-settings.cjs"
   },
   "dependencies": {

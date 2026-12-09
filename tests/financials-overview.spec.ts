@@ -61,7 +61,7 @@ test.beforeAll(async () => {
       const client=new QueryClient();
       const noticeChanged=notice=>{window.__notice=notice};
       function PackageOwnerProbe({marketplace,source}){const[draft,setDraft]=React.useState('');return<section aria-label='Dedicated package owner'><output data-testid='package-owner-input'>{JSON.stringify({profileId:source.profile_id,hasMarketplaceContent:marketplace!==null})}</output><label>Package local draft<input aria-label='Package local draft' value={draft} onChange={event=>setDraft(event.target.value)}/></label></section>}
-      function App(){const cockpitView=<FinancialCockpit profileId={cockpit.profile_id} businessName="Harbor Auto Detail LLC" canPublish canRecordTerms={false} canUnderwrite programReadiness={readiness} termSheet={null} packageState={{generated:!empty,inSync:!empty,summaryVersion:empty?null:3,packetVersion:empty?null:3}} focus={null} onFocusHandled={()=>{}} onRecordTerms={()=>window.__events.push('record-terms')} onOpenEvidence={()=>window.__events.push('evidence')} onOpenPackage={()=>window.__events.push('package')} onOpenUnderwriting={()=>window.__events.push('underwriting')} onCoverageNotice={noticeChanged} renderFundingPackage={location.search.includes('packageowner') ? (marketplace,source)=><PackageOwnerProbe marketplace={marketplace} source={source}/> : undefined}/>;
+      function App(){const cockpitView=<FinancialCockpit profileId={cockpit.profile_id} businessName="Harbor Auto Detail LLC" canPublish canRecordTerms={false} canUnderwrite programReadiness={readiness} termSheet={null} packageState={{generated:!empty,inSync:!empty,summaryVersion:empty?null:3,packetVersion:empty?null:3}} focus={null} onFocusHandled={()=>{}} onRecordTerms={()=>window.__events.push('record-terms')} onOpenEvidence={()=>window.__events.push('evidence')} onOpenPackage={()=>window.__events.push('package')} onOpenClientDecision={()=>window.__events.push('client-decision')} onCoverageNotice={noticeChanged} renderFundingPackage={location.search.includes('packageowner') ? (marketplace,source)=><PackageOwnerProbe marketplace={marketplace} source={source}/> : undefined}/>;
         return <QueryClientProvider client={client}>{inPage?cockpitView:<FileWorkspaceProvider value={{intakeId:'intake-1',profileId:cockpit.profile_id,pageMode:false}}>{cockpitView}</FileWorkspaceProvider>}</QueryClientProvider>};
       createRoot(document.getElementById('root')).render(<App/>);` },
     outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' }, loader: { ".module.css": "local-css" },
@@ -363,11 +363,12 @@ test("on the file page the tools open in their own tabs and the reviews open in 
   for (const [name, href] of [
     ["Open earnings plan", "/files/intake-1/workspace?tool=operating-plan"],
     ["Programs and use of funds", "/files/intake-1/workspace?tool=use-of-funds"],
-    ["Review term sheet and closing", "/files/intake-1/workspace?tool=terms"],
   ]) {
     await expect(tool(name)).toHaveAttribute("href", href);
     await expect(tool(name)).toHaveAttribute("target", "_blank");
   }
+  await page.getByRole("button", { name: "Client decision & closing", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __events: string[] }).__events)).toContain("client-decision");
   await expect(page.getByRole("link", { name: /Review and publish offer/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Review and publish offer/ })).toHaveCount(0);
 

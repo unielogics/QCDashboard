@@ -50,7 +50,7 @@ test.beforeAll(async () => {
       return structuredClone(closing);
     };
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-    function App(){const[version,setVersion]=useState(2),[published,setPublished]=useState(false),[underwriting,setUnderwriting]=useState(saved),[draft,setDraft]=useState({accepted_amount:'',estimated_close_date:''}),[opened,setOpened]=useState(false);const terms={kind:'application_term_sheet',id:'terms-a',version,status:'draft',label:'Synthetic terms',amount:200000,ratePct:15,termMonths:24,structureLabel:'Amortizing',interestOnlyMonths:0,paymentMonthly:9697,coverageAfter:1.3,recordedAt:'2026-11-09T15:00:00Z',sentToClient:version===2};window.currentTermsVersion=version;return <QueryClientProvider client={client}><main style={{padding:16,maxWidth:1300,margin:'auto'}}><h2>Synthetic underwriting review</h2><nav style={{display:'flex',gap:12,marginBottom:16}}><button onClick={()=>setVersion(3)}>New terms version</button><button onClick={()=>setPublished(true)}>Publish fixture offer</button></nav><UnderwritingFlow profileId='synthetic-a' terms={terms} termsLoading={false} onEditTerms={()=>{window.editCount++;setOpened(true)}} financing={null} requestedAmount={200000} underwriting={underwriting} statusLabel='Collecting docs' draft={draft} onDraftChange={patch=>setDraft(value=>({...value,...patch}))} saving={false} error={null} onRecordAcceptance={patch=>{window.writes.push({patch});setUnderwriting(value=>({...value,...patch}))}} onStatusChange={status=>window.writes.push({status})} onEditFees={()=>{}} onResponseRecorded={()=>{setUnderwriting({...saved});setDraft(value=>({...value,accepted_amount:saved.accepted_amount==null?'':String(saved.accepted_amount)}))}} forecastEarnings={5000} feeInfo={{label:'Origination fee'}} marketplace={<p>Synthetic marketplace offer controls</p>} publication={{published,label:published?'Offer published':'Offer draft · not published'}} offer={{termsSelection:{key:'terms-a-v'+version,ref:{kind:'application_term_sheet',term_sheet_id:'terms-a',expected_version:version},label:'Financing terms',description:'Synthetic terms v'+version},merchantSelection:null,merchantStatus:null,merchantStrip:null,selectedKeys:['terms-a-v'+version],onSelectedKeys:()=>{},onCompose:()=>{window.composeCount=(window.composeCount||0)+1},receipt:{id:'merchant-only',status:'sent',sent_at:'2026-11-09T15:00:00Z',expires_at:'2026-12-09T15:00:00Z'},contactSuppressed:false}} loanId={null} onCreateFundingFile={()=>{window.writes.push({funding:true})}} canUnderwrite/>{opened?<p data-testid='terms-opened'>Shared full terms requested</p>:null}</main></QueryClientProvider>};createRoot(document.getElementById('root')).render(location.search.includes('borrower') ? <ClientOfferInbox mode='account' defaultResponderName='Sample Client'/> : <App/>);
+    function App(){const embedded=location.search.includes('financials');const[requestedStep,setRequestedStep]=useState('terms'),[stepRequest,setStepRequest]=useState(0);const focusStep=step=>{setRequestedStep(step);setStepRequest(value=>value+1)};const[version,setVersion]=useState(2),[published,setPublished]=useState(false),[underwriting,setUnderwriting]=useState(saved),[draft,setDraft]=useState({accepted_amount:'',estimated_close_date:''}),[opened,setOpened]=useState(false);const terms={kind:'application_term_sheet',id:'terms-a',version,status:'draft',label:'Synthetic terms',amount:200000,ratePct:15,termMonths:24,structureLabel:'Amortizing',interestOnlyMonths:0,paymentMonthly:9697,coverageAfter:1.3,recordedAt:'2026-11-09T15:00:00Z',sentToClient:version===2};window.currentTermsVersion=version;return <QueryClientProvider client={client}><main style={{padding:16,maxWidth:1300,margin:'auto'}}><h2>Synthetic underwriting review</h2><nav style={{display:'flex',gap:12,marginBottom:16}}><button onClick={()=>setVersion(3)}>New terms version</button><button onClick={()=>setPublished(true)}>Publish fixture offer</button>{embedded?<><button onClick={()=>focusStep('terms')}>Focus client decision</button><button onClick={()=>focusStep('close')}>Focus closing</button></>:null}</nav><UnderwritingFlow embeddedInFinancials={embedded} initialStep={requestedStep} stepRequest={stepRequest} programSelection={embedded?<p>Duplicate program selector</p>:null} termsActions={embedded?<button type='button'>Saved dealer PDF preview</button>:null} profileId='synthetic-a' terms={terms} termsLoading={false} onEditTerms={()=>{window.editCount++;setOpened(true)}} financing={null} requestedAmount={200000} underwriting={underwriting} statusLabel='Collecting docs' draft={draft} onDraftChange={patch=>setDraft(value=>({...value,...patch}))} saving={false} error={null} onRecordAcceptance={patch=>{window.writes.push({patch});setUnderwriting(value=>({...value,...patch}))}} onStatusChange={status=>window.writes.push({status})} onEditFees={()=>{}} onResponseRecorded={()=>{setUnderwriting({...saved});setDraft(value=>({...value,accepted_amount:saved.accepted_amount==null?'':String(saved.accepted_amount)}))}} forecastEarnings={5000} feeInfo={{label:'Origination fee'}} marketplace={<p>Synthetic marketplace offer controls</p>} publication={{published,label:published?'Offer published':'Offer draft · not published'}} offer={{termsSelection:{key:'terms-a-v'+version,ref:{kind:'application_term_sheet',term_sheet_id:'terms-a',expected_version:version},label:'Financing terms',description:'Synthetic terms v'+version},merchantSelection:null,merchantStatus:null,merchantStrip:null,selectedKeys:['terms-a-v'+version],onSelectedKeys:()=>{},onCompose:()=>{window.composeCount=(window.composeCount||0)+1},receipt:{id:'merchant-only',status:'sent',sent_at:'2026-11-09T15:00:00Z',expires_at:'2026-12-09T15:00:00Z'},contactSuppressed:false}} loanId={null} onCreateFundingFile={()=>{window.writes.push({funding:true})}} canUnderwrite/>{opened?<p data-testid='terms-opened'>Shared full terms requested</p>:null}</main></QueryClientProvider>};createRoot(document.getElementById('root')).render(location.search.includes('borrower') ? <ClientOfferInbox mode='account' defaultResponderName='Sample Client'/> : <App/>);
   ` }, outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' }, loader: { ".module.css": "local-css" }, plugins: [{ name: "synthetic-services", setup(build: { onResolve: (filter: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, args => args.path in mocks ? { path: args.path, namespace: "fixture" } : undefined); build.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
   [script, css] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css"))]);
 });
@@ -60,7 +60,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openDeliveryHistory(page: Page) {
-  await page.getByRole("tab", { name: /^Client terms/ }).click();
+  await page.getByRole("tab", { name: /^Client (terms|decision)/ }).click();
   const details = page.locator("details").filter({ has: page.locator("summary", { hasText: "Client delivery and history" }) }).first();
   if (await details.getAttribute("open") === null) await details.locator("summary").first().click();
 }
@@ -74,12 +74,12 @@ test("shows one focused step, shares the full editor entry point and retains hid
   await page.screenshot({ path: info.outputPath("underwriting-terms.png"), fullPage: true });
   await page.getByRole("tab", { name: /^Closing/ }).click();
   await page.getByLabel("Closing note").fill("Keep this draft while reviewing the offer");
-  await page.getByRole("tab", { name: /^Client terms/ }).click();
+  await page.getByRole("tab", { name: /^Client (terms|decision)/ }).click();
   await page.getByRole("tab", { name: /^Closing/ }).click();
   await expect(page.getByLabel("Closing note")).toHaveValue("Keep this draft while reviewing the offer");
   await page.getByRole("tab", { name: /^Closing/ }).press("Home");
-  await expect(page.getByRole("tab", { name: /^Client terms/ })).toBeFocused();
-  await page.getByRole("tab", { name: /^Client terms/ }).press("ArrowRight");
+  await expect(page.getByRole("tab", { name: /^Client (terms|decision)/ })).toBeFocused();
+  await page.getByRole("tab", { name: /^Client (terms|decision)/ }).press("ArrowRight");
   await expect(page.getByRole("tab", { name: /^Closing/ })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: /^Closing/ }).press("ArrowRight");
   await expect(page.getByRole("tab", { name: /^Marketplace/ })).toHaveAttribute("aria-selected", "true");
@@ -225,4 +225,40 @@ test("a non-underwriting role cannot read the staff closing panel", async ({ pag
   await expect(page.getByLabel("Closing note")).toBeVisible();
   await expect(page.getByRole("region", { name: "Coverage plan and closing" })).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as {closingReads?:number}).closingReads || 0)).toBe(0);
+});
+
+
+test("Financials reuses the shared terms editor and keeps decisions and delivery without a second loan preview", async ({ page }, info) => {
+  await page.goto("http://underwriting.test/?financials");
+  await expect(page.getByRole("tab", { name: /^Client decision/ })).toBeVisible();
+  await expect(page.locator(".uw-terms-layout, .uw-terms-preview")).toHaveCount(0);
+  await expect(page.getByText("Duplicate program selector", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Review saved terms", exact: true }).click();
+  await expect(page.getByTestId("terms-opened")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { editCount: number }).editCount)).toBe(1);
+  await openDeliveryHistory(page);
+  await expect(page.getByRole("button", { name: "Saved dealer PDF preview", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record client approval", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Record client denial", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Internal desk approval", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Review client delivery", exact: true })).toBeEnabled();
+  await expect(page.locator(".offer-delivery-history")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { writes: unknown[] }).writes)).toEqual([]);
+  await page.screenshot({ path: info.outputPath("financials-client-decision.png"), fullPage: true });
+});
+
+test("Financials repeated handoffs focus the requested step and retain closing drafts", async ({ page }) => {
+  await page.goto("http://underwriting.test/?financials");
+  await page.getByRole("button", { name: "Focus closing", exact: true }).click();
+  await expect(page.locator("#uw-close")).toBeVisible();
+  await page.getByLabel("Closing note").fill("Keep the synthetic closing draft");
+  await page.getByRole("tab", { name: /^Client decision/ }).click();
+  // The same requested step must be honored again after a local tab change.
+  await page.getByRole("button", { name: "Focus closing", exact: true }).click();
+  await expect(page.getByLabel("Closing note")).toHaveValue("Keep the synthetic closing draft");
+  await page.getByRole("button", { name: "Focus client decision", exact: true }).click();
+  await expect(page.locator("#uw-terms")).toBeVisible();
+  await page.getByRole("tab", { name: /^Marketplace/ }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("Synthetic marketplace offer controls");
+  expect(await page.evaluate(() => (window as unknown as { writes: unknown[] }).writes)).toEqual([]);
 });
