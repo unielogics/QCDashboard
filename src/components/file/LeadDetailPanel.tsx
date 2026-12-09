@@ -11,6 +11,7 @@ import { Btn, Callout, CellChip, cx, Field, IconBtn, Input, Lbl, Linky, Panel, R
 import { Drawer } from "@/components/ds/Drawer";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
+import { quiditySubmissionAction } from "@/lib/quiditySubmission";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { Icon } from "@/components/design-system/Icon";
 import { PreparationProgress } from "@/components/design-system/PreparationProgress";
@@ -77,6 +78,7 @@ import { Artifact, BucketAccessMode, DriveIngestResult, LeadContactUpdate, LeadD
 // Load section editors only when their existing conditional mount opens them.
 // The file header/contact shell no longer downloads every financial/PDF editor.
 const sectionLoading = () => <div className="empty" role="status">Opening workspace…</div>;
+const QuiditySubmissionDrawer = dynamic(() => import("./QuiditySubmissionDrawer").then(m => m.QuiditySubmissionDrawer));
 const BankerSubmissionModal = dynamic(() => import("@/components/admin/BankerSubmissionModal").then(m => m.BankerSubmissionModal));
 const IntakeNotificationRoutingDrawer = dynamic(() => import("@/components/admin/IntakeNotificationRoutingDrawer").then(m => m.IntakeNotificationRoutingDrawer));
 const ApplicationVerificationWorkspace = dynamic(() => import("@/components/application/ApplicationVerificationWorkspace").then(m => m.ApplicationVerificationWorkspace), { loading: sectionLoading });
@@ -791,6 +793,10 @@ export function LeadDetailPanel({
   const dealerTermsForFile = dealerTermsRead && dealerTermsRead.profileId === profileId && dealerTermsRead.intakeId === detail?.intake.id ? dealerTermsRead : null;
   const termSheet = dealerTermsForFile?.value ?? null;
   const [applicationOpen, setApplicationOpen] = useState(false);
+  const quidityProfileId = detail?.application_profile_id
+    ?? (detail && initializedLeadIdRef.current === detail.intake.id ? profileId : null);
+  const quidityScope = `${currentUserState.authScope}:${detail?.intake.id}:${quidityProfileId}`;
+  const [quidityOpenScope, setQuidityOpenScope] = useState<string | null>(null);
   const [applicationNotice, setApplicationNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [applicationLinkBusy, setApplicationLinkBusy] = useState(false);
   const requestApplicationLink = useApplicationLink();
@@ -2076,6 +2082,7 @@ export function LeadDetailPanel({
           { label: "View client conversation", onSelect: () => navigateCommunication("client"), hidden: !detail },
           { label: "Copy the loan application link", onSelect: () => void copyApplicationLink(), hidden: !detail || !canUnderwrite || !hasApplication || !profileId },
           { label: "Open the loan application", onSelect: () => setApplicationOpen(true), hidden: !detail || !canUnderwrite || !hasApplication || !profileId },
+          quiditySubmissionAction(canUnderwrite, quidityProfileId, () => setQuidityOpenScope(quidityScope)),
           { label: "Attach another room", onSelect: onLinkBucketIntake, hidden: !detail },
           { label: "Rotate room PIN", onSelect: openRotatePin, hidden: !detail },
           { label: "Referral partner messages", onSelect: () => navigateCommunication("partner"), hidden: !detail },
@@ -2112,6 +2119,7 @@ export function LeadDetailPanel({
         </div>
       ) : null}
       {canUnderwrite && profileId && applicationOpen ? <ReApplicationPanel profileId={profileId} open={applicationOpen} onClose={() => setApplicationOpen(false)} /> : null}
+      {canUnderwrite && quidityProfileId && quidityOpenScope === quidityScope ? <QuiditySubmissionDrawer key={quidityScope} profileId={quidityProfileId} onClose={() => setQuidityOpenScope(null)} onSubmitted={() => void onRefresh()} /> : null}
       {detail && (refreshing || detail.derived_pending) ? <div className="sub" role="status" style={{ padding: "8px 16px" }}>{refreshing ? "Refreshing file details… " : "File details are ready. "}Current financial calculations and package checks load in their workspace.</div> : null}
       {loading || !detail ? loading ? <PreparationProgress title="Opening file" description="Loading the application, linked evidence and financial workspace." /> : null : (
         <>
