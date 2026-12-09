@@ -1,0 +1,249 @@
+import { expect, test, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdtemp, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { MiddeskRun } from "../src/lib/middeskSandbox";
+
+// Real panel/styles/fetcher, isolated identities and fully intercepted requests.
+// No Middesk endpoint, real application profile or credential is used.
+const ORIGIN = "https://middesk-sandbox.test";
+const PROFILE = "synthetic-profile-a", OTHER_PROFILE = "synthetic-profile-b";
+const SECRET = "mk_test_synthetic_secret_must_never_render";
+let script: Buffer, css: Buffer, globals: Buffer, extras: Buffer;
+
+test.beforeAll(async () => {
+  const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
+  const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
+  const directory = await mkdtemp(path.join(os.tmpdir(), "qc-middesk-panel-"));
+  const hooks = `import{useSyncExternalStore}from'react';import{api}from'@/lib/api';
+    const subscribe=fn=>{window.addEventListener('fixture-scope',fn);return()=>window.removeEventListener('fixture-scope',fn)};
+    export const useCurrentUser=()=>{const scope=useSyncExternalStore(subscribe,()=>window.fixtureScope);return{authScope:scope,authReady:!!scope,data:{role:window.fixtureRole}}};
+    export const useAuthedApi=()=>((path,opts={})=>api(path,{...opts,authToken:window.fixtureScope,retryDelaysMs:[]}));`;
+  await esbuild.build({
+    stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
+      import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{MiddeskSandboxResearch}from'@/components/file/MiddeskSandboxResearch';
+      const params=new URLSearchParams(location.search);window.fixtureScope='synthetic-staff-a';window.fixtureRole=params.get('role')||'super_admin';
+      window.fixtureChangeAccount=scope=>{window.fixtureScope=scope;window.dispatchEvent(new Event('fixture-scope'))};
+      const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
+      window.fixtureQueryIdle=()=>client.getQueryCache().getAll().every(query=>query.state.fetchStatus==='idle');
+      function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');window.fixtureChangeProfile=setProfile;
+        return <div className='app' data-dark={params.has('dark')?'1':undefined} style={{display:'block',minHeight:'100vh',padding:16}}>
+          <MiddeskSandboxResearch profileId={profile}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
+      createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
+    outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
+    nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
+    define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) },
+    loader: { ".module.css": "local-css" }, logLevel: "silent",
+    plugins: [{ name: "synthetic-staff", setup(build: { onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (options: { filter: RegExp; namespace: string }, callback: () => unknown) => void }) {
+      build.onResolve({ filter: /^@\/hooks\/useApi$/ }, () => ({ path: "hooks", namespace: "synthetic" }));
+      build.onLoad({ filter: /.*/, namespace: "synthetic" }, () => ({ contents: hooks, loader: "tsx", resolveDir: root }));
+    } }],
+  });
+  execFileSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  [script, css, globals, extras] = await Promise.all([
+    readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css")).catch(() => Buffer.from("")),
+    readFile(path.join(directory, "globals.css")), readFile(path.join(root, "src/app/app-extras.css")),
+  ]);
+});
+
+const run = (id = "synthetic-run-a", status: MiddeskRun["status"] = "completed"): MiddeskRun => ({
+  id, fixture: "corporation", include_ein: true, status, created_at: "2026-12-09T18:00:00Z", updated_at: "2026-12-09T18:01:00Z",
+  findings: status === "completed" ? [{ key: "business", label: "Synthetic registration", status: "success", detail: "Synthetic company registration found." }] : [],
+});
+type Call = { method: string; path: string; actor: string; body: unknown };
+type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
+  enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean };
+const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
+
+async function fixture(page: Page, options: Options = {}) {
+  const calls: Call[] = [], errors: string[] = [], unexpected: string[] = [];
+  const state = { visible: options.visible === undefined ? true : options.visible, enabled: options.enabled ?? true, failRead: options.failRead ?? false, failRun: options.failRun ?? false,
+    holdRun: options.holdRun ?? false, holdRead: options.holdRead ?? false, releaseRun: () => {}, releaseRead: () => {},
+    settledReads: 0, settledRuns: 0, runs: options.runs ?? [] };
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (url.origin !== ORIGIN) { unexpected.push(url.hostname); return route.abort("blockedbyclient"); }
+    for (const [pathname, contentType, body] of [["/app.js", "text/javascript", script], ["/app.css", "text/css", css], ["/globals.css", "text/css", globals], ["/extras.css", "text/css", extras]] as const) {
+      if (url.pathname === pathname) return route.fulfill({ contentType, body });
+    }
+    if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+    const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk(?:\/runs(?:\/([^/]+)\/refresh)?)?$/);
+    if (!match) { unexpected.push(`${request.method()} ${url.pathname}`); return json({ detail: "Unexpected synthetic request" }, 404); }
+    const method = request.method(), profile = match[1], actor = request.headers().authorization ?? "";
+    const body = method === "POST" && !match[2] ? request.postDataJSON() : null;
+    calls.push({ method, path: url.pathname, actor, body });
+    if (method === "GET") {
+      const records = profile === OTHER_PROFILE || actor === "Bearer synthetic-staff-b" ? [run("synthetic-other-run", "needs_review")] : [...state.runs];
+      if (state.holdRead) { state.holdRead = false; await new Promise<void>(resolve => { state.releaseRead = resolve; }); }
+      const visibility = profile === OTHER_PROFILE && options.otherProfileVisible !== undefined ? options.otherProfileVisible : state.visible;
+      return json(state.failRead ? { detail: SECRET } : { ...(options.omitVisible ? {} : { visible: visibility }), enabled: state.enabled, disabled_reason: state.enabled ? null : SECRET, runs: records }, state.failRead ? options.readStatus ?? 503 : 200)
+        .catch(() => {}).finally(() => { state.settledReads++; });
+    }
+    if (method === "POST" && match[2]) {
+      const result = run(match[2]); state.runs = [result, ...state.runs.filter(item => item.id !== result.id)]; return json(result);
+    }
+    if (method === "POST") {
+      if (state.holdRun) { state.holdRun = false; await new Promise<void>(resolve => { state.releaseRun = resolve; }); }
+      const payload = body as { fixture: MiddeskRun["fixture"]; include_ein: boolean };
+      const result = { ...run("synthetic-new-run", "pending"), fixture: payload.fixture, include_ein: payload.include_ein };
+      if (!state.failRun) state.runs = [result, ...state.runs];
+      return json(state.failRun ? { detail: SECRET } : options.malformedRun ? { error: SECRET } : result, state.failRun ? 503 : 200)
+        .catch(() => {}).finally(() => { state.settledRuns++; });
+    }
+    unexpected.push(`${method} ${url.pathname}`); return json({}, 405);
+  });
+  const query = new URLSearchParams(); if (options.role) query.set("role", options.role); if (options.unlinked) query.set("unlinked", ""); if (options.dark) query.set("dark", "");
+  await page.goto(`${ORIGIN}/?${query}`);
+  return { calls, errors, unexpected, state };
+}
+
+const panel = (page: Page) => page.getByRole("region", { name: "Middesk sandbox research", exact: true });
+const result = (page: Page) => page.getByRole("region", { name: "Synthetic research result", exact: true });
+const start = (page: Page) => panel(page).getByRole("button", { name: "Run sandbox research", exact: true });
+const posts = (f: Awaited<ReturnType<typeof fixture>>) => f.calls.filter(call => call.method === "POST");
+const clean = (f: Awaited<ReturnType<typeof fixture>>) => { expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]); };
+async function ready(page: Page) { await expect(start(page)).toBeEnabled(); }
+async function queryIdle(page: Page) {
+  await expect.poll(() => page.evaluate(() => (window as unknown as { fixtureQueryIdle: () => boolean }).fixtureQueryIdle())).toBe(true);
+}
+
+test("availability reads do not start research and synthetic labels are explicit", async ({ page }) => {
+  const f = await fixture(page); await ready(page);
+  await expect(panel(page)).toContainText("predefined synthetic company fixtures");
+  await expect(panel(page)).toContainText("No sandbox research has been run");
+  expect(f.calls).toHaveLength(1); expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("manual Run sends only the fixture, EIN choice and idempotency UUID", async ({ page }) => {
+  const f = await fixture(page); await ready(page); await start(page).click();
+  await expect(result(page)).toContainText("Pending");
+  expect(posts(f)).toHaveLength(1);
+  const body = posts(f)[0].body as Record<string, unknown>;
+  expect(Object.keys(body).sort()).toEqual(["fixture", "include_ein", "request_id"]);
+  expect(body.fixture).toBe("corporation"); expect(body.include_ein).toBe(true);
+  expect(body.request_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  clean(f);
+});
+
+test("fixture and EIN controls are local until the explicit run action", async ({ page }) => {
+  const f = await fixture(page); await ready(page);
+  await panel(page).getByRole("combobox", { name: "Synthetic fixture" }).selectOption("ein_mismatch");
+  await panel(page).getByRole("checkbox", { name: "Include synthetic EIN check" }).uncheck();
+  expect(posts(f)).toEqual([]); await start(page).click(); await expect(result(page)).toContainText("EIN mismatch");
+  expect(posts(f)[0].body).toMatchObject({ fixture: "ein_mismatch", include_ein: false }); clean(f);
+});
+
+test("manual refresh updates a pending synthetic report without starting another run", async ({ page }) => {
+  const f = await fixture(page, { runs: [run("synthetic-existing", "pending")] }); await ready(page);
+  await panel(page).getByRole("button", { name: "Refresh sandbox result" }).click();
+  await expect(result(page)).toContainText("Synthetic registration"); await expect(result(page)).toContainText("Passed");
+  expect(posts(f)).toHaveLength(1); expect(posts(f)[0].path.endsWith("/runs/synthetic-existing/refresh")).toBe(true); clean(f);
+});
+
+test("rapid repeat clicks create one operation and lock its controls", async ({ page }) => {
+  const f = await fixture(page, { holdRun: true }); await ready(page);
+  await start(page).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+  await expect.poll(() => posts(f).length).toBe(1);
+  await expect(panel(page).getByRole("button", { name: "Running sandbox research…" })).toBeDisabled();
+  await expect(panel(page).getByRole("combobox", { name: "Synthetic fixture" })).toBeDisabled();
+  f.state.releaseRun(); await expect(result(page)).toContainText("Pending"); expect(posts(f)).toHaveLength(1); clean(f);
+});
+
+test("an uncertain run failure is redacted and an explicit retry reuses its request ID", async ({ page }) => {
+  const f = await fixture(page, { failRun: true }); await ready(page); await start(page).click();
+  await expect(panel(page).getByRole("alert")).toContainText("Sandbox research could not be completed");
+  await expect(panel(page)).not.toContainText(SECRET); const id = (posts(f)[0].body as { request_id: string }).request_id;
+  f.state.failRun = false; await start(page).click(); await expect(result(page)).toContainText("Pending");
+  expect(posts(f)).toHaveLength(2); expect((posts(f)[1].body as { request_id: string }).request_id).toBe(id); clean(f);
+});
+
+test("disabled sandbox stays off and configuration details are not rendered", async ({ page }) => {
+  const f = await fixture(page, { enabled: false }); await expect(panel(page)).toContainText("sandbox research is unavailable");
+  await expect(start(page)).toBeDisabled(); await expect(panel(page)).not.toContainText(SECRET); expect(posts(f)).toEqual([]); clean(f);
+});
+
+for (const readStatus of [403, 404, 503]) test(`${readStatus} availability keeps the sandbox hidden`, async ({ page }) => {
+  const f = await fixture(page, { failRead: true, readStatus }); await expect.poll(() => f.state.settledReads).toBe(1);
+  await queryIdle(page);
+  await expect(panel(page)).toHaveCount(0); await expect(page.getByText("Extended Research", { exact: true })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(SECRET); expect(posts(f)).toEqual([]); clean(f);
+});
+
+for (const visibility of [false, null, "true", "missing"] as const) test(`visibility ${String(visibility)} keeps ordinary files hidden`, async ({ page }) => {
+  const f = await fixture(page, { visible: visibility, omitVisible: visibility === "missing", runs: [run()] });
+  await expect.poll(() => f.state.settledReads).toBe(1);
+  await queryIdle(page);
+  await expect(panel(page)).toHaveCount(0); await expect(result(page)).toHaveCount(0);
+  await expect(page.getByText("Extended Research", { exact: true })).toHaveCount(0); expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("the panel remains hidden until explicit pilot visibility has loaded", async ({ page }) => {
+  const f = await fixture(page, { holdRead: true }); await expect.poll(() => f.calls.length).toBe(1);
+  await expect(panel(page)).toHaveCount(0); expect(posts(f)).toEqual([]);
+  f.state.releaseRead(); await ready(page); await expect(panel(page)).toBeVisible(); clean(f);
+});
+
+for (const role of ["borrower", "broker"]) test(`${role} has no research controls or API calls`, async ({ page }) => {
+  const f = await fixture(page, { role }); await expect(page.getByTestId("fixture-host")).toHaveCount(1);
+  await expect(panel(page)).toHaveCount(0); expect(f.calls).toEqual([]); clean(f);
+});
+
+test("loan executive can run the same synthetic-only staff workflow", async ({ page }) => {
+  const f = await fixture(page, { role: "loan_exec" }); await ready(page); await start(page).click();
+  await expect(result(page)).toContainText("Pending"); expect(posts(f)).toHaveLength(1); clean(f);
+});
+
+test("unlinked file stays hidden and does not resolve or create a profile", async ({ page }) => {
+  const f = await fixture(page, { unlinked: true }); await expect(page.getByTestId("fixture-host")).toHaveCount(1);
+  await expect(panel(page)).toHaveCount(0); expect(f.calls).toEqual([]); clean(f);
+});
+
+test("a file switch discards an in-flight result and resets the sandbox controls", async ({ page }) => {
+  const f = await fixture(page, { holdRun: true }); await ready(page); await start(page).click();
+  await expect.poll(() => posts(f).length).toBe(1);
+  await page.evaluate(profile => (window as unknown as { fixtureChangeProfile: (profile: string) => void }).fixtureChangeProfile(profile), OTHER_PROFILE);
+  await ready(page); await expect(result(page)).toContainText("Needs review");
+  f.state.releaseRun(); await expect.poll(() => f.state.settledRuns).toBe(1);
+  await expect(result(page)).toContainText("Needs review"); await expect(result(page)).not.toContainText("Pending"); expect(posts(f)).toHaveLength(1); clean(f);
+});
+
+test("switching from a pilot to an ordinary file hides the panel and discards late research", async ({ page }) => {
+  const f = await fixture(page, { holdRun: true, otherProfileVisible: false }); await ready(page); await start(page).click();
+  await expect.poll(() => posts(f).length).toBe(1);
+  await page.evaluate(profile => (window as unknown as { fixtureChangeProfile: (profile: string) => void }).fixtureChangeProfile(profile), OTHER_PROFILE);
+  await expect.poll(() => f.state.settledReads).toBe(2); await expect(panel(page)).toHaveCount(0);
+  await queryIdle(page);
+  f.state.releaseRun(); await expect.poll(() => f.state.settledRuns).toBe(1);
+  await expect(panel(page)).toHaveCount(0); await expect(result(page)).toHaveCount(0); expect(posts(f)).toHaveLength(1); clean(f);
+});
+
+test("an account switch aborts old availability and cannot show the prior account report", async ({ page }) => {
+  const f = await fixture(page, { runs: [run("synthetic-old-account")], holdRead: true }); await expect.poll(() => f.calls.length).toBe(1);
+  await page.evaluate(() => (window as unknown as { fixtureChangeAccount: (scope: string) => void }).fixtureChangeAccount("synthetic-staff-b"));
+  await ready(page); await expect(result(page)).toContainText("Needs review"); f.state.releaseRead();
+  await expect.poll(() => f.state.settledReads).toBe(2); await expect(result(page)).not.toContainText("Synthetic registration"); expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("run history reads and failed run details stay synthetic and redacted", async ({ page }) => {
+  const f = await fixture(page, { runs: [{ ...run("synthetic-failed", "failed"), error: SECRET }, run("synthetic-completed")] }); await ready(page);
+  await expect(result(page)).toContainText("synthetic research run failed"); await expect(result(page)).not.toContainText(SECRET);
+  await panel(page).getByRole("combobox", { name: "Sandbox run history" }).selectOption("synthetic-completed");
+  await expect(result(page)).toContainText("Synthetic registration"); expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("malformed server data is rejected without exposing its contents", async ({ page }) => {
+  const f = await fixture(page, { malformedRun: true }); await ready(page); await start(page).click();
+  await expect(panel(page).getByRole("alert")).toContainText("Sandbox research could not be completed");
+  await expect(panel(page)).not.toContainText(SECRET); await expect(result(page)).toHaveCount(0); clean(f);
+});
+
+test("synthetic research controls and findings fit the viewport in dark mode", async ({ page }, info) => {
+  const f = await fixture(page, { dark: true, runs: [run()] }); await ready(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(result(page)).toContainText("Synthetic registration");
+  await page.screenshot({ path: info.outputPath("middesk-sandbox.png"), fullPage: true }); clean(f);
+});

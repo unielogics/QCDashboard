@@ -14,6 +14,7 @@
     "postinstall": "node scripts/copy-pdfjs-assets.mjs",
     "test:tax-partner-operations": "node scripts/check-tax-partner-operations.cjs",
     "test:file-ein": "node scripts/check-file-ein.cjs",
+    "test:middesk-sandbox": "node scripts/check-middesk-sandbox.cjs",
     "test:program-settings": "node scripts/check-program-settings.cjs"
   },
   "dependencies": {

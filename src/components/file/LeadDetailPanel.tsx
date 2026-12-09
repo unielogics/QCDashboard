@@ -90,6 +90,7 @@ const ProductionPackageTab = dynamic(() => import("@/components/admin/Production
 const ApplicationMissingItemCommunications = dynamic(() => import("@/components/application/ApplicationMissingItemCommunications").then(m => m.ApplicationMissingItemCommunications), { loading: sectionLoading });
 const ApplicationClientTermsPanel = dynamic(() => import("@/components/application/ApplicationClientTermsPanel").then(m => m.ApplicationClientTermsPanel), { loading: sectionLoading });
 const UnderwritingFlow = dynamic(() => import("@/components/file/UnderwritingFlow").then(m => m.UnderwritingFlow), { loading: sectionLoading });
+const MiddeskSandboxResearch = dynamic(() => import("@/components/file/MiddeskSandboxResearch").then(m => m.MiddeskSandboxResearch), { loading: () => null });
 const UnifiedThreadConversation = dynamic(() => import("@/components/communications/UnifiedThreadConversation").then(m => m.UnifiedThreadConversation), { loading: sectionLoading });
 const AIIntakeClientConversation = dynamic(() => import("@/components/communications/AIIntakeClientCommunications").then(m => m.AIIntakeClientConversation), { loading: sectionLoading });
 const AIIntakeEmailWorkspace = dynamic(() => import("@/components/communications/AIIntakeClientCommunications").then(m => m.AIIntakeEmailWorkspace), { loading: sectionLoading });
@@ -2279,6 +2280,7 @@ export function LeadDetailPanel({
               ) : null}
               {prototypeView === "underwriting" && canUnderwrite ? (
                 <div className="grid g12">
+                <MiddeskSandboxResearch profileId={profileId} />
                 <Panel
                   title="Underwriting"
                   sub="Set client terms, record the client’s decision, and manage closing."
