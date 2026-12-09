@@ -74,6 +74,9 @@ export type FundingProgramAnalysisConfig = {
   sizing_method?: "dscr" | "revenue_percentage" | "dscr_and_revenue" | null;
   minimum_dscr?: number | null;
   revenue_multiplier?: number | null;
+  revenue_basis?: "reported_revenue" | "bank_deposits" | null;
+  bank_lookback_months?: number | null;
+  bank_checks?: Array<{ metric: "average_monthly_deposits" | "annualized_eligible_deposits" | "average_monthly_withdrawals" | "average_daily_balance" | "negative_balance_days" | "nsf_or_overdraft_count" | "average_ending_balance"; minimum?: number | null; maximum?: number | null }>;
   debt_balance_treatment?: "none" | "subtract" | null;
   earnings_basis?: "reported_profit" | "profit_plus_addbacks" | null;
   allowed_addbacks?: Array<"interest" | "depreciation" | "amortization">;
