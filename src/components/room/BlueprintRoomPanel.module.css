@@ -67,3 +67,17 @@
   background: #fbfdfc;
   font: inherit;
 }
+
+.field select{padding:12px;border:1px solid #d1dfd8;border-radius:8px;background:#fbfdfc;min-width:0;max-width:100%;font:inherit}
+.page select:focus-visible{outline:3px solid #8ac9ba;outline-offset:3px}
+.sourceReview{border-top:1px solid #deebe5;margin-top:26px;padding-top:22px}
+.sourceReview h3,.card h3{font-size:17px;font-weight:550;margin:8px 0 14px}
+.taskList{padding-inline-start:22px}.taskList li{padding:5px 0}
+.methodGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:24px 0}
+.page .methodCard{display:grid;gap:12px;text-align:start;padding:22px 18px;border-radius:14px;background:#fbfdfc;line-height:1.6;min-width:0}
+.methodCard strong{font-size:16px;font-weight:600}.methodCard span{font-size:13px;color:#5a706b}
+.page .alternate{margin:18px 0 0}.page .textButton{border:0;padding:0;background:none;color:#17675e;text-decoration:underline;font-size:inherit;line-height:inherit}
+.bankMonth{border:1px solid #deebe5;border-radius:10px;padding:14px;margin:12px 0}
+.bankMonth summary{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;line-height:1.7}
+.worksheetRows dd,.worksheetRows dt{min-width:0;overflow-wrap:anywhere}
+@media(max-width:540px){.methodGrid{grid-template-columns:minmax(0,1fr)}.page .methodCard{padding:18px}.nav{flex-wrap:wrap}.header .badge{flex-shrink:0}}

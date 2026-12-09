@@ -29,7 +29,7 @@ export type AccountantWorksheet = {
   disclosures: string[];
 };
 
-export function BlueprintAccountantWorksheet({ worksheet, locale }: { worksheet: AccountantWorksheet; locale: "en" | "es" }) {
+export function BlueprintAccountantWorksheet({ worksheet, locale, includeProgramTargets = true }: { worksheet: AccountantWorksheet; locale: "en" | "es"; includeProgramTargets?: boolean }) {
   const t = (en: string, es: string) => locale === "es" ? es : en;
   const currency = new Intl.NumberFormat(locale === "es" ? "es-US" : "en-US", {
     style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2,
@@ -81,7 +81,7 @@ export function BlueprintAccountantWorksheet({ worksheet, locale }: { worksheet:
           {section.notes?.map(note => <p key={note}>{note}</p>)}
         </section>
       ))}
-      {!!worksheet.next_return_targets.length && (
+      {includeProgramTargets && !!worksheet.next_return_targets.length && (
         <section>
           <h3>{t("Earnings to plan for", "Ganancias para planificar")}</h3>
           {worksheet.next_return_targets.map(program => (

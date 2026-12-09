@@ -90,11 +90,12 @@ type Features = {
 };
 export type RoomKind = "dealer" | "application";
 
-function bankUpdateMessage(connection: BankConnection): string {
-  if (connection.update_mode_reason === "new_accounts_available") return "New business accounts are available to add.";
-  if (connection.update_mode_reason === "pending_expiration") return "This authorization is expiring and needs renewal.";
-  if (connection.update_mode_reason === "pending_disconnect") return "This connection is scheduled to disconnect unless renewed.";
-  return connection.error || "Your bank needs you to confirm or repair this connection.";
+function bankUpdateMessage(connection: BankConnection, locale: "en"|"es" = "en"): string {
+  const t=(en:string,es:string)=>locale==="es"?es:en;
+  if (connection.update_mode_reason === "new_accounts_available") return t("New business accounts are available to add.", "Hay nuevas cuentas comerciales disponibles para agregar.");
+  if (connection.update_mode_reason === "pending_expiration") return t("This authorization is expiring and needs renewal.", "Esta autorización está por vencer y necesita renovarse.");
+  if (connection.update_mode_reason === "pending_disconnect") return t("This connection is scheduled to disconnect unless renewed.", "Esta conexión se desconectará si no se renueva.");
+  return connection.error || t("Your bank needs you to confirm or repair this connection.", "Su banco necesita que confirme o repare esta conexión.");
 }
 
 function BankConnect({
@@ -107,6 +108,7 @@ function BankConnect({
   selectedProducts,
   roomKind,
   onConnected,
+  locale = "en",
 }: {
   token: string;
   passcode: string;
@@ -119,7 +121,9 @@ function BankConnect({
   selectedProducts: string[];
   roomKind: RoomKind;
   onConnected: () => void;
+  locale?: "en" | "es";
 }) {
+  const t=useCallback((en:string,es:string)=>locale==="es"?es:en,[locale]);
   const [linkToken, setLinkToken] = useState<string | null>(null);
   const [linkMode, setLinkMode] = useState<"initial" | "update">("initial");
   const [linkItemId, setLinkItemId] = useState<string | null>(null);
@@ -171,8 +175,8 @@ function BankConnect({
         setDone(
           out.message ||
             (linkMode === "update"
-              ? "Accounts updated. Verified bank evidence is refreshing now."
-              : "Bank connected. Verified bank evidence is refreshing now."),
+              ? t("Accounts updated. Verified bank evidence is refreshing now.","Cuentas actualizadas. Los registros bancarios se están actualizando.")
+              : t("Bank connected. Verified bank evidence is refreshing now.","Banco conectado. Los registros bancarios se están actualizando.")),
         );
         onConnected();
       } catch (e) {
@@ -182,7 +186,7 @@ function BankConnect({
         setLinkToken(null);
       }
     },
-    [token, passcode, onConnected, connections.length, linkItemId, linkMode, roomKind],
+    [token, passcode, onConnected, connections.length, linkItemId, linkMode, roomKind, t],
   );
 
   const { open, ready } = usePlaidLink({
@@ -362,49 +366,49 @@ function BankConnect({
   return (
     <section className="panel mb">
       <div className="panel-h">
-        <h2>Connect business accounts</h2>
+        <h2>{t("Connect business accounts","Conecte sus cuentas comerciales")}</h2>
       </div>
       <div className="panel-b">
         <p className="sub">
-          Connect every business operating account you want considered. {selectedProducts.includes("assets") && selectedProducts.includes("statements")
-            ? "Plaid provides read-only balances and transaction history plus bank-produced statement PDFs."
+          {t("Connect every business operating account you want considered.","Conecte cada cuenta operativa del negocio que desee incluir.")} {selectedProducts.includes("assets") && selectedProducts.includes("statements")
+            ? t("Plaid provides read-only balances and transaction history plus bank-produced statement PDFs.","Plaid proporciona saldos e historial de transacciones de solo lectura, además de estados en PDF emitidos por el banco.")
             : selectedProducts.includes("statements")
-              ? "Plaid retrieves bank-produced statement PDFs for the selected date range."
-              : "Plaid provides read-only balances and transaction history for underwriting."} No credentials pass through Qualified Commercial, and nothing can be moved or charged.
+              ? t("Plaid retrieves bank-produced statement PDFs for the selected date range.","Plaid obtiene estados en PDF emitidos por el banco para el período seleccionado.")
+              : t("Plaid provides read-only balances and transaction history for underwriting.","Plaid proporciona saldos e historial de transacciones de solo lectura para su revisión.")} {t("No credentials pass through Qualified Commercial, and nothing can be moved or charged.","Qualified Commercial no recibe sus credenciales y no se pueden mover fondos ni realizar cobros.")}
         </p>
         <div className="row mt" style={{ gap: 7, flexWrap: "wrap" }}>
-          {selectedProducts.map((product) => <CellChip key={product} tone="acc">{product === "assets" ? "Assets" : "Statement PDFs"}</CellChip>)}
+          {selectedProducts.map((product) => <CellChip key={product} tone="acc">{product === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")}</CellChip>)}
         </div>
         {connections.length > 0 ? (
           <div className="mt" style={{ display: "grid", gap: 8 }}>
             {connections.map((connection) => (
               <div key={connection.id} className="filerow room-bank-row">
                 <div className="grow">
-                  <b>{connection.institution_name || "Connected institution"}</b>
+                  <b>{connection.institution_name || t("Connected institution","Institución conectada")}</b>
                   <span className="sub" style={{ display: "block", marginTop: 3 }}>
-                    {connection.accounts_label || "Account details syncing"} · {connection.statement_months.length ? `${connection.statement_months.length} statement month${connection.statement_months.length === 1 ? "" : "s"}` : "evidence syncing"}
+                    {connection.accounts_label || t("Account details syncing","Sincronizando datos de la cuenta")} · {connection.statement_months.length ? `${connection.statement_months.length} ${locale === "es" ? connection.statement_months.length === 1 ? "mes de estados" : "meses de estados" : `statement month${connection.statement_months.length === 1 ? "" : "s"}`}` : t("evidence syncing","sincronizando registros")}
                   </span>
-                  {connection.unavailable_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>This institution cannot provide Statement PDFs through Plaid. Upload the requested bank PDFs instead; Assets will continue when selected.</span> : connection.pending_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>Authorize {connection.pending_products.map((product) => product === "assets" ? "Assets" : "Statement PDFs").join(" and ")} for this bank.</span> : connection.update_mode_reason ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{bankUpdateMessage(connection)}</span> : null}
+                  {connection.unavailable_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{t("This institution cannot provide Statement PDFs through Plaid. Upload the requested bank PDFs instead; Assets will continue when selected.","Esta institución no proporciona estados en PDF mediante Plaid. Cargue los PDF solicitados; los datos bancarios seguirán disponibles si se seleccionaron.")}</span> : connection.pending_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{t("Authorize products for this bank:","Autorice los productos para este banco:")} {connection.pending_products.map((product) => product === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")).join(t(" and "," y "))}</span> : connection.update_mode_reason ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{bankUpdateMessage(connection,locale)}</span> : null}
                 </div>
                 <CellChip tone={connection.authorization_state === "authorized" ? "ok" : "warn"}>
-                  {connection.authorization_state === "client_authorization_required" ? "Authorization needed" : connection.authorization_state === "fallback_required" ? "PDF upload needed" : connection.status}
+                  {connection.authorization_state === "client_authorization_required" ? t("Authorization needed","Se requiere autorización") : connection.authorization_state === "fallback_required" ? t("PDF upload needed","Se requiere cargar PDF") : connection.status}
                 </CellChip>
                 {connection.is_primary_operating ? (
-                  <CellChip tone="acc">Main operating bank</CellChip>
+                  <CellChip tone="acc">{t("Main operating bank","Banco operativo principal")}</CellChip>
                 ) : (
                   <Btn disabled={busy} onClick={() => setPrimary(connection.id)}>
-                    Make main
+                    {t("Make main","Usar como principal")}
                   </Btn>
                 )}
                 {consentGranted && connection.pending_products.length ? (
                   <Btn variant="pri" disabled={busy} onClick={() => startUpdate(connection, false)}>
                     {connection.pending_products.length === 1
-                      ? `Enable ${connection.pending_products[0] === "assets" ? "Assets" : "Statement PDFs"}`
-                      : "Authorize products"}
+                      ? `${t("Enable","Habilitar")} ${connection.pending_products[0] === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")}`
+                      : t("Authorize products","Autorizar productos")}
                   </Btn>
                 ) : consentGranted && connection.update_mode_reason && !connection.update_mode_account_selection ? (
                   <Btn variant="pri" disabled={busy} onClick={() => startUpdate(connection, false)}>
-                    Repair connection
+                    {t("Repair connection","Reparar conexión")}
                   </Btn>
                 ) : null}
                 <Btn
@@ -412,16 +416,16 @@ function BankConnect({
                   disabled={busy || !consentGranted}
                   onClick={() => startUpdate(connection, true)}
                 >
-                  {connection.update_mode_account_selection ? "Review new accounts" : "Add accounts"}
+                  {connection.update_mode_account_selection ? t("Review new accounts","Revisar cuentas nuevas") : t("Add accounts","Agregar cuentas")}
                 </Btn>
-                <Btn disabled={busy} onClick={() => disconnect(connection)}>Disconnect</Btn>
+                <Btn disabled={busy} onClick={() => disconnect(connection)}>{t("Disconnect","Desconectar")}</Btn>
               </div>
             ))}
           </div>
         ) : null}
         {environment === "sandbox" ? (
           <WarnLine className="mt">
-            Test mode: this connection currently reaches Plaid&apos;s test institutions only.
+            {t("Test mode: this connection currently reaches only Plaid test institutions.","Modo de prueba: esta conexión solo accede a instituciones de prueba de Plaid.")}
           </WarnLine>
         ) : null}
         {!consentGranted ? (
@@ -445,17 +449,17 @@ function BankConnect({
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
                 />
-                <span className="ctext">I have read and agree to the above.</span>
+                <span className="ctext">{t("I have read and agree to the above.","He leído y acepto lo anterior.")}</span>
               </label>
             </div>
             {/* Bespoke measure: a name field has no business running the full
                 width of a desktop panel. */}
             <div className="mt" style={{ maxWidth: 320 }}>
-              <Field label="Your full name">
+              <Field label={t("Your full name","Su nombre completo")}>
                 <Input
                   value={signer}
                   onChange={(e) => setSigner(e.target.value)}
-                  placeholder="Your full name"
+                  placeholder={t("Your full name","Su nombre completo")}
                   autoComplete="name"
                 />
               </Field>
@@ -467,14 +471,14 @@ function BankConnect({
                 disabled={!agreed || signer.trim().length < 2 || busy}
                 onClick={authorize}
               >
-                {busy ? "Recording…" : "Authorize and continue"}
+                {busy ? t("Recording…","Guardando…") : t("Authorize and continue","Autorizar y continuar")}
               </Btn>
             </div>
           </>
         ) : (
           <div className="mt">
             <Btn variant="pri" disabled={busy} onClick={start}>
-              {busy ? "Opening…" : connections.length ? "Add another institution" : "Connect bank securely"}
+              {busy ? t("Opening…","Abriendo…") : connections.length ? t("Add another institution","Agregar otra institución") : t("Connect bank securely","Conectar el banco de forma segura")}
             </Btn>
           </div>
         )}
@@ -492,6 +496,7 @@ export function RoomActions({
   onChanged,
   view = "all",
   focusRequestId,
+  locale = "en",
 }: {
   token: string;
   passcode: string;
@@ -501,6 +506,8 @@ export function RoomActions({
   view?: "all" | "banking" | "agreements";
   /** Deep-links or in-room payment actions can open one pending request directly. */
   focusRequestId?: string | null;
+  /** Optional banking-language override; the server disclosure remains verbatim. */
+  locale?: "en" | "es";
 }) {
   const [features, setFeatures] = useState<Features | null>(null);
   const [signing, setSigning] = useState<Signable | null>(null);
@@ -707,6 +714,7 @@ export function RoomActions({
           connections={features.bank_connections ?? []}
           selectedProducts={features.plaid_selected_products ?? ["assets"]}
           roomKind={roomKind}
+          locale={locale}
           onConnected={() => {
             void load();
             onChanged();

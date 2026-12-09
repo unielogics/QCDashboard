@@ -550,7 +550,7 @@ export default function BucketRequestPage() {
     </section>
   </main>;
 
-  if (session?.capabilities?.includes("blueprint")) return <BlueprintRoomPanel token={token} passcode={passcode.trim()} recipient={session.recipient_name} locale={session.locale} />;
+  if (session?.capabilities?.includes("blueprint")) return <BlueprintRoomPanel token={token} passcode={passcode.trim()} recipient={session.recipient_name} locale={session.locale} requestedDocuments={session.requested_documents} />;
 
   return <main lang={blueprintGate ? gateLocale : undefined} className={`application-room ${theme === "obsidian" ? "is-obsidian" : "is-light"}`}>
     <div className="application-room-topline" />
