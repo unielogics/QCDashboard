@@ -140,7 +140,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
     ...(editable && picked > 0 ? [{ label: "Untick all", onSelect: () => props.onPick([]) }] : []),
     ...(props.scheduleAction ? [props.scheduleAction] : []),
     ...(props.onBalanceDates ? [{ label: "Balance dates", onSelect: props.onBalanceDates }] : []),
-    ...(obligations.length ? [{ label: "Print Debt Schedule", onSelect: printSchedule }] : []),
+    ...(obligations.length && !props.saveBlocked ? [{ label: "Print Debt Schedule", onSelect: printSchedule }] : []),
     ...(props.packageAction ? [props.packageAction] : []),
   ];
   const blocked = comparison ? !comparison.working.monthly.complete : totals.needsReview || totals.monthlyUnknown > 0;
