@@ -4,13 +4,14 @@ import { api } from "@/lib/api";
 import { QCMark } from "@/components/QCMark";
 import { RoomActions } from "@/components/room/RoomActions";
 import { assertPdfUploadUnlocked } from "@/lib/documentUpload";
+import { BlueprintForecastReview } from "./BlueprintForecastReview";
 import { BlueprintBankEvidence } from "./BlueprintBankEvidence";
 import { BlueprintAccountantWorksheet, type AccountantWorksheet } from "./BlueprintAccountantWorksheet";
 import styles from "./BlueprintRoomPanel.module.css";
 
 type Evidence = {bank_accounts?:{key:string;label:string;months_count:number}[];bank_account_selection_required?:boolean;selected_bank_account_key?:string;bank_conflicts?:unknown[];suggested_answers: Record<string,unknown>; sources: Record<string,{conflicting?:boolean;requires_confirmation?:boolean;file_id?:string}>; processing:boolean; files:{id:string;file_name:string;status:string}[]};
 type Report = { headline: string; summary: string; facts: Record<string, unknown>; actions: {key: string; label: string}[]; resources: {label: string; url: string}[]; accountant_guide: string[]; accountant_worksheet?: AccountantWorksheet };
-type State = { snapshot_id: string; report: Report; pdf_status: string; progress: {revision: number; answers: Record<string, unknown>} };
+type State = { mobile?: boolean; snapshot_id: string; report: Report; pdf_status: string; progress: {revision: number; answers: Record<string, unknown>} };
 const number = (value: string) => value.trim() === "" ? null : Number(value.replace(/[$,]/g, ""));
 type RequestedDocument = {id:string;name:string;requirement_key?:string|null;status:string};
 const TAX_KEYS = ["annual_revenue", "tax_income", "interest", "depreciation", "amortization", "tax_year", "tax_form", "period_months"] as const;
@@ -22,7 +23,7 @@ export function BlueprintRoomPanel({token, passcode, recipient, locale = "en", r
   const [activity,setActivity] = useState<{id:string;title:string;created_at:string}[]>([]);
   const [evidence,setEvidence] = useState<Evidence|null>(null);
   const [data,setData] = useState<State|null>(null);
-  const [view,setView] = useState<"blueprint"|"tax"|"banking"|"share">("blueprint");
+  const [view,setView] = useState<"blueprint"|"tax"|"banking"|"forecast"|"share">("blueprint");
   const [bankMethod,setBankMethod] = useState<"choose"|"connect"|"statements">("choose");
   const [status,setStatus] = useState("");
   const [busy,setBusy] = useState(false);
@@ -118,6 +119,28 @@ export function BlueprintRoomPanel({token, passcode, recipient, locale = "en", r
       if(!target)throw new Error(t("The document request is unavailable. Refresh the room before uploading.","La solicitud del documento no está disponible. Actualice la sala antes de cargar."));
       await assertPdfUploadUnlocked(file);const init=await api<{upload_url:string;required_headers:Record<string,string>;file_id:string}>(`/buckets/request/${encodeURIComponent(token)}/upload-init`,{method:"POST",body:JSON.stringify({passcode,requested_document_id:target.id,file_name:file.name,content_type:file.type||"application/pdf",size_bytes:file.size,uploader_name:recipient,idempotency_key:crypto.randomUUID()})});const put=await fetch(init.upload_url,{method:"PUT",headers:init.required_headers,body:file});if(!put.ok)throw new Error("Upload failed");await api(`/buckets/request/${encodeURIComponent(token)}/complete`,{method:"POST",body:JSON.stringify({file_id:init.file_id})});setStatus(t("Received. AI analysis will continue in the background.","Recibido. El análisis de IA continuara en segundo plano."));await refresh();await refreshEvidence();}catch(error){setStatus(error instanceof Error?error.message:t("Please retry your upload.","Reintente la carga."));}finally{setBusy(false);}
   }
+  async function uploadPhotos(files: File[]){
+    if(!files.length)return;
+    setBusy(true);setStatus(t("Uploading return photos…","Cargando fotos de la declaración…"));
+    try{
+      if(files.length>20 || files.some(file=>!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>12*1024*1024)){
+        throw new Error(t("Choose up to 20 JPG, PNG, or WebP files, up to 12 MB each.","Elija hasta 20 imágenes JPG, PNG o WebP de hasta 12 MB cada una."));
+      }
+      const ids=[];
+      for(const file of files){
+        const init=await api<{upload_url:string;required_headers:Record<string,string>;file_id:string}>("/public/resources/blueprint/room/photo-init",
+          {method:"POST",body:JSON.stringify({...payload(),file_name:file.name,content_type:file.type,size_bytes:file.size,idempotency_key:crypto.randomUUID()})});
+        const put=await fetch(init.upload_url,{method:"PUT",headers:init.required_headers,body:file});
+        if(!put.ok)throw new Error(t("A photo did not upload. Try again.","Una foto no se cargó. Inténtelo de nuevo."));
+        await api("/public/resources/blueprint/room/photo-complete",{method:"POST",body:JSON.stringify({...payload(),file_id:init.file_id})});
+        ids.push(init.file_id);
+      }
+      await api("/public/resources/blueprint/room/tax-packet",{method:"POST",body:JSON.stringify({...payload(),file_ids:ids})});
+      setStatus(t("Return received. We’re reading the pages.","Declaración recibida. Estamos leyendo las páginas."));
+      await refresh();await refreshEvidence();
+    }catch(error){setStatus(error instanceof Error?error.message:t("Try uploading again.","Intente cargar de nuevo."));}
+    finally{setBusy(false);}
+  }
   async function download(){setBusy(true);try{const result=await api<{url?:string}>("/public/resources/blueprint/room/pdf",{method:"POST",body:JSON.stringify({...payload(),snapshot_id:data?.snapshot_id})});if(result.url)window.open(result.url,"_blank","noopener,noreferrer");else setStatus(t("Your PDF is being prepared. It will appear here shortly.","Su PDF se esta preparando. Aparecera aqui en breve."));}catch{setStatus(t("The download is temporarily unavailable.","La descarga no esta disponible temporalmente."));}finally{setBusy(false);}}
   async function share(event:FormEvent){event.preventDefault();setBusy(true);try{if(!shareKey.current)shareKey.current=crypto.randomUUID();await api("/public/resources/blueprint/room/share",{method:"POST",body:JSON.stringify({...payload(),snapshot_id:data?.snapshot_id,accountant_name:accountant.name,accountant_email:accountant.email,share_authorized:true,idempotency_key:shareKey.current})});await refreshShares();setStatus(t("Your accountant's secure PDF invitation is queued.","La invitación segura al PDF para su contador esta en cola."));}catch(error){setStatus(error instanceof Error?error.message:t("Please retry sharing.","Reintente compartir."));}finally{setBusy(false);}}
   const savedReturnForm = values.tax_form ?? "";
@@ -150,12 +173,12 @@ export function BlueprintRoomPanel({token, passcode, recipient, locale = "en", r
   </section>;
   return <main className={styles.page}><div className={styles.shell}>
     <header className={styles.header}><QCMark size={32}/><div><span className={styles.eyebrow}>{t("YOUR PRIVATE PLAYBOOK","SU PLAN PRIVADO")}</span><h1>{t("Your next move,","Su próximo paso,")} {recipient.split(" ")[0]}.</h1></div><span className={styles.badge}>{t("Screening","Evaluación inicial")}</span></header>
-    <nav className={styles.nav} aria-label={t("Blueprint sections","Secciones del plan")}>{([['blueprint',t('Your playbook','Su plan')],['tax',t('Tax records','Registros fiscales')],['banking',t('Bank records','Registros bancarios')],['share',t('Share PDF','Compartir PDF')]] as const).map(([key,label])=><button key={key} aria-current={view===key?'page':undefined} onClick={()=>{setView(key);setStatus("")}}>{label}</button>)}</nav>
+    <nav className={styles.nav} aria-label={t("Blueprint sections","Secciones del plan")}>{([['blueprint',t('Your playbook','Su plan')],['tax',t('Tax records','Registros fiscales')],['banking',t('Bank records','Registros bancarios')],['forecast',t('Forecast','Pronóstico')],['share',t('Share PDF','Compartir PDF')]] as const).filter(([key])=>key!=='forecast'||data?.mobile).map(([key,label])=><button key={key} aria-current={view===key?'page':undefined} onClick={()=>{setView(key);setStatus("")}}>{label}</button>)}</nav>
     {!data?<section className={styles.card}><p>{status||t("Bringing your saved playbook together...","Reuniendo su plan guardado...")}</p><button onClick={()=>void refresh()}>{t("Try again","Reintentar")}</button></section>:<>
       {view==='blueprint'&&<>
         <section className={styles.card}><span className={styles.eyebrow}>{t("YOUR NEXT ACTION","SU PRÓXIMA ACCIÓN")}</span><h2>{firstAction?.label||t("Review your plan with your accountant.","Revise su plan con su contador.")}</h2>
           <p>{t("Keep your records, next actions and accountant worksheet together. Your personalized PDF brings the plan into one document to review and share.","Mantenga juntos sus registros, próximos pasos y hoja de trabajo para el contador. Su PDF personalizado reúne el plan en un documento para revisar y compartir.")}</p>
-          <div className={styles.actions}><button className={styles.primary} onClick={()=>setView(firstAction?.key==="bank"?"banking":firstAction?"tax":"share")}>{t("Continue my playbook","Continuar mi plan")}</button><button disabled={busy||!reportCurrent||data.pdf_status!=='ready'} onClick={()=>void download()}>{data.pdf_status==='ready'?t("Download my PDF","Descargar mi PDF"):t("Preparing your PDF...","Preparando su PDF...")}</button></div>
+          <div className={styles.actions}><button className={styles.primary} onClick={()=>setView(firstAction?.key==="forecast"?"forecast":firstAction?.key==="bank"?"banking":firstAction?"tax":"share")}>{t("Continue my playbook","Continuar mi plan")}</button><button disabled={busy||!reportCurrent||data.pdf_status!=='ready'} onClick={()=>void download()}>{data.pdf_status==='ready'?t("Download my PDF","Descargar mi PDF"):t("Preparing your PDF...","Preparando su PDF...")}</button></div>
         </section>
         <section className={styles.card}><h2>{t("Your action plan","Su plan de acción")}</h2><ol className={styles.taskList}>{data.report.actions.map(action=><li key={action.key}>{action.label}</li>)}</ol></section>
         {data.report.accountant_worksheet&&<BlueprintAccountantWorksheet worksheet={data.report.accountant_worksheet} locale={es?"es":"en"} includeProgramTargets={false}/>}
@@ -167,7 +190,7 @@ export function BlueprintRoomPanel({token, passcode, recipient, locale = "en", r
         <span className={styles.eyebrow}>{t("TAX RECORDS","REGISTROS FISCALES")}</span><h2>{t("Start with your latest filed return","Comience con su última declaración presentada")}</h2>
         <p>{t("Upload the complete business return and schedules, or enter the tax figures you know. Lenders commonly review two years; this playbook starts with your latest return and helps you prepare the next one with your accountant.","Cargue la declaración empresarial completa y sus anexos, o ingrese las cifras fiscales que conoce. Los prestamistas suelen revisar dos años; este plan comienza con la última declaración y le ayuda a preparar la próxima con su contador.")}</p>
         <p>{t("Your source documents stay in this private room. Sharing your playbook gives your accountant access only to the personalized PDF you authorize.","Sus documentos fuente permanecen en esta sala privada. Al compartir su plan, el contador solo recibe acceso al PDF personalizado que usted autorice.")}</p>
-        {uploadField("tax")}{processing}
+        {data.mobile ? <label className={styles.upload}>{t("Add photos of the same filed return","Agregar fotos de la misma declaración")}<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={event=>{const files=Array.from(event.target.files||[]); event.target.value="";void uploadPhotos(files);}}/></label> : uploadField("tax")}{processing}
         {taxSuggestions.length>0&&<details className={styles.sourceReview}><summary>{t("Review extracted tax figures","Revisar cifras fiscales extraídas")}</summary>
           <dl className={styles.worksheetRows}>{taxSuggestions.map(key=>{const extracted=evidence!.suggested_answers[key];const saved=data.report.facts[key];const differs=saved!=null&&saved!==""&&String(saved)!==String(extracted);return <div key={key}><dt>{taxLabels[key]}</dt><dd><strong>{displayValue(extracted)}</strong>{differs&&<p>{t("Your saved figure","Su cifra guardada")}: {displayValue(saved)}. {t("Kept as entered; review the tax fields below to make a correction.","Se conserva como la ingresó; revise los campos fiscales de abajo para corregirla.")}</p>}{evidence!.sources[key]?.conflicting&&<p>{t("Sources disagree. Review the return before correcting this field.","Las fuentes no coinciden. Revise la declaración antes de corregir este campo.")}</p>}</dd></div>})}</dl>
           <button disabled={busy||!missingTaxSuggestions.length} onClick={()=>void confirmTaxEvidence()}>{t("Use missing tax figures","Usar cifras fiscales faltantes")}</button><p>{t("This fills only blank fields. Saved figures and conflicting sources are kept for your review.","Solo se completan campos vacíos. Las cifras guardadas y fuentes en conflicto se conservan para su revisión.")}</p>
@@ -184,9 +207,10 @@ export function BlueprintRoomPanel({token, passcode, recipient, locale = "en", r
         </details>
         <button onClick={()=>setView('blueprint')}>{t("I'll finish this later","Terminaré después")}</button>
       </section>}
+      {view==='forecast'&&data.mobile&&<BlueprintForecastReview token={token} passcode={passcode} locale={es?"es":"en"} onChanged={()=>void refresh().catch(()=>undefined)}/>}
       {view==='banking'&&<section className={styles.card}>
         <span className={styles.eyebrow}>{t("BANK RECORDS","REGISTROS BANCARIOS")}</span><h2>{t("Choose how to add bank records","Elija cómo agregar registros bancarios")}</h2>
-        {bankMethod==='choose'?<><p>{t("Choose a bank connection or upload PDF statements. Both paths let you review the extracted source figures.","Elija una conexión bancaria o cargue estados en PDF. Ambas opciones le permiten revisar las cifras extraídas de la fuente.")}</p><div className={styles.methodGrid}>
+        {data.mobile ? <><h3>{t("Connect business banking with Plaid","Conecte su banca comercial con Plaid")}</h3><p>{t("Review read-only activity from one account. Six complete months are preferred and three are needed for bank analysis.","Revise la actividad de solo lectura de una cuenta. Se recomiendan seis meses completos y se necesitan tres para el análisis.")}</p><RoomActions token={token} passcode={passcode} roomKind="application" view="banking" locale={es?"es":"en"} onChanged={()=>{void refresh();void refreshEvidence();}}/>{bankReview}</> : bankMethod==='choose'?<><p>{t("Choose a bank connection or upload PDF statements. Both paths let you review the extracted source figures.","Elija una conexión bancaria o cargue estados en PDF. Ambas opciones le permiten revisar las cifras extraídas de la fuente.")}</p><div className={styles.methodGrid}>
           <button className={styles.methodCard} onClick={()=>setBankMethod("connect")}><strong>{t("Connect with Plaid","Conectar con Plaid")}</strong><span>{t("Authorize read-only access to your business bank records.","Autorice acceso de solo lectura a sus registros bancarios comerciales.")}</span></button>
           <button className={styles.methodCard} onClick={()=>setBankMethod("statements")}><strong>{t("Upload PDF statements","Cargar estados en PDF")}</strong><span>{t("Use complete statements downloaded from your bank.","Use estados completos descargados de su banco.")}</span></button>
         </div></>:<>
@@ -198,6 +222,7 @@ export function BlueprintRoomPanel({token, passcode, recipient, locale = "en", r
       </section>}
       {view==='share'&&<section className={styles.card}><h2>{t("Bring your accountant into the conversation.","Incluya a su contador en la conversación.")}</h2><p>{t("They receive view/download access to this PDF only. Your tax returns and bank records stay private.","Recibirá acceso de lectura y descarga a este PDF. Sus declaraciones y registros bancarios permanecen privados.")}</p><form onSubmit={event=>void share(event)}><label className={styles.field}>{t("Accountant name","Nombre del contador")}<input required value={accountant.name} onChange={event=>{shareKey.current='';setAccountant({...accountant,name:event.target.value});}}/></label><label className={styles.field}>{t("Accountant email","Correo del contador")}<input required type="email" value={accountant.email} onChange={event=>{shareKey.current='';setAccountant({...accountant,email:event.target.value});}}/></label><label className={styles.permission}><input type="checkbox" required checked={accountant.authorized} onChange={event=>setAccountant({...accountant,authorized:event.target.checked})}/>{t("I authorize sharing this blueprint PDF with this accountant.","Autorizo compartir este PDF con este contador.")}</label><button className={styles.primary} disabled={busy||!reportCurrent||!accountant.authorized||data.pdf_status!=='ready'}>{t("Send secure PDF invitation","Enviar invitación segura al PDF")}</button></form><button disabled={busy} onClick={()=>void requestReferral()}>{t("Request an accountant introduction","Solicitar una presentación a un contador")}</button>{invitations.length>0&&<details><summary>{t("Manage PDF invitations","Administrar invitaciones al PDF")}</summary>{invitations.map(item=><div key={item.delivery_id}><p>{item.recipient_name} · {item.status}</p>{item.status!=="revoked"&&<button onClick={()=>void revokeInvitation(item.delivery_id)}>{t("Revoke access","Revocar acceso")}</button>}</div>)}</details>}</section>}
     </>}
+    {data?.mobile && data.pdf_status==="waiting_evidence" && <section className={styles.card}><p>{t("Your return is being reviewed. You can finish later and use a limited playbook now.","Su declaración está en revisión. Puede terminar después y usar un plan limitado ahora.")}</p><button type="button" onClick={()=>void saveAnswers({tax_input_mode:"later"}).catch(()=>undefined)}>{t("Do this later","Hacerlo después")}</button></section>}
     {status&&data&&<p role="status" className={styles.status}>{status}</p>}
     {saveBlocked&&<div className={styles.card}><p>{t("Some edits are waiting to be saved. Review your figures, then refresh the saved version and retry these edits.","Hay cambios pendientes de guardar. Revise sus cifras; después actualice la versión guardada y reintente estos cambios.")}</p><button disabled={busy} onClick={()=>void retrySaving()}>{t("Refresh and retry saving","Actualizar y reintentar guardar")}</button></div>}
     {data&&!reportCurrent&&!unsavedCount&&!saveBlocked&&<button onClick={()=>void refresh().catch(()=>setStatus(t("Your figures are saved; the playbook update is still pending.","Sus cifras están guardadas; la actualización del plan sigue pendiente.")))}>{t("Refresh playbook","Actualizar el plan")}</button>}
