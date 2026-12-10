@@ -1,0 +1,5 @@
+.workspace { min-width: 0; display: grid; gap: 18px; }
+.panel { min-width: 0; }
+.panel[hidden] { display: none; }
+/* The shell already clears the bottom navigation; also clear its notes dock. */
+@media (max-width: 760px) { .workspace { padding-bottom: 64px; } }

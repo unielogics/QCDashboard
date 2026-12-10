@@ -221,7 +221,8 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const lastTermsRequest = useRef(0);
   const handledFinancialAction = useRef<string | null>(null);
   useEffect(() => {
-    if (!initialFinancialAction || !requestedCanEdit || setupBudgetSaving) return;
+    if (!initialFinancialAction) { handledFinancialAction.current = null; return; }
+    if (!requestedCanEdit || setupBudgetSaving) return;
     const request = `${profileId}:${initialFinancialAction}`;
     if (handledFinancialAction.current === request) return;
     handledFinancialAction.current = request;

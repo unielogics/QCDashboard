@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Btn } from "@/components/ds";
 import { ActionIcon } from "@/components/ds/ActionIcon";
@@ -14,13 +14,14 @@ import type { TermSheetState } from "@/production-package/types";
 import { readSavedTermsPdf, SavedTermsPdfError, type SavedTermsKind } from "@/lib/savedTermsDownload";
 import styles from "./SavedTermsDownload.module.css";
 
-type Props = { profileId: string; kind: SavedTermsKind; version?: number | null; disabled?: boolean; iconOnly?: boolean; onDealerTermsRefreshed?: (state: TermSheetState) => void };
+type DownloadTrigger = { onDownload: () => void; disabled: boolean; busy: boolean; label: string; version: number };
+type Props = { profileId: string; kind: SavedTermsKind; version?: number | null; disabled?: boolean; iconOnly?: boolean; onDealerTermsRefreshed?: (state: TermSheetState) => void; renderTrigger?: (action: DownloadTrigger) => ReactNode };
 
 export function SavedTermsDownload(props: Props) {
   return <SavedTermsDownloadAction key={`${props.profileId}:${props.kind}`} {...props} />;
 }
 
-function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, iconOnly = true, onDealerTermsRefreshed }: Props) {
+function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, iconOnly = true, onDealerTermsRefreshed, renderTrigger }: Props) {
   const api = useAuthedApi();
   const queryClient = useQueryClient();
   const { getToken, isLoaded, isSignedIn } = useConsoleAuth();
@@ -78,7 +79,7 @@ function SavedTermsDownloadAction({ profileId, kind, version = 0, disabled, icon
   }
 
   return <div className={`grid g4${iconOnly ? ` ${styles.compact}` : ""}`} aria-label="Saved terms download">
-    <div>{iconOnly ? <ActionIcon icon="download" busy={busy} disabled={!savedVersion || disabled} onClick={() => void download()} label={busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`} title={savedVersion ? `Download saved terms v${savedVersion}` : "Save a terms version before downloading"} /> : <Btn size="sm" disabled={!savedVersion || disabled || busy} onClick={() => void download()}><Icon name="download" size={14} aria-hidden="true" />{busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`}</Btn>}</div>
+    <div>{renderTrigger ? renderTrigger({ onDownload:() => void download(), disabled:!savedVersion || Boolean(disabled) || busy, busy, label:busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`, version:savedVersion }) : iconOnly ? <ActionIcon icon="download" busy={busy} disabled={!savedVersion || disabled} onClick={() => void download()} label={busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`} title={savedVersion ? `Download saved terms v${savedVersion}` : "Save a terms version before downloading"} /> : <Btn size="sm" disabled={!savedVersion || disabled || busy} onClick={() => void download()}><Icon name="download" size={14} aria-hidden="true" />{busy ? "Downloading saved terms…" : `Download saved terms${savedVersion ? ` v${savedVersion}` : ""}`}</Btn>}</div>
     <small className={iconOnly ? styles.explanation : "sub"}>{savedVersion ? `Uses saved terms v${savedVersion}; unsaved changes are not included.` : "Save a terms version before downloading."}</small>
     {error ? <p className="sub" role="alert">{error}</p> : null}
     {notice ? <p className="sub" role="status">{notice}</p> : null}

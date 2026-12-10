@@ -1,0 +1,35 @@
+.flow { min-width:0; gap:16px; }
+.heading { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; }
+.heading h3 { margin:0; font-size:17px; }
+.heading p { margin:4px 0 0; }
+.flow .tabs { display:flex; gap:4px; overflow-x:auto; border-bottom:1px solid var(--line); padding:0 0 8px; grid-template-columns:none; }
+.flow .tab { display:inline-flex; align-items:center; gap:7px; flex:0 0 auto; padding:7px 11px; min-height:36px; border:1px solid transparent; border-radius:6px; box-shadow:none; background:transparent; font-size:13px; font-weight:650; white-space:nowrap; }
+.flow .tab[aria-selected=true] { background:var(--acc-tint,#f0f3fb); border-color:var(--accent); box-shadow:none; }
+.tabStatus { display:inline-flex; align-items:center; color:var(--muted); }
+.flow .step { border:0; border-radius:0; background:transparent; box-shadow:none; }
+.flow .step > :global(.uw-step-body) { padding:0; gap:16px; }
+.description { margin:0 0 14px; font-size:12px; color:var(--muted); line-height:1.5; }
+.decisionBar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.decisionContext { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-inline-start:auto; }
+.flow :global(.uw-client-decision),.flow :global(.uw-delivery) { padding:0; border:0; border-radius:0; background:transparent; }
+.flow :global(.uw-decision-heading) { display:none; }
+.flow :global(.uw-client-decision) { gap:12px; }
+.viewHeader { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.viewHeader h4 { margin:0; font-size:14px; }
+.viewHeader button { font-size:12px; }
+.deliveryView { display:grid; gap:14px; min-width:0; }
+.deliveryView[hidden] { display:none; }
+.contentView { display:grid; gap:14px; min-width:0; }
+.contentView[hidden] { display:none; }
+.flow :global(.offer-delivery-history) { border:0; border-radius:0; padding:0; background:transparent; }
+.closingTools { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+@media(max-width:820px){
+  .flow :global(.offer-delivery-history-item) { grid-template-columns:34px minmax(0,1fr) auto; }
+  .flow :global(.offer-delivery-history-item) > :global(.offer-delivery-document-icon) { grid-column:1; grid-row:1; }
+  .flow :global(.offer-delivery-history-item) > span:nth-child(2) { grid-column:2 / -1; grid-row:1; }
+  .flow :global(.offer-delivery-history-item) > :global(.cellchip) { grid-column:2; grid-row:2; justify-self:start; }
+  .flow :global(.offer-delivery-history-item) > button { grid-column:3; grid-row:2; }
+  .flow :global(.offer-delivery-history-item) > :global(.uw-response-actions) { grid-column:2 / -1; grid-row:3; }
+}
+@media(max-width:560px){.decisionBar{align-items:flex-start}.actions{width:100%;margin-inline-start:0;justify-content:flex-start}.heading h3{font-size:16px}.flow .tab{padding:7px 9px}.description{margin-bottom:12px}}

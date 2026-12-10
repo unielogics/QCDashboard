@@ -650,6 +650,11 @@
 }
 .actmenu button:hover,
 .actmenu a:hover { background: var(--sunken2); color: var(--ink); }
+.actmenu-group { display: block; }
+.actmenu-group + .actmenu-group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
+.actmenu-group-label { display: block; padding: 6px 11px 4px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.actmenu button:disabled { opacity: .5; cursor: default; }
+.actmenu button:disabled:hover { background: transparent; color: var(--ink2); }
 .menu-scrim { position: fixed; inset: 0; z-index: 39; }
 
 /* PageActionMenu is also used in horizontally scrollable tables. Rendered in

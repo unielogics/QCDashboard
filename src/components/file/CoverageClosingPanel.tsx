@@ -3,8 +3,8 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Btn, Callout, CellChip, IconBtn, Input } from "@/components/ds";
-import { Icon } from "@/components/design-system/Icon";
+import { Btn, Callout, CellChip, Input } from "@/components/ds";
+import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { OfferDeliveryHistory } from "@/components/communications/OfferDeliveryHistory";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { closingStatusLabel, coverageClosingPath, requireSameTerms, useCoverageClosing, type ClosingTerms, type CoverageClosing } from "@/hooks/useCoverageClosing";
@@ -14,7 +14,7 @@ import { Role } from "@/lib/enums.generated";
 import { FileWorkspaceLink, useFileWorkspace } from "./FileWorkspaceContext";
 import styles from "./CoverageClosingPanel.module.css";
 
-type Props = ClosingTerms & { canEdit: boolean; disabled?: boolean; showDecision?: boolean; active?: boolean; onSaved?: () => Promise<unknown> | void };
+type Props = ClosingTerms & { canEdit: boolean; disabled?: boolean; showDecision?: boolean; active?: boolean; embedded?: boolean; onSaved?: () => Promise<unknown> | void };
 type Write = { action: "schedule"; closing_date: string; first_payment_date: string }
   | { action: "close"; confirm_funding: true; reference: string; creditor_name: string };
 
@@ -33,7 +33,7 @@ function ClosingActions({ record, write, disabled }: {
   const hasArrived = Boolean(record.closing_date && record.closing_date <= record.as_of);
   const locked = disabled || record.blockers.length > 0;
   const fundingLocked = locked || !hasArrived || datesChanged || record.funding_blockers.length > 0;
-  return <>
+  return <div className={styles.actionGrid}>
     <fieldset className={styles.fieldset} disabled={locked}>
       <legend>Closing and repayment dates</legend>
       <div className={styles.fields}>
@@ -43,7 +43,7 @@ function ClosingActions({ record, write, disabled }: {
       {record.contracted_first_payment_date && <p>The accepted term sheet sets the first payment date.</p>}
       {beforeAcceptance && <p role="alert">Closing must be on or after acceptance on {calendarDate(record.accepted_on)}.</p>}
       {closingDate && firstPayment && firstPayment <= closingDate && <p role="alert">The first payment must fall after closing.</p>}
-      <Btn type="button" size="sm" disabled={!datesChanged || !datesValid || locked} onClick={() => write({ action: "schedule", closing_date: closingDate, first_payment_date: firstPayment })}>{scheduled ? "Update closing dates" : "Schedule closing"}</Btn>
+      <Btn type="button" variant={!scheduled || datesChanged ? "pri" : undefined} size="sm" disabled={!datesChanged || !datesValid || locked} onClick={() => write({ action: "schedule", closing_date: closingDate, first_payment_date: firstPayment })}>{scheduled ? "Update closing dates" : "Schedule closing"}</Btn>
     </fieldset>
     {scheduled ? <fieldset className={styles.fieldset} disabled={fundingLocked}>
       <legend>Record funded closing</legend>
@@ -54,9 +54,9 @@ function ClosingActions({ record, write, disabled }: {
         <label>Funding or settlement reference<Input value={reference} maxLength={160} onChange={event => setReference(event.target.value)} /></label>
       </div>
       <label className={styles.confirm}><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} /><span>{record.payoffs.length ? "I verified the loan was funded and every payoff listed above was paid at closing." : "I verified the loan was funded."}</span></label>
-      <Btn type="button" variant="pri" disabled={fundingLocked || !creditor.trim() || !confirmed || !reference.trim()} onClick={() => write({ action: "close", confirm_funding: true, creditor_name: creditor.trim(), reference: reference.trim() })}>Record funding and activate loan</Btn>
+      <Btn type="button" variant={datesChanged ? undefined : "pri"} disabled={fundingLocked || !creditor.trim() || !confirmed || !reference.trim()} onClick={() => write({ action: "close", confirm_funding: true, creditor_name: creditor.trim(), reference: reference.trim() })}>Record funding and activate loan</Btn>
     </fieldset> : null}
-  </>;
+  </div>;
 }
 
 export function CoverageClosingPanel(props: Props) {
@@ -67,7 +67,7 @@ export function CoverageClosingPanel(props: Props) {
 }
 
 function ClosingRecord(props: Props) {
-  const { profileId, kind, termSheetId, version, canEdit, disabled, showDecision = true } = props;
+  const { profileId, kind, termSheetId, version, canEdit, disabled, showDecision = true, embedded = false } = props;
   const api = useAuthedApi();
   const client = useQueryClient();
   const workspace = useFileWorkspace();
@@ -103,10 +103,13 @@ function ClosingRecord(props: Props) {
     if (input.action === "close" && record.funding_blockers.length) return;
     mutation.mutate({ revision: record.revision, input });
   };
-  return <section className={styles.panel} aria-label="Coverage plan and closing">
-    <header className={styles.heading}><div><span className="lbl">Term sheet v{version}</span><h3>Coverage plan and closing</h3></div>
-      {record && <div className={styles.status}><CellChip tone={record.status === "closed" || open ? "ok" : record.status === "declined" ? "bad" : "mut"}>{closingStatusLabel[record.status]}</CellChip>
-        <IconBtn type="button" aria-label="Refresh closing status" disabled={query.isFetching || mutation.isPending} onClick={() => void query.refetch()}><Icon name="refresh" size={15} /></IconBtn></div>}
+  return <section className={`${styles.panel}${embedded ? ` ${styles.embedded}` : ""}`} aria-label="Coverage plan and closing">
+    <header className={styles.heading}><div><span className="lbl">Term sheet v{version}</span>{embedded ? <h4>Closing schedule</h4> : <h3>Coverage plan and closing</h3>}</div>
+      <div className={styles.status}>{record && <CellChip tone={record.status === "closed" || open ? "ok" : record.status === "declined" ? "bad" : "mut"}>{closingStatusLabel[record.status]}</CellChip>}
+        <PageActionMenu label="Closing record actions" showLabel triggerLabel="Record actions" items={[
+          { label:"Refresh closing status", group:"Status", onSelect:() => void query.refetch(), disabled:query.isFetching || mutation.isPending },
+          { label:showHistory ? "Hide delivery and decision" : "Review delivery or record the decision", group:"Client response", onSelect:() => setShowHistory(value => !value), hidden:!showDecision || record?.status !== "awaiting_decision" },
+        ]} /></div>
     </header>
     {query.isLoading ? <p role="status">Loading closing details…</p> : null}
     {query.isError ? <Callout tone="bad"><span role="alert">{query.error.message}</span> <ActionIcon icon="refresh" label={"Refresh closing details"} onClick={() => void query.refetch()} disabled={query.isFetching} /></Callout> : null}
@@ -123,8 +126,7 @@ function ClosingRecord(props: Props) {
         <ul className={styles.payoffs}>{record.payoffs.map(row => <li key={row.debt_id}><span>{row.lender}</span><strong>{money(Number(row.amount), 2)}</strong></li>)}</ul>
       </div> : open || record.status === "closed" ? <p>This coverage plan has no selected payoffs.</p> : null}
       {record.blockers.length > 0 && record.status !== "closed" ? <Callout tone="warn"><ul className={styles.blockers}>{record.blockers.map(message => <li key={message}>{message}</li>)}</ul></Callout> : null}
-      {showDecision && record.status === "awaiting_decision" ? <div><Btn size="sm" onClick={() => setShowHistory(value => !value)}>{showHistory ? "Hide delivery and decision" : "Review delivery or record the decision"}</Btn>
-        {showHistory ? <OfferDeliveryHistory profileId={profileId} terms={{ kind, id: termSheetId, version }} expanded responseActions deskDecision canRecordResponse={writable} /> : null}</div> : null}
+      {showDecision && record.status === "awaiting_decision" && showHistory ? <OfferDeliveryHistory profileId={profileId} terms={{ kind, id: termSheetId, version }} expanded responseActions deskDecision canRecordResponse={writable} /> : null}
       {record.closing_date && (!open || !canEdit) ? <p>Closing {calendarDate(record.closing_date)} · First payment {calendarDate(record.first_payment_date)}</p> : null}
       {open && canEdit ? <>
         {disabled ? <p>Finish reviewing or saving the working terms before changing the closing record.</p> : null}

@@ -14,6 +14,7 @@ import { useHoldInView } from "@/hooks/useHoldInView";
 import { AiSuggestionsPanel } from "@/components/operator/AiSuggestionsPanel";
 import { Role } from "@/lib/enums.generated";
 import { SECTION_DEFINITIONS, parseFileSection } from "@/lib/fileRoutes";
+import { financialsNavigationQuery, parseFinancialDecisionStep, parseFinancialsTab } from "@/lib/financialsNavigation";
 import { parseMarketplaceFinancialAction } from "@/lib/marketplaceIssues";
 import { needsFullFileAnalysis } from "@/lib/fileOpening";
 import { FileWorkspaceProvider } from "@/components/file/FileWorkspaceContext";
@@ -38,7 +39,7 @@ export default function FilePage() {
   const requestedChannel = searchParams.get("channel");
   const communicationChannel = requestedChannel === "client" || requestedChannel === "email" || requestedChannel === "updates" || requestedChannel === "partner" || requestedChannel === "internal" ? requestedChannel : requestedChannel === "sms" ? "client" : "underwriter";
   const definition = SECTION_DEFINITIONS[section];
-  const { data: me, isLoading: meLoading } = useCurrentUser();
+  const { data: me, isLoading: meLoading, authScope } = useCurrentUser();
   const isDesk = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
   const canGovern = me?.role === Role.SUPER_ADMIN;
   const [notice, setNotice] = useState("");
@@ -94,7 +95,7 @@ export default function FilePage() {
         <BlueprintTypeChange intakeId={leadId} revision={Number((file.detail.intake.intake_state.blueprint as { revision?: number } | undefined)?.revision ?? 1)} onChanged={() => file.reload({ background: false })} />
       )}
       <LeadDetailPanel
-        key={`${leadId}:${section}:${packageWorkspace}`}
+        key={`${authScope}:${me.id}:${me.role}:${leadId}`}
         detail={file.detail}
         loading={file.loading}
         refreshing={file.refreshing}
@@ -102,7 +103,17 @@ export default function FilePage() {
         initialView={packageWorkspace ? "financials" : definition.view}
         initialActiveTab={definition.activeTab}
         initialWorkspaceSection={definition.workspaceSection}
+        initialPackageRequested={packageWorkspace}
+        initialNavigationKey={`${section}:${packageWorkspace}:${financialAction ?? ""}:${communicationChannel}`}
         initialFinancialAction={financialAction}
+        initialFinancialTab={packageWorkspace || financialAction ? "overview" : parseFinancialsTab(searchParams.get("financial_tab"))}
+        initialDecisionStep={parseFinancialDecisionStep(searchParams.get("decision_step"))}
+        onFinancialNavigate={(tab, step) => {
+          const query = financialsNavigationQuery(searchParams.toString(), tab, step);
+          // Dispatch every explicit intent: searchParams can still describe the
+          // previous view while an earlier replace is in flight.
+          router.replace(`/files/${leadId}?${query}`, { scroll: false });
+        }}
         initialEvidenceTab={definition.evidenceTab ?? "requirements"}
         initialCommunicationChannel={communicationChannel}
         initialEmailThreadId={communicationChannel === "email" ? searchParams.get("thread") : null}

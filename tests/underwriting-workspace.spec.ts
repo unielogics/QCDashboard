@@ -61,8 +61,13 @@ test.beforeEach(async ({ page }) => {
 
 async function openDeliveryHistory(page: Page) {
   await page.getByRole("tab", { name: /^Client (terms|decision)/ }).click();
-  const details = page.locator("details").filter({ has: page.locator("summary", { hasText: "Client delivery and history" }) }).first();
-  if (await details.getAttribute("open") === null) await details.locator("summary").first().click();
+  await page.getByRole("button", { name:"Decision actions", exact:true }).click();
+  await page.getByRole("menuitem", { name:"Delivery history", exact:true }).click();
+}
+async function openClientDelivery(page: Page) {
+  await page.getByRole("tab", { name: /^Client (terms|decision)/ }).click();
+  await page.getByRole("button", { name:"Decision actions", exact:true }).click();
+  await page.getByRole("menuitem", { name:"Prepare client delivery", exact:true }).click();
 }
 
 test("shows one focused step, shares the full editor entry point and retains hidden closing edits", async ({ page }, info) => {
@@ -90,7 +95,7 @@ test("shows one focused step, shares the full editor entry point and retains hid
 test("client delivery does not mark the marketplace offer published", async ({ page }) => {
   const publication = page.getByRole("tab", { name: /^Marketplace/ });
   await expect(publication).not.toHaveClass(/done/);
-  await openDeliveryHistory(page);
+  await openClientDelivery(page);
   await expect(page.getByRole("tabpanel")).toContainText("Available to client");
   await page.getByRole("button", { name: "Publish fixture offer" }).click();
   await expect(publication).toHaveClass(/done/);
@@ -100,7 +105,7 @@ test("client delivery does not mark the marketplace offer published", async ({ p
 
 test("an old loan delivery or merchant receipt does not mark new client terms delivered", async ({ page }) => {
   await page.getByRole("button", { name: "New terms version" }).click();
-  await openDeliveryHistory(page);
+  await openClientDelivery(page);
   await expect(page.getByRole("tabpanel")).toContainText("Not delivered");
   await expect(page.getByRole("tabpanel")).not.toContainText("Available to client");
   await expect(page.getByRole("button", { name: "Prepare client delivery", exact: true })).toBeEnabled();
@@ -127,7 +132,7 @@ for (const response of ["accepted", "declined"] as const) test(`records a ${resp
   else await expect(page.getByRole("tabpanel")).toContainText("Confirm acceptance of the current terms");
   if (response === "accepted") {
     await page.getByRole("button", { name: "New terms version" }).click();
-    await openDeliveryHistory(page);
+    await page.getByRole("tab", { name:/^Client (terms|decision)/ }).click();
     await expect(page.getByRole("tabpanel")).toContainText("recorded acceptance answers Synthetic terms v2");
     await page.getByRole("tab", { name: /^Closing/ }).click();
     await expect(page.getByRole("region", { name: "Coverage plan and closing" })).toContainText("This terms version needs its own decision.");
@@ -173,11 +178,13 @@ test("schedules accepted terms, confirms posted payoffs and opens the new servic
   await expect(activate).toBeDisabled();
   await panel.getByRole("checkbox").check();
   await page.evaluate(() => { (window as unknown as { blockFunding: boolean }).blockFunding = true; });
-  await panel.getByRole("button", { name: "Refresh closing status" }).click();
+  await panel.getByRole("button", { name:"Closing record actions", exact:true }).click();
+  await page.getByRole("menuitem", { name:"Refresh closing status", exact:true }).click();
   await expect(panel).toContainText("Resolve the open closing stipulation.");
   await expect(activate).toBeDisabled();
   await page.evaluate(() => { (window as unknown as { blockFunding: boolean }).blockFunding = false; });
-  await panel.getByRole("button", { name: "Refresh closing status" }).click();
+  await panel.getByRole("button", { name:"Closing record actions", exact:true }).click();
+  await page.getByRole("menuitem", { name:"Refresh closing status", exact:true }).click();
   await expect(activate).toBeEnabled();
   await page.evaluate(() => { (window as unknown as { failClosing: boolean }).failClosing = true; });
   await activate.click();
@@ -233,16 +240,32 @@ test("Financials reuses the shared terms editor and keeps decisions and delivery
   await expect(page.getByRole("tab", { name: /^Client decision/ })).toBeVisible();
   await expect(page.locator(".uw-terms-layout, .uw-terms-preview")).toHaveCount(0);
   await expect(page.getByText("Duplicate program selector", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Review saved terms", exact: true }).click();
+  await expect(page.getByRole("heading", { name:"Decision & closing", exact:true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Record client approval", exact: true })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("financials-decision-overview.png"), fullPage: true });
+  await page.getByRole("button", { name:"Decision actions", exact:true }).click();
+  await expect(page.getByRole("group", { name:"Saved terms", exact:true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name:"Record client denial", exact:true })).toBeEnabled();
+  await expect(page.getByRole("menuitem", { name:"Internal desk approval", exact:true })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("financials-decision-actions.png"), fullPage: true });
+  await page.getByRole("menuitem", { name:"Review saved terms", exact:true }).click();
   await expect(page.getByTestId("terms-opened")).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { editCount: number }).editCount)).toBe(1);
-  await openDeliveryHistory(page);
+  await openClientDelivery(page);
   await expect(page.getByRole("button", { name: "Saved dealer PDF preview", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Record client approval", exact: true })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Record client denial", exact: true })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Internal desk approval", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Review client delivery", exact: true })).toBeEnabled();
+  await openDeliveryHistory(page);
   await expect(page.locator(".offer-delivery-history")).toBeVisible();
+  const deliveryItem = page.locator(".offer-delivery-history-item").first();
+  const itemLabel = deliveryItem.locator(":scope > span:nth-child(2)");
+  await expect(itemLabel).toContainText("Financing terms");
+  expect((await itemLabel.boundingBox())!.width).toBeGreaterThan(150);
+  const rowBox = (await deliveryItem.boundingBox())!;
+  for (const button of await deliveryItem.getByRole("button").all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(rowBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
+  }
   expect(await page.evaluate(() => (window as unknown as { writes: unknown[] }).writes)).toEqual([]);
   await page.screenshot({ path: info.outputPath("financials-client-decision.png"), fullPage: true });
 });
