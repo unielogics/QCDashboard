@@ -342,11 +342,27 @@ test("the native report opens inline, reads multiple pages, and resets with the 
   await expect(panel(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
   await expect(pages).toContainText("Page 1 of 3");
   await expect(panel(page)).toContainText("Operating guidance evidence");
-  await expect(pages.getByRole("button", { name: "Previous page" })).toBeDisabled();
-  await pages.getByRole("button", { name: "Next page" }).click();
+  const previousPage = pages.getByRole("button", { name: "Previous page" });
+  const nextPage = pages.getByRole("button", { name: "Next page" });
+  const rightGap = await pages.evaluate(nav => {
+    const next = nav.querySelector("button:last-child");
+    return next ? Math.abs(nav.getBoundingClientRect().right - next.getBoundingClientRect().right) : Infinity;
+  });
+  expect(rightGap).toBeLessThan(2);
+  for (const arrow of [previousPage, nextPage]) {
+    await expect(arrow).toHaveText("");
+    await expect(arrow.locator("svg")).toBeVisible();
+  }
+  await expect(previousPage).toBeDisabled();
+  await nextPage.click();
   await expect(panel(page).getByRole("img", { name: "Middesk report page 2" })).toBeVisible();
   await expect(pages).toContainText("Page 2 of 3");
   await expect(panel(page)).toContainText("Reviewed source remains unchanged");
+  await nextPage.click();
+  await expect(pages).toContainText("Page 3 of 3");
+  await expect(nextPage).toBeDisabled();
+  await previousPage.click();
+  await expect(panel(page).getByRole("img", { name: "Middesk report page 2" })).toBeVisible();
   await history.selectOption(older.id);
   await expect(pages).toHaveCount(0);
   expect(reportFetches()).toHaveLength(1);

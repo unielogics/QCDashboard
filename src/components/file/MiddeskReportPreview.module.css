@@ -40,6 +40,10 @@
   gap: 8px 12px;
 }
 
+.pageControls {
+  justify-content: flex-end;
+}
+
 .viewport {
   width: 100%;
   max-width: 880px;
