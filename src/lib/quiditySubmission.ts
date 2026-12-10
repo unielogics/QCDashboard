@@ -1,3 +1,6 @@
+import type { QuidityDocumentsState } from "./quidityDocuments";
+import type { QuiditySubmittedApplication } from "./quidityReceipt";
+
 export const QUIDITY_PURPOSES = [
   ["purchase_inventory", "Purchase inventory"],
   ["equipment_technology", "Equipment / technology"],
@@ -32,6 +35,7 @@ export type QuidityDraft = {
   loan: { amount_requested: string; annual_revenue: string; purpose: string; average_daily_balance: string; comments: string };
   owners: QuidityOwner[];
 };
+export type QuidityInternalEditTarget = "contact" | "owners" | "file-details";
 export type QuiditySubmission = {
   id: string; status: "pending_completion" | "queued" | "sending" | "submitted" | "retry_pending" | "needs_attention";
   reference_id: string | null; request_id: string | null; environment: "sandbox" | "live";
@@ -41,7 +45,7 @@ export type QuiditySubmission = {
 export type QuidityFieldSource = { kind: "application" | "document" | "snapshot" | "secure_identifier"; label: string; file_id?: string; requires_review: boolean };
 export type QuidityState = {
   configured: boolean; environment: "sandbox" | "live"; submission: QuiditySubmission | null;
-  draft: unknown; missing_fields: string[]; vendor_missing_fields?: string[];
+  draft: unknown; missing_fields: string[]; submitted_application?: QuiditySubmittedApplication | null; vendor_missing_fields?: string[]; documents?: QuidityDocumentsState;
   sources?: Record<string, QuidityFieldSource>; conflicts?: Array<{ field: string; message: string }>;
 };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
