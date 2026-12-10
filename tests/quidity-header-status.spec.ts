@@ -80,10 +80,10 @@ test.beforeAll(async () => {
 
 
 type Observed = { method: string; path: string; action: string | null };
-async function fixture(page: Page, options: { summary?: QuidityStatusSummary; role?: string; holdStatus?: boolean; initialLog?: boolean; statusFailure?: boolean } = {}) {
+async function fixture(page: Page, options: { summary?: QuidityStatusSummary; role?: string; holdStatus?: boolean; initialLog?: boolean; startedOnlyLog?: boolean; statusFailure?: boolean } = {}) {
   const calls: Observed[] = [], errors: string[] = [], unexpected: string[] = [];
   const first = options.summary ?? statusFixture(), summaries: Record<string, QuidityStatusSummary> = { [PROFILE]: first, [OTHER_PROFILE]: statusFixture({ status: "not_submitted", reference_id: null, app_acknowledged: false, provider_received_count: 0, uncertain_upload_count: 0 }) };
-  const events = [deliveryEvent({ id: "upload-start", event_type: "started", outcome: "started", http_status: null, request_finished_at: null, request_id: null, occurred_at: "2026-12-10T12:00:00Z" }), deliveryEvent({ document_metadata: { ignored: "synthetic-provider-body-sentinel" } })];
+  const events = options.startedOnlyLog ? [deliveryEvent({ id: "started-only-event", attempt_id: "started-only-attempt", attempt_number: null, operation: "get_application", event_type: "started", environment: "live", occurred_at: "2026-12-10T11:00:00Z", http_status: null, outcome: "started", reason: null, request_id: null, request_started_at: null, request_finished_at: null, response_received: false, validation_stage: null, document_type: null, statement_month: null, account_last_four: null })] : [deliveryEvent({ id: "upload-start", event_type: "started", outcome: "started", http_status: null, request_finished_at: null, request_id: null, occurred_at: "2026-12-10T12:00:00Z" }), deliveryEvent({ document_metadata: { ignored: "synthetic-provider-body-sentinel" } })];
   const state = { summaries, statusFailure: options.statusFailure ?? false, statusDenied: 0, logsDenied: 0, providerError: false, holdStatus: options.holdStatus ?? false, releaseStatus: () => {}, completedStatusReplies: 0 };
   await page.addInitScript(role => { Object.assign(window, { fixtureActor: { id: "staff-one", name: "Synthetic operator", email: "operator@example.test", role }, fixtureToken: async () => "synthetic-staff-token" }); }, options.role ?? "super_admin");
   page.on("pageerror", error => errors.push(error.message));
@@ -206,4 +206,15 @@ test("an old delayed status GET cannot regress a newer summary published by the 
   await badge(page).click(); await expect(drawer(page)).toBeVisible(); await expect(badge(page)).toContainText("9 received · matching pending");
   f.state.releaseStatus(); await expect.poll(() => f.state.completedStatusReplies).toBe(1);
   await expect(badge(page)).toContainText("9 received · matching pending"); expect(quidityCalls(f).every(call => call.method === "GET")).toBe(true); clean(f);
+});
+
+
+test("a started-only log has its recorded date and historical environment without fabricated network times", async ({ page }, info) => {
+  const f = await fixture(page, { startedOnlyLog: true }); await expect(badge(page)).toContainText("6 received"); await badge(page).click(); await drawer(page).getByText("Delivery log", { exact: true }).click();
+  const log = drawer(page).locator("details").filter({ has: page.locator("summary", { hasText: "Delivery log" }) });
+  await expect(log).toContainText("Started · result not recorded"); await expect(log).toContainText("Recorded"); await expect(log.getByText("Live", { exact: true })).toBeVisible();
+  const recorded = await page.evaluate(() => new Date("2026-12-10T11:00:00Z").toLocaleString());
+  await expect(log.getByText(recorded, { exact: true })).toBeVisible(); await expect(log.getByText("Not recorded", { exact: true })).toHaveCount(4);
+  await expect(log).not.toContainText("Request in progress"); await log.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("quidity-started-only-recorded-log.png"), fullPage: false });
+  expect(quidityCalls(f).every(call => call.method === "GET")).toBe(true); clean(f);
 });
