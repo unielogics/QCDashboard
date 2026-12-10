@@ -5,17 +5,19 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { MiddeskRun } from "../src/lib/middeskSandbox";
+import { pdfFontCompatibility } from "./fixtures/pdfFontCompatibility";
 
 // Real panel/styles/fetcher, isolated identities and fully intercepted requests.
 // No Middesk endpoint, real application profile or credential is used.
 const ORIGIN = "https://middesk-sandbox.test";
 const PROFILE = "synthetic-profile-a", OTHER_PROFILE = "synthetic-profile-b";
 const SECRET = "mk_test_synthetic_secret_must_never_render";
-let script: Buffer, css: Buffer, globals: Buffer, extras: Buffer;
+let script: Buffer, css: Buffer, globals: Buffer, extras: Buffer, pdfjsRoot: string;
 
 test.beforeAll(async () => {
   const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
   const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
+  pdfjsRoot = path.dirname(require.resolve("pdfjs-dist/package.json"));
   const directory = await mkdtemp(path.join(os.tmpdir(), "qc-middesk-panel-"));
   const hooks = `import{useSyncExternalStore}from'react';import{api}from'@/lib/api';
     const subscribe=fn=>{window.addEventListener('fixture-scope',fn);return()=>window.removeEventListener('fixture-scope',fn)};
@@ -36,6 +38,7 @@ test.beforeAll(async () => {
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
     define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) },
     loader: { ".module.css": "local-css" }, logLevel: "silent",
+    external: ["node:module", "node:fs", "node:fs/promises", "node:url", "node:path", "@napi-rs/canvas"],
     plugins: [{ name: "synthetic-staff", setup(build: { onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (options: { filter: RegExp; namespace: string }, callback: () => unknown) => void }) {
       build.onResolve({ filter: /^@\/hooks\/useApi$/ }, () => ({ path: "hooks", namespace: "synthetic" }));
       build.onLoad({ filter: /.*/, namespace: "synthetic" }, () => ({ contents: hooks, loader: "tsx", resolveDir: root }));
@@ -62,7 +65,7 @@ async function fixture(page: Page, options: Options = {}) {
   const calls: Call[] = [], errors: string[] = [], unexpected: string[] = [];
   const state = { visible: options.visible === undefined ? true : options.visible, enabled: options.enabled ?? true, failRead: options.failRead ?? false, failRun: options.failRun ?? false,
     holdRun: options.holdRun ?? false, holdRead: options.holdRead ?? false, releaseRun: () => {}, releaseRead: () => {},
-    settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun };
+    settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun, invalidPdf: options.invalidPdf ?? false };
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -72,6 +75,14 @@ async function fixture(page: Page, options: Options = {}) {
       if (url.pathname === pathname) return route.fulfill({ contentType, body });
     }
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+    if (url.pathname.startsWith("/pdfjs/")) {
+      const relative = url.pathname.slice("/pdfjs/".length);
+      const asset = relative === "pdf.worker.min.mjs" ? path.join(pdfjsRoot, "legacy/build/pdf.worker.min.mjs")
+        : /^(wasm|standard_fonts|cmaps|iccs)\/[a-zA-Z0-9_.-]+$/.test(relative) ? path.join(pdfjsRoot, relative) : null;
+      if (!asset) return json({ detail: "Unknown synthetic PDF.js asset" }, 404);
+      const mime = relative.endsWith(".mjs") ? "text/javascript" : relative.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
+      return route.fulfill({ contentType: mime, body: await readFile(asset) });
+    }
     const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf))?)?$/);
     if (!match) { unexpected.push(`${request.method()} ${url.pathname}`); return json({ detail: "Unexpected synthetic request" }, 404); }
     const method = request.method(), profile = match[1], actor = request.headers().authorization ?? "";
@@ -80,7 +91,7 @@ async function fixture(page: Page, options: Options = {}) {
     if (method === "GET" && match[3] === "report.pdf") {
       const report = state.runs.find(run => run.id === match[2] && run.report_available);
       if (!report || request.headers().accept !== "application/pdf") return json({ detail: SECRET }, 404);
-      return route.fulfill({ contentType: "application/pdf", body: options.invalidPdf ? SECRET : "%PDF-1.7\n%%EOF" });
+      return route.fulfill({ contentType: "application/pdf", body: state.invalidPdf ? SECRET : pdfFontCompatibility });
     }
     if (method === "GET") {
       const records = profile === OTHER_PROFILE || actor === "Bearer synthetic-staff-b" ? [run("synthetic-other-run", "needs_review")] : [...state.runs];
@@ -204,6 +215,95 @@ test("a non-PDF download is rejected with a safe error", async ({ page }) => {
   await expect(panel(page).getByRole("alert")).toContainText("The Middesk report could not be downloaded");
   await expect(panel(page)).not.toContainText(SECRET);
   expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("the native report opens inline, reads multiple pages, and resets with the selected run", async ({ page }) => {
+  const first = { ...run("synthetic-report-one"), report_available: true };
+  const older = { ...run("synthetic-report-two"), report_available: true };
+  const f = await fixture(page, { runs: [first, older] }); await ready(page);
+  const reportFetches = () => f.calls.filter(call => call.path.endsWith(".pdf"));
+  const history = panel(page).getByRole("combobox", { name: "Sandbox run history" });
+  const disclosure = panel(page).getByText("Read full Middesk report", { exact: true });
+  const pages = panel(page).getByRole("navigation", { name: "Middesk report pages" });
+  let downloads = 0;
+  page.on("download", () => { downloads++; });
+  expect(reportFetches()).toEqual([]);
+  await expect(pages).toHaveCount(0);
+  await disclosure.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  await expect(pages).toContainText("Page 1 of 3");
+  await expect(panel(page)).toContainText("Operating guidance evidence");
+  await expect(pages.getByRole("button", { name: "Previous page" })).toBeDisabled();
+  await pages.getByRole("button", { name: "Next page" }).click();
+  await expect(panel(page).getByRole("img", { name: "Middesk report page 2" })).toBeVisible();
+  await expect(pages).toContainText("Page 2 of 3");
+  await expect(panel(page)).toContainText("Reviewed source remains unchanged");
+  await history.selectOption(older.id);
+  await expect(pages).toHaveCount(0);
+  expect(reportFetches()).toHaveLength(1);
+  await disclosure.click();
+  await expect(panel(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  expect(reportFetches().map(call => ({ path: call.path, method: call.method, actor: call.actor }))).toEqual(
+    [first, older].map(item => ({
+      path: "/api/v1/application-profiles/" + PROFILE + "/middesk/runs/" + item.id + "/report.pdf",
+      method: "GET", actor: "Bearer synthetic-staff-a",
+    })),
+  );
+  await disclosure.click();
+  await expect(pages).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(downloads).toBe(0);
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("inline PDF errors are redacted and a retry reopens the existing report", async ({ page }) => {
+  const f = await fixture(page, { runs: [{ ...run(), report_available: true }], invalidPdf: true }); await ready(page);
+  await panel(page).getByText("Read full Middesk report", { exact: true }).click();
+  await expect(panel(page).getByRole("alert")).toContainText("The Middesk report could not be opened");
+  await expect(panel(page)).not.toContainText(SECRET);
+  f.state.invalidPdf = false;
+  await panel(page).getByRole("button", { name: "Retry report" }).click();
+  await expect(panel(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  expect(f.calls.filter(call => call.path.endsWith(".pdf"))).toHaveLength(2);
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("findings surface flagged checks first and keep separate evidence and neutral unknowns", async ({ page }, info) => {
+  const findings: MiddeskRun["findings"] = [
+    { key: "name", label: "Business name", status: "passed", detail: "Exact legal-name match." },
+    { key: "tin_error", label: "TIN Match", status: "needs_review", detail: "Provider service unavailable." },
+    { key: "watchlist", label: "Watchlist check", status: "unmapped", detail: "No final result supplied." },
+    { key: "tin_match", label: "TIN Match", status: "failed", detail: "Provider returned a name mismatch." },
+    { key: "sos", label: "State registration", status: "passed", detail: "Active state filing." },
+  ];
+  const f = await fixture(page, { runs: [{ ...run(), status: "needs_review", findings }] }); await ready(page);
+  const research = panel(page).getByRole("region", { name: "Research findings" });
+  const counts = research.locator('dl[aria-label="Finding result counts"] dd');
+  await expect(research).toContainText("2 checks need review.");
+  await expect.poll(() => counts.allTextContents()).toEqual(["1", "1", "2", "1"]);
+  const summaries = research.locator("details > summary");
+  await expect(summaries.first()).toContainText("EIN & tax ID");
+  const ein = research.getByRole("list", { name: "EIN & tax ID findings" });
+  await expect(ein.getByRole("listitem").first()).toContainText("Provider returned a name mismatch.");
+  await expect(ein.getByRole("listitem").nth(1)).toContainText("Provider service unavailable.");
+  await expect(ein.getByText(/Evidence \d of 2/)).toHaveCount(2);
+  const other = research.getByRole("list", { name: "Other checks findings" });
+  await expect(other).toContainText("Not assessed");
+  const identity = summaries.filter({ hasText: "Business identity" });
+  await expect(research.getByRole("list", { name: "Business identity findings" })).toBeHidden();
+  await identity.focus();
+  await page.keyboard.press("Enter");
+  const passed = research.getByRole("list", { name: "Business identity findings" }).getByRole("listitem");
+  await expect(passed).toBeVisible();
+  const flagged = ein.getByRole("listitem").first();
+  expect(await flagged.evaluate(node => getComputedStyle(node).borderLeftColor)).not.toBe(
+    await passed.evaluate(node => getComputedStyle(node).borderLeftColor),
+  );
+  expect(posts(f)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await research.screenshot({ path: info.outputPath("middesk-research-findings.png"), animations: "disabled" });
+  clean(f);
 });
 
 test("rapid repeat clicks create one operation and lock its controls", async ({ page }) => {

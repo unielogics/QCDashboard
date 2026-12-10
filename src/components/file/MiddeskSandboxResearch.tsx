@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Btn, Callout, CellChip, Panel, type ChipTone } from "@/components/ds";
+import { Btn, Callout, CellChip, Panel } from "@/components/ds";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
 import { saveBlobAs } from "@/lib/bucketFileSelection";
 import { Role } from "@/lib/enums.generated";
 import { MIDDESK_FIXTURES, MIDDESK_RUN_LABELS, isMiddeskRun, isMiddeskRunInProgress, isMiddeskSandboxRead, middeskFixtureLabel,
   type MiddeskFixture, type MiddeskRun, type MiddeskSandboxRead } from "@/lib/middeskSandbox";
+import { MiddeskFindings } from "./MiddeskFindings";
+import { MiddeskReportPreview } from "./MiddeskReportPreview";
 import styles from "./MiddeskSandboxResearch.module.css";
 
 type Props = { profileId: string | null; fallback?: ReactNode };
@@ -20,19 +22,6 @@ export function MiddeskSandboxResearch({ profileId, fallback }: Props) {
   if (!viewer.authReady || viewer.isPending) return null;
   if (!viewer.authScope || !allowed || !profileId) return fallback ?? null;
   return <ScopedResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId} authScope={viewer.authScope} fallback={fallback} />;
-}
-
-function toneForFinding(status: string): ChipTone {
-  const normalized = status.toLowerCase();
-  if (["success", "pass", "passed", "clear", "verified"].includes(normalized)) return "ok";
-  if (["failure", "fail", "failed", "mismatch"].includes(normalized)) return "bad";
-  if (["warning", "review", "needs_review"].includes(normalized)) return "warn";
-  return "mut";
-}
-
-function findingLabel(status: string): string {
-  const tone = toneForFinding(status);
-  return tone === "ok" ? "Passed" : tone === "bad" ? "Flagged" : tone === "warn" ? "Needs review" : "Not assessed";
 }
 
 function runTime(value: string): string {
@@ -193,7 +182,7 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
 
       {selectedRun ? <section aria-label="Synthetic research result" className={styles.result}>
         <div className={styles.resultHead}><div><b>{middeskFixtureLabel(selectedRun.fixture)}</b>
-          <p className="sub">Synthetic report · Updated {runTime(selectedRun.updated_at)}</p></div>
+          <p className="sub">Synthetic report · Updated {runTime(selectedRun.updated_at)} · {selectedRun.include_ein ? "EIN requested" : "EIN not requested"}</p></div>
           <CellChip tone={selectedRun.status === "failed" ? "bad" : selectedRun.status === "needs_review" ? "warn" : "mut"}>{MIDDESK_RUN_LABELS[selectedRun.status]}</CellChip>
         </div>
         {query.data && query.data.runs.length > 1 ? <label className={styles.field}><span className="lbl">Sandbox run history</span>
@@ -204,10 +193,8 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
           ? "Waiting for Middesk. This result updates automatically."
           : "Middesk has not confirmed this request. Refresh its result before starting another run."}</p> : null}
         {selectedRun.status === "failed" ? <p role="alert" className={styles.error}>This synthetic research run failed. Refresh the result or start another sandbox run.</p> : null}
-        {selectedRun.findings.length ? <ul className={styles.findings}>{selectedRun.findings.map(finding => <li key={finding.key}>
-          <div><b>{finding.label}</b>{finding.detail ? <p className="sub">{finding.detail}</p> : null}</div>
-          <CellChip tone={toneForFinding(finding.status)}>{findingLabel(finding.status)}</CellChip>
-        </li>)}</ul> : null}
+        {enabled && selectedRun.report_available ? <MiddeskReportPreview profileId={profileId} runId={selectedRun.id} /> : null}
+        {selectedRun.findings.length ? <MiddeskFindings key={selectedRun.id} findings={selectedRun.findings} /> : null}
       </section> : enabled && !query.isPending ? <p className="sub">No sandbox research has been run for this file.</p> : null}
     </section>
   </Panel>;
