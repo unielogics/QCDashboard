@@ -23,12 +23,41 @@ export type MiddeskRun = {
   report_available?: boolean;
   error?: string | null;
 };
+export type MiddeskMonitoringStatus = "changed" | "unchanged" | "failed" | "baseline";
+export type MiddeskFindingValue = { status: string; detail: string | null };
+export type MiddeskMonitoringChange = {
+  key: string;
+  label: string;
+  before: MiddeskFindingValue | null;
+  after: MiddeskFindingValue | null;
+};
+export type MiddeskMonitoringCheck = {
+  id: string;
+  checked_at: string;
+  trigger: "manual" | "scheduled";
+  status: MiddeskMonitoringStatus;
+  changes: MiddeskMonitoringChange[];
+  error: string | null;
+};
+export type MiddeskMonitoring = {
+  enabled: boolean;
+  configured?: boolean;
+  run_id: string;
+  last_run_at: string;
+  last_checked_at: string | null;
+  last_successful_check_at?: string | null;
+  next_check_at: string | null;
+  check_in_progress: boolean;
+  can_check?: boolean;
+  checks: MiddeskMonitoringCheck[];
+};
 export type MiddeskSandboxRead = {
   visible: boolean;
   enabled: boolean;
   block_reason?: MiddeskBlockReason | null;
   disabled_reason?: string | null;
   review_options?: MiddeskReviewOptions | null;
+  monitoring?: MiddeskMonitoring | null;
   runs: MiddeskRun[];
 };
 
@@ -87,10 +116,39 @@ export function isMiddeskRunInProgress(run: MiddeskRun): boolean {
   return run.status === "submitting" || run.status === "pending" || run.blocks_new_run === true;
 }
 
+const monitoringStatuses = new Set(["changed", "unchanged", "failed", "baseline"]);
+const isDateTime = (value: unknown): value is string => nonEmptyString(value) && Number.isFinite(Date.parse(value));
+const isOptionalDateTime = (value: unknown): value is string | null => value === null || isDateTime(value);
+const isFindingValue = (value: unknown): value is MiddeskFindingValue | null => value === null || (
+  record(value) && nonEmptyString(value.status) && (value.detail === null || typeof value.detail === "string")
+);
+
+function isMonitoringCheck(value: unknown): value is MiddeskMonitoringCheck {
+  return record(value) && nonEmptyString(value.id) && isDateTime(value.checked_at)
+    && (value.trigger === "manual" || value.trigger === "scheduled")
+    && typeof value.status === "string" && monitoringStatuses.has(value.status)
+    && (value.error === null || typeof value.error === "string")
+    && Array.isArray(value.changes) && value.changes.every(change => record(change)
+      && nonEmptyString(change.key) && nonEmptyString(change.label)
+      && isFindingValue(change.before) && isFindingValue(change.after) && (change.before !== null || change.after !== null));
+}
+
+export function isMiddeskMonitoring(value: unknown): value is MiddeskMonitoring {
+  return record(value) && typeof value.enabled === "boolean"
+    && (value.configured === undefined || typeof value.configured === "boolean")
+    && nonEmptyString(value.run_id)
+    && isDateTime(value.last_run_at) && isOptionalDateTime(value.last_checked_at)
+    && (value.last_successful_check_at === undefined || isOptionalDateTime(value.last_successful_check_at))
+    && isOptionalDateTime(value.next_check_at) && typeof value.check_in_progress === "boolean"
+    && (value.can_check === undefined || typeof value.can_check === "boolean")
+    && Array.isArray(value.checks) && value.checks.every(isMonitoringCheck);
+}
+
 export function isMiddeskSandboxRead(value: unknown): value is MiddeskSandboxRead {
   return record(value) && typeof value.visible === "boolean" && typeof value.enabled === "boolean"
     && (value.block_reason == null || blockReasons.has(value.block_reason as MiddeskBlockReason))
     && (value.review_options == null || isReviewOptions(value.review_options))
+    && (value.monitoring == null || isMiddeskMonitoring(value.monitoring))
     && Array.isArray(value.runs) && value.runs.every(isMiddeskRun);
 }
 

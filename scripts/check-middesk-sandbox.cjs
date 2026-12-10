@@ -9,7 +9,7 @@ const projectRequire = createRequire(path.join(repo, "package.json"));
 const directory = mkdtempSync(path.join(tmpdir(), "qc-middesk-sandbox-"));
 const configFile = path.join(directory, "playwright.config.cjs");
 const config = {
-  testDir: path.join(repo, "tests"), testMatch: "middesk-sandbox.spec.ts",
+  testDir: path.join(repo, "tests"), testMatch: ["middesk-sandbox.spec.ts", "loan-servicing-cockpit.spec.ts"],
   outputDir: process.env.QC_MIDDESK_SANDBOX_ARTIFACT_DIR || path.join(repo, "test-results", "middesk-sandbox"),
   timeout: 30_000, expect: { timeout: 10_000 }, fullyParallel: false, workers: 1, reporter: [["list"]],
   use: { browserName: "chromium", ...(process.env.CI ? {} : { channel: "chrome" }), headless: true,

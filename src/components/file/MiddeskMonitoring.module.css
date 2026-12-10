@@ -1,0 +1,25 @@
+.monitor { display: grid; gap: 14px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.monitor h3, .monitor h4 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
+.monitor p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.row, .actions { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.actions { justify-content: flex-start; }
+.metrics { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.metrics > div { min-width: 0; padding: 10px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken2); }
+.metrics dt, .comparison dt { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.metrics dd, .comparison dd { margin: 3px 0 0; color: var(--ink); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.history, .changes { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.check { min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+.checkLine, .check summary { padding: 8px 10px; color: var(--ink); font-size: 12px; line-height: 1.65; }
+.checkLine > *, .check summary > * { margin-inline-end: 10px; }
+.check summary { cursor: pointer; }
+.check summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 7px; }
+.muted, .count { color: var(--muted); }
+.changes { padding: 0 10px 10px; margin-top: 0; }
+.change { min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; font-size: 12px; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 6px 0 0; }
+.comparison > div { min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.comparison p { font-weight: 400; }
+@media (max-width: 560px) {
+  .monitor { padding: 12px; }
+  .metrics { grid-template-columns: minmax(0, 1fr); }
+}

@@ -429,6 +429,8 @@ jobs:
           scripts/check-file-ein.cjs
           src/components/file/MiddeskSandboxResearch.tsx
           src/components/file/MiddeskSearchReview.tsx
+          src/components/file/MiddeskMonitoring.tsx
+          src/components/loans/LoanMiddeskResearch.tsx
           src/lib/middeskSandbox.ts
           tests/middesk-sandbox.spec.ts
           scripts/check-middesk-sandbox.cjs
@@ -764,7 +766,7 @@ jobs:
       - name: Verify file EIN controls with synthetic APIs
         run: pnpm test:file-ein
 
-      - name: Verify manual Middesk sandbox research with synthetic APIs
+      - name: Verify Middesk sandbox research and Loans monitoring with synthetic APIs
         run: pnpm test:middesk-sandbox
 
       - name: Verify financial decisions, closing and saved terms with synthetic APIs

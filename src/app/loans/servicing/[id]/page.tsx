@@ -14,6 +14,7 @@ import { LoanEconomics } from "@/components/loans/LoanEconomics";
 import { LoanInvestorAccess } from "@/components/loans/LoanInvestorAccess";
 import { LoanInvestorDocuments } from "@/components/loans/LoanInvestorDocuments";
 import { LoanInvestorReport } from "@/components/loans/LoanInvestorReport";
+import { LoanMiddeskResearch } from "@/components/loans/LoanMiddeskResearch";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
 import { amount, calendarDate, servicingHref, servicingPath, stateLabel, stateTone, type ServicingDetail } from "@/lib/loanServicing";
@@ -24,6 +25,7 @@ const allLoanViews = [
   ["rules", "Reminders & late fees"],
   ["economics", "Earnings & fees"],
   ["communications", "Communications"],
+  ["research", "Extended Research"],
   ["investors", "Investor access"],
   ["investor-documents", "Investor documents"],
 ] as const;
@@ -76,8 +78,9 @@ export default function ServicingPage({params}: {params:{id:string}}) {
         : key === "rules" ? <LoanCollectionPolicy loan={loan} user={user} />
           : key === "economics" ? <LoanEconomics loan={loan} user={user} marketplaceFocusRequest={marketplaceFocusRequest} />
             : key === "communications" ? <LoanCommunications loan={loan} user={user} />
-              : key === "investors" ? <LoanInvestorAccess loanId={loan.id} />
-                : <LoanInvestorDocuments loanId={loan.id} />)}
+              : key === "research" ? (visibleView === key ? <LoanMiddeskResearch profileId={loan.profile_id} /> : null)
+                : key === "investors" ? <LoanInvestorAccess loanId={loan.id} />
+                  : <LoanInvestorDocuments loanId={loan.id} />)}
     </section>)}
   </main>;
 }

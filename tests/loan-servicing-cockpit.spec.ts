@@ -33,7 +33,7 @@ test.beforeAll(async () => {
     "import {ClientPaymentsPanel} from '@/components/client/ClientPaymentsPanel';",
     "const qc=new QueryClient({defaultOptions:{queries:{retry:false}}}); createRoot(document.getElementById('app')).render(<QueryClientProvider client={qc}>{location.pathname==='/room-payments'?<ClientPaymentsPanel token='test-room' passcode='sample-pass' defaultPayerName='Avery Carter'/>:location.pathname==='/loans'?<Portfolio/>:<Detail params={{id:'facility-1'}}/>}</QueryClientProvider>);",
   ].join("\n")},write:false,outdir:"bundle",bundle:true,format:"iife",platform:"browser",jsx:"automatic",
-    alias:{"@":path.join(root,"src")},external:["/images/*","/fonts/*","/icons/*"],define:{"process.env.NODE_ENV":'"production"', "process.env.NEXT_PUBLIC_API_URL":JSON.stringify(origin)},
+    alias:{"@":path.join(root,"src")},external:["/images/*","/fonts/*","/icons/*","node:module","node:fs","node:fs/promises","node:url","node:path","@napi-rs/canvas"],define:{"process.env.NODE_ENV":'"production"', "process.env.NEXT_PUBLIC_API_URL":JSON.stringify(origin)},
     plugins:[{name:"signed-test-session",setup(build: {onResolve:Function; onLoad:Function}) {
       build.onResolve({filter:/^@\/components\/loans\/(LoanCollectionPolicy|LoanCommunications|LoanEconomics)$/},(a:{path:string})=>({path:a.path.split("/").at(-1),namespace:"qa-loan-tools"}));
       build.onLoad({filter:/.*/,namespace:"qa-loan-tools"},(a:{path:string})=>({resolveDir:root,loader:"tsx",contents:`export function ${a.path}({loan}){return <div data-testid="${a.path}">${a.path} for {loan.id}</div>}`}));
@@ -44,14 +44,14 @@ test.beforeAll(async () => {
       build.onResolve({filter:/^(@\/hooks\/useApi|next\/link)$/},(a:{path:string})=>({path:a.path,namespace:"session"}));
       build.onLoad({filter:/.*/,namespace:"session"},(a:{path:string})=>({resolveDir:root,loader:"tsx",contents:a.path==="next/link"
         ? "export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>}"
-        : "import {api} from '@/lib/api';export const useAuthedApi=()=>((p,o)=>api(p,{...o,retryDelaysMs:[],authToken:'fixture'})); export const useCurrentUser=()=>({data:{id:'staff-1',role:location.search.includes('partner')?'dealer_partner':'loan_exec',name:'Desk Staff',email:'staff@example.test'}});"}));
+        : "import {api} from '@/lib/api';export const useAuthedApi=()=>((p,o)=>api(p,{...o,retryDelaysMs:[],authToken:'fixture'})); export const useCurrentUser=()=>({authReady:true,authScope:'fixture',data:{id:'staff-1',role:location.search.includes('partner')?'dealer_partner':'loan_exec',name:'Desk Staff',email:'staff@example.test'}});"}));
     }}],
   });
   bundle = result.outputFiles.find((f:{path:string})=>f.path.endsWith(".js")).text;
   css = result.outputFiles.find((f:{path:string})=>f.path.endsWith(".css")).text;
 });
 
-async function setup(page:Page, scenario: "normal" | "newer-term" | "client-terms" | "file-bucket" | "dealer-agreement" | "manual-only" | "filed-ach" = "normal") {
+async function setup(page:Page, scenario: "normal" | "newer-term" | "client-terms" | "file-bucket" | "dealer-agreement" | "manual-only" | "filed-ach" | "middesk-monitoring" = "normal") {
   const calls: string[] = [];
   const posts: Record<string,unknown>[] = [];
   const receipt = {id:"receipt-1",installment_id:"i-1",method:"manual",amount_cents:10000,status:"posted",date:today,reference:"CK-194",proof_path:"/proof/receipt-1"};
@@ -62,6 +62,12 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
   const filed = [...loan.executed_contracts];
   let credited = false;
   let uploads = 0;
+  let monitorEnabled = true;
+  const researchRun = {
+    id: "existing-verified-run", fixture: "corporation", include_ein: true, status: "completed",
+    created_at: "2026-12-09T18:00:00Z", updated_at: "2026-12-09T18:01:00Z", findings: [],
+  };
+
   await page.route("**/*", async route => {
     const url = new URL(route.request().url()), address = url.pathname;
     if (url.origin !== origin) return route.abort();
@@ -105,6 +111,36 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
     }
     if (apiPath === "/servicing/loans") return json({as_of:today,total:1,items:[loan],summary:{loan_count:1,active_loan_count:1,client_count:1,outstanding_principal_cents:1200000,overdue_count:1,past_due_cents:110000,due_this_month_cents:110000}});
     if (apiPath === "/servicing/loans/facility-1") return json({...loan, executed_contracts:filed, bucket:{...loan.bucket,href:scenario === "file-bucket" ? null : loan.bucket.href}});
+    if (apiPath === "/application-profiles/" + loan.profile_id + "/middesk") {
+      expect(scenario).toBe("middesk-monitoring");
+      expect(route.request().method()).toBe("GET");
+      return json({
+        visible: true, enabled: true, runs: [researchRun],
+        monitoring: {
+          enabled: monitorEnabled, configured: true, can_check: true, run_id: researchRun.id,
+          last_run_at: researchRun.created_at, last_checked_at: "2027-01-09T18:00:00Z",
+          next_check_at: monitorEnabled ? "2027-02-09T18:00:00Z" : null, check_in_progress: false,
+          checks: [{
+            id: "monitoring-check-1", checked_at: "2027-01-09T18:00:00Z", trigger: "scheduled", status: "changed", error: null,
+            changes: [{
+              key: "registration", label: "Registration status",
+              before: { status: "passed", detail: "Registration active" }, after: { status: "needs_review", detail: "Registration suspended" },
+            }],
+          }],
+        },
+      });
+    }
+    if (apiPath === "/application-profiles/" + loan.profile_id + "/middesk/monitoring") {
+      expect(scenario).toBe("middesk-monitoring");
+      expect(route.request().method()).toBe("PATCH");
+      expect(route.request().postDataJSON()).toEqual({ enabled: false, run_id: researchRun.id });
+      monitorEnabled = false;
+      return json({
+        enabled: false, configured: true, can_check: true, run_id: researchRun.id,
+        last_run_at: researchRun.created_at, last_checked_at: "2027-01-09T18:00:00Z",
+        next_check_at: null, check_in_progress: false, checks: [],
+      });
+    }
     if (apiPath === "/application-profiles/company-1/evidence") return json({files:[
       {id:"b-file",bucket_id:"bucket-1",file_name:"Appraisal.pdf",content_type:"application/pdf"},
       {id:"other-file",bucket_id:"other-bucket",file_name:"Other file.pdf",content_type:"application/pdf"},
@@ -376,4 +412,35 @@ test("the room binds the signed mandate, PDF and OAuth selection to one facility
   await expect.poll(()=>writes.length).toBe(2);expect(writes[1]).toMatchObject({private_plan_id:"plan-B",purpose:"private_schedule"});
   await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem("qc.room.plaid.payment_plan"))).toBe("plan-B");
   expect(await page.evaluate(()=>new URL(sessionStorage.getItem("qc.room.plaid.return")!).searchParams.get("private_plan_id"))).toBe("plan-B");
+});
+
+test("staff Loans continues monitoring on the exact funded profile", async ({ page }) => {
+  const fixture = await setup(page, "middesk-monitoring");
+  await page.goto(origin + "/loans/servicing/facility-1");
+  const workspace = page.getByRole("tablist", { name: "Loan workspace" });
+  await expect(workspace.getByRole("tab", { name: "Payments" })).toHaveAttribute("aria-selected", "true");
+  expect(fixture.calls.some(call => call.endsWith("/middesk"))).toBe(false);
+  await workspace.getByRole("tab", { name: "Extended Research" }).click();
+  const monitor = page.getByRole("region", { name: "Monthly monitoring", exact: true });
+  await expect(monitor).toContainText("Last research run");
+  await expect(monitor).toContainText("Last monitoring check");
+  await expect(monitor).toContainText(/Dec 9, 2026/);
+  await expect(monitor).toContainText(/Jan 9, 2027/);
+  await expect(monitor).toContainText(/Feb 9, 2027/);
+  await expect(monitor).toContainText("Registration suspended");
+  await expect(page.getByRole("button", { name: "Review search" })).toHaveCount(0);
+  await monitor.getByRole("button", { name: "Pause monthly monitoring" }).click();
+  await expect(monitor.getByRole("button", { name: "Resume monthly monitoring" })).toBeVisible();
+  expect(fixture.calls.filter(call => call.includes("/middesk"))).toEqual([
+    "/application-profiles/company-1/middesk",
+    "/application-profiles/company-1/middesk/monitoring",
+  ]);
+});
+
+test("broker role cannot access a servicing loan's monitoring tab or its profile", async ({ page }) => {
+  const fixture = await setup(page);
+  await page.goto(origin + "/loans/servicing/facility-1?partner");
+  await expect(page.getByText("Loan servicing is available to underwriting staff.")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Extended Research" })).toHaveCount(0);
+  expect(fixture.calls).toEqual([]);
 });
