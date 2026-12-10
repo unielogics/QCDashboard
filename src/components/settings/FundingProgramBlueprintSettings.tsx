@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Btn, Callout, CellChip, Field, Input, Select } from "@/components/ds";
 import type { FundingProgramCatalogItem, FundingProgramReadiness } from "@/lib/fundingPrograms";
 import { ProgramSettingLabel } from "./ProgramSettingLabel";
@@ -17,15 +18,62 @@ export function blueprintReadinessMeta(status: FundingProgramReadiness["status"]
 }
 
 type Health = { overall: "ok" | "warn" | "fail"; checked_at: string; note: string; checks: Array<{ key: string; name: string; status: "ok" | "warn" | "fail"; detail: string; target: string }> };
-export function BlueprintConfigurationHealth({ call, revision }: { call: Call; revision: string }) {
+const PUBLIC_PLAYBOOK_CHECKS = new Set(["mobile_playbook", "mobile_bot_check", "mobile_plaid_redirect"]);
+const PUBLIC_PLAYBOOK_SETTINGS = "/settings?section=connections#public-playbook";
+
+export function BlueprintConfigurationHealth({
+  call,
+  revision,
+  publicPlaybookOnly = false,
+}: {
+  call: Call;
+  revision?: string;
+  publicPlaybookOnly?: boolean;
+}) {
   const [value, setValue] = useState<Health | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  useEffect(() => { let active = true; call<Health>("/admin/funding-programs/blueprint-health").then((next) => { if (active) { setValue(next); setError(""); } }).catch(() => { if (active) setError("Configuration checks are unavailable. Retry to refresh their status."); }); return () => { active = false; }; }, [call, revision, refresh]);
-  const tone = value?.overall === "ok" ? "ok" : value?.overall === "fail" ? "bad" : "warn";
-  return <details className={styles.details}>
-    <summary>Blueprint configuration <CellChip tone={tone}>{error ? "Check unavailable" : value ? value.overall === "ok" ? "Ready" : value.overall === "fail" ? "Setup required" : "Partially configured" : "Checking…"}</CellChip></summary>
-    <div className={styles.stack}>{error ? <Callout tone="warn">{error}</Callout> : null}{value?.checks.map((check) => <Callout key={check.key} tone={check.status === "fail" ? "bad" : check.status}><strong>{check.name}</strong><p>{check.detail}</p><a href={check.target}>Review configuration</a></Callout>)}<p className={styles.muted}>{value?.note}</p><Btn onClick={() => setRefresh((current) => current + 1)}>Refresh checks</Btn></div>
+  useEffect(() => {
+    let active = true;
+    call<Health>("/admin/funding-programs/blueprint-health").then((next) => {
+      if (active) {
+        setValue(next);
+        setError("");
+      }
+    }).catch(() => {
+      if (active) setError("Configuration checks are unavailable. Retry to refresh their status.");
+    });
+    return () => { active = false; };
+  }, [call, revision, refresh]);
+
+  const checks = value?.checks.filter((check) => !publicPlaybookOnly || PUBLIC_PLAYBOOK_CHECKS.has(check.key)) ?? [];
+  const missingChecks = publicPlaybookOnly && value !== null && checks.length !== PUBLIC_PLAYBOOK_CHECKS.size;
+  const publicStatus = checks.some((check) => check.status === "fail") ? "fail"
+    : checks.some((check) => check.status === "warn") ? "warn" : "ok";
+  const overall = publicPlaybookOnly ? publicStatus : value?.overall;
+  const states = {
+    ok: { label: "Ready", tone: "ok" },
+    warn: { label: "Partially configured", tone: "warn" },
+    fail: { label: "Setup required", tone: "bad" },
+  } as const;
+  const status = error || missingChecks ? { label: "Check unavailable", tone: "warn" as const }
+    : value && overall ? states[overall]
+    : { label: "Checking…", tone: "warn" as const };
+
+  return <details className={styles.details} id={publicPlaybookOnly ? "public-playbook" : undefined} open={publicPlaybookOnly || undefined}>
+    <summary>{publicPlaybookOnly ? "Public Playbook activation" : "Blueprint configuration"} <CellChip tone={status.tone}>{status.label}</CellChip></summary>
+    <div className={styles.stack}>
+      {error ? <Callout tone="warn">{error}</Callout> : null}
+      {missingChecks ? <Callout tone="warn">Public Playbook activation checks are unavailable. Refresh to check again.</Callout> : null}
+      {checks.map((check) => <Callout key={check.key} tone={check.status === "fail" ? "bad" : check.status}>
+        <strong>{check.name}</strong>
+        <p>{check.detail}</p>
+        {check.target && check.target !== PUBLIC_PLAYBOOK_SETTINGS ? <Link href={check.target}>Review configuration</Link> : null}
+      </Callout>)}
+      {value?.note ? <p className={styles.muted}>{value.note}</p> : null}
+      {!publicPlaybookOnly ? <Link href={PUBLIC_PLAYBOOK_SETTINGS}>Public Playbook activation settings</Link> : null}
+      <Btn onClick={() => setRefresh((current) => current + 1)}>Refresh checks</Btn>
+    </div>
   </details>;
 }
 

@@ -16,8 +16,10 @@ const status = { checks: [], errors: [], live_mutations: 0 };
     '@/hooks/useApi': `const call=async(path)=>path==='/form-kinds'?{kinds:[],version:'fixture'}:[]; export const useAuthedApi=()=>call; export const useCurrentUser=()=>({authReady:true,authScope:'synthetic',data:{id:'synthetic-staff',role:'super_admin'}});`,
     'next/link': `export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>}`,
   };
-  await esbuild.build({ stdin: { resolveDir: repo, loader: 'tsx', contents: `import React from 'react'; import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';import{FundingProgramsSection}from'@/components/settings/FundingProgramsSection';
-    const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><ConfirmationProvider><div className='app' style={{display:'block',minHeight:'100vh',padding:16,fontFamily:'Arial,sans-serif'}}><FundingProgramsSection/></div></ConfirmationProvider></QueryClientProvider>);` },
+  await esbuild.build({ stdin: { resolveDir: repo, loader: 'tsx', contents: `import React from 'react'; import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';import{FundingProgramsSection}from'@/components/settings/FundingProgramsSection';import{BlueprintConfigurationHealth}from'@/components/settings/FundingProgramBlueprintSettings';
+    const call=async(path)=>{const response=await fetch('/api/v1'+path);if(!response.ok)throw new Error('Health check failed');return response.json()};
+    const isConnections=new URLSearchParams(window.location.search).get('section')==='connections';
+    const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><ConfirmationProvider><div className='app' style={{display:'block',minHeight:'100vh',padding:16,fontFamily:'Arial,sans-serif'}}>{isConnections?<BlueprintConfigurationHealth call={call} publicPlaybookOnly/>:<FundingProgramsSection/>}</div></ConfirmationProvider></QueryClientProvider>);` },
     outfile: path.join(out, 'app.js'), bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', nodePaths: [path.join(repo, 'node_modules')], alias: { '@': path.join(repo, 'src') },
     define: { 'process.env': JSON.stringify({ NODE_ENV: 'development', NEXT_PUBLIC_API_URL: ORIGIN }) }, loader: { '.module.css': 'local-css' }, logLevel: 'silent',
     plugins: [{ name: 'isolated-fixtures', setup(build) { build.onResolve({ filter: /.*/ }, args => mocks[args.path] ? { path: args.path, namespace: 'fixture' } : undefined); build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: mocks[args.path], loader: 'tsx', resolveDir: repo })); } }],
@@ -34,6 +36,16 @@ const status = { checks: [], errors: [], live_mutations: 0 };
       const readiness = { status: 'partial', criteria_version: 1, terms_version: 2, capabilities: { screening: true, capacity: false, payment: false, future_planning: false }, issues: [{ code: 'payment_model', target: 'Blueprint calculation', capability: 'capacity', message: 'Supported note-interest pricing is required.' }] };
       const item = { id: 'program-1', program_key: 'synthetic_bank', name: 'Synthetic Bank Product', public_slug: 'synthetic-bank', short_description: 'Synthetic program for isolated checks', display_order: 1, status: 'active', aliases: [], scopes: [{ vertical: 'main_street', scope_key: 'default', intake_variants: [], intent_keys: [], industry_keys: [], naics_prefixes: [], required_fact_keys: [], excluded_naics_prefixes: [] }], published_version: { playbook_id: 'criteria-1', version: 1, status: 'published', rules: { fit: { field: 'vertical', op: 'eq', value: 'main_street' } }, requirements: [], published_at: '2026-12-04' }, draft_versions: [], published_commercial_terms: terms, draft_commercial_terms: [{ ...terms, id: 'old-draft', version: 1, status: 'draft', minimum_amount: 1 }], blueprint_readiness: readiness };
       let rows = [item, { ...item, id: 'program-2', program_key: 'synthetic_other', name: 'Synthetic Other Product' }];
+      const playbookTarget = '/settings?section=connections#public-playbook';
+      const publicChecks = [
+        { key: 'mobile_playbook', name: 'Public mobile Playbook', status: 'warn', detail: 'Activation is off.', target: playbookTarget },
+        { key: 'mobile_bot_check', name: 'Playbook bot protection', status: 'fail', detail: 'Configure the Turnstile keys.', target: playbookTarget },
+        { key: 'mobile_plaid_redirect', name: 'Playbook Plaid return URL', status: 'ok', detail: 'The return URL is configured.', target: playbookTarget },
+      ];
+      let health = { overall: 'fail', note: 'Synthetic configuration', checks: [
+        { key: 'private_storage', name: 'Private evidence storage', status: 'ok', detail: 'Storage is configured.', target: '/settings?section=client_access' },
+        ...publicChecks,
+      ] };
       await context.route('**/*', async route => {
         const request = route.request(), url = new URL(request.url()), method = request.method();
         assert.equal(url.origin, ORIGIN, 'All requests must remain inside intercepted synthetic origin');
@@ -42,7 +54,7 @@ const status = { checks: [], errors: [], live_mutations: 0 };
         if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css', body: Buffer.concat([globals, extras, css]) });
         if (url.pathname === '/settings') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>' });
         if (url.pathname === '/api/v1/admin/funding-programs' && method === 'GET') return send(rows);
-        if (url.pathname.endsWith('/blueprint-health')) return send({ overall: 'warn', note: 'Synthetic configuration', checks: [] });
+        if (url.pathname.endsWith('/blueprint-health')) return send(health);
         if (method === 'GET') return send([]);
         const body = request.postDataJSON(); calls.push({ path: url.pathname, body });
         if (url.pathname.endsWith('/synthetic_other/retire')) {
@@ -126,7 +138,22 @@ const status = { checks: [], errors: [], live_mutations: 0 };
       await expect(tabs.getByRole('tab', { name: 'Review & publish' })).toBeFocused();
       await page.keyboard.press('Home');
       await expect(tabs.getByRole('tab', { name: 'Overview' })).toBeFocused();
-      status.checks.push({ width, tabs: 'passed', preserved_edits: true, unrelated_catalog_refresh_preserves_edits: true, bank_only: true, tooltips: true, selected_checks_payload: true, save_vs_publish: true, validation_tab_jump: true, keyboard: true, overflow: false, backend_requests: 'synthetic only' });
+      await page.locator('summary').filter({hasText: 'Blueprint configuration'}).click();
+      await expect(page.getByText('Configure the Turnstile keys.')).toBeVisible();
+      await expect(page.getByText('Storage is configured.')).toBeVisible();
+      await page.getByRole('link', {name: 'Public Playbook activation settings'}).click();
+      const activation = page.locator('#public-playbook');
+      await expect(activation.locator('summary')).toContainText('Setup required');
+      await expect(activation.getByText('Activation is off.')).toBeVisible();
+      await expect(activation.getByText('The return URL is configured.')).toBeVisible();
+      await expect(page.getByText('Storage is configured.')).toHaveCount(0);
+      health = { ...health, overall: 'warn', checks: publicChecks.map(check => ({ ...check, status: 'ok' })) };
+      await activation.getByRole('button', {name: 'Refresh checks'}).click();
+      await expect(activation.locator('summary')).toContainText('Ready');
+      health = { ...health, overall: 'ok', checks: [] };
+      await activation.getByRole('button', {name: 'Refresh checks'}).click();
+      await expect(activation.locator('summary')).toContainText('Check unavailable');
+      status.checks.push({ width, tabs: 'passed', public_activation_readiness: true, preserved_edits: true, unrelated_catalog_refresh_preserves_edits: true, bank_only: true, tooltips: true, selected_checks_payload: true, save_vs_publish: true, validation_tab_jump: true, keyboard: true, overflow: false, backend_requests: 'synthetic only' });
       await context.close();
     }
     assert.equal(status.errors.length, 0, status.errors.join('\n'));
