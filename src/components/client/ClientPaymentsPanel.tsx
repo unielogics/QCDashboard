@@ -131,6 +131,7 @@ type ClientPaymentState = {
     status: string;
     owner_type: "business" | "consumer";
     ach_class?: "ccd" | "web" | "CCD" | "WEB" | null;
+    account_subtype?: string | null;
     institution_name?: string | null;
     account_name?: string | null;
     account_mask?: string | null;
@@ -379,7 +380,11 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
   const feeAgreementSigned = state?.fee_agreement?.status === "signed" && state.fee_agreement.current !== false;
   const achAuthorizationEnabled = Boolean(state?.payments_enabled && state.ach_authorization_enabled !== false && !state.legal_approval_required);
   const businessCcdAccount = state?.funding_source?.owner_type === "business" && state.funding_source.ach_class?.toUpperCase() === "CCD";
-  const maskedBusinessAccountReady = Boolean(businessCcdAccount && state?.funding_source?.account_mask?.trim());
+  const accountSubtype = state?.funding_source?.account_subtype;
+  // Older APIs omit the subtype. A null or unsupported subtype from the
+  // current API means the payer must reconnect to verify an eligible account.
+  const accountTypeReady = accountSubtype === undefined || accountSubtype === "checking" || accountSubtype === "savings";
+  const maskedBusinessAccountReady = Boolean(businessCcdAccount && accountTypeReady && state?.funding_source?.account_mask?.trim());
   const terms = normalizeClientAuthorizationTerms(state?.authorization_terms, state?.customer_identity, state?.business_name);
   const authorizationBusinessName = terms?.business_name || "";
   const termsComplete = Boolean(maskedBusinessAccountReady && terms?.authorization_type === "one_time_business_ccd" && terms.originator_name && terms.customer_name && authorizationBusinessName && terms.amount_cents === exactAmount && terms.scheduled_debit_at && terms.submission_window && terms.advance_notice_business_days >= 2 && terms.revocation_cutoff_at && terms.revocation_email && terms.terms_version && terms.terms_sha256 && terms.authorization_text?.trim());
@@ -403,7 +408,8 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
     /^[a-f0-9]{64}$/i.test(filedAgreement.sha256) && /^[a-f0-9]{64}$/i.test(schedule.schedule_sha256 || ""),
   );
   const canSignSchedule = Boolean(schedule && ["draft", "paused"].includes(schedule.status) && validAgreement && (schedule.agreement_source !== "filed_contract" || schedule.authorization_text?.trim()));
-  const scheduleAccountReady = Boolean(businessCcdAccount && state?.funding_source?.status === "verified" && state.funding_source.business_account_attested);
+  const scheduleAccountReady = Boolean(maskedBusinessAccountReady && state?.funding_source &&
+    ["connected", "verified"].includes(state.funding_source.status) && state.funding_source.business_account_attested);
   const privatePaymentsEnabled = Boolean(
     state?.payments_enabled
     && state?.private_funding_payments_enabled
@@ -651,9 +657,11 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
 
       {state.funding_source && !businessCcdAccount ? <div className="application-room-alert bad" role="alert"><div><b>This account cannot be authorized.</b><p>This release supports business CCD debits only. An account without an explicit CCD classification and customer business-account attestation is ineligible; consumer/WEB authorization is disabled.</p></div><button className="application-room-primary" type="button" onClick={() => void startConnection("fee")} disabled={!achAuthorizationEnabled || !businessAccountAttested || Boolean(busy)}>Connect business bank</button></div> : null}
 
+      {state.funding_source && businessCcdAccount && !maskedBusinessAccountReady && !mandateActive ? <div className="application-room-alert bad" role="alert"><div><b>Verify your business payment account.</b><p>Reconnect to verify the account type and masked account number before authorizing a new debit.</p></div><button className="application-room-primary" type="button" onClick={() => void startConnection("fee")} disabled={!achAuthorizationEnabled || !feeAgreementSigned || !businessAccountAttested || Boolean(busy)}>Reconnect business bank</button></div> : null}
+
       <ClientAchDeliveryStates request={state.authorization_request_delivery} notice={state.debit_notice} terms={terms} />
 
-      {state.funding_source && businessCcdAccount && !mandateActive ? <div className="client-payment-action-card client-ach-authorization">
+      {state.funding_source && maskedBusinessAccountReady && !mandateActive ? <div className="client-payment-action-card client-ach-authorization">
         <div className="client-payment-stage-heading"><span>3</span><div><h3>Authorize one specific ACH debit</h3><p>This is separate from the Success Fee Agreement. Review every term below before signing.</p></div></div>
         {termsComplete && terms ? <AchDisclosure terms={terms} businessName={authorizationBusinessName} accountMask={state.funding_source.account_mask} feeReferences={feeAgreementReferences} /> : <div className="application-room-alert bad" role="alert"><div><b>The transaction-specific authorization is not ready.</b><p>QC must provide the payer and business identity, masked business CCD account, exact amount, debit date, ET submission window, and revocation cutoff before you can authorize ACH.</p></div></div>}
         <label className="application-room-field"><span>Type the authorized payer&apos;s full legal name</span><input value={payerName} onChange={(event) => setPayerName(event.target.value)} autoComplete="name" /></label>
@@ -699,7 +707,7 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
       {(!validAgreement || (filedAgreement && !schedule.authorization_text?.trim())) && <p role="alert">The agreement and payment schedule could not be verified. Refresh or contact your advisor before signing.</p>}
       {canSignSchedule && !scheduleAccountReady && !scheduleMandateActive ? <div className="client-payment-action-card">
         <div><h3>1. Connect a business payment account</h3><p>Fixed private-funding schedules require a business checking or savings account and CCD authorization.</p></div>
-        <button className="application-room-primary" onClick={() => void startConnection("private_schedule")} disabled={!privatePaymentsEnabled || !businessAccountAttested || Boolean(busy)}>{busy === "link" ? "Starting secure connection…" : "Connect business bank"}</button>
+        <button className="application-room-primary" onClick={() => void startConnection("private_schedule")} disabled={!privatePaymentsEnabled || !businessAccountAttested || Boolean(busy)}>{busy === "link" ? "Starting secure connection…" : state?.funding_source ? "Reconnect business bank" : "Connect business bank"}</button>
       </div> : null}
       {canSignSchedule && scheduleAccountReady && !scheduleMandateActive ? <div className="client-payment-action-card">
         <div><h3>2. Authorize this fixed schedule</h3>{schedule.authorization_text?.trim() ? <p style={{whiteSpace:"pre-wrap"}}>{schedule.authorization_text}</p> : <p>I authorize only the dated installments shown above, totaling <b>{money(schedule.total_amount_cents)}</b>{schedule.creditor_name ? <> for <b>{schedule.creditor_name}</b></> : null}. There are no percentage-of-revenue debits, automatic late fees, or automatic retries.</p>}{schedule.agreement_reference ? <p>Executed agreement reference: <b>{schedule.agreement_reference}</b></p> : null}</div>

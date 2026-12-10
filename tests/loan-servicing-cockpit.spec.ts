@@ -422,6 +422,7 @@ test("filed private funding requires staff verification of this PDF, authority a
 test("the room binds the signed mandate, PDF and OAuth selection to one facility", async ({page}) => {
   const writes: Record<string,unknown>[] = [];
   let connected = true;
+  let accountSubtype: "checking" | null = "checking";
   const authorizationHash = "c".repeat(64);
   const options = ["A","B"].map((suffix,index)=>({id:"plan-"+suffix,facility_id:"loan-"+suffix,version:index+1,status:"draft",
     creditor_name:"Creditor "+suffix,first_due_date:"2027-01-15",total_amount_cents:(index+1)*25000}));
@@ -437,7 +438,7 @@ test("the room binds the signed mandate, PDF and OAuth selection to one facility
       const plan=options.find(item=>item.id === body.private_plan_id) || options[0];
       const sha=plan===options[0]?contractHash:scheduleHash;
       return route.fulfill({json:{available:true,payments_enabled:true,private_funding_payments_enabled:true,ach_authorization_enabled:true,
-        business_name:"Pilot Hotel",private_plan_options:options,funding_source:connected ? {id:"bank-1",status:"verified",owner_type:"business",ach_class:"CCD",account_mask:"1234",business_account_attested:true} : null,
+        business_name:"Pilot Hotel",private_plan_options:options,funding_source:connected ? {id:"bank-1",status:"connected",owner_type:"business",ach_class:"CCD",account_mask:"1234",account_subtype:accountSubtype,business_account_attested:true} : null,
         private_plan:{...plan,authorization_text:"Synthetic mandate wording for "+plan.id,authorization_text_sha256:plan === options[1] ? authorizationHash : null,cadence:"monthly",schedule_sha256:sha,agreement_source:"filed_contract",filed_agreement:{facility_id:plan.facility_id,contract_id:"contract-"+plan.id,version:1,sha256:sha,executed_on:"2026-10-01",term_sheet_id:"term-"+plan.id,term_sheet_version:1},
           installments:[{id:"i-1",sequence:1,due_date:"2027-01-15",amount_cents:plan.total_amount_cents,status:"scheduled"}]}}});
     }
@@ -461,6 +462,10 @@ test("the room binds the signed mandate, PDF and OAuth selection to one facility
   await name.fill("Avery Carter");await acknowledge.check();await page.getByRole("button",{name:/Authorize fixed schedule/}).click();
   await expect.poll(()=>writes.length).toBe(1);
   expect(writes[0]).toMatchObject({path:expect.stringContaining("/plan-B/authorize"),schedule_sha256:scheduleHash,authorization_text_sha256:authorizationHash,typed_name:"Avery Carter",consent:true,funding_source_id:"bank-1"});
+  accountSubtype = null;
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Reconnect business bank"})).toBeEnabled();
+  await expect(page.getByRole("button",{name:/Authorize fixed schedule/})).toHaveCount(0);
   connected=false;await page.reload();await expect(selector).toHaveValue("plan-B");
   await page.getByLabel(/I confirm the account I connect/).check();await page.getByRole("button",{name:"Connect business bank"}).click();
   await expect.poll(()=>writes.length).toBe(2);expect(writes[1]).toMatchObject({private_plan_id:"plan-B",purpose:"private_schedule"});
