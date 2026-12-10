@@ -159,13 +159,14 @@ export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>
             {item.transfer?.error && <p className={styles.warning}>{item.transfer.error}</p>}
           </div>
           <div className={styles.receipt}><CellChip tone={receipt.tone}>{receipt.text}</CellChip>
+            {item.transfer?.first_queued_at && <small>First queued: {timestamp(item.transfer.first_queued_at)}</small>}
             {item.transfer?.received_at && <small>Receipt: {timestamp(item.transfer.received_at)}</small>}
             {item.transfer?.status === "received" && <small>Sent as {quidityDocumentType(item.transfer.document_type)}{item.transfer.statement_month ? ` · ${quidityDocumentMonth(item.transfer.statement_month)}` : ""}{item.transfer.account_last_four ? ` · ${quidityDocumentAccount(item.transfer.account_last_four)}` : ""}</small>}
           </div>
         </li>;
       })}</ul>}
     <p className={styles.note}>Received documents stay on Quidity and cannot be unsent by clearing a checkbox. Pending and unconfirmed transfers are locked to prevent duplicate uploads.</p>
-    {documents.history.length > 0 && <details className={styles.history}><summary>Earlier document receipts and attempts ({documents.history.length})</summary><ul>{documents.history.map(receipt => <li key={receipt.id}><strong>{quidityDocumentType(receipt.document_type)}</strong>{receipt.statement_month && ` · ${quidityDocumentMonth(receipt.statement_month)}`}{receipt.account_last_four && ` · ${quidityDocumentAccount(receipt.account_last_four)}`}<span>{receipt.status === "received" && receipt.receipt_confirmed !== false ? "Receipt confirmed" : receipt.status.replace(/_/g, " ")}{receipt.received_at ? ` · ${timestamp(receipt.received_at)}` : ""}</span>{receipt.error && <small>{receipt.error}</small>}</li>)}</ul></details>}
+    {documents.history.length > 0 && <details className={styles.history}><summary>Earlier document receipts and attempts ({documents.history.length})</summary><ul>{documents.history.map(receipt => <li key={receipt.id}><strong>{quidityDocumentType(receipt.document_type)}</strong>{receipt.statement_month && ` · ${quidityDocumentMonth(receipt.statement_month)}`}{receipt.account_last_four && ` · ${quidityDocumentAccount(receipt.account_last_four)}`}<span>{receipt.status === "received" ? receipt.receipt_confirmed === true ? "Receipt confirmed" : "Receipt unverified" : receipt.status.replace(/_/g, " ")}{receipt.received_at ? ` · ${timestamp(receipt.received_at)}` : ""}</span>{receipt.first_queued_at && <small>First queued: {timestamp(receipt.first_queued_at)}</small>}{receipt.error && <small>{receipt.error}</small>}</li>)}</ul></details>}
     {preview && <BucketFileReviewPanel title="Internal supporting document" activeFileId={preview.file_id} reviewKey={`${profileId}:${preview.item_id}:${preview.content_version}`} loadReview={loadReview} annotationsEnabled={false} onClose={() => { setPreview(null); restoreFinancialSourceFocus(previewTrigger.current); }} />}
   </section>;
 });

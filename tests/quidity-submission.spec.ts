@@ -736,3 +736,23 @@ test("a legacy received status without explicit current-source proof stays amber
   await expect(row.getByRole("checkbox")).toBeDisabled();
   expect(documentCalls(f, "documents/send")).toEqual([]); expect(writes(f)).toEqual([]); clean(f);
 });
+
+
+test("legacy transfers retain their first queue date without inventing a receipt or send batch", async ({ page }, info) => {
+  const queuedAt = "2026-12-10T12:00:00Z";
+  const old = { ...documentTransfer({ id: "old-removed-source", status: "received", first_queued_at: queuedAt, received_at: null }), file_id: "removed-history-source" };
+  delete old.receipt_confirmed;
+  const docs = documentsFixture({ batches: [], last_queued_at: null, last_received_at: null, history: [old], provider_received_count: 6, can_send: false });
+  docs.items = docs.items.map(item => item.selected ? { ...item, locked: true, transfer: documentTransfer({ id: `legacy-${item.item_id}`, status: "uncertain", first_queued_at: queuedAt, received_at: null }) } : item);
+  const f = await fixture(page, { submission: accepted(), documents: docs }); await open(page);
+  const panel = documentsPanel(page), expectedDate = await page.evaluate(value => new Date(value).toLocaleString(), queuedAt);
+  await expect(statementRow(page)).toContainText(`First queued: ${expectedDate}`);
+  await expect(panel.getByRole("list", { name: "Available supporting files", exact: true }).getByText(`First queued: ${expectedDate}`, { exact: true })).toHaveCount(6);
+  await expect(panel).toContainText("No document send batch has been recorded.");
+  await panel.getByText("Earlier document receipts and attempts (1)", { exact: true }).click();
+  await expect(panel.getByText(`First queued: ${expectedDate}`, { exact: true })).toHaveCount(7);
+  await expect(panel.getByText("Receipt unverified", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Receipt confirmed", { exact: true })).toHaveCount(0);
+  await panel.getByText("Receipt unverified", { exact: true }).scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("quidity-legacy-first-queued-dates.png"), fullPage: true });
+  expect(documentCalls(f, "documents/send")).toEqual([]); expect(writes(f)).toEqual([]); clean(f);
+});
