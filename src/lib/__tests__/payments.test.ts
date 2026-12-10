@@ -79,6 +79,25 @@ function rawSummary(): PaymentSummaryWire {
 }
 
 describe("payment API normalization", () => {
+  it("preserves explicit private schedule stop authority independently of ACH readiness", () => {
+    const raw = rawSummary();
+    raw.capabilities = {
+      can_manage_private_schedules: false,
+      can_stop_private_schedule: true,
+      can_send_authorization: false,
+      ach_authorization_enabled: false,
+    };
+    expect(normalizePaymentSummary(raw).permissions).toMatchObject({
+      can_manage_private_schedule: false,
+      can_stop_private_schedule: true,
+      can_send_authorization: false,
+    });
+    raw.capabilities = { can_manage_private_schedules: true, can_stop_private_schedule: false };
+    expect(normalizePaymentSummary(raw).permissions.can_stop_private_schedule).toBe(false);
+    raw.capabilities = { can_manage_private_schedules: true };
+    expect(normalizePaymentSummary(raw).permissions.can_stop_private_schedule).toBe(true);
+  });
+
   it("retains canonical fee pricing without recalculating issued obligations from current settings", () => {
     const raw = rawSummary();
     raw.economics.fee_economics = {

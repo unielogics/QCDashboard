@@ -271,6 +271,7 @@ export type PaymentPermissions = {
   can_refund: boolean;
   can_reconcile_bank_direct: boolean;
   can_manage_private_schedule: boolean;
+  can_stop_private_schedule?: boolean;
   can_manage_servicing_authority: boolean;
   can_request_review: boolean;
   can_manage_mandate_proof: boolean;
@@ -487,7 +488,7 @@ export type PaymentSummaryWire = {
   };
   capabilities: {
     can_read?: boolean; can_prepare?: boolean; can_waive?: boolean; can_confirm_funding?: boolean; can_release?: boolean; can_refund?: boolean;
-    can_manage_private_schedules?: boolean; payments_enabled?: boolean; private_funding_payments_enabled?: boolean;
+    can_manage_private_schedules?: boolean; can_stop_private_schedule?: boolean; payments_enabled?: boolean; private_funding_payments_enabled?: boolean;
     can_prepare_fee_agreement?: boolean; can_send_authorization?: boolean; can_manage_mandate_proof?: boolean; can_revoke_mandate?: boolean;
     ach_authorization_enabled?: boolean; legal_approval_required?: boolean;
   };
@@ -606,6 +607,7 @@ export function normalizePaymentSummary(wire: PaymentSummaryWire): PaymentSummar
     can_refund: Boolean(wire.capabilities?.can_refund),
     can_reconcile_bank_direct: Boolean(wire.capabilities?.can_confirm_funding),
     can_manage_private_schedule: Boolean(wire.capabilities?.can_manage_private_schedules),
+    can_stop_private_schedule: Boolean(wire.capabilities?.can_stop_private_schedule ?? wire.capabilities?.can_manage_private_schedules),
     can_manage_servicing_authority: false,
     can_request_review: true,
     can_manage_mandate_proof: Boolean(wire.capabilities?.can_manage_mandate_proof),
