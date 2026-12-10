@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseQuidityDocuments, initialQuidityDocumentSelection, latestQuidityStatementIds, mergeQuidityDocumentSelection,
+import { quidityDocumentReceiptConfirmed, chooseQuidityDocuments, initialQuidityDocumentSelection, latestQuidityStatementIds, mergeQuidityDocumentSelection,
   quidityDocumentAccount, quidityDocumentMonth, quidityDocumentSelectable, quidityDocumentSelectionInput, quiditySelectedToSend, sortQuidityDocuments } from "../quidityDocuments";
 import { documentsFixture, documentTransfer } from "./fixtures/quidityDocumentsFixture";
 
@@ -79,4 +79,23 @@ describe("Quidity document review choices", () => {
     const docs = documentsFixture(), initial = initialQuidityDocumentSelection(docs);
     expect(mergeQuidityDocumentSelection(initial, { ...docs, mode: "manual" }, true).hasIntent).toBe(true);
   });
+});
+
+
+it("does not apply an older ledger receipt to the current reclassified source", () => {
+  const item = documentsFixture().items[0]; item.transfer = documentTransfer({ status: "received", receipt_confirmed: true });
+  item.matches_captured_source = true; item.receipt_confirmed = true;
+  expect(quidityDocumentReceiptConfirmed(item)).toBe(true);
+  item.receipt_confirmed = false; item.matches_captured_source = false;
+  expect(quidityDocumentReceiptConfirmed(item)).toBe(false);
+  item.receipt_confirmed = true;
+  expect(quidityDocumentReceiptConfirmed(item)).toBe(false);
+});
+
+
+it("requires explicit current-source matching and a confirmed receipt for green", () => {
+  const item = documentsFixture().items[0]; item.transfer = documentTransfer({ status: "received", receipt_confirmed: true });
+  expect(quidityDocumentReceiptConfirmed(item)).toBe(false);
+  item.matches_captured_source = true; expect(quidityDocumentReceiptConfirmed(item)).toBe(true);
+  item.transfer.receipt_confirmed = false; expect(quidityDocumentReceiptConfirmed(item)).toBe(false);
 });

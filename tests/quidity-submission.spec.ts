@@ -4,8 +4,10 @@ import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { submittedApplicationFixture } from "../src/lib/__tests__/fixtures/quidityReceiptFixture";
 import { documentsFixture, documentTransfer } from "../src/lib/__tests__/fixtures/quidityDocumentsFixture";
 import type { QuidityDocumentsState } from "../src/lib/quidityDocuments";
+import type { QuiditySubmittedApplication } from "../src/lib/quidityReceipt";
 import type { QuidityState, QuiditySubmission } from "../src/lib/quiditySubmission";
 
 // Real menu, drawer, controls and fetcher. Every request is intercepted and all identities are synthetic.
@@ -30,12 +32,12 @@ test.beforeAll(async () => {
       window.fixtureIdentity={scope:'synthetic-staff-a',role:new URLSearchParams(location.search).get('role')||'super_admin'};
       window.fixtureChangeIdentity=identity=>{window.fixtureIdentity=identity;window.dispatchEvent(new Event('fixture-identity'))};
       function App(){const[profileId,setProfileId]=useState(new URLSearchParams(location.search).has('unlinked')?null:'${PROFILE}');
-        const[open,setOpen]=useState(false);const identity=useCurrentUser();window.fixtureChangeProfile=setProfileId;
+        const[open,setOpen]=useState(false);const[edit,setEdit]=useState(null);const identity=useCurrentUser();window.fixtureChangeProfile=setProfileId;
         const canUnderwrite=['super_admin','loan_exec'].includes(identity.data.role);
         return <main style={{padding:24}}><h1>Synthetic underwriting file</h1>
           <PageActionMenu label="Actions" showLabel items={[quiditySubmissionAction(canUnderwrite,profileId,()=>setOpen(true))]}/>
           <button type="button" onClick={()=>setOpen(true)}>Fixture open drawer</button>
-          {open&&profileId?<QuiditySubmissionDrawer profileId={profileId} onClose={()=>setOpen(false)}/>:null}</main>};
+          {edit&&<p role="status">Existing internal editor: {edit}</p>}{open&&profileId?<QuiditySubmissionDrawer profileId={profileId} intakeId="synthetic-intake-a" canEditInternalContact={identity.data.role==='super_admin'} onEditInternal={target=>{setEdit(target);setOpen(false)}} onClose={()=>setOpen(false)}/>:null}</main>};
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -73,11 +75,12 @@ const initial = (submission: QuiditySubmission | null = null): QuidityState => (
   configured: true, environment: "sandbox", submission, draft: draft(), missing_fields: ["business.tax_id", "owners.0.ssn"], sources: { "business.legal_name": { kind: "application", label: "Current application", requires_review: false }, "loan.annual_revenue": { kind: "document", label: "Synthetic bank statement.pdf", requires_review: true } },
 });
 type Call = { method: string; profile: string; actor: string; body: unknown; action: string | null };
-type Options = { role?: string; submission?: QuiditySubmission; configured?: boolean; unlinked?: boolean; holdSave?: boolean; loseResponse?: boolean; documents?: QuidityDocumentsState; invalidAcceptedDraft?: boolean };
+type Options = { role?: string; submission?: QuiditySubmission; configured?: boolean; unlinked?: boolean; holdSave?: boolean; loseResponse?: boolean; documents?: QuidityDocumentsState; submittedApplication?: QuiditySubmittedApplication | null; invalidAcceptedDraft?: boolean };
 
 async function fixture(page: Page, options: Options = {}) {
   const calls: Call[] = [], errors: string[] = [], unexpected: string[] = [];
   const records: Record<string, QuidityState> = { [PROFILE]: initial(options.submission ?? null), [OTHER_PROFILE]: initial() };
+  if (options.submittedApplication !== undefined) records[PROFILE].submitted_application = structuredClone(options.submittedApplication);
   if (options.documents) {
     records[PROFILE].documents = structuredClone(options.documents);
     records[OTHER_PROFILE].documents = structuredClone(options.documents);
@@ -89,7 +92,7 @@ async function fixture(page: Page, options: Options = {}) {
     records[PROFILE].conflicts = [{ field: "business.address.line1", message: "Confirm the conflicting street in the internal file." }];
   }
   if (options.configured === false) records[PROFILE].configured = false;
-  const state = { holdSave: options.holdSave ?? false, loseResponse: options.loseResponse ?? false, releaseSave: () => {}, pendingCompletion: false, records, providerFailure: false, selectionConflict: false, loseDocumentsResponse: false, documentHold: false, releaseDocuments: () => {}, previewMissing: false, previewCalls: [] as string[] };
+  const state = { holdSave: options.holdSave ?? false, loseResponse: options.loseResponse ?? false, releaseSave: () => {}, pendingCompletion: false, records, providerFailure: false, selectionConflict: false, loseDocumentsResponse: false, documentHold: false, releaseDocuments: () => {}, holdSelection: false, releaseSelection: () => {}, previewMissing: false, previewCalls: [] as string[] };
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -122,12 +125,13 @@ async function fixture(page: Page, options: Options = {}) {
     }
     if (action === "documents/selection" && method === "PUT") {
       const docs = records[profile].documents!;
+      if (state.holdSelection) { state.holdSelection = false; await new Promise<void>(resolve => { state.releaseSelection = resolve; }); }
       const choice = body as { expected_revision: number; items: Array<{item_id:string}> };
       if (state.selectionConflict || choice.expected_revision !== docs.revision) { state.selectionConflict = false; docs.revision++; return json({ detail: "Document selection changed. Refresh the manifest." }, 409); }
       const picked = new Set(choice.items.map(item => item.item_id));
       docs.items = docs.items.map(item => ({ ...item, selected: item.locked || picked.has(item.item_id) }));
       docs.mode = "manual"; docs.revision++; docs.selection_issue = null;
-      return json(records[profile]);
+      return json(records[profile]).catch(() => {});
     }
     if (action === "documents/send" && method === "POST") {
       const docs = records[profile].documents!;
@@ -459,7 +463,7 @@ test("submitted applications keep polling queued document transfers until receip
   await documentsPanel(page).getByRole("button", { name: "Send selected (6)", exact: true }).click();
   await expect(documentsPanel(page).getByText("Pending", { exact: true })).toHaveCount(6);
   const server = f.state.records[PROFILE].documents!;
-  server.items = server.items.map(item => item.transfer ? { ...item, transfer: { ...item.transfer, status: "received", received_at: "2026-12-10T14:02:00Z" } } : item);
+  server.items = server.items.map(item => item.transfer ? { ...item, receipt_confirmed: true, matches_captured_source: true, transfer: { ...item.transfer, status: "received", receipt_confirmed: true, received_at: "2026-12-10T14:02:00Z" } } : item);
   server.provider_received_count = 6;
   await page.clock.fastForward(7100);
   await expect(documentsPanel(page).getByText("Sent · metadata receipt", { exact: true })).toHaveCount(6);
@@ -627,4 +631,108 @@ test("unrecognized statement month and bank account are shown as needing review 
   await expect(row).toContainText("Month needs review"); await expect(row).toContainText("Bank account needs review");
   await expect(row.getByRole("checkbox")).toBeDisabled(); await expect(row.getByRole("checkbox")).not.toBeChecked();
   expect(documentCalls(f, "documents/send")).toEqual([]); clean(f);
+});
+
+
+test("accepted snapshot shows its original date included fields and factual internal differences", async ({ page }, info) => {
+  const receipt = submittedApplicationFixture(); receipt.values!.owners[0].ssn = "private-raw-identity-sentinel";
+  const f = await fixture(page, { submission: accepted(), documents: documentsFixture(), submittedApplication: receipt, invalidAcceptedDraft: true }); await open(page);
+  const snapshot = dialog(page).getByRole("region", { name: "Submitted application snapshot", exact: true });
+  await expect(snapshot).toContainText("Last application submitted"); await expect(snapshot).toContainText("Different from submitted");
+  const date = await snapshot.locator("p").first().textContent(); expect(date).not.toBe("Not recorded");
+  await page.screenshot({ path: info.outputPath("quidity-submitted-application-overview.png"), fullPage: true });
+  await snapshot.getByText(/What was included in the accepted application/).click();
+  await expect(snapshot).toContainText("Example Synthetic LLC"); await expect(snapshot).toContainText("$250,000");
+  await expect(snapshot).toContainText("••••9876"); await expect(snapshot).toContainText("Date of birth provided");
+  await expect(snapshot).not.toContainText("private-raw-identity-sentinel");
+  await snapshot.getByText("Compare different internal values (1)", { exact: true }).click();
+  await expect(snapshot).toContainText("Submitted: $250,000"); await expect(snapshot).toContainText("Internal: $273,000");
+  await expect(snapshot).toContainText("does not establish when either value changed");
+  await dialog(page).getByRole("button", { name: "Refresh status", exact: true }).click();
+  await expect(snapshot.locator("p").first()).toHaveText(date!);
+  await snapshot.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("quidity-submitted-application-history.png"), fullPage: true });
+  expect(writes(f)).toEqual([]); expect(documentCalls(f, "documents/send")).toEqual([]); clean(f);
+});
+
+test("missing accepted snapshot data cannot borrow current file values or green included checks", async ({ page }) => {
+  const f = await fixture(page, { submission: accepted(), documents: documentsFixture(), submittedApplication: submittedApplicationFixture({ available: false, values: null, submitted_at: null }) }); await open(page);
+  const snapshot = dialog(page).getByRole("region", { name: "Submitted application snapshot", exact: true });
+  await expect(snapshot).toContainText("Not recorded"); await expect(snapshot).toContainText("submitted summary is unavailable");
+  await expect(snapshot.getByText(/What was included/)).toHaveCount(0); await expect(snapshot.locator("svg")).toHaveCount(0);
+  expect(writes(f)).toEqual([]); clean(f);
+});
+
+test("persisted document batches show frozen files dates and only matching confirmed receipts in green", async ({ page }, info) => {
+  const docs = documentsFixture({ batches: [], last_queued_at: "2026-12-10T15:00:00Z", last_received_at: "2026-12-10T15:01:00Z" });
+  const item = docs.items[5], transfer = documentTransfer({ id: "confirmed-current", statement_month: "2026-09", received_at: "2026-12-10T15:01:00Z" });
+  const captured = { transfer_id: transfer.id, file_id: item.file_id, file_name: "Captured September statement.pdf", content_version: "frozen-version", size_bytes: 512, document_type: "bank_statement", statement_month: "2026-09", account_key: "account-a", account_last_four: "1111", matches_captured_source: true, receipt_confirmed: true, transfer };
+  const base = { authorized_at: "2026-12-10T15:00:00Z", queued_at: "2026-12-10T15:00:00Z", actor_id: null, source: "staff_documents" as const, selection_revision: 2 };
+  docs.batches = [{ ...base, id: "latest-persisted-batch", items: [captured, { ...captured, transfer_id: "pending-file", file_name: "Captured August statement.pdf", statement_month: "2026-08", receipt_confirmed: false, transfer: documentTransfer({ status: "queued", received_at: null }) }, { ...captured, transfer_id: "uncertain-file", file_name: "Earlier unconfirmed statement.pdf", receipt_confirmed: false, transfer: documentTransfer({ status: "uncertain", received_at: null }) }, { ...captured, transfer_id: "rebound-file", file_name: "Original frozen July statement.pdf", statement_month: "2026-07", matches_captured_source: false, receipt_confirmed: false }] }];
+  docs.items[5].file_name = "Current source renamed.pdf"; docs.items[5].statement_month = "2026-06"; docs.items[5].transfer = transfer; docs.items[5].receipt_confirmed = false; docs.items[5].matches_captured_source = false;
+  docs.ungrouped_transfers = [{ ...documentTransfer({ status: "uncertain", received_at: null }), file_id: "old-ungrouped", receipt_confirmed: false }];
+  const f = await fixture(page, { submission: accepted(), documents: docs }); await open(page);
+  const history = documentsPanel(page).getByRole("region", { name: "Document send history", exact: true });
+  await expect(history).toContainText("Last documents queued"); await expect(history).toContainText("Latest document send (4)");
+  await expect(history).toContainText("Captured September statement.pdf"); await expect(history).toContainText("Original frozen July statement.pdf");
+  await expect(history).not.toContainText("Current source renamed.pdf"); await expect(history).toContainText("July 2026");
+  await expect(history.getByText("Metadata receipt confirmed", { exact: true })).toHaveCount(1);
+  await expect(history.locator(".cellchip.c-ok")).toHaveCount(1); await expect(history.getByText("Pending", { exact: true })).toHaveCount(1);
+  await expect(history).toContainText("Source changed · receipt unconfirmed"); await expect(history).toContainText("no recorded send batch");
+  await expect(statementRow(page, "Current source renamed.pdf")).toContainText("Current source receipt unconfirmed");
+  await history.getByText("Last documents queued", { exact: true }).scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("quidity-document-batch-overview.png"), fullPage: true });
+  await history.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath("quidity-document-batch-history.png"), fullPage: true });
+  expect(writes(f)).toEqual([]); expect(documentCalls(f, "documents/send")).toEqual([]); clean(f);
+});
+
+for (const [label, target] of [["Business/contact", "contact"], ["Owners & credit", "owners"], ["File details (EIN/funding)", "file-details"]]) test(`internal ${target} editor handoff saves choices before navigation without a new send`, async ({ page }) => {
+  const f = await fixture(page, { submission: accepted(), documents: documentsFixture() }); await open(page);
+  await statementRow(page).getByRole("checkbox").uncheck();
+  await dialog(page).getByRole("button", { name: label, exact: true }).click();
+  await expect(page.getByText(`Existing internal editor: ${target}`, { exact: true })).toBeVisible(); await expect(dialog(page)).toHaveCount(0);
+  const selection = documentCalls(f, "documents/selection"); expect(selection).toHaveLength(1);
+  expect((selection[0].body as { items: unknown[] }).items).toHaveLength(5);
+  expect(f.calls.filter(call => call.method === "POST")).toEqual([]); clean(f);
+});
+
+test("a selection conflict keeps the internal editor handoff and checkbox choices in the drawer", async ({ page }) => {
+  const f = await fixture(page, { submission: accepted(), documents: documentsFixture() }); await open(page);
+  await statementRow(page).getByRole("checkbox").uncheck(); f.state.selectionConflict = true;
+  await dialog(page).getByRole("button", { name: "Owners & credit", exact: true }).click();
+  await expect(dialog(page)).toBeVisible(); await expect(dialog(page)).toContainText("selection could not be saved");
+  await expect(statementRow(page).getByRole("checkbox")).not.toBeChecked();
+  await expect(page.getByText(/Existing internal editor:/)).toHaveCount(0);
+  expect(f.calls.filter(call => call.method === "POST")).toEqual([]); clean(f);
+});
+
+for (const reset of ["identity", "file", "role"]) test(`pending editor handoff is cancelled after ${reset} scope reset`, async ({ page }) => {
+  const f = await fixture(page, { submission: accepted(), documents: documentsFixture() }); await open(page);
+  f.state.holdSelection = true; await dialog(page).getByRole("button", { name: reset === "role" ? "Business/contact" : "Owners & credit", exact: true }).click();
+  await expect.poll(() => documentCalls(f, "documents/selection").length).toBe(1);
+  await expect(dialog(page).getByRole("button", { name: "Saving choices…", exact: true })).toBeVisible();
+  if (reset === "identity") await page.evaluate(() => (window as unknown as { fixtureChangeIdentity: (value: {scope:string;role:string}) => void }).fixtureChangeIdentity({ scope: "synthetic-staff-b", role: "super_admin" }));
+  else if (reset === "role") await page.evaluate(() => (window as unknown as { fixtureChangeIdentity: (value: {scope:string;role:string}) => void }).fixtureChangeIdentity({ scope: "synthetic-staff-a", role: "loan_exec" }));
+  else await page.evaluate(profile => (window as unknown as { fixtureChangeProfile: (value:string) => void }).fixtureChangeProfile(profile), OTHER_PROFILE);
+  f.state.releaseSelection(); await expect(dialog(page)).toBeVisible(); await expect(page.getByText(/Existing internal editor:/)).toHaveCount(0);
+  expect(f.calls.filter(call => call.method === "POST")).toEqual([]); clean(f);
+});
+
+test("loan executives use permitted internal editors and Add statements keeps upload review in the internal workspace", async ({ page }) => {
+  const f = await fixture(page, { role: "loan_exec", submission: accepted(), documents: documentsFixture() }); await open(page);
+  await expect(dialog(page).getByRole("button", { name: "Business/contact", exact: true })).toHaveCount(0);
+  await expect(dialog(page).getByRole("button", { name: "Owners & credit", exact: true })).toBeEnabled();
+  const add = documentsPanel(page).getByRole("link", { name: "Add statements", exact: true });
+  await expect(add).toHaveAttribute("href", "/files/synthetic-intake-a?section=documents"); await expect(add).toHaveAttribute("target", "_blank");
+  await expect(documentsPanel(page)).toContainText("return and refresh status to review the recognized files before sending");
+  expect(f.calls.filter(call => call.method !== "GET")).toEqual([]); clean(f);
+});
+
+
+test("a legacy received status without explicit current-source proof stays amber", async ({ page }) => {
+  const docs = documentsFixture({ provider_received_count: 6 }); docs.items[5].locked = true; docs.items[5].transfer = documentTransfer({ status: "received" });
+  delete docs.items[5].receipt_confirmed; delete docs.items[5].matches_captured_source;
+  const f = await fixture(page, { submission: accepted(), documents: docs }); await open(page);
+  const row = statementRow(page); await row.scrollIntoViewIfNeeded();
+  await expect(row).toContainText("Current source receipt unconfirmed"); await expect(row.locator(".cellchip.c-ok")).toHaveCount(0);
+  await expect(row.getByRole("checkbox")).toBeDisabled();
+  expect(documentCalls(f, "documents/send")).toEqual([]); expect(writes(f)).toEqual([]); clean(f);
 });

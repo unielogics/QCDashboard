@@ -9,25 +9,26 @@ import { Role } from "@/lib/enums.generated";
 import {
   buildQuidityApplication, hydrateQuidityDraft, mergeQuidityPrefill, quidityChangedPaths, quidityFieldLabel, quidityVendorBlockers, quidityOwnerRefreshConflict, quidityOwnerListChanged,
   QUIDITY_BALANCES, QUIDITY_ENTITIES, QUIDITY_PURPOSES, quidityStatusLabel, validateQuidityDraft,
-  type QuidityDraft, type QuidityState,
+  type QuidityDraft, type QuidityState, type QuidityInternalEditTarget,
 } from "@/lib/quiditySubmission";
+import { QuidityApplicationReceipt } from "./QuidityApplicationReceipt";
 import { QuidityDocumentsPanel, type QuidityDocumentsControls } from "./QuidityDocumentsPanel";
 import { quidityDocumentPending, quidityDocumentTransferPending } from "@/lib/quidityDocuments";
 import { QuidityAddressFields } from "./QuidityAddressFields";
 import { QuidityOwnersTable } from "./QuidityOwnersTable";
 import styles from "./QuiditySubmissionDrawer.module.css";
 
-export function QuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
-  profileId: string; onClose: () => void; onSubmitted?: () => void;
+export function QuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitted, onEditInternal, canEditInternalContact = false }: {
+  profileId: string; intakeId?: string; onClose: () => void; onSubmitted?: () => void; onEditInternal?: (target: QuidityInternalEditTarget) => void; canEditInternalContact?: boolean;
 }) {
   const identity = useCurrentUser();
   const allowed = identity.data?.role === Role.SUPER_ADMIN || identity.data?.role === Role.LOAN_EXEC;
   if (!identity.authReady || !allowed) return null;
-  return <ScopedQuiditySubmissionDrawer key={`${identity.authScope}:${profileId}`} profileId={profileId} onClose={onClose} onSubmitted={onSubmitted} />;
+  return <ScopedQuiditySubmissionDrawer key={`${identity.authScope}:${identity.data?.role}:${profileId}`} profileId={profileId} intakeId={intakeId} onClose={onClose} onSubmitted={onSubmitted} onEditInternal={onEditInternal} canEditInternalContact={canEditInternalContact} />;
 }
 
-function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
-  profileId: string; onClose: () => void; onSubmitted?: () => void;
+function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitted, onEditInternal, canEditInternalContact = false }: {
+  profileId: string; intakeId?: string; onClose: () => void; onSubmitted?: () => void; onEditInternal?: (target: QuidityInternalEditTarget) => void; canEditInternalContact?: boolean;
 }) {
   const call = useAuthedApi();
   const formId = useId();
@@ -43,6 +44,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
   const [denied, setDenied] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [documentsBusy, setDocumentsBusy] = useState(false);
+  const [handoffTarget, setHandoffTarget] = useState<QuidityInternalEditTarget | null>(null);
   const [reconciliation, setReconciliation] = useState(0);
   const documentsControls = useRef<QuidityDocumentsControls | null>(null);
   const documentsBusyRef = useRef(false);
@@ -82,7 +84,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
   const documentStateChanged = useCallback((next: QuidityState) => {
     // Document selection/delivery must never rewrite application amounts or source/address choices.
     setState(current => current ? { ...current, documents: next.documents, submission: next.submission,
-      configured: next.configured, environment: next.environment } : next);
+      configured: next.configured, environment: next.environment, submitted_application: next.submitted_application } : next);
   }, []);
   useEffect(() => { active.current = true; return () => { active.current = false; request.current?.abort(); readRequest.current?.abort(); }; }, []);
   useEffect(() => {
@@ -144,6 +146,20 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
     dirtyPaths.current.clear(); setOwnershipConflict(false); prefillBaseline.current = hydrateQuidityDraft(next.draft);
     setState(next); setDraft(hydrateQuidityDraft(next.draft)); setConsent(false); setEditingCorrection(false);
     setValidation([]); setUncertain(false); onSubmitted?.();
+  }
+  async function openInternalEditor(target: QuidityInternalEditTarget) {
+    if (target === "contact" && !canEditInternalContact) return;
+    if (!onEditInternal || !submission?.reference_id || submission.status !== "submitted" || saveLock.current || documentsBusyRef.current || loading || denied) return;
+    setError(""); setHandoffTarget(target);
+    try {
+      // Selection-only save: leaving for a canonical editor never queues documents.
+      if (state?.documents) {
+        if (!documentsControls.current) throw new Error("The document choices are still loading.");
+        await documentsControls.current.saveSelection();
+      }
+      if (active.current) onEditInternal(target);
+    } catch { if (active.current) setError("The document selection could not be saved. Your choices are kept here; refresh and review them before opening the internal editor."); }
+    finally { if (active.current) setHandoffTarget(null); }
   }
   async function send(retry: boolean) {
     if (saveLock.current || !canSend || !state) return;
@@ -215,7 +231,13 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
           </details>
           {canCorrect && !editingCorrection ? <Btn disabled={saving || loading || documentsBusy} onClick={beginCorrection}>{submission.status === "pending_completion" ? "Complete application" : "Correct application details"}</Btn> : null}
         </section> : null}
-        {state.documents && <QuidityDocumentsPanel ref={documentsControls} profileId={profileId} documents={state.documents} environment={state.environment}
+        {submission?.status === "submitted" && submission.reference_id && <QuidityApplicationReceipt receipt={state.submitted_application?.reference_id === submission.reference_id && state.submitted_application.environment === state.environment ? state.submitted_application : null} />}
+        {submission?.status === "submitted" && submission.reference_id && onEditInternal && <section className={styles.internalEditors} aria-label="Internal application editors" aria-busy={handoffTarget !== null}>
+          <h4>Update internal information</h4><p>These editors change our internal file. Quidity’s API does not update an accepted application; the submitted snapshot stays unchanged.</p>
+          <div className={styles.reviewActions}>{canEditInternalContact && <Btn disabled={saving || documentsBusy || loading || denied} onClick={() => void openInternalEditor("contact")}>{handoffTarget === "contact" ? "Saving choices…" : "Business/contact"}</Btn>}<Btn disabled={saving || documentsBusy || loading || denied} onClick={() => void openInternalEditor("owners")}>{handoffTarget === "owners" ? "Saving choices…" : "Owners & credit"}</Btn><Btn disabled={saving || documentsBusy || loading || denied} onClick={() => void openInternalEditor("file-details")}>{handoffTarget === "file-details" ? "Saving choices…" : "File details (EIN/funding)"}</Btn></div>
+          <p className="sub">Your document choices are saved before opening an editor. This action does not send documents or submit another application.</p>
+        </section>}
+        {state.documents && <QuidityDocumentsPanel ref={documentsControls} profileId={profileId} intakeId={intakeId} documents={state.documents} environment={state.environment}
           referenceId={submission?.reference_id ?? null} disabled={saving || loading || denied || !state.configured} reconciliation={reconciliation}
           onState={documentStateChanged} onBusyChange={documentBusyChanged} onDenied={denyDocuments} onRefresh={() => { void refreshStatus(); }} />}
         {editing && draft ? <form id={formId} onSubmit={submit} className={styles.form} autoComplete="off">

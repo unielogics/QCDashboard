@@ -1,15 +1,25 @@
 export type QuidityDocumentTransferStatus = "queued" | "sending" | "retry_pending" | "received" | "uncertain" | "failed";
-export type QuidityDocumentTransfer = { id: string; status: QuidityDocumentTransferStatus; attempts: number; error: string | null; request_id: string | null; received_at: string | null; document_type: string; statement_month: string | null; account_key: string | null; account_last_four: string | null };
+export type QuidityDocumentTransfer = { id: string; receipt_confirmed?: boolean; status: QuidityDocumentTransferStatus; attempts: number; error: string | null; request_id: string | null; first_queued_at?: string | null; received_at: string | null; document_type: string; statement_month: string | null; account_key: string | null; account_last_four: string | null };
 export type QuidityDocumentItem = {
   item_id: string; file_id: string; file_name: string; content_version: string;
   document_type: string | null; statement_month: string | null; recognized_months: string[];
   complete: boolean; account_key: string | null; account_last_four: string | null;
   eligible: boolean; selected: boolean; locked: boolean; issues: string[]; issue_messages: string[];
-  preview_url: string; duplicate_of?: string | null; transfer: QuidityDocumentTransfer | null;
+  preview_url: string; matches_captured_source?: boolean; receipt_confirmed?: boolean; duplicate_of?: string | null; transfer: QuidityDocumentTransfer | null;
+};
+export type QuidityDocumentLedgerTransfer = QuidityDocumentTransfer & { file_id: string; receipt_confirmed?: boolean };
+export type QuidityDocumentBatch = {
+  id: string; authorized_at: string; queued_at: string | null; actor_id: string | null;
+  source: "staff_documents" | "initial_application"; selection_revision: number;
+  items: Array<{ transfer_id: string; file_id: string; file_name: string; content_version: string; size_bytes: number; matches_captured_source: boolean; receipt_confirmed: boolean;
+    document_type: string; statement_month: string | null; account_key: string | null; account_last_four: string | null;
+    transfer: QuidityDocumentTransfer | null }>;
 };
 export type QuidityAccountCoverage = { account_key: string; account_last_four: string | null; expected_months: string[]; available_complete_months: string[]; selected_months: string[]; missing_months: string[]; stale: boolean };
 export type QuidityDocumentsState = {
   revision: number; mode: "automatic" | "manual"; items: QuidityDocumentItem[];
+  batches?: QuidityDocumentBatch[]; last_queued_at?: string | null; last_received_at?: string | null;
+  transfers?: QuidityDocumentLedgerTransfer[]; ungrouped_transfers?: QuidityDocumentLedgerTransfer[];
   history: Array<QuidityDocumentTransfer & { file_id: string; document_type: string; statement_month: string | null }>;
   coverage: { expected_months: string[]; accounts: QuidityAccountCoverage[]; stale: boolean; default_month_count: number };
   internal_unique_files_count: number; provider_received_count: number | null;
@@ -20,6 +30,8 @@ export type QuidityDocumentSelection = { selected: string[]; versions: Record<st
 export type QuidityDocumentSelectionInput = { expected_revision: number; items: Array<{ item_id: string; document_type: string; statement_month: string | null }> };
 
 const lockedStatuses = new Set<QuidityDocumentTransferStatus>(["queued", "sending", "retry_pending", "received", "uncertain"]);
+/** New source flags take precedence over a receipt for an earlier classification. */
+export const quidityDocumentReceiptConfirmed = (item: QuidityDocumentItem) => item.transfer?.status === "received" && item.matches_captured_source === true && (item.receipt_confirmed ?? item.transfer.receipt_confirmed) === true;
 export const quidityDocumentLocked = (item: QuidityDocumentItem) => item.locked || Boolean(item.transfer && lockedStatuses.has(item.transfer.status));
 export const quidityDocumentSelectable = (item: QuidityDocumentItem) => item.eligible && Boolean(item.document_type) && !quidityDocumentLocked(item)
   && (!quidityDocumentIsStatement(item) || quidityDocumentMonthKnown(item.statement_month) && Boolean(item.account_key) && /^\d{4}$/.test(item.account_last_four ?? ""));

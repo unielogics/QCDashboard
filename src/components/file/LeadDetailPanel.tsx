@@ -808,8 +808,9 @@ export function LeadDetailPanel({
     ?? (detail && initializedLeadIdRef.current === detail.intake.id ? profileId : null);
   const activeFundingLoanId = detail && initializedLeadIdRef.current === detail.intake.id && underwriting?.profile_id === profileId
     ? underwriting?.loan_id ?? null : null;
-  const quidityScope = `${currentUserState.authScope}:${detail?.intake.id}:${quidityProfileId}`;
+  const quidityScope = `${currentUserState.authScope}:${currentUser?.role}:${detail?.intake.id}:${quidityProfileId}`;
   const [quidityOpenScope, setQuidityOpenScope] = useState<string | null>(null);
+  const quidityFileDetails = useRef<HTMLElement | null>(null);
   const [applicationNotice, setApplicationNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [applicationLinkBusy, setApplicationLinkBusy] = useState(false);
   const requestApplicationLink = useApplicationLink();
@@ -2267,7 +2268,13 @@ export function LeadDetailPanel({
         </div>
       ) : null}
       {canUnderwrite && profileId && applicationOpen ? <ReApplicationPanel profileId={profileId} open={applicationOpen} onClose={() => setApplicationOpen(false)} /> : null}
-      {canUnderwrite && quidityProfileId && quidityOpenScope === quidityScope ? <QuiditySubmissionDrawer key={quidityScope} profileId={quidityProfileId} onClose={() => setQuidityOpenScope(null)} onSubmitted={() => void onRefresh()} /> : null}
+      {canUnderwrite && quidityProfileId && quidityOpenScope === quidityScope ? <QuiditySubmissionDrawer key={quidityScope} profileId={quidityProfileId} onClose={() => setQuidityOpenScope(null)} onSubmitted={() => void onRefresh()} intakeId={detail?.intake.id} canEditInternalContact={canGovern} onEditInternal={target => {
+        if (!canUnderwrite || !detail || quidityOpenScope !== quidityScope || target === "contact" && !canGovern) return;
+        setQuidityOpenScope(null); setPrototypeView("workspace");
+        if (target === "contact") setContactEditOpen(true);
+        else if (target === "owners") setSubmissionStep(1);
+        else { setContextRailOpen(true); window.requestAnimationFrame(() => { quidityFileDetails.current?.scrollIntoView({ block: "nearest" }); quidityFileDetails.current?.focus({ preventScroll: true }); }); }
+      }} /> : null}
       {detail && (refreshing || detail.derived_pending) ? <div className="sub" role="status" style={{ padding: "8px 16px" }}>{refreshing ? "Refreshing file details… " : "File details are ready. "}Current financial calculations and package checks load in their workspace.</div> : null}
       {loading || !detail ? loading ? <PreparationProgress title="Opening file" description="Loading the application, linked evidence and financial workspace." /> : null : (
         <>
@@ -2517,7 +2524,7 @@ export function LeadDetailPanel({
                 </Panel>
               ) : null}
             </main>
-            <aside className={cx(contextRailOpen ? "grid intake-file-context" : "intake-file-context-collapsed", panelStyles.contextRail)} aria-label="File contact details">
+            <aside className={cx(contextRailOpen ? "grid intake-file-context" : "intake-file-context-collapsed", panelStyles.contextRail)} aria-label="File contact details" ref={quidityFileDetails} tabIndex={-1}>
               <div className={panelStyles.railActions}>
                 <button type="button" className="context-rail-expand" onClick={() => setContextRailOpen(open => !open)} aria-expanded={contextRailOpen} aria-label={contextRailOpen ? "Collapse file details" : "Expand file details"} title={contextRailOpen ? "Collapse file details" : "Expand file details"}>
                   <Icon name={contextRailOpen ? "chevR" : "chevL"} size={15} /><span>Contact</span>

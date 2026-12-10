@@ -13,20 +13,22 @@ import { fileHref } from "@/lib/fileRoutes";
 import {
   chooseQuidityDocuments, initialQuidityDocumentSelection, latestQuidityStatementIds, mergeQuidityDocumentSelection,
   quidityDocumentAccount, quidityDocumentIsStatement, quidityDocumentMonth, quidityDocumentPending,
-  quidityDocumentSelectable, quidityDocumentSelectionInput, quidityDocumentType, quiditySelectedToSend, sortQuidityDocuments,
+  quidityDocumentSelectable, quidityDocumentReceiptConfirmed, quidityDocumentSelectionInput, quidityDocumentType, quiditySelectedToSend, sortQuidityDocuments,
   type QuidityDocumentItem, type QuidityDocumentSelection, type QuidityDocumentsState,
 } from "@/lib/quidityDocuments";
+import { QuidityDocumentBatches } from "./QuidityDocumentBatches";
 import styles from "./QuidityDocumentsPanel.module.css";
 
 const BucketFileReviewPanel = dynamic(() => import("@/components/buckets/BucketFileReviewPanel").then(module => module.BucketFileReviewPanel));
 export type QuidityDocumentsControls = { saveSelection: () => Promise<QuidityState | null> };
 type Props = { profileId: string; documents: QuidityDocumentsState; environment: "sandbox" | "live"; referenceId: string | null;
-  disabled: boolean; reconciliation: number; onState: (state: QuidityState) => void; onBusyChange: (busy: boolean) => void; onRefresh: () => void; onDenied: () => void };
+  intakeId?: string; disabled: boolean; reconciliation: number; onState: (state: QuidityState) => void; onBusyChange: (busy: boolean) => void; onRefresh: () => void; onDenied: () => void };
 
 function timestamp(value: string | null) { const parsed = value ? new Date(value) : null; return parsed && Number.isFinite(parsed.getTime()) ? parsed.toLocaleString() : "Not yet confirmed"; }
 function months(values: readonly string[]) { return values.length ? values.map(value => quidityDocumentMonth(value, true)).join(", ") : "None recognized"; }
 function status(item: QuidityDocumentItem, sandbox: boolean): { text: string; tone: "ok" | "warn" | "bad" | "mut" } {
   const transfer = item.transfer;
+  if (transfer?.status === "received" && !quidityDocumentReceiptConfirmed(item)) return { text: "Current source receipt unconfirmed", tone: "warn" };
   if (transfer?.status === "received") return { text: sandbox ? "Sent · metadata receipt" : "Sent · receipt confirmed", tone: "ok" };
   if (transfer?.status === "uncertain") return { text: "Receipt unconfirmed", tone: "warn" };
   if (transfer?.status === "failed") return { text: "Failed", tone: "bad" };
@@ -34,7 +36,7 @@ function status(item: QuidityDocumentItem, sandbox: boolean): { text: string; to
   return { text: quidityDocumentSelectable(item) ? "Not sent" : "Needs review", tone: quidityDocumentSelectable(item) ? "mut" : "warn" };
 }
 
-export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>(function QuidityDocumentsPanel({ profileId, documents, environment, referenceId, disabled, reconciliation, onState, onBusyChange, onRefresh, onDenied }, ref) {
+export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>(function QuidityDocumentsPanel({ profileId, documents, environment, referenceId, intakeId, disabled, reconciliation, onState, onBusyChange, onRefresh, onDenied }, ref) {
   const call = useAuthedApi(), workspace = useFileWorkspace();
   const [selection, setSelection] = useState(() => initialQuidityDocumentSelection(documents));
   const selectionRef = useRef(selection), documentRef = useRef(documents);
@@ -106,18 +108,21 @@ export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>
   const busy = disabled || operation !== null;
   const canSend = Boolean(referenceId && documents.can_send && toSend.length && !busy && !unconfirmed && staleRevision === null);
   const unknown = documents.items.filter(item => quidityDocumentIsStatement(item) && (!item.statement_month || !item.account_last_four)).length;
-  const uncertain = documents.items.some(item => item.transfer?.status === "uncertain") || documents.history.some(transfer => transfer.status === "uncertain");
+  const uncertain = documents.items.some(item => item.transfer?.status === "uncertain") || documents.history.some(transfer => transfer.status === "uncertain") || Boolean(documents.transfers?.some(transfer => transfer.status === "uncertain"));
   const rows = sortQuidityDocuments(documents.items);
-  const internalHref = workspace ? fileHref(workspace.intakeId, "documents") : null;
+  const internalIntakeId = intakeId ?? (workspace && (!workspace.profileId || workspace.profileId === profileId) ? workspace.intakeId : null);
+  const internalHref = internalIntakeId ? fileHref(internalIntakeId, "documents") : null;
   return <section className={styles.panel} aria-label="Quidity supporting documents">
     <header className={styles.heading}><div><h3>Documents</h3><p>Review the files and checkbox choices before sending to {referenceId ? <strong>{referenceId}</strong> : "the Quidity application"}.</p></div>
-      {internalHref && <a className="btn sm" href={internalHref} target="_blank" rel="noopener noreferrer">Open internal documents</a>}
+      {internalHref && <a className="btn sm" href={internalHref} target="_blank" rel="noopener noreferrer">Add statements</a>}
     </header>
+    {internalHref && <p className={styles.note}>Add statements in the internal Documents workspace, then return and refresh status to review the recognized files before sending.</p>}
     <dl className={styles.counts}>
       <div><dt>Unique internal supporting files</dt><dd>{documents.internal_unique_files_count}</dd></div>
       <div><dt>Documents listed by Quidity</dt><dd>{documents.provider_received_count === null ? "Not yet confirmed" : documents.provider_received_count}</dd><small>Provider list checked: {timestamp(documents.provider_refreshed_at)}</small></div>
       <div><dt>Selected to send</dt><dd>{toSend.length}</dd><small>Previously sent and pending files are excluded.</small></div>
     </dl>
+    <QuidityDocumentBatches documents={documents} environment={environment} />
     {documents.provider_refresh_error && <Callout tone="warn"><strong>Quidity status could not be refreshed.</strong><p>{documents.provider_refresh_error}</p><p>Last check: {timestamp(documents.provider_last_checked_at)}. The last successful provider count is kept above.</p></Callout>}
     {documents.target_identity_issue && <Callout tone="warn"><span role="alert">{documents.target_identity_issue}</span><p>Review the business association in the internal file before sending documents.</p></Callout>}
     {documents.coverage.accounts.length > 0 && <div className={styles.coverage} aria-label="Internal statement coverage">{documents.coverage.accounts.map(account => <div key={account.account_key}>
@@ -160,7 +165,7 @@ export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>
         </li>;
       })}</ul>}
     <p className={styles.note}>Received documents stay on Quidity and cannot be unsent by clearing a checkbox. Pending and unconfirmed transfers are locked to prevent duplicate uploads.</p>
-    {documents.history.length > 0 && <details className={styles.history}><summary>Earlier document receipts and attempts ({documents.history.length})</summary><ul>{documents.history.map(receipt => <li key={receipt.id}><strong>{quidityDocumentType(receipt.document_type)}</strong>{receipt.statement_month && ` · ${quidityDocumentMonth(receipt.statement_month)}`}{receipt.account_last_four && ` · ${quidityDocumentAccount(receipt.account_last_four)}`}<span>{receipt.status === "received" ? "Receipt confirmed" : receipt.status.replace(/_/g, " ")}{receipt.received_at ? ` · ${timestamp(receipt.received_at)}` : ""}</span>{receipt.error && <small>{receipt.error}</small>}</li>)}</ul></details>}
+    {documents.history.length > 0 && <details className={styles.history}><summary>Earlier document receipts and attempts ({documents.history.length})</summary><ul>{documents.history.map(receipt => <li key={receipt.id}><strong>{quidityDocumentType(receipt.document_type)}</strong>{receipt.statement_month && ` · ${quidityDocumentMonth(receipt.statement_month)}`}{receipt.account_last_four && ` · ${quidityDocumentAccount(receipt.account_last_four)}`}<span>{receipt.status === "received" && receipt.receipt_confirmed !== false ? "Receipt confirmed" : receipt.status.replace(/_/g, " ")}{receipt.received_at ? ` · ${timestamp(receipt.received_at)}` : ""}</span>{receipt.error && <small>{receipt.error}</small>}</li>)}</ul></details>}
     {preview && <BucketFileReviewPanel title="Internal supporting document" activeFileId={preview.file_id} reviewKey={`${profileId}:${preview.item_id}:${preview.content_version}`} loadReview={loadReview} annotationsEnabled={false} onClose={() => { setPreview(null); restoreFinancialSourceFocus(previewTrigger.current); }} />}
   </section>;
 });
