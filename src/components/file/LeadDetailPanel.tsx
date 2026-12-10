@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { FileSection, useSectionState } from "./FileSection";
 import { FileSubmissionNavigation } from "./FileSubmissionNavigation";
+import { FinancialsWorkspace } from "./FinancialsWorkspace";
+import type { FinancialDecisionStep, FinancialsTab } from "@/lib/financialsNavigation";
 import panelStyles from "./LeadDetailPanel.module.css";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -585,6 +587,11 @@ export function LeadDetailPanel({
   initialActiveTab = "conversation",
   initialWorkspaceSection = "overview",
   initialFinancialAction,
+  initialFinancialTab = "overview",
+  initialDecisionStep = "terms",
+  initialNavigationKey,
+  initialPackageRequested = false,
+  onFinancialNavigate,
   initialCommunicationChannel = "underwriter",
   initialEmailThreadId,
   onCommunicationNavigate,
@@ -632,6 +639,12 @@ export function LeadDetailPanel({
   /** Which workspace section opens first, so a rail item lands on its part of the file. */
   initialWorkspaceSection?: "overview" | "documents" | "client" | "credit" | "contracts" | "package";
   initialFinancialAction?: MarketplaceFinancialAction | null;
+  initialFinancialTab?: FinancialsTab;
+  initialDecisionStep?: FinancialDecisionStep;
+  /** Changes only when route navigation requests a different section, not during data refresh. */
+  initialNavigationKey?: string;
+  initialPackageRequested?: boolean;
+  onFinancialNavigate?: (tab: FinancialsTab, step?: FinancialDecisionStep) => void;
   initialCommunicationChannel?: "updates" | "underwriter" | "client" | "email" | "partner" | "internal";
   initialEmailThreadId?: string | null;
   onCommunicationNavigate?: (channel: "updates" | "underwriter" | "client" | "email" | "partner" | "internal") => void;
@@ -758,7 +771,7 @@ export function LeadDetailPanel({
   const [packageTab, setPackageTab] = useState<FundingPackageTab>("summary");
   // The package workspace folds away under the Financials grid; this asks the cockpit to unfold it and bring it into view.
   const [packageRequest, setPackageRequest] = useState(0);
-  const openPackageWorkspace = () => { setPackageTab("summary"); setPrototypeView("financials"); setPackageRequest((value) => value + 1); };
+  const openPackageWorkspace = () => { setPackageTab("summary"); openFinancialOverview(); setPackageRequest((value) => value + 1); };
   // Coverage after the terms as the Financials tab works it out, shown beside the terms on Underwriting.
   const [coverageNotice, setCoverageNotice] = useState<(CoverageNoticeValue & { profileId: string }) | null>(null);
   const [packageError, setPackageError] = useState<string | null>(null);
@@ -793,6 +806,8 @@ export function LeadDetailPanel({
   const [applicationOpen, setApplicationOpen] = useState(false);
   const quidityProfileId = detail?.application_profile_id
     ?? (detail && initializedLeadIdRef.current === detail.intake.id ? profileId : null);
+  const activeFundingLoanId = detail && initializedLeadIdRef.current === detail.intake.id && underwriting?.profile_id === profileId
+    ? underwriting?.loan_id ?? null : null;
   const quidityScope = `${currentUserState.authScope}:${detail?.intake.id}:${quidityProfileId}`;
   const [quidityOpenScope, setQuidityOpenScope] = useState<string | null>(null);
   const [applicationNotice, setApplicationNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -800,17 +815,33 @@ export function LeadDetailPanel({
   const requestApplicationLink = useApplicationLink();
   const [workingFinancing, setWorkingFinancing] = useState<WorkingFinancing | null>(null);
   const [financingRefreshRevision, setFinancingRefreshRevision] = useState(0);
-  const [requestedFinancialStep, setRequestedFinancialStep] = useState<{ profileId: string; step: "terms" | "close"; sequence: number } | null>(null);
-  const financialDecisionRef = useRef<HTMLElement>(null);
-  const openFinancialDecision = (step: "terms" | "close" = "terms") => {
-    if (profileId) setRequestedFinancialStep(previous => ({ profileId, step, sequence: (previous?.sequence ?? 0) + 1 }));
+  const financialScope = `${currentUserState.authScope}:${currentUser?.role}:${detail?.intake.id}:${profileId}`;
+  const [financialView, setFinancialView] = useState({ scope: financialScope, tab: initialFinancialTab });
+  const financialTab = financialView.scope === financialScope ? financialView.tab : initialFinancialTab;
+  const [requestedFinancialStep, setRequestedFinancialStep] = useState<{ scope: string; profileId: string; step: FinancialDecisionStep; sequence: number } | null>(null);
+  const financialWorkspaceRef = useRef<HTMLDivElement>(null);
+  const [financialFocusRequest, setFinancialFocusRequest] = useState<{ scope: string; sequence: number } | null>(null);
+  const openFinancialOverview = () => {
+    setFinancialView({ scope: financialScope, tab: "overview" });
     setPrototypeView("financials");
+    onFinancialNavigate?.("overview");
+  };
+  const openFinancialDecision = (step: FinancialDecisionStep = "terms") => {
+    setFinancialFocusRequest(previous => ({ scope: financialScope, sequence: (previous?.sequence ?? 0) + 1 }));
+    setFinancialView({ scope: financialScope, tab: "decision" });
+    if (profileId) setRequestedFinancialStep(previous => ({ scope: financialScope, profileId, step, sequence: (previous?.sequence ?? 0) + 1 }));
+    setPrototypeView("financials");
+    onFinancialNavigate?.("decision", step);
   };
   useEffect(() => {
-    if (prototypeView !== "financials" || requestedFinancialStep?.profileId !== profileId) return;
-    const frame = requestAnimationFrame(() => financialDecisionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    setFinancialView({ scope: financialScope, tab: initialFinancialTab });
+    if (profileId && initialFinancialTab === "decision") setRequestedFinancialStep(previous => ({ scope: financialScope, profileId, step: initialDecisionStep, sequence: (previous?.sequence ?? 0) + 1 }));
+  }, [financialScope, profileId, initialFinancialTab, initialDecisionStep, initialNavigationKey]);
+  useEffect(() => {
+    if (prototypeView !== "financials" || financialFocusRequest?.scope !== financialScope || financialTab !== "decision") return;
+    const frame = requestAnimationFrame(() => financialWorkspaceRef.current?.scrollIntoView({ block: "start" }));
     return () => cancelAnimationFrame(frame);
-  }, [prototypeView, profileId, requestedFinancialStep]);
+  }, [prototypeView, financialScope, financialTab, financialFocusRequest]);
   // Financials keeps the passive publication badge separate from publish controls.
   const publicationProfileId = underwriting?.profile_id === profileId ? profileId : null;
   const publication = useCpProfilePublication(publicationProfileId, canUnderwrite && prototypeView === "financials");
@@ -824,10 +855,11 @@ export function LeadDetailPanel({
   activeIntake.current = detail?.intake.id;
   useEffect(() => { setFinancingTermsRequest(null); setFinancingCoverageRequest(null); setNoiReviewRequest(null); }, [profileId]);
   const requestSharedTerms = () => {
+    openFinancialOverview();
     if (isDealerFile) { openTermSheet(); return; }
     if (profileId) setFinancingTermsRequest((previous) => ({ profileId, sequence: previous?.profileId === profileId ? previous.sequence + 1 : 1 }));
   };
-  const requestSharedCoverage = () => { if (profileId) setFinancingCoverageRequest((previous) => ({ profileId, sequence: previous?.profileId === profileId ? previous.sequence + 1 : 1 })); };
+  const requestSharedCoverage = () => { openFinancialOverview(); if (profileId) setFinancingCoverageRequest((previous) => ({ profileId, sequence: previous?.profileId === profileId ? previous.sequence + 1 : 1 })); };
   const communicationProfileId = underwriting?.profile_id ?? profileId;
   const [programReadiness, setProgramReadiness] = useState<ApplicationProgramReadiness | null>(null);
   const [underwritingDraft, setUnderwritingDraft] = useState<UnderwritingDraft>(() => emptyUnderwritingDraft());
@@ -1519,10 +1551,31 @@ export function LeadDetailPanel({
     });
   }, [detail, initialCommunicationChannel, initialEvidenceTab, initialSubmissionStep, initialView, canUnderwrite, canViewPayments]);
 
+  const appliedNavigation = useRef<string | null>(null);
+  useEffect(() => {
+    if (!detail || !initialNavigationKey) return;
+    const request = `${detail.intake.id}:${initialNavigationKey}`;
+    if (appliedNavigation.current === request) return;
+    appliedNavigation.current = request;
+    const view = initialView === "payments" ? (canViewPayments ? "payments" : "workspace")
+      : ["underwriting", "financials", "reviewer", "production"].includes(initialView) ? (canUnderwrite ? initialView : "workspace") : initialView;
+    setPrototypeView(view);
+    setActiveTab(initialActiveTab);
+    setWorkspaceSub(initialWorkspaceSection);
+    setEvidenceTab(initialEvidenceTab);
+    setCommunicationChannel(initialCommunicationChannel);
+    setContextRailOpen(false);
+    if (initialPackageRequested && canUnderwrite) {
+      setPackageTab("summary");
+      setPackageRequest(value => value + 1);
+    }
+  }, [detail, initialPackageRequested, initialNavigationKey, initialView, initialActiveTab, initialWorkspaceSection, initialEvidenceTab, initialCommunicationChannel, canUnderwrite, canViewPayments]);
+
   const handledFinancialAction = useRef<string | null>(null);
   useEffect(() => {
-    if (!initialFinancialAction || !profileId || !detail || !canUnderwrite) return;
-    const request = `${detail.intake.id}:${profileId}:${initialFinancialAction}`;
+    if (!initialFinancialAction) { handledFinancialAction.current = null; return; }
+    if (!profileId || !detail || !canUnderwrite) return;
+    const request = `${detail.intake.id}:${profileId}:${initialFinancialAction}:${initialNavigationKey ?? ""}`;
     if (handledFinancialAction.current === request) return;
     handledFinancialAction.current = request;
     if (initialFinancialAction === "terms" && isDealerFile) {
@@ -1531,7 +1584,7 @@ export function LeadDetailPanel({
     } else {
       setPrototypeView("financials");
     }
-  }, [initialFinancialAction, profileId, detail, canUnderwrite, isDealerFile]);
+  }, [initialFinancialAction, initialNavigationKey, profileId, detail, canUnderwrite, isDealerFile]);
 
   async function saveContact() {
     if (!contactDraft.full_name.trim() || !contactDraft.email.trim()) {
@@ -1796,7 +1849,7 @@ export function LeadDetailPanel({
   function openReviewDestination(destination: ReviewDestination) {
     if (destination.kind === "noi") {
       if (!canUnderwrite || !profileId) return;
-      setPrototypeView("financials");
+      openFinancialOverview();
       setNoiReviewRequest((previous) => ({ profileId, sequence: previous?.profileId === profileId ? previous.sequence + 1 : 1 }));
       return;
     }
@@ -2026,31 +2079,31 @@ export function LeadDetailPanel({
     deliveryContent={<div className="package-delivery"><Callout tone={packageInSync ? "acc" : "warn"}>{packageInSync && packet ? `Synchronized package version ${artifactVersion(packet, packetHistory.length)} is ready to send.` : "Refresh required: rebuild the presentation and supporting PDFs from the latest evidence and program conditions before delivery."}</Callout><p className="sub">{condensedInvestorReport ? "The condensed investor report is the primary delivery PDF. The detailed underwriting packet and full ZIP remain available as supporting files." : "The current lender packet is the primary delivery PDF. Refresh the package to create the condensed investor report."}</p><div className="fldgrid two"><Field label="To"><Input value={toEmails} onChange={(event) => setToEmails(event.target.value)} placeholder="lender@bank.com" /></Field><Field label="Cc"><Input value={ccEmails} onChange={(event) => setCcEmails(event.target.value)} placeholder="optional" /></Field></div><Field label="Subject"><Input value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Prepare a lender submission" /></Field><Field label="Message"><Textarea value={body} onChange={(event) => setBody(event.target.value)} rows={7} placeholder="Draft the reviewed submission message" /></Field><Row><Btn onClick={previewEmail} disabled={!packageInSync || busy !== ""}><Icon name="spark" size={14} />{busy === "preview" ? "Drafting..." : "Draft with Elara"}</Btn><Btn variant="pri" disabled={!toEmails.trim() || !subject.trim() || !body.trim() || !packageInSync || busy !== ""} onClick={() => setSendReviewOpen(true)}><Icon name="send" size={14} />Review and send</Btn><ActionIcon icon="download" label={(zipBusy ? "Building..." : "Download package")} onClick={downloadZip} disabled={zipBusy || !packageInSync || busy !== ""} /></Row>{artifactOperation === "zip" && artifactPreparation ? <PreparationProgress {...artifactPreparation} compact /> : null}</div>}
   /> : null;
 
-  const financialDecisionWorkspace = detail && canUnderwrite && prototypeView === "financials" ? (
-    <section ref={financialDecisionRef} aria-label="Client decision and closing" style={{ marginTop: 16, scrollMarginTop: 110 }}>
-      <Panel
-        title="Client decision & closing"
-        sub="Record decisions, deliver saved terms, and manage closing."
-        actions={underwriting?.loan_id ? <Link href={`/loans/${underwriting.loan_id}`} className="btn">Open funding file</Link> : undefined}
-      >
+  const financialDecisionWorkspace = detail && canUnderwrite ? (
+    <>
         {(isDealerFile ? Boolean(dealerTermsForFile?.error) : clientTermsQuery.isError) ? <Callout tone="warn">
           The saved client terms could not be loaded. <Btn size="sm" onClick={() => { if (isDealerFile && profileId) void loadTermSheet(profileId); else void clientTermsQuery.refetch(); }}>Retry saved terms</Btn>
         </Callout> : null}
-        {underwritingLoading || !underwriting?.profile_id ? <div className="empty">Loading client decisions and closing…</div> : (
+        {!underwriting?.profile_id || underwriting.profile_id !== profileId ? <div className="empty">Loading client decisions and closing…</div> : (
           <UnderwritingFlow
             embeddedInFinancials
-            stepRequest={requestedFinancialStep?.profileId === underwriting.profile_id ? requestedFinancialStep.sequence : 0}
+            stepRequest={requestedFinancialStep?.scope === financialScope && requestedFinancialStep.profileId === underwriting.profile_id ? requestedFinancialStep.sequence : 0}
             key={underwriting.profile_id}
             profileId={underwriting.profile_id}
-            initialStep={requestedFinancialStep?.profileId === underwriting.profile_id ? requestedFinancialStep.step : undefined}
+            initialStep={requestedFinancialStep?.scope === financialScope && requestedFinancialStep.profileId === underwriting.profile_id ? requestedFinancialStep.step : undefined}
+            onStepChange={(step: FinancialDecisionStep) => {
+              setFinancialView({ scope: financialScope, tab: "decision" });
+              setRequestedFinancialStep(previous => ({ scope: financialScope, profileId: underwriting.profile_id, step, sequence: previous?.sequence ?? 0 }));
+              onFinancialNavigate?.("decision", step);
+            }}
             terms={termsOnFile}
             termsLoading={isDealerFile ? !dealerTermsForFile : clientTermsQuery.isLoading}
             financing={currentFinancing}
             requestedAmount={detail.intake.requested_loan_amount}
             onCoveragePlan={requestSharedCoverage}
-            onOpenFinancials={() => setPrototypeView("financials")}
+            onOpenFinancials={openFinancialOverview}
             coverageNotice={coverageNotice?.profileId === underwriting.profile_id ? coverageNotice : null}
-            onOpenEarningsPlan={() => setPrototypeView("financials")}
+            onOpenEarningsPlan={openFinancialOverview}
             termsActions={isDealerFile && termSheet?.current ? (
               <DealerTermSheetDocumentActions
                 profileId={underwriting.profile_id}
@@ -2076,7 +2129,7 @@ export function LeadDetailPanel({
             error={underwritingError}
             onStatusChange={changeUnderwritingStatus}
             onResponseRecorded={() => refreshUnderwritingInPlace(true)}
-            onEditFees={() => setPrototypeView("financials")}
+            onEditFees={openFinancialOverview}
             forecastEarnings={forecastEarnings}
             feeInfo={{ vertical: dealEconomicsVertical, capPercent: underwriting?.qc_fee_cap_percent, reviewRequired: underwriting?.qc_fee_review_required, reviewReason: underwriting?.qc_fee_review_reason, label: underwriting?.fee_label }}
             offer={{
@@ -2107,8 +2160,7 @@ export function LeadDetailPanel({
             canUnderwrite={canUnderwrite}
           />
         )}
-      </Panel>
-    </section>
+    </>
   ) : null;
 
   const prototypeDetailEnabled = Boolean(workflowSteps.length);
@@ -2168,20 +2220,23 @@ export function LeadDetailPanel({
         ) : null}
         {detail && detail.intake.preferred_language === "es" ? <CellChip tone="acc" title="This client is written to in Spanish">Spanish client</CellChip> : null}
         <PageActionMenu label="More actions for this file" items={[
-          { label: "Resend invitation", onSelect: openResendInvitation, hidden: !detail || !invitationStatus?.can_resend || invitationStatus.profileId !== invitationProfileId },
-          { label: "Check invitation status", onSelect: openResendInvitation, hidden: !detail || !canUnderwrite || !invitationRead.isError },
-          { label: detail?.intake.preferred_language === "es" ? "Write to this client in English" : "Write to this client in Español", onSelect: () => changeLanguage(detail?.intake.preferred_language === "es" ? "en" : "es"), hidden: !detail || languageBusy },
-          { label: "Open underwriting chat", onSelect: () => navigateCommunication("underwriter"), hidden: !detail },
-          { label: "View client conversation", onSelect: () => navigateCommunication("client"), hidden: !detail },
-          { label: "Copy the loan application link", onSelect: () => void copyApplicationLink(), hidden: !detail || !canUnderwrite || !hasApplication || !profileId },
-          { label: "Open the loan application", onSelect: () => setApplicationOpen(true), hidden: !detail || !canUnderwrite || !hasApplication || !profileId },
-          quiditySubmissionAction(canUnderwrite, quidityProfileId, () => setQuidityOpenScope(quidityScope)),
-          { label: "Attach another room", onSelect: onLinkBucketIntake, hidden: !detail },
-          { label: "Rotate room PIN", onSelect: openRotatePin, hidden: !detail },
-          { label: "Referral partner messages", onSelect: () => navigateCommunication("partner"), hidden: !detail },
-          { label: "Share production package with a rep", onSelect: () => { setPrototypeView("production"); setProductionShareOpen(true); }, hidden: !detail || !isDealerFile || !canUnderwrite },
-          { label: "Record loan terms", href: fileWorkspace?.href({ tool: "terms" }), newTab: Boolean(fileWorkspace), onSelect: openTermSheet, hidden: !detail || !isDealerFile || !canUnderwrite },
-          { label: "Archive lead", onSelect: () => setConfirmDeleteOpen(true), hidden: !detail || !canGovern },
+          { group: "Room access", label: "Resend invitation", onSelect: openResendInvitation, hidden: !detail || !invitationStatus?.can_resend || invitationStatus.profileId !== invitationProfileId },
+          { group: "Room access", label: "Check invitation status", onSelect: openResendInvitation, hidden: !detail || !canUnderwrite || !invitationRead.isError },
+          { group: "Communications", label: detail?.intake.preferred_language === "es" ? "Write to this client in English" : "Write to this client in Español", onSelect: () => changeLanguage(detail?.intake.preferred_language === "es" ? "en" : "es"), hidden: !detail || languageBusy },
+          { group: "Communications", label: "Open underwriting chat", onSelect: () => navigateCommunication("underwriter"), hidden: !detail },
+          { group: "Communications", label: "View client conversation", onSelect: () => navigateCommunication("client"), hidden: !detail },
+          { group: "Application", label: "Copy the loan application link", onSelect: () => void copyApplicationLink(), hidden: !detail || !canUnderwrite || !hasApplication || !profileId },
+          { group: "Application", label: "Open the loan application", onSelect: () => setApplicationOpen(true), hidden: !detail || !canUnderwrite || !hasApplication || !profileId },
+          { ...quiditySubmissionAction(canUnderwrite, quidityProfileId, () => setQuidityOpenScope(quidityScope)), group: "Application" },
+          { group: "Room access", label: "Attach another room", onSelect: onLinkBucketIntake, hidden: !detail },
+          { group: "Room access", label: "Rotate room PIN", onSelect: openRotatePin, hidden: !detail },
+          { group: "Communications", label: "Referral partner messages", onSelect: () => navigateCommunication("partner"), hidden: !detail },
+          { group: "Financing", label: "Share production package with a rep", onSelect: () => { setPrototypeView("production"); setProductionShareOpen(true); }, hidden: !detail || !isDealerFile || !canUnderwrite },
+          { group: "Financing", label: "Record loan terms", href: fileWorkspace?.href({ tool: "terms" }), newTab: Boolean(fileWorkspace), onSelect: openTermSheet, hidden: !detail || !isDealerFile || !canUnderwrite },
+          { group: "Financing", label: "Open client decision", onSelect: () => openFinancialDecision("terms"), hidden: !detail || !canUnderwrite },
+          { group: "Financing", label: "Open closing", onSelect: () => openFinancialDecision("close"), hidden: !detail || !canUnderwrite },
+          { group: "Financing", label: "Open funding file", href: activeFundingLoanId ? `/loans/${activeFundingLoanId}` : undefined, hidden: !detail || !canUnderwrite || !activeFundingLoanId },
+          { group: "Administration", label: "Archive lead", onSelect: () => setConfirmDeleteOpen(true), hidden: !detail || !canGovern },
         ]} />
         {onMinimize ? <IconBtn aria-label="Minimize file workspace" title="Minimize" onClick={onMinimize}>
           <span aria-hidden="true" className="workspace-minimize-glyph">-</span>
@@ -2316,9 +2371,12 @@ export function LeadDetailPanel({
                 </Panel>
               ) : null}
               {canUnderwrite && (needsUnderwriting || financialWorkspaceActivated) ? (
-                <div hidden={prototypeView !== "financials"}>
-                {profileId ? (
-                  <>
+                <div hidden={prototypeView !== "financials"} ref={financialWorkspaceRef} style={{ scrollMarginTop: 110 }}>
+                {profileId ? <FinancialsWorkspace
+                  key={financialScope}
+                  value={financialTab}
+                  onChange={tab => tab === "decision" ? openFinancialDecision(requestedFinancialStep?.scope === financialScope ? requestedFinancialStep.step : initialDecisionStep) : openFinancialOverview()}
+                  overview={<>
                   <FinancialCockpit
                     key={profileId}
                     profileId={profileId}
@@ -2356,12 +2414,6 @@ export function LeadDetailPanel({
                     onCoverageNotice={setCoverageNotice}
                     onOpenClientDecision={() => openFinancialDecision()}
                   />
-                  {financialDecisionWorkspace}
-                  </>
-                ) : <div className="empty">{underwritingLoading ? "Resolving the application profile..." : "The application profile could not be resolved."}</div>}
-                </div>
-              ) : null}
-              {prototypeView === "financials" && canUnderwrite && profileId ? (
                 <div className="grid g12">
                   <FileSection
                     id="readiness"
@@ -2373,6 +2425,10 @@ export function LeadDetailPanel({
                   >
                     <CapitalReadinessPanel profileId={profileId} refreshKey={financingRefreshRevision} locale={currentUser?.ui_locale === "es" ? "es" : "en"} canReview={canUnderwrite} />
                   </FileSection>
+                </div>
+                  </>}
+                  decision={financialDecisionWorkspace}
+                /> : <div className="empty">{underwritingLoading ? "Resolving the application profile..." : "The application profile could not be resolved."}</div>}
                 </div>
               ) : null}
               {prototypeView === "underwriting" && canUnderwrite ? (

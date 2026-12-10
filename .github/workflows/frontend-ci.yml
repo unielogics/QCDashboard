@@ -138,6 +138,7 @@ jobs:
           src/lib/__tests__/balanceDates.test.ts
           src/lib/__tests__/alertLinks.test.ts
           src/lib/__tests__/fileRoutes.test.ts
+          src/lib/__tests__/financialsNavigation.test.ts
           src/lib/__tests__/fileOpening.test.ts
           src/lib/__tests__/offerDeliveryState.test.ts
 
@@ -528,6 +529,8 @@ jobs:
           src/components/application/FinancialWorkspace.tsx
           src/components/application/UseOfFundsBudgetEditor.tsx
           src/components/ds/PageActionMenu.tsx
+          src/components/file/cockpit/CoverageCard.tsx
+          tests/coverage-plan-card.spec.ts
           'src/app/loans/servicing/[id]/page.tsx'
           src/components/loans/LoanInvestorAccess.tsx
           src/components/loans/LoanInvestorDocuments.tsx
@@ -544,6 +547,11 @@ jobs:
           tests/underwriting-workspace.spec.ts
           tests/financial-decision-consolidation.spec.ts
           scripts/check-financial-decisions.cjs
+          src/components/ds/PageActionMenu.tsx
+          src/components/file/FinancialsWorkspace.tsx
+          src/lib/financialsNavigation.ts
+          src/lib/__tests__/financialsNavigation.test.ts
+          tests/page-action-menu.spec.ts
           src/components/file/cockpit/ClientTermsStrip.tsx
           src/components/file/cockpit/DebtScheduleControls.tsx
           src/components/file/cockpit/OfferPanel.tsx

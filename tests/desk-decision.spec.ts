@@ -93,14 +93,18 @@ async function picture(page: Page, name: string) {
 }
 
 const clientTerms = (page: Page) => page.getByRole("tabpanel", { name: /Client terms/ });
-const clientButton = (page: Page, response: "accepted" | "declined") => clientTerms(page).getByRole("button", {
-  name: response === "accepted" ? "Record client approval" : "Record client denial", exact: true,
-});
+const clientButton = (page: Page, response: "accepted" | "declined") => response === "accepted" ? clientTerms(page).getByRole("button", { name:"Record client approval", exact:true }) : page.getByRole("menuitem", { name:"Record client denial", exact:true });
 async function showHistory(page: Page) {
-  const details = clientTerms(page).locator("details").filter({ has: page.locator("summary", { hasText: "Client delivery and history" }) }).first();
-  if (await details.getAttribute("open") === null) await details.locator("summary").first().click();
+  await clientTerms(page).getByRole("button", { name:"Decision actions", exact:true }).click();
+  await page.getByRole("menuitem", { name:"Delivery history", exact:true }).click();
+}
+async function showDelivery(page: Page) {
+  await clientTerms(page).getByRole("button", { name:"Decision actions", exact:true }).click();
+  await page.getByRole("menuitem", { name:"Prepare client delivery", exact:true }).click();
 }
 async function openClientDecision(page: Page, response: "accepted" | "declined", basis: string) {
+  await step(page, "Client terms").click();
+  if (response === "declined") await clientTerms(page).getByRole("button", { name:"Decision actions", exact:true }).click();
   await clientButton(page, response).click();
   const drawer = page.getByRole("dialog", { name: "Record client decision" });
   const source = drawer.getByLabel("On what basis", { exact: true });
@@ -114,7 +118,8 @@ async function openClientDecision(page: Page, response: "accepted" | "declined",
 test("a desk-only approval stays attributable to staff and remains distinct from client authorization", async ({ page }) => {
   const f = await open(page);
   await expect(step(page, "Client terms")).toHaveAttribute("aria-selected", "true");
-  await clientTerms(page).getByRole("button", { name: "Internal desk approval", exact: true }).click();
+  await clientTerms(page).getByRole("button", { name:"Decision actions", exact:true }).click();
+  await page.getByRole("menuitem", { name:"Internal desk approval", exact:true }).click();
   const drawer = page.getByRole("dialog", { name: "Decide without sending" });
   await expect(drawer).toContainText("$266,250 at 22.31% APR for 24 months");
   await drawer.getByLabel("Note (optional)", { exact: true }).fill("Approved at the weekly credit meeting");
@@ -130,6 +135,7 @@ test("a desk-only approval stays attributable to staff and remains distinct from
   const record = clientTerms(page).locator(".offer-delivery-history-card");
   await expect(record).toContainText("the desk approved these terms itself and the client was not asked");
   await expect(record).toContainText("Approved at the weekly credit meeting");
+  await showDelivery(page);
   await expect(clientTerms(page).getByLabel("Deliver terms to client")).toContainText("Not delivered");
   await expect(step(page, "Marketplace")).not.toHaveClass(/done/);
   expect(await f.settled()).toEqual([]);
@@ -137,7 +143,7 @@ test("a desk-only approval stays attributable to staff and remains distinct from
 
 test("a staff-recorded client denial keeps closing locked when direct contact is suppressed", async ({ page }) => {
   const f = await open(page, "?suppressed");
-  await showHistory(page);
+  await showDelivery(page);
   await expect(clientTerms(page).getByRole("button", { name: "Prepare client delivery", exact: true })).toBeDisabled();
   const drawer = await openClientDecision(page, "declined", "relayed_by_partner");
   await drawer.getByLabel("Client or representative name").fill("Fictional Representative");
@@ -148,6 +154,7 @@ test("a staff-recorded client denial keeps closing locked when direct contact is
   expect(state.writes).toHaveLength(1);
   expect(state.writes[0].body).toMatchObject({ item: { term_sheet_id: "terms-a", expected_version: 1 }, response: "declined", basis: "relayed_by_partner", decision_contact_name: "Fictional Representative", note: "Client chose a different lender" });
   await expect(clientTerms(page)).toContainText("The client declined these terms.");
+  await showHistory(page);
   await expect(clientTerms(page).locator(".offer-delivery-history-card")).toContainText("a partner or representative relayed the client's decision");
   await step(page, "Closing").click();
   await expect(page.getByRole("button", { name: "Schedule closing", exact: true })).toHaveCount(0);
@@ -197,6 +204,7 @@ test("a signed decision supersedes the pending copy and preserves the earlier de
   await expect(cards.filter({ hasText: "Your financing terms" })).toContainText("superseded");
   await expect(cards.filter({ hasText: "Your financing terms" }).getByRole("button", { name: /Record acceptance|Record decline/ })).toHaveCount(0);
   await expect(cards.filter({ hasText: "decided without sending" })).toContainText("signed paperwork for these terms is on file");
+  await showDelivery(page);
   await expect(clientTerms(page).getByLabel("Deliver terms to client")).toContainText("Available to client");
   expect((await f.desk()).writes).toHaveLength(1);
   expect(await f.settled()).toEqual([]);
@@ -205,7 +213,9 @@ test("a signed decision supersedes the pending copy and preserves the earlier de
 test("read-only staff cannot decide terms and recording an older saved version requires confirmation", async ({ page }) => {
   const f = await open(page, "?readonly");
   await expect(clientButton(page, "accepted")).toHaveCount(0);
+  await clientTerms(page).getByRole("button", { name:"Decision actions", exact:true }).click();
   await expect(clientButton(page, "declined")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   expect(await f.settled()).toEqual([]);
 
   const drawerOnly = await open(page, "?drawer");

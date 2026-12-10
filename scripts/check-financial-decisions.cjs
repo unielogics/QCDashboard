@@ -20,9 +20,17 @@ const config = {
   ],
 };
 try {
-  writeFileSync(configFile, `module.exports = ${JSON.stringify(config, null, 2)};\n`);
   const cli = path.join(path.dirname(projectRequire.resolve("@playwright/test/package.json")), "cli.js");
-  const result = spawnSync(process.execPath, [cli, "test", "--config", configFile, ...process.argv.slice(2)], { cwd: repo, env: process.env, stdio: "inherit" });
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
+  const suites = [
+    { testMatch: config.testMatch, output: "decisions" },
+    { testMatch: ["page-action-menu.spec.ts"], output: "grouped-menus", grep: /grouped financial actions/ },
+    { testMatch: ["coverage-plan-card.spec.ts"], output: "retained-editors", grep: /a repeated .* financial action/ },
+  ];
+  for (const suite of suites) {
+    const suiteConfig = { ...config, testMatch: suite.testMatch, outputDir: path.join(config.outputDir, suite.output) };
+    writeFileSync(configFile, `module.exports = ${JSON.stringify(suiteConfig, null, 2)};\n${suite.grep ? `module.exports.grep = ${suite.grep};\n` : ""}`);
+    const result = spawnSync(process.execPath, [cli, "test", "--config", configFile, ...process.argv.slice(2)], { cwd: repo, env: process.env, stdio: "inherit" });
+    if (result.error) throw result.error;
+    if (result.status !== 0) { process.exitCode = result.status ?? 1; break; }
+  }
 } finally { unlinkSync(configFile); rmdirSync(directory); }

@@ -1,6 +1,84 @@
 import { expect, test } from "@playwright/test";
+import { createRequire } from "node:module";
+import { mkdtemp, readFile } from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
 
 const BASE_URL = process.env.QC_E2E_BASE_URL ?? "http://localhost:3100";
+
+test.describe("grouped financial actions", () => {
+  let script: Buffer, css: Buffer;
+  test.beforeAll(async () => {
+    const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
+    const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
+    const directory = await mkdtemp(path.join(os.tmpdir(), "qc-grouped-actions-"));
+    await esbuild.build({
+      stdin: { resolveDir: root, loader: "tsx", contents: `
+        import React,{useState}from'react';import{createRoot}from'react-dom/client';
+        import{PageActionMenu}from'@/components/ds/PageActionMenu';import'@/app/globals.css';import'@/app/app-extras.css';
+        function App(){const[selected,setSelected]=useState('');return <main style={{padding:24}}>
+          <h1>Synthetic financial actions</h1><PageActionMenu label='Financial workflow actions' showLabel triggerLabel='Actions' items={[
+            {label:'Saving client response',group:'Financials',disabled:true,onSelect:()=>setSelected('DISABLED')},
+            {label:'Open saved terms',group:'Financials',onSelect:()=>setSelected('Open saved terms')},
+            {label:'Hidden administration',group:'Administration',hidden:true,onSelect:()=>setSelected('HIDDEN')},
+            {label:'Prepare client delivery',group:'Delivery',onSelect:()=>setSelected('Prepare client delivery')},
+            {label:'Unavailable delivery link',group:'Delivery',disabled:true,href:'#disabled-delivery'},
+            {label:'Refresh file',group:'File',onSelect:()=>setSelected('Refresh file')},
+            {label:'Reference link',group:'File',href:'#reference'}
+          ]}/><output aria-label='Selected action'>{selected}</output></main>};createRoot(document.getElementById('root')).render(<App/>);
+      ` },
+      outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic",
+      nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
+      define: { "process.env.NODE_ENV": '"development"' },
+      plugins: [{ name: "synthetic-link", setup(build: { onResolve: (filter: { filter: RegExp }, callback: () => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, callback: () => unknown) => void }) {
+        build.onResolve({ filter: /^next\/link$/ }, () => ({ path: "next-link", namespace: "fixture" }));
+        build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export default function Link({children,...props}){return <a {...props}>{children}</a>}", loader: "tsx", resolveDir: root }));
+      } }],
+    });
+    [script, css] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css"))]);
+  });
+
+  test("groups remain readable while keyboard navigation skips disabled actions", async ({ page }) => {
+    await page.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== "grouped-actions.test") return route.abort("blockedbyclient");
+      return route.fulfill(url.pathname === "/app.js" ? { contentType: "text/javascript", body: script }
+        : url.pathname === "/app.css" ? { contentType: "text/css", body: css }
+        : { contentType: "text/html", body: '<html><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>' });
+    });
+    await page.goto("http://grouped-actions.test/");
+    const trigger = page.getByRole("button", { name: "Financial workflow actions", exact: true });
+    await trigger.click();
+    const menu = page.getByRole("menu", { name: "Financial workflow actions", exact: true });
+    for (const label of ["Financials", "Delivery", "File"]) await expect(menu.getByText(label, { exact: true })).toBeVisible();
+    await expect(menu.getByText("Administration", { exact: true })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Saving client response", exact: true })).toBeDisabled();
+    await expect(menu.getByRole("menuitem", { name: "Unavailable delivery link", exact: true })).toBeDisabled();
+    await expect(menu.getByRole("menuitem", { name: "Open saved terms", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Prepare client delivery", exact: true })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitem", { name: "Refresh file", exact: true })).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(menu.getByRole("menuitem", { name: "Reference link", exact: true })).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(menu.getByRole("menuitem", { name: "Open saved terms", exact: true })).toBeFocused();
+    await expect(page.getByRole("status", { name: "Selected action" })).toHaveText("");
+    const rect = await menu.boundingBox();
+    expect(rect).not.toBeNull();
+    expect(rect!.x).toBeGreaterThanOrEqual(11);
+    expect(rect!.x + rect!.width).toBeLessThanOrEqual(page.viewportSize()!.width - 11);
+    expect(rect!.y + rect!.height).toBeLessThanOrEqual(page.viewportSize()!.height - 11);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await menu.getByRole("menuitem", { name: "Refresh file", exact: true }).click();
+    await expect(menu).toBeHidden();
+    await expect(page.getByRole("status", { name: "Selected action" })).toHaveText("Refresh file");
+    await expect(trigger).toBeFocused();
+  });
+});
 
 test("bucket row actions escape the table overflow boundary", async ({ context, page }) => {
   await context.addCookies([{ name: "qc_visual_qa_user", value: "franco@qualifiedcommercial.com", url: BASE_URL }]);
@@ -70,7 +148,7 @@ test("bucket row actions escape the table overflow boundary", async ({ context, 
 
   const menu = page.getByRole("menu", { name: "Actions for Morgan Lee" });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Open bucket" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Open room" })).toBeVisible();
 
   const geometry = await page.evaluate(() => {
     const tableWrap = document.querySelector(".bucket-list-table")?.closest(".tblwrap");
@@ -95,9 +173,9 @@ test("bucket row actions escape the table overflow boundary", async ({ context, 
   await expect(menu).toBeHidden();
   await expect(actionButton).toBeFocused();
 
-  const workspace = page.getByRole("region", { name: "Bucket list" });
+  const workspace = page.getByRole("region", { name: "Room list" });
   await workspace.getByRole("button", { name: "Focus table" }).click();
-  const focusedWorkspace = page.getByRole("dialog", { name: "Bucket list" });
+  const focusedWorkspace = page.getByRole("dialog", { name: "Room list" });
   await focusedWorkspace.getByRole("button", { name: "Actions for Morgan Lee" }).click();
   const focusedMenu = focusedWorkspace.getByRole("menu", { name: "Actions for Morgan Lee" });
   await expect(focusedMenu).toBeVisible();
@@ -114,7 +192,7 @@ test("bucket row actions escape the table overflow boundary", async ({ context, 
   await page.keyboard.press("Control+k");
   const globalSearch = page.getByRole("dialog", { name: "Global search" });
   await expect(globalSearch).toBeVisible();
-  await expect(page.getByRole("region", { name: "Bucket list" })).toHaveAttribute("data-focused", "false");
+  await expect(page.getByRole("region", { name: "Room list" })).toHaveAttribute("data-focused", "false");
   await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("hidden");
   await globalSearch.getByRole("textbox", { name: "Search" }).fill("alpha");
   const searchResult = globalSearch.getByRole("button", { name: /Alpha Client/ });
@@ -137,7 +215,7 @@ test("bucket row actions escape the table overflow boundary", async ({ context, 
   })));
   const tools = page.getByRole("dialog", { name: "All tools" });
   await expect(tools).toBeVisible();
-  await expect(page.getByRole("region", { name: "Bucket list" })).toHaveAttribute("data-focused", "false");
+  await expect(page.getByRole("region", { name: "Room list" })).toHaveAttribute("data-focused", "false");
   await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("hidden");
   const toolLinks = tools.getByRole("link");
   await expect(toolLinks.first()).toBeFocused();

@@ -32,6 +32,9 @@ test.beforeAll(async () => {
     "./EbitdaRefinanceComparison": "export const EbitdaRefinanceComparison=()=>null;",
     "./RevenueTrendPanel": "export const RevenueTrendPanel=()=>null;",
     "./FinancialReviewDrawer": "export function FinancialReviewDrawer(p){return p.open?<section role='dialog' aria-label='Coverage plan review'><header>{p.tab==='plan'?p.planActions:null}</header><p>Tab: {p.tab}</p>{new URLSearchParams(location.search).has('expanded')?p.planContent:null}<button type='button' onClick={p.onClose}>Close review</button></section>:null}",
+    // The action re-entry regression exercises CoverageCard's retained state;
+    // the full terms editor and saved-PDF behavior have their own fixtures.
+    "./ClientTermsStrip": "export const ClientTermsStrip=()=>null;export function ClientTermsDrawer(p){return p.open?<section role='dialog' aria-label='Synthetic client terms editor'><button type='button' onClick={p.onClose}>Close terms</button></section>:null}",
     "./CockpitCharts": "export const SERIES={};export const ChartCard=()=>null;export const ColumnChart=()=>null;export const LineChart=()=>null;export const Meter=()=>null;",
   };
   await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `
@@ -76,10 +79,11 @@ test.beforeAll(async () => {
     function App(){
       const[cockpit,setCockpit]=useState(()=>make(initial,query.has('refinance')));
       const[workspaceTool,setWorkspaceTool]=useState('coverage');window.fixtureWorkspaceTool=setWorkspaceTool;
+      const[financialAction,setFinancialAction]=useState(null);window.fixtureFinancialAction=setFinancialAction;
       window.fixtureSetPayoff=value=>{obligations[0]={...obligations[0],payoff:value??obligations[0].balance,published_payoff_amount:value};setCockpit(current=>make(current.plan.record,current.plan.evaluation.active))};
       window.fixtureProbeClosing=()=>{const plan=window.__working?.plan??initial,evaluated=evaluatePlanLocally(cockpit,plan,[]);return{payoffTotal:evaluated.payoffTotal,loanAmountNeeded:evaluated.loanAmountNeeded,balance:obligations[0].balance,estimate:obligations[0].today.balance,range:coveragePayoffRange({obligations,retire:plan.retire,currency:'USD',on:'2026-12-01'}).range}};
       window.fixtureSave=async(value)=>{window.__saves.push(value);if(window.__failSave)throw new Error('The plan changed in another tab. Reload it and try again.');const record={...value,updated_at:'2026-12-01T15:00:00Z'};setCockpit(make(record,true));return{profile_id:'synthetic-a',record}};
-      const card=<CoverageCard workspaceTool={query.has('workspace')?workspaceTool:undefined} profileId='synthetic-a' businessName='Sample Fabrication LLC' cockpit={cockpit} months={months} summary={summary} accountLabel='All accounts' canEdit={!query.has('readonly')} canReviewDebt canRecordTerms={false} onRecordTerms={()=>{}} onMarketplaceSaveControlsChange={captureMarketplace} onWorkingPlanChange={captureWorking} onRequestStatement={query.has('workspace')?kind=>window.__statementRequests.push(kind):undefined} termsKind='client' programSelection={query.has('workspace')?<section aria-label='Program selection context'><label><input type='checkbox' aria-label='Keep program selection' disabled={query.has('readonly')}/>Synthetic program review selection</label></section>:undefined} showSummary={false} entry entryActions={<button type='button' className='btn sm' onClick={()=>{window.__terms=(window.__terms||0)+1}}>Open loan terms</button>} entryEmpty={<button type='button' className='btn sm'>Enter the schedule</button>}/>;
+      const card=<CoverageCard workspaceTool={query.has('workspace')?workspaceTool:undefined} initialFinancialAction={financialAction} profileId='synthetic-a' businessName='Sample Fabrication LLC' cockpit={cockpit} months={months} summary={summary} accountLabel='All accounts' canEdit={!query.has('readonly')} canReviewDebt canRecordTerms={false} onRecordTerms={()=>{}} onMarketplaceSaveControlsChange={captureMarketplace} onWorkingPlanChange={captureWorking} onRequestStatement={query.has('workspace')?kind=>window.__statementRequests.push(kind):undefined} termsKind='client' programSelection={query.has('workspace')?<section aria-label='Program selection context'><label><input type='checkbox' aria-label='Keep program selection' disabled={query.has('readonly')}/>Synthetic program review selection</label></section>:undefined} showSummary={false} entry entryActions={<button type='button' className='btn sm' onClick={()=>{window.__terms=(window.__terms||0)+1}}>Open loan terms</button>} entryEmpty={<button type='button' className='btn sm'>Enter the schedule</button>}/>;
       return <QueryClientProvider client={client}><BackgroundSaveProvider><main className='content content--wide'><div className={'fin-cockpit '+overview.overview}>{query.has('inpage')?card:<FileWorkspaceProvider value={{intakeId:'intake-1',profileId:'synthetic-a',pageMode:false}}>{card}</FileWorkspaceProvider>}</div></main></BackgroundSaveProvider></QueryClientProvider>}
     createRoot(document.getElementById('root')).render(<App/>);
   ` }, outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": "{}", "process.env.NODE_ENV": '"development"' }, loader: { ".module.css": "local-css" }, plugins: [{ name: "synthetic-services", setup(build: { onResolve: (filter: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (filter: { filter: RegExp; namespace: string }, callback: (args: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, (args) => args.path in mocks ? { path: args.path, namespace: "fixture" } : undefined); build.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({ contents: mocks[args.path], loader: "tsx", resolveDir: root })); } }] });
@@ -126,6 +130,32 @@ const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.
 /** A picture for a person to look at, kept only when a folder is named for it. */
 const shot = (page: Page, name: string, project: string) =>
   process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`), fullPage: true }) : Promise.resolve();
+
+for (const action of ["terms", "coverage", "use-of-funds"] as const) test(`a repeated ${action} financial action reopens the retained editor without losing the plan draft`, async ({ page }) => {
+  const errors = await open(page, "?inpage");
+  const selection = row(page, "Example Bank").getByRole("checkbox");
+  await selection.check();
+  const retainedCard = await card(page).elementHandle();
+  const changeAction = (value: typeof action | null) => page.evaluate(next => {
+    (window as unknown as { fixtureFinancialAction: (value: string | null) => void }).fixtureFinancialAction(next);
+  }, value);
+  const editor = page.getByRole("dialog", { name: action === "terms" ? "Synthetic client terms editor" : "Coverage plan review", exact: true });
+  const close = () => editor.getByRole("button", { name: action === "terms" ? "Close terms" : "Close review", exact: true }).click();
+  await changeAction(action);
+  await expect(editor).toBeVisible();
+  await close();
+  await changeAction(null);
+  // Observe the cleared-action render before requesting the same destination again.
+  await expect(editor).toBeHidden();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await changeAction(action);
+  await expect(editor).toBeVisible({ timeout: 2_000 });
+  await close();
+  await expect(selection).toBeChecked();
+  expect(await retainedCard!.evaluate(node => node.isConnected)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
+  expect(errors).toEqual([]);
+});
 
 for (const edit of ["balance", "payoff"]) test(`a clean marketplace plan waits for a ${edit} save before prepare, acknowledgment or publish assertion`, async ({ page }) => {
   const errors = await open(page, "?balanceguard");

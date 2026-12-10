@@ -13,6 +13,8 @@ export type PageActionMenuItem = {
   newTab?: boolean;
   onSelect?: () => void;
   hidden?: boolean;
+  group?: string;
+  disabled?: boolean;
   tone?: "default" | "danger";
 };
 
@@ -27,6 +29,12 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
   const menuRef = useRef<HTMLSpanElement>(null);
   const menuReceivedFocusRef = useRef(false);
   const visible = items.filter((item) => !item.hidden && (item.href || item.onSelect));
+  const groups = new Map<string, PageActionMenuItem[]>();
+  for (const item of visible) {
+    const group = item.group?.trim() ?? "";
+    groups.set(group, [...(groups.get(group) ?? []), item]);
+  }
+  const groupCount = Array.from(groups.keys()).filter(Boolean).length;
   const Trigger = showLabel ? Btn : IconBtn;
 
   const placeMenu = useCallback(() => {
@@ -36,7 +44,7 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
     const triggerRect = trigger.getBoundingClientRect();
     const menuWidth = Math.min(MENU_WIDTH, Math.max(0, window.innerWidth - 2 * VIEWPORT_MARGIN));
     const measuredHeight = menuRef.current?.getBoundingClientRect().height;
-    const menuHeight = measuredHeight || visible.length * 36 + 12;
+    const menuHeight = measuredHeight || visible.length * 36 + groupCount * 30 + 12;
     const roomBelow = window.innerHeight - triggerRect.bottom - VIEWPORT_MARGIN;
     const openAbove = roomBelow < menuHeight && triggerRect.top > roomBelow;
     const unclampedTop = openAbove
@@ -51,7 +59,7 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
         Math.min(triggerRect.right - menuWidth, window.innerWidth - menuWidth - VIEWPORT_MARGIN),
       ),
     });
-  }, [visible.length]);
+  }, [visible.length, groupCount]);
 
   useLayoutEffect(() => {
     if (open) placeMenu();
@@ -63,7 +71,8 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
     const trigger = triggerWrapRef.current?.querySelector<HTMLElement>("button") ?? null;
     const menu = menuRef.current;
     const focusFrame = window.requestAnimationFrame(() => {
-      menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+      const first = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
+      (first ?? menuRef.current)?.focus({ preventScroll: true });
     });
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -140,10 +149,13 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
             className="actmenu actmenu--portal"
             role="menu"
             aria-label={label}
+            tabIndex={-1}
             onFocusCapture={() => { menuReceivedFocusRef.current = true; }}
             style={{ top: position.top, left: position.left, width: position.width }}
           >
-            {visible.map((item) => item.href ? (
+            {Array.from(groups, ([group, groupItems]) => <span key={group} role={group ? "group" : "none"} aria-label={group || undefined} className={group ? "actmenu-group" : undefined}>
+              {group && <span className="actmenu-group-label" aria-hidden="true">{group}</span>}
+              {groupItems.map((item) => item.href && !item.disabled ? (
               <Link
                 key={item.label}
                 href={item.href}
@@ -165,6 +177,8 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
                 key={item.label}
                 type="button"
                 role="menuitem"
+                disabled={item.disabled}
+                aria-disabled={item.disabled || undefined}
                 className={item.tone === "danger" ? "danger" : undefined}
                 onClick={() => {
                   menuReceivedFocusRef.current = false;
@@ -176,7 +190,8 @@ export function PageActionMenu({ items, label = "More actions", showLabel = fals
               >
                 {item.label}
               </button>
-            ))}
+              ))}
+            </span>)}
           </span>
         </>
       , portalHost) : null}

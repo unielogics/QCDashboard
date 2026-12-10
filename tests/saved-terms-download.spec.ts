@@ -74,8 +74,13 @@ async function fixture(page: Page, options: { dealer?: boolean; noSaved?: boolea
     return route.fulfill(pathname === "/app.js" ? { contentType: "text/javascript", body: script } : pathname === "/app.css" ? { contentType: "text/css", body: css } : { contentType: "text/html", body: '<html><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>' });
   });
   await page.goto(`${ORIGIN}/${options.dealer ? "?dealer" : ""}`);
-  await expect(page.getByRole("button", { name: options.noSaved ? "Download saved terms" : "Download saved terms v4", exact: true })).toBeVisible();
+  await expect(await downloadAction(page, options.noSaved ? "Download saved terms" : "Download saved terms v4")).toBeVisible();
+  await page.keyboard.press("Escape");
   return { requests, errors, downloads, releasePdf, newer: () => { version = 5; } };
+}
+async function downloadAction(page: Page, label = "Download saved terms v4") {
+  await page.getByRole("button", { name: "Decision actions", exact: true }).click();
+  return page.getByRole("menuitem", { name: label, exact: true });
 }
 async function downloadAndCheck(page: Page, button: ReturnType<Page["getByRole"]>, version: number, dealer = false) {
   // Editing the explicit gross amount updates the shared LOCAL amount-mode draft.
@@ -101,7 +106,7 @@ for (const dealer of [false, true]) {
     const state = await fixture(page, { dealer });
     await expect(page.getByRole("region", { name: "Shared financing proposal", exact: true })).toContainText("$225,000");
     await expect(page.getByLabel("Saved terms reference", { exact: true })).toContainText("$175,000");
-    await downloadAndCheck(page, page.getByRole("button", { name: "Download saved terms v4", exact: true }), 4, dealer);
+    await downloadAndCheck(page, await downloadAction(page), 4, dealer);
     expect(state.requests.map(request => request.version)).toEqual([4]); await assertReadOnly(page, state.errors);
     await page.screenshot({ path: info.outputPath("inline-saved-download.png"), animations: "disabled" });
   });
@@ -129,21 +134,22 @@ for (const dealer of [false, true]) {
   });
 }
 test("failed saved PDF stays visible and retries via authenticated GET only", async ({ page }) => {
-  const state = await fixture(page, { fail: true }); await page.getByRole("button", { name: "Download saved terms v4", exact: true }).click();
+  const state = await fixture(page, { fail: true }); await (await downloadAction(page)).click();
   await expect(page.getByRole("alert")).toContainText("Synthetic saved PDF unavailable"); expect(state.downloads).toHaveLength(0);
-  await downloadAndCheck(page, page.getByRole("button", { name: "Download saved terms v4", exact: true }), 4);
+  await downloadAndCheck(page, await downloadAction(page), 4);
   expect(state.requests).toHaveLength(2); await assertReadOnly(page, state.errors);
 });
 test("no saved version disables inline and expanded download without issuing or saving", async ({ page }) => {
-  const state = await fixture(page, { noSaved: true }); await expect(page.getByRole("button", { name: "Download saved terms", exact: true })).toBeDisabled();
+  const state = await fixture(page, { noSaved: true }); await expect(await downloadAction(page, "Download saved terms")).toBeDisabled();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Open full terms", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Client terms editor", exact: true }); await expect(editor.getByRole("button", { name: "Download saved terms", exact: true })).toBeDisabled();
   expect(state.requests).toEqual([]); await assertReadOnly(page, state.errors);
 });
 test("pending download blocks duplicate GETs and produces a single PDF", async ({ page }) => {
   const state = await fixture(page, { hold: true }); const pending = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download saved terms v4", exact: true }).dblclick();
-  await expect.poll(() => state.requests.length).toBe(1); await expect(page.getByRole("button", { name: "Downloading saved terms…", exact: true })).toBeDisabled();
+  await (await downloadAction(page)).click();
+  await expect.poll(() => state.requests.length).toBe(1); await expect(await downloadAction(page, "Downloading saved terms…")).toBeDisabled();
   state.releasePdf(); const download = await pending; expect(await readFile((await download.path())!)).toEqual(savedTermsTransportPdf(4));
   expect(state.downloads).toHaveLength(1); await assertReadOnly(page, state.errors);
 });
