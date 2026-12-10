@@ -182,6 +182,7 @@ type ClientPaymentState = {
     production_term_sheet_version?: number | null;
     schedule_sha256?: string | null;
     authorization_text?: string | null;
+    authorization_text_sha256?: string | null;
     agreement_source?: "production_package" | "filed_contract";
     filed_agreement?: {facility_id:string;contract_id:string;version:number;sha256:string;executed_on:string;term_sheet_id:string;term_sheet_version:number} | null;
     next_due_date?: string | null;
@@ -279,7 +280,14 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
       const next = await post<ClientPaymentState>("/state", requested ? {private_plan_id:requested} : {});
       if (sequence !== planRequest.current.sequence) return;
       if (requested && next.private_plan?.id !== requested) throw new Error("The selected loan schedule is unavailable.");
-      const identity = [next.private_plan?.id,next.private_plan?.schedule_sha256,next.private_plan?.filed_agreement?.sha256,next.private_plan?.authorization_text].join("/");
+      const identity = JSON.stringify([
+        next.private_plan?.id,
+        next.private_plan?.schedule_sha256,
+        next.private_plan?.filed_agreement?.sha256,
+        next.private_plan?.authorization_text,
+        next.private_plan?.authorization_text_sha256,
+        next.funding_source?.id,
+      ]);
       if (identity !== displayedSchedule.current) {
         displayedSchedule.current = identity;
         setSchedulePayer(""); setScheduleConfirmed(false);
@@ -454,7 +462,8 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
       await post(`/private-plans/${schedule.id}/authorize`, {
         funding_source_id: state.funding_source.id,
         typed_name: schedulePayer.trim(),
-        schedule_sha256:schedule.schedule_sha256 || undefined,
+        schedule_sha256: schedule.schedule_sha256 || undefined,
+        authorization_text_sha256: schedule.authorization_text_sha256 || undefined,
         consent: true,
       });
       setScheduleConfirmed(false);
@@ -689,7 +698,7 @@ export function ClientPaymentsPanel({ token, passcode, defaultPayerName, onOpenF
       {scheduleHasActionRequired ? <div className="application-room-alert bad" role="alert"><div><b>A scheduled payment needs staff review.</b><p>This is not a bank-repair request, so no new Plaid connection or automatic retry will start. Refresh after QC resolves the funding, authority, term, or servicing issue.</p></div><button className="application-room-secondary" type="button" onClick={() => void refresh()} disabled={Boolean(busy)}>{busy ? "Refreshing…" : "Refresh status"}</button></div> : null}
       {(!validAgreement || (filedAgreement && !schedule.authorization_text?.trim())) && <p role="alert">The agreement and payment schedule could not be verified. Refresh or contact your advisor before signing.</p>}
       {canSignSchedule && !scheduleAccountReady && !scheduleMandateActive ? <div className="client-payment-action-card">
-        <div><h3>1. Connect a business payment account</h3><p>Fixed private-funding schedules require a dedicated business checking account and CCD authorization.</p></div>
+        <div><h3>1. Connect a business payment account</h3><p>Fixed private-funding schedules require a business checking or savings account and CCD authorization.</p></div>
         <button className="application-room-primary" onClick={() => void startConnection("private_schedule")} disabled={!privatePaymentsEnabled || !businessAccountAttested || Boolean(busy)}>{busy === "link" ? "Starting secure connection…" : "Connect business bank"}</button>
       </div> : null}
       {canSignSchedule && scheduleAccountReady && !scheduleMandateActive ? <div className="client-payment-action-card">
