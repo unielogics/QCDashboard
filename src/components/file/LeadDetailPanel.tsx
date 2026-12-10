@@ -2377,8 +2377,8 @@ export function LeadDetailPanel({
               ) : null}
               {prototypeView === "underwriting" && canUnderwrite ? (
                 <div className="grid g12">
-                  <MiddeskSandboxResearch profileId={profileId} fallback={<Panel title="Extended Research" sub="Business research for underwriting.">
-                    <p className="sub">Extended research is not available for this file. Review its loan structure, client decision, and closing in Financials.</p>
+                  <MiddeskSandboxResearch profileId={profileId} fallback={notice => <Panel title="Extended Research" sub="Business research for underwriting.">
+                    {notice}
                     <Btn onClick={() => setPrototypeView("financials")}>Open Financials</Btn>
                   </Panel>} />
                 </div>

@@ -1,5 +1,15 @@
 export type MiddeskFixture = "corporation" | "ein_mismatch";
 export type MiddeskRunStatus = "submitting" | "pending" | "completed" | "needs_review" | "failed";
+export type MiddeskBlockReason = "pilot_file_required" | "sandbox_disabled" | "test_key_required" | "webhook_signing_required";
+export type MiddeskReviewedAddress = { address_line1: string; city: string; state: string; postal_code: string };
+export type MiddeskSearchDraft = { business_name: string; address: MiddeskReviewedAddress | null; ein: string | null };
+export type MiddeskReviewedSearch = MiddeskSearchDraft & { address: MiddeskReviewedAddress };
+export type MiddeskReviewOptions = {
+  business_names: string[];
+  addresses: MiddeskReviewedAddress[];
+  eins: { value: string; label: string }[];
+  defaults: Record<MiddeskFixture, MiddeskReviewedSearch>;
+};
 export type MiddeskFinding = { key: string; label: string; status: string; detail?: string | null };
 export type MiddeskRun = {
   id: string;
@@ -13,7 +23,14 @@ export type MiddeskRun = {
   report_available?: boolean;
   error?: string | null;
 };
-export type MiddeskSandboxRead = { visible: boolean; enabled: boolean; disabled_reason?: string | null; runs: MiddeskRun[] };
+export type MiddeskSandboxRead = {
+  visible: boolean;
+  enabled: boolean;
+  block_reason?: MiddeskBlockReason | null;
+  disabled_reason?: string | null;
+  review_options?: MiddeskReviewOptions | null;
+  runs: MiddeskRun[];
+};
 
 export const MIDDESK_FIXTURES: Array<{ value: MiddeskFixture; label: string }> = [
   { value: "corporation", label: "Corporation · synthetic company" },
@@ -21,7 +38,38 @@ export const MIDDESK_FIXTURES: Array<{ value: MiddeskFixture; label: string }> =
 ];
 
 const statuses = new Set<MiddeskRunStatus>(["submitting", "pending", "completed", "needs_review", "failed"]);
+const blockReasons = new Set<MiddeskBlockReason>(["pilot_file_required", "sandbox_disabled", "test_key_required", "webhook_signing_required"]);
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
+const nonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+function isAddress(value: unknown): value is MiddeskReviewedAddress {
+  return record(value) && nonEmptyString(value.address_line1) && nonEmptyString(value.city)
+    && nonEmptyString(value.state) && nonEmptyString(value.postal_code);
+}
+
+export function isMiddeskReviewedSearchAllowed(options: MiddeskReviewOptions, search: MiddeskSearchDraft, includeEin: boolean): search is MiddeskReviewedSearch {
+  const address = search.address;
+  return options.business_names.includes(search.business_name) && address !== null && options.addresses.some(candidate => (
+    candidate.address_line1 === address.address_line1 && candidate.city === address.city
+    && candidate.state === address.state && candidate.postal_code === address.postal_code
+  )) && (includeEin ? options.eins.some(candidate => candidate.value === search.ein) : search.ein === null);
+}
+
+function isReviewedSearch(value: unknown): value is MiddeskReviewedSearch {
+  return record(value) && nonEmptyString(value.business_name) && isAddress(value.address)
+    && (value.ein === null || nonEmptyString(value.ein));
+}
+
+function isReviewOptions(value: unknown): value is MiddeskReviewOptions {
+  if (!record(value) || !Array.isArray(value.business_names) || !value.business_names.length || !value.business_names.every(nonEmptyString)
+    || !Array.isArray(value.addresses) || !value.addresses.length || !value.addresses.every(isAddress)
+    || !Array.isArray(value.eins) || !value.eins.length || !value.eins.every(candidate => record(candidate) && nonEmptyString(candidate.value) && nonEmptyString(candidate.label))
+    || !record(value.defaults)) return false;
+  return MIDDESK_FIXTURES.every(({ value: fixture }) => {
+    const search = (value.defaults as Record<string, unknown>)[fixture];
+    return isReviewedSearch(search) && isMiddeskReviewedSearchAllowed(value as MiddeskReviewOptions, search, search.ein !== null);
+  });
+}
 
 export function isMiddeskRun(value: unknown): value is MiddeskRun {
   if (!record(value) || typeof value.id !== "string" || !value.id
@@ -41,6 +89,8 @@ export function isMiddeskRunInProgress(run: MiddeskRun): boolean {
 
 export function isMiddeskSandboxRead(value: unknown): value is MiddeskSandboxRead {
   return record(value) && typeof value.visible === "boolean" && typeof value.enabled === "boolean"
+    && (value.block_reason == null || blockReasons.has(value.block_reason as MiddeskBlockReason))
+    && (value.review_options == null || isReviewOptions(value.review_options))
     && Array.isArray(value.runs) && value.runs.every(isMiddeskRun);
 }
 

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { MiddeskRun } from "../src/lib/middeskSandbox";
+import type { MiddeskBlockReason, MiddeskReviewOptions, MiddeskRun } from "../src/lib/middeskSandbox";
 import { pdfFontCompatibility } from "./fixtures/pdfFontCompatibility";
 
 // Real panel/styles/fetcher, isolated identities and fully intercepted requests.
@@ -12,6 +12,17 @@ import { pdfFontCompatibility } from "./fixtures/pdfFontCompatibility";
 const ORIGIN = "https://middesk-sandbox.test";
 const PROFILE = "synthetic-profile-a", OTHER_PROFILE = "synthetic-profile-b";
 const SECRET = "mk_test_synthetic_secret_must_never_render";
+const OLD_ADDRESS = { address_line1: "223 Grand St.", city: "New York", state: "NY", postal_code: "10013" };
+const NEW_ADDRESS = { address_line1: "423 Grand St.", city: "New York", state: "NY", postal_code: "10013" };
+const REVIEW_OPTIONS: MiddeskReviewOptions = {
+  business_names: ["Synthetic Corporation", "Synthetic Repair LLC"],
+  addresses: [OLD_ADDRESS, NEW_ADDRESS],
+  eins: [{ value: "111111111", label: "Synthetic standard EIN" }, { value: "110000099", label: "Synthetic mismatch EIN" }],
+  defaults: {
+    corporation: { business_name: "Synthetic Corporation", address: OLD_ADDRESS, ein: "111111111" },
+    ein_mismatch: { business_name: "Synthetic Corporation", address: OLD_ADDRESS, ein: "110000099" },
+  },
+};
 let script: Buffer, css: Buffer, globals: Buffer, extras: Buffer, pdfjsRoot: string;
 
 test.beforeAll(async () => {
@@ -32,7 +43,7 @@ test.beforeAll(async () => {
       window.fixtureQueryIdle=()=>client.getQueryCache().getAll().every(query=>query.state.fetchStatus==='idle');
       function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');window.fixtureChangeProfile=setProfile;
         return <div className='app' data-dark={params.has('dark')?'1':undefined} style={{display:'block',minHeight:'100vh',padding:16}}>
-          <MiddeskSandboxResearch profileId={profile} fallback={params.has('fallback')?<p>Research is unavailable for this file.</p>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
+          <MiddeskSandboxResearch profileId={profile} fallback={params.has('fallback')?(notice)=><aside>{notice}<button>Open Financials</button></aside>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -58,14 +69,15 @@ const run = (id = "synthetic-run-a", status: MiddeskRun["status"] = "completed")
 type Call = { method: string; path: string; actor: string; body: unknown };
 type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
   enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
-  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean };
+  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean };
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 async function fixture(page: Page, options: Options = {}) {
   const calls: Call[] = [], errors: string[] = [], unexpected: string[] = [];
   const state = { visible: options.visible === undefined ? true : options.visible, enabled: options.enabled ?? true, failRead: options.failRead ?? false, failRun: options.failRun ?? false,
     holdRun: options.holdRun ?? false, holdRead: options.holdRead ?? false, releaseRun: () => {}, releaseRead: () => {},
-    settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun, invalidPdf: options.invalidPdf ?? false };
+    settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun, invalidPdf: options.invalidPdf ?? false,
+    reviewOptions: options.omitReviewOptions ? undefined : REVIEW_OPTIONS };
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -97,7 +109,10 @@ async function fixture(page: Page, options: Options = {}) {
       const records = profile === OTHER_PROFILE || actor === "Bearer synthetic-staff-b" ? [run("synthetic-other-run", "needs_review")] : [...state.runs];
       if (state.holdRead) { state.holdRead = false; await new Promise<void>(resolve => { state.releaseRead = resolve; }); }
       const visibility = profile === OTHER_PROFILE && options.otherProfileVisible !== undefined ? options.otherProfileVisible : state.visible;
-      return json(state.failRead ? { detail: SECRET } : { ...(options.omitVisible ? {} : { visible: visibility }), enabled: state.enabled, disabled_reason: state.enabled ? null : SECRET, runs: records }, state.failRead ? options.readStatus ?? 503 : 200)
+      return json(state.failRead ? { detail: SECRET } : {
+        ...(options.omitVisible ? {} : { visible: visibility }), enabled: state.enabled, disabled_reason: state.enabled ? null : SECRET,
+        block_reason: options.blockReason, review_options: state.enabled && visibility === true ? state.reviewOptions : null, runs: records,
+      }, state.failRead ? options.readStatus ?? 503 : 200)
         .catch(() => {}).finally(() => { state.settledReads++; });
     }
     if (method === "POST" && match[2]) {
@@ -125,10 +140,17 @@ async function fixture(page: Page, options: Options = {}) {
 
 const panel = (page: Page) => page.getByRole("region", { name: "Middesk sandbox research", exact: true });
 const result = (page: Page) => page.getByRole("region", { name: "Synthetic research result", exact: true });
-const start = (page: Page) => panel(page).getByRole("button", { name: "Run sandbox research", exact: true });
+const start = (page: Page) => panel(page).getByRole("button", { name: "Review search", exact: true });
+const review = (page: Page) => page.getByRole("dialog", { name: "Review Middesk sandbox search", exact: true });
+const confirmRun = (page: Page) => review(page).getByRole("button", { name: "Confirm and run", exact: true });
 const posts = (f: Awaited<ReturnType<typeof fixture>>) => f.calls.filter(call => call.method === "POST");
 const clean = (f: Awaited<ReturnType<typeof fixture>>) => { expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]); };
 async function ready(page: Page) { await expect(start(page)).toBeEnabled(); }
+async function submitReviewedRun(page: Page) {
+  await start(page).click();
+  await expect(review(page)).toBeVisible();
+  await confirmRun(page).click();
+}
 async function queryIdle(page: Page) {
   await expect.poll(() => page.evaluate(() => (window as unknown as { fixtureQueryIdle: () => boolean }).fixtureQueryIdle())).toBe(true);
 }
@@ -140,13 +162,14 @@ test("availability reads do not start research and synthetic labels are explicit
   expect(f.calls).toHaveLength(1); expect(posts(f)).toEqual([]); clean(f);
 });
 
-test("manual Run sends only the fixture, EIN choice and idempotency UUID", async ({ page }) => {
-  const f = await fixture(page); await ready(page); await start(page).click();
+test("confirm sends only the fixture, EIN choice, reviewed search and idempotency UUID", async ({ page }) => {
+  const f = await fixture(page); await ready(page); await submitReviewedRun(page);
   await expect(result(page)).toContainText("Pending");
   expect(posts(f)).toHaveLength(1);
   const body = posts(f)[0].body as Record<string, unknown>;
-  expect(Object.keys(body).sort()).toEqual(["fixture", "include_ein", "request_id"]);
+  expect(Object.keys(body).sort()).toEqual(["fixture", "include_ein", "request_id", "reviewed_search"]);
   expect(body.fixture).toBe("corporation"); expect(body.include_ein).toBe(true);
+  expect(body.reviewed_search).toEqual(REVIEW_OPTIONS.defaults.corporation);
   expect(body.request_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   clean(f);
 });
@@ -155,8 +178,56 @@ test("fixture and EIN controls are local until the explicit run action", async (
   const f = await fixture(page); await ready(page);
   await panel(page).getByRole("combobox", { name: "Synthetic fixture" }).selectOption("ein_mismatch");
   await panel(page).getByRole("checkbox", { name: "Include synthetic EIN check" }).uncheck();
-  expect(posts(f)).toEqual([]); await start(page).click(); await expect(result(page)).toContainText("EIN mismatch");
-  expect(posts(f)[0].body).toMatchObject({ fixture: "ein_mismatch", include_ein: false }); clean(f);
+  expect(posts(f)).toEqual([]); await submitReviewedRun(page); await expect(result(page)).toContainText("EIN mismatch");
+  expect(posts(f)[0].body).toMatchObject({ fixture: "ein_mismatch", include_ein: false, reviewed_search: { ein: null } }); clean(f);
+});
+
+test("opening the review, editing a choice, and closing with Escape or Cancel makes no POST", async ({ page }) => {
+  const f = await fixture(page); await ready(page);
+  await start(page).press("Enter");
+  await expect(review(page)).toBeVisible();
+  await review(page).getByRole("combobox", { name: "Business name", exact: true }).selectOption("Synthetic Repair LLC");
+  await review(page).getByRole("textbox", { name: "Street address", exact: true }).press("Enter");
+  await expect(review(page)).toBeVisible();
+  expect(posts(f)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(review(page)).toHaveCount(0);
+  await expect(start(page)).toBeFocused();
+  await start(page).click();
+  await expect(review(page).getByRole("combobox", { name: "Business name", exact: true })).toHaveValue("Synthetic Corporation");
+  await review(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(review(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("the confirmed edited business name, whole address and EIN reach the approved payload", async ({ page }) => {
+  const f = await fixture(page); await ready(page); await start(page).click();
+  await review(page).getByRole("combobox", { name: "Business name", exact: true }).selectOption("Synthetic Repair LLC");
+  const addresses = review(page).getByRole("combobox", { name: "Office address", exact: true });
+  const edits = await addresses.getByRole("option", { name: /423 Grand St/ }).getAttribute("value");
+  await addresses.selectOption(edits!);
+  const eins = review(page).getByRole("combobox", { name: "EIN", exact: true });
+  const selectedEin = await eins.getByRole("option", { name: /Synthetic mismatch EIN/ }).getAttribute("value");
+  await eins.selectOption(selectedEin!);
+  expect(posts(f)).toEqual([]);
+  await confirmRun(page).click();
+  await expect(result(page)).toContainText("Pending");
+  await expect(result(page)).toContainText("Synthetic verification report");
+  await expect(result(page)).toContainText("Starting scenario Corporation");
+  expect(posts(f)).toHaveLength(1);
+  expect(posts(f)[0].body).toMatchObject({ reviewed_search: { business_name: "Synthetic Repair LLC", address: NEW_ADDRESS, ein: "110000099" } });
+  clean(f);
+});
+
+test("an invalid selection and Enter in the review cannot start research", async ({ page }) => {
+  const f = await fixture(page); await ready(page); await start(page).click();
+  const name = review(page).getByRole("combobox", { name: "Business name", exact: true });
+  await name.evaluate(select => { (select as HTMLSelectElement).add(new Option("Unknown synthetic name", "not-in-catalogue")); });
+  await name.selectOption("not-in-catalogue");
+  await expect(confirmRun(page)).toBeDisabled();
+  await review(page).getByRole("textbox", { name: "Street address", exact: true }).press("Enter");
+  await expect(review(page)).toBeVisible();
+  expect(posts(f)).toEqual([]); clean(f);
 });
 
 test("manual refresh updates a pending synthetic report without starting another run", async ({ page }) => {
@@ -179,7 +250,7 @@ test("only a read polls a pending run and completion unlocks the next manual req
 test("conflict shows the active run from another session and permits in-place refresh", async ({ page }) => {
   const active = { ...run("synthetic-other-session", "needs_review"), blocks_new_run: true };
   const f = await fixture(page, { runs: [run("synthetic-older")], conflictRun: active });
-  await ready(page); await start(page).click();
+  await ready(page); await submitReviewedRun(page);
   await expect(panel(page)).toContainText("Another sandbox run is still active");
   await expect(panel(page)).not.toContainText(SECRET);
   await expect(start(page)).toBeDisabled();
@@ -308,19 +379,44 @@ test("findings surface flagged checks first and keep separate evidence and neutr
 
 test("rapid repeat clicks create one operation and lock its controls", async ({ page }) => {
   const f = await fixture(page, { holdRun: true }); await ready(page);
-  await start(page).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
+  await start(page).click();
+  await confirmRun(page).evaluate(button => { (button as HTMLButtonElement).click(); (button as HTMLButtonElement).click(); });
   await expect.poll(() => posts(f).length).toBe(1);
-  await expect(panel(page).getByRole("button", { name: "Running sandbox research…" })).toBeDisabled();
-  await expect(panel(page).getByRole("combobox", { name: "Synthetic fixture" })).toBeDisabled();
+  await expect(review(page)).toBeVisible();
+  expect(await review(page).getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(review(page)).toBeVisible();
   f.state.releaseRun(); await expect(result(page)).toContainText("Pending"); expect(posts(f)).toHaveLength(1); clean(f);
 });
 
 test("an uncertain run failure is redacted and an explicit retry reuses its request ID", async ({ page }) => {
-  const f = await fixture(page, { failRun: true }); await ready(page); await start(page).click();
+  const f = await fixture(page, { failRun: true }); await ready(page); await submitReviewedRun(page);
   await expect(panel(page).getByRole("alert")).toContainText("Sandbox research could not be completed");
   await expect(panel(page)).not.toContainText(SECRET); const id = (posts(f)[0].body as { request_id: string }).request_id;
-  f.state.failRun = false; await start(page).click(); await expect(result(page)).toContainText("Pending");
+  f.state.failRun = false; await submitReviewedRun(page); await expect(result(page)).toContainText("Pending");
   expect(posts(f)).toHaveLength(2); expect((posts(f)[1].body as { request_id: string }).request_id).toBe(id); clean(f);
+});
+
+test("a changed confirmation gets a new UUID and the first unresolved payload retains its UUID", async ({ page }) => {
+  const f = await fixture(page, { failRun: true }); await ready(page); await submitReviewedRun(page);
+  const alert = panel(page).getByRole("alert");
+  await expect(alert).toContainText("Sandbox research could not be completed");
+  await start(page).click();
+  await review(page).getByRole("combobox", { name: "Business name", exact: true }).selectOption("Synthetic Repair LLC");
+  expect(posts(f)).toHaveLength(1);
+  await confirmRun(page).click();
+  await expect(alert).toContainText("Sandbox research could not be completed");
+  await start(page).click();
+  const name = review(page).getByRole("combobox", { name: "Business name", exact: true });
+  await expect(name).toHaveValue("Synthetic Repair LLC");
+  await name.selectOption("Synthetic Corporation");
+  f.state.failRun = false;
+  await confirmRun(page).click();
+  await expect(result(page)).toContainText("Pending");
+  const ids = posts(f).map(post => (post.body as { request_id: string }).request_id);
+  expect(ids).toHaveLength(3);
+  expect(ids[1]).not.toBe(ids[0]);
+  expect(ids[2]).toBe(ids[0]); clean(f);
 });
 
 test("disabled sandbox stays off and configuration details are not rendered", async ({ page }) => {
@@ -328,10 +424,43 @@ test("disabled sandbox stays off and configuration details are not rendered", as
   await expect(start(page)).toBeDisabled(); await expect(panel(page)).not.toContainText(SECRET); expect(posts(f)).toEqual([]); clean(f);
 });
 
+test("when setup blocks new searches, existing findings and report controls stay available", async ({ page }) => {
+  const f = await fixture(page, { enabled: false, blockReason: "sandbox_disabled", runs: [{ ...run(), report_available: true }] });
+  await expect(start(page)).toBeDisabled();
+  await expect(result(page)).toContainText("Synthetic registration");
+  await expect(result(page).getByText("Read full Middesk report", { exact: true })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: "Download Middesk report", exact: true })).toBeEnabled();
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
+for (const [blockReason, message] of [
+  ["sandbox_disabled", "sandbox research is turned off"],
+  ["test_key_required", "sandbox test API key is missing or invalid"],
+  ["webhook_signing_required", "sandbox webhook signing secret is missing"],
+] as const) test(`configuration reason ${blockReason} blocks review with safe guidance`, async ({ page }) => {
+  const f = await fixture(page, { enabled: false, blockReason });
+  await expect(panel(page).getByRole("status")).toContainText(message);
+  await expect(start(page)).toBeDisabled();
+  await expect(panel(page)).not.toContainText(SECRET);
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
+test("an enabled release without review choices fails closed and can reload availability", async ({ page }) => {
+  const f = await fixture(page, { omitReviewOptions: true });
+  await expect(panel(page)).toContainText("Middesk search options are unavailable");
+  await expect(start(page)).toBeDisabled();
+  f.state.reviewOptions = REVIEW_OPTIONS;
+  await panel(page).getByRole("button", { name: "Check sandbox status", exact: true }).click();
+  await ready(page);
+  expect(posts(f)).toEqual([]); clean(f);
+});
+
 for (const readStatus of [403, 404, 503]) test(`${readStatus} availability keeps the sandbox hidden`, async ({ page }) => {
   const f = await fixture(page, { failRead: true, readStatus }); await expect.poll(() => f.state.settledReads).toBe(1);
   await queryIdle(page);
   await expect(panel(page)).toHaveCount(0); await expect(page.getByText("Extended Research", { exact: true })).toHaveCount(0);
+  const message = readStatus === 403 ? "You do not have permission" : readStatus === 404 ? "sandbox endpoint is unavailable" : "sandbox status could not be loaded";
+  await expect(page.getByRole("status")).toContainText(message);
   await expect(page.locator("body")).not.toContainText(SECRET); expect(posts(f)).toEqual([]); clean(f);
 });
 
@@ -349,34 +478,50 @@ test("the panel remains hidden until explicit pilot visibility has loaded", asyn
   f.state.releaseRead(); await ready(page); await expect(panel(page)).toBeVisible(); clean(f);
 });
 
-test("the ordinary-file fallback appears only after research availability is resolved", async ({ page }) => {
-  const f = await fixture(page, { holdRead: true, visible: false, fallback: true });
+test("the ordinary-file fallback and Financials link appear only after availability is resolved", async ({ page }) => {
+  const f = await fixture(page, { holdRead: true, visible: false, fallback: true, blockReason: "pilot_file_required" });
   await expect.poll(() => f.calls.length).toBe(1);
-  const fallback = page.getByText("Research is unavailable for this file.", { exact: true });
+  const fallback = page.getByText(/Middesk research requires a designated synthetic test file/);
   await expect(fallback).toHaveCount(0);
   f.state.releaseRead();
   await expect(fallback).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Financials" })).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   expect(posts(f)).toEqual([]); clean(f);
 });
 
 for (const role of ["borrower", "broker"]) test(`${role} has no research controls or API calls`, async ({ page }) => {
   const f = await fixture(page, { role }); await expect(page.getByTestId("fixture-host")).toHaveCount(1);
-  await expect(panel(page)).toHaveCount(0); expect(f.calls).toEqual([]); clean(f);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("You do not have permission");
+  expect(f.calls).toEqual([]); clean(f);
 });
 
 test("loan executive can run the same synthetic-only staff workflow", async ({ page }) => {
-  const f = await fixture(page, { role: "loan_exec" }); await ready(page); await start(page).click();
+  const f = await fixture(page, { role: "loan_exec" }); await ready(page); await submitReviewedRun(page);
   await expect(result(page)).toContainText("Pending"); expect(posts(f)).toHaveLength(1); clean(f);
 });
 
 test("unlinked file stays hidden and does not resolve or create a profile", async ({ page }) => {
   const f = await fixture(page, { unlinked: true }); await expect(page.getByTestId("fixture-host")).toHaveCount(1);
-  await expect(panel(page)).toHaveCount(0); expect(f.calls).toEqual([]); clean(f);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("This file does not have an application profile");
+  expect(f.calls).toEqual([]); clean(f);
+});
+
+test("switching files while reviewing drops the draft without starting research", async ({ page }) => {
+  const f = await fixture(page); await ready(page); await start(page).click();
+  await review(page).getByRole("combobox", { name: "Business name", exact: true }).selectOption("Synthetic Repair LLC");
+  await page.evaluate(profile => (window as unknown as { fixtureChangeProfile: (profile: string) => void }).fixtureChangeProfile(profile), OTHER_PROFILE);
+  await ready(page);
+  await expect(review(page)).toHaveCount(0);
+  await start(page).click();
+  await expect(review(page).getByRole("combobox", { name: "Business name", exact: true })).toHaveValue("Synthetic Corporation");
+  expect(posts(f)).toEqual([]); clean(f);
 });
 
 test("a file switch discards an in-flight result and resets the sandbox controls", async ({ page }) => {
-  const f = await fixture(page, { holdRun: true }); await ready(page); await start(page).click();
+  const f = await fixture(page, { holdRun: true }); await ready(page); await submitReviewedRun(page);
   await expect.poll(() => posts(f).length).toBe(1);
   await page.evaluate(profile => (window as unknown as { fixtureChangeProfile: (profile: string) => void }).fixtureChangeProfile(profile), OTHER_PROFILE);
   await ready(page); await expect(result(page)).toContainText("Needs review");
@@ -385,7 +530,7 @@ test("a file switch discards an in-flight result and resets the sandbox controls
 });
 
 test("switching from a pilot to an ordinary file hides the panel and discards late research", async ({ page }) => {
-  const f = await fixture(page, { holdRun: true, otherProfileVisible: false }); await ready(page); await start(page).click();
+  const f = await fixture(page, { holdRun: true, otherProfileVisible: false }); await ready(page); await submitReviewedRun(page);
   await expect.poll(() => posts(f).length).toBe(1);
   await page.evaluate(profile => (window as unknown as { fixtureChangeProfile: (profile: string) => void }).fixtureChangeProfile(profile), OTHER_PROFILE);
   await expect.poll(() => f.state.settledReads).toBe(2); await expect(panel(page)).toHaveCount(0);
@@ -409,7 +554,7 @@ test("run history reads and failed run details stay synthetic and redacted", asy
 });
 
 test("malformed server data is rejected without exposing its contents", async ({ page }) => {
-  const f = await fixture(page, { malformedRun: true }); await ready(page); await start(page).click();
+  const f = await fixture(page, { malformedRun: true }); await ready(page); await submitReviewedRun(page);
   await expect(panel(page).getByRole("alert")).toContainText("Sandbox research could not be completed");
   await expect(panel(page)).not.toContainText(SECRET); await expect(result(page)).toHaveCount(0); clean(f);
 });
