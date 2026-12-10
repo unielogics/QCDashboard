@@ -341,15 +341,18 @@ test("table Actions supports keyboard navigation, dismissal and each existing ac
   let menu = actionMenu(page);
   const edit = menu.getByRole("menuitem", { name: "Edit debt schedule", exact: true });
   const dates = menu.getByRole("menuitem", { name: "Balance dates", exact: true });
+  const print = menu.getByRole("menuitem", { name: "Print Debt Schedule", exact: true });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Untick all", exact: true })).toHaveCount(0);
   await expect(edit).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(dates).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(print).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(edit).toBeFocused();
   await page.keyboard.press("End");
-  await expect(dates).toBeFocused();
+  await expect(print).toBeFocused();
   await page.keyboard.press("Home");
   await expect(edit).toBeFocused();
   const box = await menu.boundingBox();
@@ -382,7 +385,7 @@ test("table Actions supports keyboard navigation, dismissal and each existing ac
   await workspace.getByRole("button", { name: "Close workspace", exact: true }).click();
 
   await openActions(page);
-  await page.keyboard.press("End");
+  await dates.focus();
   await page.keyboard.press("Enter");
   const balanceDates = page.getByRole("dialog", { name: "When each balance is from" });
   await expect(balanceDates).toBeVisible();
@@ -391,6 +394,43 @@ test("table Actions supports keyboard navigation, dismissal and each existing ac
   expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
   expect(await noOverflow(page)).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);
+});
+
+test("Print Debt Schedule prints the current schedule including unticked debts", async ({ page }) => {
+  await open(page, "?inpage");
+  await page.getByLabel("Pay off Sample Funding", { exact: true }).check();
+  await expect(page.getByLabel("Pay off Example Bank", { exact: true })).not.toBeChecked();
+  await page.evaluate(() => {
+    const nativeOpen = window.open.bind(window);
+    window.open = (...args) => {
+      const printTab = nativeOpen(...args);
+      if (printTab) printTab.print = () => { printTab.document.body.dataset.printRequested = "true"; };
+      return printTab;
+    };
+  });
+
+  const printTabEvent = page.waitForEvent("popup");
+  await (await openActions(page)).getByRole("menuitem", { name: "Print Debt Schedule", exact: true }).click();
+  const printTab = await printTabEvent;
+  await expect(printTab.locator("body")).toHaveAttribute("data-print-requested", "true");
+  await expect(printTab.getByRole("heading", { name: "Debt Schedule", exact: true })).toBeVisible();
+  await expect(printTab.getByText("Sample Fabrication LLC", { exact: true })).toBeVisible();
+  const schedule = printTab.getByRole("table");
+  await expect(schedule.getByRole("row")).toHaveCount(5);
+  await expect(schedule.getByRole("row").filter({ hasText: "Sample Funding" })).toContainText("60,000");
+  await expect(schedule.getByRole("row").filter({ hasText: "Example Bank" })).toContainText("Jun 1, 2026");
+  await expect(printTab.getByText("What the plan does", { exact: true })).toHaveCount(0);
+  await printTab.close();
+  await expect(page.getByLabel("Pay off Sample Funding", { exact: true })).toBeChecked();
+  expect(await page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves)).toEqual([]);
+});
+
+test("a blocked print window can be retried from the Coverage card", async ({ page }) => {
+  await open(page, "?inpage");
+  await page.evaluate(() => { window.open = () => null; });
+  await (await openActions(page)).getByRole("menuitem", { name: "Print Debt Schedule", exact: true }).click();
+  await expect(card(page).getByRole("alert")).toContainText("Allow pop-ups");
+  await expect((await openActions(page)).getByRole("menuitem", { name: "Print Debt Schedule", exact: true })).toBeEnabled();
 });
 
 test("the card lists the loans with where each balance stands today", async ({ page }, info) => {

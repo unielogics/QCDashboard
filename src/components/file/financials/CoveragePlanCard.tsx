@@ -6,10 +6,10 @@
 // full plan (the new loan's terms, add-backs, overrides, the schedule) opens
 // from the button.
 //
-// This card owns no state and works nothing out. The coverage card holds the
-// plan and evaluates it; this draws what it is handed and reports the clicks.
+// The coverage card holds the plan and evaluates it; this draws the plan
+// and reports the clicks.
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Btn, cx } from "@/components/ds";
 import { PageActionMenu, type PageActionMenuItem } from "@/components/ds/PageActionMenu";
 import { dayLabel, estimatedPayoffToday, finishLabel, repaidBasis, repaidLabel, repaidTone, standsOut, statedOnlyReason, todayLine } from "@/lib/debtToday";
@@ -21,12 +21,14 @@ import { coveragePayoffRange, type CoveragePayoffRange } from "@/lib/coveragePay
 import { canonicalBalanceRowId } from "@/lib/debtBalanceEdit";
 import { CoveragePlanComparisonFooter, coveragePlanComparisonMoney } from "./CoveragePlanComparisonFooter";
 import { CoveragePayoffRangeView, payoffRangeMoney } from "./CoveragePayoffRangeView";
-import { ClosingPayoffSlot, SelectedPayoffFunding } from "./ClosingPayoffSlot";
+import { closingPayoffDisplay, ClosingPayoffSlot, SelectedPayoffFunding } from "./ClosingPayoffSlot";
+import { printDebtSchedule } from "./printDebtSchedule";
 import styles from "./FinancialsOverview.module.css";
 
 export type CoveragePlanTag = { label: string; tone: "ok" | "warn" | "bad" | "mut" | "acc" | "outline" };
 
 export type CoveragePlanCardProps = {
+  businessName?: string;
   obligations: Obligation[];
   /** The ids ticked for payoff, saved or not. */
   retire: string[];
@@ -106,6 +108,7 @@ export function loanTypeWords(row: Obligation): string {
 
 export function CoveragePlanCard(props: CoveragePlanCardProps) {
   const { obligations, retire, totals, coverage, service, canEdit, dirty, busy, comparison } = props;
+  const [printBlocked, setPrintBlocked] = useState(false);
   const editable = canEdit && !busy;
   // Bulk selection covers advances only; the other loan selections are independent.
   const advances = obligations.filter((row) => row.is_mca).map((row) => row.id);
@@ -116,10 +119,28 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
     if (advanceCheckbox.current) advanceCheckbox.current.indeterminate = someAdvancesPicked && !allAdvancesPicked;
   }, [someAdvancesPicked, allAdvancesPicked]);
   const picked = totals.selectedCount;
+  const rowPayoffRange = (row: Obligation) => props.payoffRanges?.[row.id] ?? coveragePayoffRange({ obligations: [row], retire: [row.id], currency: props.payoffRange?.currency ?? comparison?.currency });
+  function printSchedule() {
+    const rows = obligations.map((row) => {
+      const range = rowPayoffRange(row);
+      const { amount, requiresReview } = closingPayoffDisplay(row, range, props.closingPayoffs?.[row.id]);
+      const amountText = payoffRangeMoney(amount, range.currency);
+      return [
+        row.lender,
+        `${loanTypeWords(row)}${row.in_debt_service ? "" : " · Not in debt service"}`,
+        payoffRangeMoney(row.monthly, range.currency),
+        payoffRangeMoney(row.balance, range.currency),
+        dayLabel(row.balance_as_of) || "—",
+        requiresReview ? `${amountText} (review)` : amountText,
+      ];
+    });
+    setPrintBlocked(!printDebtSchedule(props.businessName, rows));
+  }
   const tableActions: PageActionMenuItem[] = [
     ...(editable && picked > 0 ? [{ label: "Untick all", onSelect: () => props.onPick([]) }] : []),
     ...(props.scheduleAction ? [props.scheduleAction] : []),
     ...(props.onBalanceDates ? [{ label: "Balance dates", onSelect: props.onBalanceDates }] : []),
+    ...(obligations.length && !props.saveBlocked ? [{ label: "Print Debt Schedule", onSelect: printSchedule }] : []),
     ...(props.packageAction ? [props.packageAction] : []),
   ];
   const blocked = comparison ? !comparison.working.monthly.complete : totals.needsReview || totals.monthlyUnknown > 0;
@@ -172,6 +193,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
       </div>
 
       {tableActions.length ? <div className={styles.coverageTableActions} role="toolbar" aria-label="Debt schedule actions"><PageActionMenu label="Actions" showLabel items={tableActions} /></div> : null}
+      {printBlocked ? <p className={cx(styles.note, styles.tone_bad)} role="alert">Allow pop-ups for this site and choose Print Debt Schedule again.</p> : null}
 
       {obligations.length ? (
         <div className={styles.coverageBody}>
@@ -193,7 +215,7 @@ export function CoveragePlanCard(props: CoveragePlanCardProps) {
                   {obligations.map((row) => {
                     const on = retire.includes(row.id);
                     const today = row.today ?? null;
-                    const rowRange = props.payoffRanges?.[row.id] ?? coveragePayoffRange({ obligations: [row], retire: [row.id], currency: props.payoffRange?.currency });
+                    const rowRange = rowPayoffRange(row);
                     const moved = todayLine(today);
                     const reason = moved ? null : statedOnlyReason(today);
                     const flag = standsOut(today);
