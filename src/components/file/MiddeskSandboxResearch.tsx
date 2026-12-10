@@ -7,16 +7,18 @@ import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
 import { saveBlobAs } from "@/lib/bucketFileSelection";
 import { Role } from "@/lib/enums.generated";
-import { MIDDESK_FIXTURES, MIDDESK_RUN_LABELS, isMiddeskReviewedSearchAllowed, isMiddeskRun, isMiddeskRunInProgress, isMiddeskSandboxRead, middeskFixtureLabel,
+import { MIDDESK_FIXTURES, MIDDESK_RUN_LABELS, isMiddeskMonitoring, isMiddeskReviewedSearchAllowed, isMiddeskRun, isMiddeskRunInProgress, isMiddeskSandboxRead, middeskFixtureLabel,
   type MiddeskBlockReason, type MiddeskFixture, type MiddeskReviewedSearch, type MiddeskRun, type MiddeskSandboxRead, type MiddeskSearchDraft } from "@/lib/middeskSandbox";
 import { MiddeskFindings } from "./MiddeskFindings";
+import { MiddeskMonitoring } from "./MiddeskMonitoring";
 import { MiddeskReportPreview } from "./MiddeskReportPreview";
 import { MiddeskSearchReview } from "./MiddeskSearchReview";
 import styles from "./MiddeskSandboxResearch.module.css";
 
 type UnavailableView = (content: ReactNode) => ReactNode;
-type Props = { profileId: string | null; fallback?: UnavailableView };
-type Action = "run" | "refresh" | "download";
+type Props = { profileId: string | null; fallback?: UnavailableView; monitoringOnly?: boolean };
+type MonitoringAction = "enable-monitoring" | "pause-monitoring" | "check-monitoring";
+type Action = "run" | "refresh" | "download" | MonitoringAction;
 type ReviewedRun = { fixture: MiddeskFixture; include_ein: boolean; reviewed_search: MiddeskReviewedSearch };
 
 const reasons: Record<MiddeskBlockReason, string> = {
@@ -37,14 +39,14 @@ function Unavailable({ fallback, message, retry }: { fallback?: UnavailableView;
   return fallback ? fallback(content) : <div className={styles.workspace}>{content}</div>;
 }
 
-export function MiddeskSandboxResearch({ profileId, fallback }: Props) {
+export function MiddeskSandboxResearch({ profileId, fallback, monitoringOnly = false }: Props) {
   const viewer = useCurrentUser();
   const allowed = viewer.data?.role === Role.SUPER_ADMIN || viewer.data?.role === Role.LOAN_EXEC;
   if (!viewer.authReady || viewer.isPending) return null;
   if (viewer.isError) return <Unavailable fallback={fallback} message="Your Middesk research permissions could not be checked. Reload the file or ask an administrator to check your access." />;
   if (!viewer.authScope || !allowed) return <Unavailable fallback={fallback} message={permissionReason} />;
-  if (!profileId) return <Unavailable fallback={fallback} message="This file does not have an application profile. Open the application workspace to link its profile before running Middesk research." />;
-  return <ScopedResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId} authScope={viewer.authScope} fallback={fallback} />;
+  if (!profileId) return <Unavailable fallback={fallback} message={monitoringOnly ? "This loan has no linked application profile for Middesk monitoring." : "This file does not have an application profile. Open the application workspace to link its profile before running Middesk research."} />;
+  return <ScopedResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId} authScope={viewer.authScope} fallback={fallback} monitoringOnly={monitoringOnly} />;
 }
 
 function runTime(value: string): string {
@@ -62,7 +64,7 @@ function readFailureMessage(error: unknown): string {
   return "The Middesk sandbox status could not be loaded. Check your connection and try again.";
 }
 
-function ScopedResearch({ profileId, authScope, fallback }: { profileId: string; authScope: string; fallback?: UnavailableView }) {
+function ScopedResearch({ profileId, authScope, fallback, monitoringOnly }: { profileId: string; authScope: string; fallback?: UnavailableView; monitoringOnly: boolean }) {
   const call = useAuthedApi();
   const client = useQueryClient();
   const queryKey = useMemo(() => ["middesk-sandbox", authScope, profileId], [authScope, profileId]);
@@ -72,7 +74,7 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
     retry: false,
     refetchOnWindowFocus: ({ state }) => state.data?.visible === true && (!state.error || isTemporaryReadError(state.error)),
     refetchInterval: ({ state }) => state.data?.visible && state.data.enabled &&
-      (!state.error || isTemporaryReadError(state.error)) && state.data.runs.some(isMiddeskRunInProgress) ? 5_000 : false,
+      (!state.error || isTemporaryReadError(state.error)) && (state.data.runs.some(isMiddeskRunInProgress) || state.data.monitoring?.check_in_progress) ? 5_000 : false,
     queryFn: async ({ signal }) => {
       const result = await call<unknown>(path, { signal });
       if (!isMiddeskSandboxRead(result)) throw new Error("Invalid sandbox response");
@@ -84,18 +86,23 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
   const [reviewDraft, setReviewDraft] = useState<MiddeskSearchDraft | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
-  const [issue, setIssue] = useState<"request" | "conflict" | "download" | null>(null);
+  const [issue, setIssue] = useState<"request" | "conflict" | "download" | "monitoring" | "monitoring-conflict" | null>(null);
   const request = useRef<AbortController | null>(null);
   const busyRef = useRef(false);
   const requestIds = useRef(new Map<string, string>());
   const lastReview = useRef<ReviewedRun | null>(null);
   useEffect(() => () => { request.current?.abort(); }, []);
 
-  const selectedRun = query.data?.runs.find(run => run.id === selectedRunId) ?? query.data?.runs[0] ?? null;
+  const monitoring = query.data?.monitoring;
+  const focusedRunId = selectedRunId ?? (monitoringOnly ? monitoring?.run_id : null);
+  const selectedRun = query.data?.runs.find(run => run.id === focusedRunId) ?? query.data?.runs[0] ?? null;
+  const selectedReportReady = selectedRun?.report_available === true
+    && ["completed", "needs_review"].includes(selectedRun.status) && !isMiddeskRunInProgress(selectedRun);
   const activeRun = query.data?.runs.find(isMiddeskRunInProgress);
-  const enabled = query.data?.visible === true && query.data.enabled && !query.isError;
+  const canPauseMonitoring = query.data?.visible === true && !query.isError;
+  const enabled = canPauseMonitoring && query.data?.enabled === true;
   const options = query.data?.review_options;
-  const canReview = enabled && Boolean(options) && !activeRun;
+  const canReview = !monitoringOnly && enabled && Boolean(options) && !activeRun;
   const retainCachedResults = query.isRefetchError && isTemporaryReadError(query.error);
   const retry = { check: () => { void query.refetch(); }, pending: query.isFetching || query.fetchStatus === "paused" };
 
@@ -139,7 +146,7 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
     setSelectedRunId(run.id);
   }
 
-  async function act(action: Action, reviewedRun?: ReviewedRun) {
+  async function act(action: Exclude<Action, MonitoringAction>, reviewedRun?: ReviewedRun) {
     if (busyRef.current || (action !== "download" && !enabled)) return;
     if (action === "run" && (!canReview || !reviewedRun)) {
       setReviewDraft(null);
@@ -205,6 +212,42 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
     }
   }
 
+  async function updateMonitoring(action: MonitoringAction, runId: string) {
+    const canAct = action === "pause-monitoring" ? canPauseMonitoring : enabled;
+    if (!canAct || busyRef.current || !monitoring || monitoring.check_in_progress) return;
+    if (runId !== monitoring.run_id && (action !== "enable-monitoring" || !selectedReportReady || selectedRun?.id !== runId)) return;
+    if (runId === monitoring.run_id && action !== "pause-monitoring" && monitoring.can_check === false) return;
+    busyRef.current = true;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(action);
+    setIssue(null);
+    const checking = action === "check-monitoring";
+    const body = checking ? { run_id: runId } : { enabled: action === "enable-monitoring", run_id: runId };
+    try {
+      await client.cancelQueries({ queryKey, exact: true });
+      if (controller.signal.aborted) return;
+      const result = await call<unknown>(path + "/monitoring" + (checking ? "/check" : ""), {
+        method: checking ? "POST" : "PATCH", signal: controller.signal, retryDelaysMs: [],
+        body: JSON.stringify(body),
+      });
+      if (!isMiddeskMonitoring(result) || result.run_id !== runId) throw new Error("Invalid monitoring response");
+      await client.cancelQueries({ queryKey, exact: true });
+      if (controller.signal.aborted) return;
+      client.setQueryData<MiddeskSandboxRead>(queryKey, current => current && { ...current, monitoring: result });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setIssue(error instanceof ApiError && error.status === 409 ? "monitoring-conflict" : "monitoring");
+      await query.refetch();
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) {
+        busyRef.current = false;
+        setBusy(null);
+      }
+    }
+  }
+
   // Ordinary files and older backends must not display a sandbox surface.
   // Visibility is separate from setup readiness for the designated pilot.
   if (query.isPending && query.fetchStatus !== "paused") return null;
@@ -214,16 +257,16 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
   }
   if (!query.data.visible) return <Unavailable fallback={fallback} message={reasons.pilot_file_required} />;
 
-  return <Panel title="Extended Research" sub="Manual Middesk sandbox research" className={styles.panel}
+  return <Panel title="Extended Research" sub={monitoringOnly ? "Middesk sandbox monitoring" : "Middesk sandbox research and monitoring"} className={styles.panel}
     actions={<CellChip tone="acc">Sandbox · Synthetic data</CellChip>}>
     <section aria-label="Middesk sandbox research" className={styles.workspace}>
       <Callout tone="acc">Runs use predefined synthetic company fixtures. This file’s business details, EIN, owners, and documents are not sent to Middesk. Sandbox findings do not change file decisions.</Callout>
       {!query.data.enabled ? <p role="status" className="sub">{query.data.block_reason
         ? reasons[query.data.block_reason]
         : "Middesk sandbox research is unavailable. Ask an administrator to check the sandbox configuration."}</p> : null}
-      {query.data.enabled && !options ? <p role="status" className="sub">{missingOptionsReason}</p> : null}
+      {!monitoringOnly && query.data.enabled && !options ? <p role="status" className="sub">{missingOptionsReason}</p> : null}
 
-      <div className={styles.controls}>
+      {!monitoringOnly ? <div className={styles.controls}>
         <label className={styles.field}><span className="lbl">Synthetic fixture</span>
           <select className="field" aria-label="Synthetic fixture" value={fixture} disabled={!options || !enabled || Boolean(busy)} onChange={event => {
             setFixture(event.target.value as MiddeskFixture); setIssue(null);
@@ -231,11 +274,11 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
         </label>
         <label className={styles.checkbox}><input type="checkbox" checked={includeEin} disabled={!options || !enabled || Boolean(busy)}
           onChange={event => { setIncludeEin(event.target.checked); setIssue(null); }} />Include synthetic EIN check</label>
-      </div>
+      </div> : null}
       <div className={styles.actions}>
-        <Btn variant="pri" disabled={!canReview || Boolean(busy)} onClick={openReview}>
+        {!monitoringOnly ? <Btn variant="pri" disabled={!canReview || Boolean(busy)} onClick={openReview}>
           Review search
-        </Btn>
+        </Btn> : null}
         {selectedRun ? <Btn disabled={!enabled || Boolean(busy)} onClick={() => { void act("refresh"); }}>
           {busy === "refresh" ? "Refreshing result…" : "Refresh sandbox result"}
         </Btn> : null}
@@ -245,7 +288,7 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
         {activeRun && activeRun.id !== selectedRun?.id ? <Btn disabled={Boolean(busy)} onClick={() => setSelectedRunId(activeRun.id)}>
           View active sandbox run
         </Btn> : null}
-        {retainCachedResults || !query.data.enabled || !options ? <Btn disabled={retry.pending || Boolean(busy)} onClick={retry.check}>
+        {retainCachedResults || !query.data.enabled || (!monitoringOnly && !options) ? <Btn disabled={retry.pending || Boolean(busy)} onClick={retry.check}>
           Check sandbox status
         </Btn> : null}
       </div>
@@ -266,6 +309,15 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
         ? "Another sandbox run is still active. Refresh its result to check its status."
         : "The sandbox could not start that run. Check the latest result before starting another."}</p> : null}
       {activeRun && activeRun.id !== selectedRun?.id ? <p role="status" className="sub">Finish the active sandbox run before starting another.</p> : null}
+
+      {issue === "monitoring" ? <p role="alert" className={styles.error}>Could not confirm the monitoring request. Review the current schedule before trying again.</p> : null}
+      {issue === "monitoring-conflict" ? <p role="status" className="sub">Monitoring changed or a check is already running. Review the current status and try again.</p> : null}
+      <MiddeskMonitoring monitoring={monitoring} lastRunAt={query.data.runs[0]?.created_at ?? null}
+        available={enabled} canPause={canPauseMonitoring} checkingNow={busy === "check-monitoring"} busy={Boolean(busy)}
+        selectedRunId={selectedReportReady ? selectedRun?.id ?? null : null}
+        onSetEnabled={(enable, id) => { void updateMonitoring(enable ? "enable-monitoring" : "pause-monitoring", id); }}
+        onCheck={id => { void updateMonitoring("check-monitoring", id); }} />
+
 
       {selectedRun ? <section aria-label="Synthetic research result" className={styles.result}>
         <div className={styles.resultHead}><div><b>Synthetic verification report</b>

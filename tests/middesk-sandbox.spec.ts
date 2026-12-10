@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { MiddeskBlockReason, MiddeskReviewOptions, MiddeskRun } from "../src/lib/middeskSandbox";
+import type { MiddeskBlockReason, MiddeskMonitoring, MiddeskMonitoringCheck, MiddeskReviewOptions, MiddeskRun } from "../src/lib/middeskSandbox";
 import { pdfFontCompatibility } from "./fixtures/pdfFontCompatibility";
 
 // Real panel/styles/fetcher, isolated identities and fully intercepted requests.
@@ -66,10 +66,23 @@ const run = (id = "synthetic-run-a", status: MiddeskRun["status"] = "completed")
   id, fixture: "corporation", include_ein: true, status, created_at: "2026-12-09T18:00:00Z", updated_at: "2026-12-09T18:01:00Z",
   findings: status === "completed" ? [{ key: "business", label: "Synthetic registration", status: "success", detail: "Synthetic company registration found." }] : [],
 });
+const monitoringCheck: MiddeskMonitoringCheck = {
+  id: "synthetic-check-a", checked_at: "2027-01-09T18:00:00Z", trigger: "manual", status: "changed", error: null,
+  changes: [
+    { key: "registration", label: "Registration status", before: { status: "passed", detail: "Active" }, after: { status: "failed", detail: "Inactive" } },
+    { key: "address", label: "Office address", before: null, after: { status: "observed", detail: "One new synthetic office" } },
+    { key: "lien", label: "Lien reference", before: { status: "needs_review", detail: "Synthetic lien on file" }, after: null },
+  ],
+};
+const monitoringState = (overrides: Partial<MiddeskMonitoring> = {}): MiddeskMonitoring => ({
+  enabled: false, configured: false, can_check: true, run_id: "synthetic-run-a", last_run_at: "2026-12-09T18:00:00Z",
+  last_checked_at: null, last_successful_check_at: null, next_check_at: null, check_in_progress: false, checks: [], ...overrides,
+});
+
 type Call = { method: string; path: string; actor: string; body: unknown };
 type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
   enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
-  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean };
+  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean };
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 async function fixture(page: Page, options: Options = {}) {
@@ -77,7 +90,7 @@ async function fixture(page: Page, options: Options = {}) {
   const state = { visible: options.visible === undefined ? true : options.visible, enabled: options.enabled ?? true, failRead: options.failRead ?? false, failRun: options.failRun ?? false,
     holdRun: options.holdRun ?? false, holdRead: options.holdRead ?? false, releaseRun: () => {}, releaseRead: () => {},
     settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun, invalidPdf: options.invalidPdf ?? false,
-    reviewOptions: options.omitReviewOptions ? undefined : REVIEW_OPTIONS };
+    reviewOptions: options.omitReviewOptions ? undefined : REVIEW_OPTIONS, monitoring: options.monitoring, conflictCheck: options.conflictCheck ?? false };
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -95,11 +108,35 @@ async function fixture(page: Page, options: Options = {}) {
       const mime = relative.endsWith(".mjs") ? "text/javascript" : relative.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
       return route.fulfill({ contentType: mime, body: await readFile(asset) });
     }
-    const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf))?)?$/);
+    const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf))?|\/(monitoring(?:\/check)?))?$/);
     if (!match) { unexpected.push(`${request.method()} ${url.pathname}`); return json({ detail: "Unexpected synthetic request" }, 404); }
     const method = request.method(), profile = match[1], actor = request.headers().authorization ?? "";
-    const body = method === "POST" && !match[2] ? request.postDataJSON() : null;
+    const body = (method === "PATCH" || (method === "POST" && !match[2])) ? request.postDataJSON() : null;
     calls.push({ method, path: url.pathname, actor, body });
+    if (match[4]) {
+      const monitor = state.monitoring;
+      if (!monitor) return json({ detail: SECRET }, 404);
+      if (method === "PATCH" && match[4] === "monitoring") {
+        const payload = body as { enabled: boolean; run_id: string };
+        state.monitoring = monitoringState({
+          ...(payload.run_id === monitor.run_id ? monitor : {}),
+          enabled: payload.enabled, configured: true, run_id: payload.run_id,
+          next_check_at: payload.enabled ? "2027-01-09T18:00:00Z" : null,
+        });
+        return json(state.monitoring);
+      }
+      if (method === "POST" && match[4] === "monitoring/check") {
+        if (state.conflictCheck) {
+          state.conflictCheck = false;
+          return json({ detail: SECRET }, 409);
+        }
+        state.monitoring = { ...monitor, last_checked_at: monitoringCheck.checked_at, last_successful_check_at: monitoringCheck.checked_at, checks: [monitoringCheck] };
+        return json(state.monitoring);
+      }
+      unexpected.push(method + " " + url.pathname);
+      return json({}, 405);
+    }
+
     if (method === "GET" && match[3] === "report.pdf") {
       const report = state.runs.find(run => run.id === match[2] && run.report_available);
       if (!report || request.headers().accept !== "application/pdf") return json({ detail: SECRET }, 404);
@@ -111,7 +148,7 @@ async function fixture(page: Page, options: Options = {}) {
       const visibility = profile === OTHER_PROFILE && options.otherProfileVisible !== undefined ? options.otherProfileVisible : state.visible;
       return json(state.failRead ? { detail: SECRET } : {
         ...(options.omitVisible ? {} : { visible: visibility }), enabled: state.enabled, disabled_reason: state.enabled ? null : SECRET,
-        block_reason: options.blockReason, review_options: state.enabled && visibility === true ? state.reviewOptions : null, runs: records,
+        block_reason: options.blockReason, review_options: state.enabled && visibility === true ? state.reviewOptions : null, runs: records, monitoring: state.monitoring,
       }, state.failRead ? options.readStatus ?? 503 : 200)
         .catch(() => {}).finally(() => { state.settledReads++; });
     }
@@ -564,4 +601,93 @@ test("synthetic research controls and findings fit the viewport in dark mode", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(result(page)).toContainText("Synthetic registration");
   await page.screenshot({ path: info.outputPath("middesk-sandbox.png"), fullPage: true }); clean(f);
+});
+
+const monitoringPanel = (page: Page) => page.getByRole("region", { name: "Monthly monitoring", exact: true });
+const monitoringCalls = (f: Awaited<ReturnType<typeof fixture>>) => f.calls.filter(call => call.path.includes("/middesk/monitoring"));
+
+test("monitoring opt-in, pause and resume use the original report without creating a new order", async ({ page }) => {
+  const f = await fixture(page, { monitoring: monitoringState(), runs: [run()] });
+  const monitor = monitoringPanel(page);
+  await expect(monitor).toContainText("Last research run");
+  await expect(monitor).toContainText(/Dec 9, 2026/);
+  await expect(monitor).toContainText("No checks yet");
+  await expect(monitor).toContainText("Unscheduled");
+  expect(monitoringCalls(f)).toHaveLength(0);
+  await monitor.getByRole("button", { name: "Enable monthly monitoring" }).click();
+  await expect(monitor).toContainText(/Jan 9, 2027/);
+  await monitor.getByRole("button", { name: "Pause monthly monitoring" }).click();
+  await expect(monitor.getByText("Paused", { exact: true }).first()).toBeVisible();
+  await monitor.getByRole("button", { name: "Resume monthly monitoring" }).click();
+  await expect(monitor.getByRole("button", { name: "Pause monthly monitoring" })).toBeVisible();
+  expect(monitoringCalls(f).map(call => [call.method, call.body])).toEqual([
+    ["PATCH", { enabled: true, run_id: "synthetic-run-a" }],
+    ["PATCH", { enabled: false, run_id: "synthetic-run-a" }],
+    ["PATCH", { enabled: true, run_id: "synthetic-run-a" }],
+  ]);
+  expect(posts(f)).toHaveLength(0);
+  clean(f);
+});
+
+test("manual monitoring keeps the schedule off and visualizes before and after finding changes", async ({ page }) => {
+  const f = await fixture(page, { monitoring: monitoringState(), runs: [run()] });
+  const monitor = monitoringPanel(page);
+  await monitor.getByRole("button", { name: "Check now", exact: true }).click();
+  await expect(monitor.getByRole("heading", { name: "Monitoring history" })).toBeVisible();
+  await expect(monitor).toContainText("Changes found");
+  await expect(monitor).toContainText("Update");
+  await expect(monitor).toContainText("Added");
+  await expect(monitor).toContainText("Removed");
+  await expect(monitor).toContainText("Before");
+  await expect(monitor).toContainText("After");
+  await expect(monitor).toContainText("Inactive");
+  await expect(monitor).toContainText("Flagged");
+  await expect(monitor.getByRole("button", { name: "Enable monthly monitoring" })).toBeVisible();
+  expect(monitoringCalls(f).map(call => [call.method, call.body])).toEqual([["POST", { run_id: "synthetic-run-a" }]]);
+  expect(posts(f).map(call => call.path.split("/middesk")[1])).toEqual(["/monitoring/check"]);
+  clean(f);
+});
+
+test("switching the monitored target requires an explicit action on a finished report", async ({ page }) => {
+  const first = { ...run(), report_available: true }, second = { ...run("synthetic-run-b"), report_available: true };
+  const f = await fixture(page, { monitoring: monitoringState({ enabled: true, configured: true }), runs: [first, second] });
+  const monitor = monitoringPanel(page);
+  await result(page).getByRole("combobox", { name: "Sandbox run history" }).selectOption(second.id);
+  expect(monitoringCalls(f)).toHaveLength(0);
+  await monitor.getByRole("button", { name: "Monitor selected report" }).click();
+  await expect(monitor.getByRole("button", { name: "Monitor selected report" })).toHaveCount(0);
+  expect(monitoringCalls(f).map(call => call.body)).toEqual([{ enabled: true, run_id: second.id }]);
+  clean(f);
+});
+
+test("a monitoring conflict reloads current data and does not retry the write", async ({ page }) => {
+  const f = await fixture(page, { monitoring: monitoringState(), runs: [run()], conflictCheck: true });
+  await monitoringPanel(page).getByRole("button", { name: "Check now" }).click();
+  await expect(panel(page)).toContainText("Monitoring changed or a check is already running");
+  await expect.poll(() => f.state.settledReads).toBe(2);
+  expect(posts(f)).toHaveLength(1);
+  await expect(panel(page)).not.toContainText(SECRET);
+  clean(f);
+});
+
+test("monitoring cannot start without a completed sandbox verification", async ({ page }) => {
+  const f = await fixture(page, { monitoring: null, runs: [run("pending-run", "pending")] });
+  const monitor = monitoringPanel(page);
+  await expect(monitor).toContainText("Complete a sandbox verification to enable monthly monitoring");
+  await expect(monitor).toContainText("Last research run");
+  await expect(monitor.getByRole("button", { name: "Check now" })).toHaveCount(0);
+  expect(monitoringCalls(f)).toHaveLength(0);
+  clean(f);
+});
+
+test("a configured schedule can be paused when the sandbox connection is unavailable", async ({ page }) => {
+  const f = await fixture(page, { enabled: false, monitoring: monitoringState({ enabled: true, configured: true }), runs: [run()] });
+  const monitor = monitoringPanel(page);
+  await expect(monitor).toContainText("Sandbox unavailable");
+  await expect(monitor.getByRole("button", { name: "Check now" })).toBeDisabled();
+  await monitor.getByRole("button", { name: "Pause monthly monitoring" }).click();
+  await expect(monitor.getByRole("button", { name: "Resume monthly monitoring" })).toBeDisabled();
+  expect(monitoringCalls(f).map(call => call.body)).toEqual([{ enabled: false, run_id: "synthetic-run-a" }]);
+  expect(posts(f)).toHaveLength(0);
+  clean(f);
 });
