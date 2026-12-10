@@ -11,6 +11,9 @@ import {
   QUIDITY_BALANCES, QUIDITY_ENTITIES, QUIDITY_PURPOSES, quidityStatusLabel, validateQuidityDraft,
   type QuidityDraft, type QuidityState, type QuidityInternalEditTarget,
 } from "@/lib/quiditySubmission";
+import { usePublishQuidityStatus } from "./QuidityStatusBadge";
+import { QuidityDeliveryLog } from "./QuidityDeliveryLog";
+import { QuidityStatusDetails } from "./QuidityStatusDetails";
 import { QuidityApplicationReceipt } from "./QuidityApplicationReceipt";
 import { QuidityDocumentsPanel, type QuidityDocumentsControls } from "./QuidityDocumentsPanel";
 import { quidityDocumentPending, quidityDocumentTransferPending } from "@/lib/quidityDocuments";
@@ -31,6 +34,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
   profileId: string; intakeId?: string; onClose: () => void; onSubmitted?: () => void; onEditInternal?: (target: QuidityInternalEditTarget) => void; canEditInternalContact?: boolean;
 }) {
   const call = useAuthedApi();
+  const publishStatus = usePublishQuidityStatus(profileId);
   const formId = useId();
   const [state, setState] = useState<QuidityState | null>(null);
   const [draft, setDraft] = useState<QuidityDraft | null>(null);
@@ -69,7 +73,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
   const stopRead = useCallback(() => { readSequence.current += 1; readRequest.current?.abort(); setLoading(false); }, []);
   const documentBusyChanged = useCallback((busy: boolean) => { documentsBusyRef.current = busy; setDocumentsBusy(busy); if (busy) stopRead(); }, [stopRead]);
   const mergeState = useCallback((next: QuidityState) => {
-    setState(next); setError(""); setUncertain(false);
+    setState(next); publishStatus(next.status_summary); setError(""); setUncertain(false);
     const incoming = hydrateQuidityDraft(next.draft);
     const baseline = prefillBaseline.current;
     if (baseline && quidityOwnerListChanged(baseline, incoming)) setConsent(false);
@@ -79,13 +83,14 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
     const preserved = new Set([...dirtyPaths.current, ...(next.conflicts ?? []).map(conflict => conflict.field)]);
     setDraft(current => current ? mergeQuidityPrefill(current, incoming, preserved, baseline ?? current) : incoming);
     prefillBaseline.current = incoming;
-  }, []);
-  const denyDocuments = useCallback(() => { setDenied(true); setDraft(null); setState(null); setConsent(false); setError("Quidity documents are unavailable for this file or your current permissions."); }, []);
+  }, [publishStatus]);
+  const denyDocuments = useCallback(() => { publishStatus(null, true); setDenied(true); setDraft(null); setState(null); setConsent(false); setError("Quidity documents are unavailable for this file or your current permissions."); }, [publishStatus]);
   const documentStateChanged = useCallback((next: QuidityState) => {
+    publishStatus(next.status_summary);
     // Document selection/delivery must never rewrite application amounts or source/address choices.
     setState(current => current ? { ...current, documents: next.documents, submission: next.submission,
-      configured: next.configured, environment: next.environment, submitted_application: next.submitted_application } : next);
-  }, []);
+      configured: next.configured, environment: next.environment, submitted_application: next.submitted_application, status_summary: next.status_summary, delivery_log: next.delivery_log } : next);
+  }, [publishStatus]);
   useEffect(() => { active.current = true; return () => { active.current = false; request.current?.abort(); readRequest.current?.abort(); }; }, []);
   useEffect(() => {
     const controller = new AbortController(); readRequest.current = controller;
@@ -96,12 +101,12 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
     }).catch(reason => {
       if (controller.signal.aborted || !active.current || readSequence.current !== sequence) return;
       if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) {
-        setDenied(true); setDraft(null); setState(null); setConsent(false);
+        publishStatus(null, true); setDenied(true); setDraft(null); setState(null); setConsent(false);
         setError("Quidity submission is unavailable for this file or your current permissions.");
       } else setError("Could not load Quidity submission status. Refresh status to try again.");
     }).finally(() => { if (!controller.signal.aborted && active.current && readSequence.current === sequence) setLoading(false); });
     return () => controller.abort();
-  }, [call, path, refresh, mergeState]);
+  }, [call, path, refresh, mergeState, publishStatus]);
   useEffect(() => {
     if (!(waiting || documentsWaiting) || editingCorrection || saving || loading || documentsBusy || denied) return;
     const timer = window.setTimeout(() => setRefresh(value => value + 1), 7000);
@@ -117,7 +122,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
       mergeState(next); setReconciliation(value => value + 1);
     } catch (reason) {
       if (!active.current || controller.signal.aborted) return;
-      if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) { setDenied(true); setDraft(null); setState(null); setConsent(false); }
+      if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) { publishStatus(null, true); setDenied(true); setDraft(null); setState(null); setConsent(false); }
       setError("Quidity status could not be refreshed. The last confirmed status and document choices are kept.");
     } finally { if (active.current && !controller.signal.aborted) setLoading(false); }
   }
@@ -143,6 +148,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
 
   function close() { if (!saveLock.current && !documentsBusyRef.current) onClose(); }
   function accept(next: QuidityState) {
+    publishStatus(next.status_summary);
     dirtyPaths.current.clear(); setOwnershipConflict(false); prefillBaseline.current = hydrateQuidityDraft(next.draft);
     setState(next); setDraft(hydrateQuidityDraft(next.draft)); setConsent(false); setEditingCorrection(false);
     setValidation([]); setUncertain(false); onSubmitted?.();
@@ -183,7 +189,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
     } catch (reason) {
       if (!active.current || controller.signal.aborted) return;
       if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) {
-        setDenied(true); setDraft(null); setState(null); setConsent(false);
+        publishStatus(null, true); setDenied(true); setDraft(null); setState(null); setConsent(false);
         setError("Quidity submission is unavailable for this file or your current permissions.");
       } else {
         setError(reason instanceof ApiError && [409, 422].includes(reason.status) ? reason.message : "The submission result could not be confirmed. Refresh status before trying again.");
@@ -214,8 +220,10 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
         <p className={styles.environment}><strong>{state.environment === "sandbox" ? "Sandbox" : "Live"}</strong>
           {state.environment === "sandbox" ? " · Metadata-only validation. Receipt confirmations do not mean files have been reviewed or that a live human underwriting review has started." : " · Selected information and documents go to Quidity’s live portal."}</p>
         {!state.configured ? <Callout tone="warn">Quidity is not configured for this environment. An administrator must configure the server connection before submission.</Callout> : null}
+        {!submission && state.status_summary && <QuidityStatusDetails summary={state.status_summary} />}
         {submission ? <section className={`${styles.status}${state.documents ? ` ${styles.compactStatus}` : ""}`} aria-label="Quidity submission status" aria-live="polite">
-          <div className={styles.receiptHeading}><h3>{quidityStatusLabel(submission.status)}</h3>{submission.reference_id && <strong>{submission.reference_id}</strong>}</div>
+          {state.status_summary && <QuidityStatusDetails summary={state.status_summary} />}
+          <div className={styles.receiptHeading}><h3>{state.status_summary ? "Application record" : quidityStatusLabel(submission.status)}</h3>{submission.reference_id && <strong>{submission.reference_id}</strong>}</div>
           {submission.provider_status && <p className="sub">Quidity status: {submission.provider_status.replace(/_/g, " ")}</p>}
           {submission.error ? <p role="status">{submission.error}</p> : null}
           {waiting ? <p>The internal file is saved. Delivery status updates here; retries use the same application reference.</p> : null}
@@ -240,6 +248,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
         {state.documents && <QuidityDocumentsPanel ref={documentsControls} profileId={profileId} intakeId={intakeId} documents={state.documents} environment={state.environment}
           referenceId={submission?.reference_id ?? null} disabled={saving || loading || denied || !state.configured} reconciliation={reconciliation}
           onState={documentStateChanged} onBusyChange={documentBusyChanged} onDenied={denyDocuments} onRefresh={() => { void refreshStatus(); }} />}
+        <QuidityDeliveryLog profileId={profileId} initial={state.delivery_log} onDenied={denyDocuments} />
         {editing && draft ? <form id={formId} onSubmit={submit} className={styles.form} autoComplete="off">
           <p>Review the business and owner details before submitting. The application will be linked to this internal file.</p>
           <section className={styles.prefill} aria-label="Application information">

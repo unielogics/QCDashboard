@@ -1,4 +1,5 @@
 import type { QuidityDocumentsState } from "./quidityDocuments";
+import type { QuidityStatusSummary, QuidityDeliveryLogPage } from "./quidityStatus";
 import type { QuiditySubmittedApplication } from "./quidityReceipt";
 
 export const QUIDITY_PURPOSES = [
@@ -44,7 +45,7 @@ export type QuiditySubmission = {
 };
 export type QuidityFieldSource = { kind: "application" | "document" | "snapshot" | "secure_identifier"; label: string; file_id?: string; requires_review: boolean };
 export type QuidityState = {
-  configured: boolean; environment: "sandbox" | "live"; submission: QuiditySubmission | null;
+  configured: boolean; environment: "sandbox" | "live"; submission: QuiditySubmission | null; status_summary?: QuidityStatusSummary; delivery_log?: QuidityDeliveryLogPage;
   draft: unknown; missing_fields: string[]; submitted_application?: QuiditySubmittedApplication | null; vendor_missing_fields?: string[]; documents?: QuidityDocumentsState;
   sources?: Record<string, QuidityFieldSource>; conflicts?: Array<{ field: string; message: string }>;
 };

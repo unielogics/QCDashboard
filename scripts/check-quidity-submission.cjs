@@ -12,7 +12,7 @@ const directory = mkdtempSync(path.join(tmpdir(), "qc-quidity-runner-"));
 const configFile = path.join(directory, "playwright.config.cjs");
 const config = {
   testDir: path.join(repo, "tests"),
-  testMatch: "quidity-submission.spec.ts",
+  testMatch: ["quidity-submission.spec.ts", "quidity-header-status.spec.ts"],
   outputDir: process.env.QC_QUIDITY_ARTIFACT_DIR || path.join(repo, "test-results", "quidity-submission"),
   timeout: 30_000,
   expect: { timeout: 10_000 },
