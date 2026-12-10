@@ -29,7 +29,7 @@ const config = {
   },
   projects: [
     { name: "desktop-1440", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "mobile-390", use: { viewport: { width: 390, height: 844 }, isMobile: true } },
+    { name: "mobile-375", use: { viewport: { width: 375, height: 844 }, isMobile: true } },
   ],
 };
 

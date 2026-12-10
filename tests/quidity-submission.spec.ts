@@ -14,14 +14,16 @@ test.beforeAll(async () => {
   const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
   const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
   const directory = await mkdtemp(path.join(os.tmpdir(), "qc-quidity-controls-"));
-  const hooks = `import{useSyncExternalStore}from'react';import{api}from'@/lib/api';
+  const hooks = `import{useSyncExternalStore}from'react';import{useQuery,useMutation}from'@tanstack/react-query';import{api}from'@/lib/api';
     const call=(path,options={})=>api(path,{...options,authToken:window.fixtureIdentity.scope,retryDelaysMs:[]});
     const subscribe=fn=>{window.addEventListener('fixture-identity',fn);return()=>window.removeEventListener('fixture-identity',fn)};
     export const useAuthedApi=()=>call;
+    export const useAddressAutocomplete=(input,sessionToken)=>useQuery({queryKey:['fixture-address',input,sessionToken],queryFn:()=>call('/property-intelligence/address/autocomplete',{method:'POST',body:JSON.stringify({input,session_token:sessionToken})}),enabled:input.trim().length>=2,retry:false});
+    export const useResolveAddress=()=>useMutation({mutationFn:body=>call('/property-intelligence/address/resolve',{method:'POST',body:JSON.stringify(body)})});
     export const useCurrentUser=()=>{const identity=useSyncExternalStore(subscribe,()=>window.fixtureIdentity);return{authScope:identity.scope,authReady:!!identity.scope,data:{role:identity.role}}};`;
   await esbuild.build({
     stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
-      import{PageActionMenu}from'@/components/ds/PageActionMenu';import{QuiditySubmissionDrawer}from'@/components/file/QuiditySubmissionDrawer';
+      import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{PageActionMenu}from'@/components/ds/PageActionMenu';import{QuiditySubmissionDrawer}from'@/components/file/QuiditySubmissionDrawer';
       import{quiditySubmissionAction}from'@/lib/quiditySubmission';import{useCurrentUser}from'@/hooks/useApi';
       window.fixtureIdentity={scope:'synthetic-staff-a',role:new URLSearchParams(location.search).get('role')||'super_admin'};
       window.fixtureChangeIdentity=identity=>{window.fixtureIdentity=identity;window.dispatchEvent(new Event('fixture-identity'))};
@@ -32,7 +34,7 @@ test.beforeAll(async () => {
           <PageActionMenu label="Actions" showLabel items={[quiditySubmissionAction(canUnderwrite,profileId,()=>setOpen(true))]}/>
           <button type="button" onClick={()=>setOpen(true)}>Fixture open drawer</button>
           {open&&profileId?<QuiditySubmissionDrawer profileId={profileId} onClose={()=>setOpen(false)}/>:null}</main>};
-      createRoot(document.getElementById('root')).render(<App/>);` },
+      createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
     define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) },
@@ -66,7 +68,7 @@ const accepted = (values: Partial<QuiditySubmission> = {}): QuiditySubmission =>
   recommended: ["Three months of business bank statements expected"], attempts: 1, can_correct: false, can_retry: false, ...values,
 });
 const initial = (submission: QuiditySubmission | null = null): QuidityState => ({
-  configured: true, environment: "sandbox", submission, draft: draft(), missing_fields: ["business.tax_id", "owners.0.ssn"],
+  configured: true, environment: "sandbox", submission, draft: draft(), missing_fields: ["business.tax_id", "owners.0.ssn"], sources: { "business.legal_name": { kind: "application", label: "Current application", requires_review: false }, "loan.annual_revenue": { kind: "document", label: "Synthetic bank statement.pdf", requires_review: true } },
 });
 type Call = { method: string; profile: string; actor: string; body: unknown };
 type Options = { role?: string; submission?: QuiditySubmission; configured?: boolean; unlinked?: boolean; holdSave?: boolean; loseResponse?: boolean };
@@ -75,7 +77,7 @@ async function fixture(page: Page, options: Options = {}) {
   const calls: Call[] = [], errors: string[] = [], unexpected: string[] = [];
   const records: Record<string, QuidityState> = { [PROFILE]: initial(options.submission ?? null), [OTHER_PROFILE]: initial() };
   if (options.configured === false) records[PROFILE].configured = false;
-  const state = { holdSave: options.holdSave ?? false, loseResponse: options.loseResponse ?? false, releaseSave: () => {}, records };
+  const state = { holdSave: options.holdSave ?? false, loseResponse: options.loseResponse ?? false, releaseSave: () => {}, pendingCompletion: false, records };
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -86,6 +88,9 @@ async function fixture(page: Page, options: Options = {}) {
     if (url.pathname === "/globals.css") return route.fulfill({ contentType: "text/css", body: globals });
     if (url.pathname === "/extras.css") return route.fulfill({ contentType: "text/css", body: extras });
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>` });
+    if (url.pathname === "/api/v1/property-intelligence/address/autocomplete") return json([{ place_id: "synthetic-address", text: "300 Verified Ave, Newark NJ 07102", secondary_text: null, provider: "aws" }]);
+    if (url.pathname === "/api/v1/property-intelligence/address/resolve") return json({ address: { street: "300 Verified Ave", line2: "Suite 2", city: "Newark", state: "NJ", zip: "07102", country_code: "US", provider: "aws" }, provider: "aws", provider_place: { id: "synthetic-address" } });
+
     const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/quidity$/);
     if (!match) { unexpected.push(`${request.method()} ${url.pathname}`); return json({ detail: "Unexpected synthetic request" }, 404); }
     const method = request.method(), profile = match[1], actor = request.headers().authorization ?? "";
@@ -99,7 +104,13 @@ async function fixture(page: Page, options: Options = {}) {
         records[profile] = initial(accepted({ status: "retry_pending", reference_id: null, request_id: null, can_retry: true }));
         return json({ detail: "Synthetic connection interrupted." }, 503).catch(() => {});
       }
-      records[profile] = initial(accepted());
+      const incoming = body && typeof body === "object" && "application" in body ? (body as { application: ReturnType<typeof draft> }).application : null;
+      if (state.pendingCompletion && incoming) {
+        records[profile] = initial(accepted({ status: "pending_completion", reference_id: null, request_id: null, provider_status: null, can_correct: true, can_retry: false, can_submit: false,
+          missing_required: ["Owner 2 identity information is still needed before Quidity submission."] }));
+        records[profile].draft = { ...incoming, owners: incoming.owners.map((owner, index) => ({ ...owner, ssn: "", ...(index === 0 ? { ssn_ref: "fixture-opaque-reference", ssn_on_file: true, ssn_last_four: "6789", ssn_needs_entry: false } : {}) })) };
+      } else records[profile] = initial(accepted());
+
       return json(records[profile]).catch(() => {});
     }
     return json({ detail: "Unsupported synthetic method" }, 405);
@@ -183,7 +194,7 @@ test("known validation rejection permits a corrected application with fresh owne
   await expect(dialog(page).getByLabel("Owner 1 · SSN", { exact: true })).toHaveValue("");
   await expect(dialog(page).getByRole("checkbox")).not.toBeChecked();
   await fillSecrets(page);
-  await dialog(page).getByRole("button", { name: "Submit corrected application" }).click();
+  await dialog(page).getByRole("button", { name: "Save and submit to Quidity" }).click();
   await expect(dialog(page)).toContainText("QDS-SYNTHETIC");
   expect(writes(f)).toHaveLength(1); expect(writes(f)[0].body).toHaveProperty("application"); clean(f);
 });
@@ -220,4 +231,119 @@ test("unconfigured connections cannot submit and the editor stays inside the mob
   await dialog(page).locator(".drawer-b").evaluate(element => { element.scrollTop = 0; });
   await page.screenshot({ path: info.outputPath("quidity-submission-top.png"), fullPage: true });
   expect(writes(f)).toEqual([]); clean(f);
+});
+
+test("saved application and document values show their sources and reuse a protected SSN", async ({ page }) => {
+  const f = await fixture(page), data = draft();
+  f.state.records[PROFILE].draft = { ...data, business: { ...data.business, tax_id: "123456789" }, owners: [{ ...data.owners[0], owner_id: "canonical-primary", ssn_on_file: true, ssn_ref: "fixture-saved-reference", ssn_last_four: "6789", ssn_needs_entry: false, credit_collection: { label: "Credit activity recorded", tone: "info" } }] };
+  await open(page);
+  await expect(dialog(page).getByLabel("Business EIN", { exact: true })).toHaveValue("123456789");
+  await expect(dialog(page).getByLabel("Owner 1 · SSN", { exact: true })).toHaveCount(0);
+  await expect(dialog(page)).toContainText("Saved securely · ending 6789");
+  await expect(dialog(page)).toContainText("Credit activity recorded");
+  await dialog(page).getByText("View information sources", { exact: true }).click();
+  await expect(dialog(page).getByRole("region", { name: "Application information" })).toContainText("Synthetic bank statement.pdf");
+  await dialog(page).getByRole("checkbox").check(); await submit(page).click();
+  await expect(dialog(page)).toContainText("QDS-SYNTHETIC");
+  const body = writes(f)[0].body as { application: { owners: Array<Record<string, unknown>> } };
+  expect(body.application.owners[0].ssn_ref).toBe("fixture-saved-reference");
+  expect(body.application.owners[0]).not.toHaveProperty("ssn");
+  expect(body.application.owners[0]).not.toHaveProperty("owner_id");
+  expect(body.application.owners[0]).not.toHaveProperty("credit_collection");
+  clean(f);
+});
+
+test("No creates a named owner row immediately, with no secondary DOB or SSN entry", async ({ page }) => {
+  const f = await fixture(page); await open(page);
+  await dialog(page).getByRole("radio", { name: "No", exact: true }).check();
+  await expect(dialog(page).getByLabel("Owner 2 first name", { exact: true })).toHaveCount(1);
+  await expect(dialog(page).getByLabel("Owner 2 · SSN", { exact: true })).toHaveCount(0);
+  await expect(dialog(page).getByLabel("Owner 2 · date of birth", { exact: true })).toHaveCount(0);
+  await dialog(page).getByRole("button", { name: "Add more", exact: true }).click();
+  await expect(dialog(page).getByLabel("Owner 3 first name", { exact: true })).toHaveCount(1);
+  expect(writes(f)).toHaveLength(0); clean(f);
+});
+
+test("a full ownership record saves internally while secondary identity is deferred", async ({ page }) => {
+  const f = await fixture(page), data = draft();
+  f.state.pendingCompletion = true;
+  f.state.records[PROFILE].draft = { ...data, sole_twenty_percent_owner: false, owners: [{ ...data.owners[0], ownership_percentage: 60 }, { ...data.owners[0], first_name: "Second", ownership_percentage: 40, date_of_birth: "", ssn: "" }] };
+  await open(page); await fillSecrets(page);
+  await dialog(page).getByRole("button", { name: "Save application", exact: true }).click();
+  await expect(dialog(page)).toContainText("Saved internally · awaiting completion");
+  await expect(dialog(page)).not.toContainText("QDS-SYNTHETIC");
+  await expect(dialog(page)).toContainText("Owner 2 identity information is still needed");
+  const body = writes(f)[0].body as { application: { owners: Array<Record<string, unknown>> } };
+  expect(body.application.owners).toHaveLength(2);
+  expect(body.application.owners[1]).not.toHaveProperty("ssn");
+  expect(body.application.owners[1]).not.toHaveProperty("date_of_birth");
+  await dialog(page).getByRole("button", { name: "Complete application", exact: true }).click();
+  await expect(dialog(page)).toContainText("Saved securely · ending 6789");
+  await expect(dialog(page).getByLabel("Owner 1 · SSN", { exact: true })).toHaveCount(0);
+  clean(f);
+});
+
+test("refresh fills new document information without overwriting a deliberate edit or clear", async ({ page }) => {
+  const f = await fixture(page); await open(page);
+  await dialog(page).getByLabel("Legal business name", { exact: true }).fill("");
+  const changed = draft(); changed.business.legal_name = "Document Refresh LLC"; changed.business.email = "new-from-document@example.test";
+  f.state.records[PROFILE].draft = changed;
+  await dialog(page).getByRole("button", { name: "Refresh status", exact: true }).click();
+  await expect(dialog(page).getByLabel("Business email", { exact: true })).toHaveValue("new-from-document@example.test");
+  await expect(dialog(page).getByLabel("Legal business name", { exact: true })).toHaveValue("");
+  expect(writes(f)).toHaveLength(0); clean(f);
+});
+
+test("an owner replacement during refresh preserves edited rows and requires review", async ({ page }) => {
+  const f = await fixture(page); await open(page); await fillSecrets(page);
+  await dialog(page).getByLabel("Owner 1 personal email", { exact: true }).fill("edited-original@example.test");
+  const changed = draft(); changed.owners[0].first_name = "Different"; changed.owners[0].email = "different@example.test";
+  f.state.records[PROFILE].draft = changed;
+  await dialog(page).getByRole("button", { name: "Refresh status", exact: true }).click();
+  await expect(dialog(page).getByRole("alert")).toContainText("saved ownership list changed");
+  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Test");
+  await expect(dialog(page).getByLabel("Owner 1 personal email", { exact: true })).toHaveValue("edited-original@example.test");
+  await expect(submit(page)).toBeDisabled();
+  await dialog(page).getByRole("button", { name: "Refresh status", exact: true }).click();
+  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Test");
+  await dialog(page).getByRole("button", { name: "Load current ownership", exact: true }).click();
+  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Different");
+  await expect(dialog(page).getByLabel("Owner 1 personal email", { exact: true })).toHaveValue("different@example.test");
+  expect(writes(f)).toHaveLength(0); clean(f);
+});
+
+test("renaming an owner clears that person's historical credit indicator", async ({ page }) => {
+  const f = await fixture(page), data = draft();
+  f.state.records[PROFILE].draft = { ...data, owners: [{ ...data.owners[0], credit_collection: { label: "Credit activity recorded", tone: "info" } }] };
+  await open(page); await expect(dialog(page)).toContainText("Credit activity recorded");
+  await dialog(page).getByLabel("Owner 1 first name", { exact: true }).fill("Different");
+  await expect(dialog(page)).not.toContainText("Credit activity recorded");
+  expect(writes(f)).toHaveLength(0); clean(f);
+});
+
+test("existing address search resolves into editable split fields without submitting the application", async ({ page }) => {
+  const f = await fixture(page); await open(page);
+  const address = dialog(page).getByRole("group", { name: "Business address", exact: true });
+  await address.getByLabel("Business address", { exact: true }).fill("300 Verified");
+  await address.getByRole("button", { name: "300 Verified Ave, Newark NJ 07102", exact: true }).click();
+  await expect(address.getByLabel("Street", { exact: true })).toHaveValue("300 Verified Ave");
+  await expect(address.getByLabel("City", { exact: true })).toHaveValue("Newark");
+  await expect(address.getByRole("combobox", { name: "State", exact: true })).toHaveValue("NJ");
+  await expect(address.getByLabel("ZIP", { exact: true })).toHaveValue("07102");
+  await expect(address.getByLabel("Business address · suite / unit (optional)", { exact: true })).toHaveValue("Suite 2");
+  expect(writes(f)).toHaveLength(0); clean(f);
+});
+
+test("ownership summary scrolls independently while expanded identity fields fit the viewport", async ({ page }, info) => {
+  const f = await fixture(page); await open(page);
+  const owners = dialog(page).getByRole("region", { name: "Ownership and credit", exact: true });
+  await owners.getByRole("heading", { name: "Business ownership", exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("quidity-ownership-table.png"), fullPage: true });
+  const details = dialog(page).getByRole("group", { name: "Owner 1 application details", exact: true });
+  await details.scrollIntoViewIfNeeded();
+  const bounds = await details.boundingBox(), drawerBounds = await dialog(page).boundingBox();
+  expect(bounds!.width).toBeLessThanOrEqual(drawerBounds!.width - 20);
+  expect(await details.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: info.outputPath("quidity-owner-details.png"), fullPage: true });
+  expect(writes(f)).toHaveLength(0); clean(f);
 });

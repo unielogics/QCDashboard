@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
 import { Btn, Callout, Input, Select, Textarea } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
 import { Role } from "@/lib/enums.generated";
 import {
-  buildQuidityApplication, emptyQuidityOwner, hydrateQuidityDraft, latestQuidityBirthDate,
+  buildQuidityApplication, hydrateQuidityDraft, mergeQuidityPrefill, quidityChangedPaths, quidityFieldLabel, quidityVendorBlockers, quidityOwnerRefreshConflict, quidityOwnerListChanged,
   QUIDITY_BALANCES, QUIDITY_ENTITIES, QUIDITY_PURPOSES, quidityStatusLabel, validateQuidityDraft,
-  type QuidityAddress, type QuidityDraft, type QuidityOwner, type QuidityState,
+  type QuidityDraft, type QuidityState,
 } from "@/lib/quiditySubmission";
+import { QuidityAddressFields } from "./QuidityAddressFields";
+import { QuidityOwnersTable } from "./QuidityOwnersTable";
 import styles from "./QuiditySubmissionDrawer.module.css";
 
 export function QuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
@@ -40,14 +42,17 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
   const [refresh, setRefresh] = useState(0);
   const saveLock = useRef(false);
   const request = useRef<AbortController | null>(null);
-  const hasDraft = useRef(false);
+  const dirtyPaths = useRef(new Set<string>());
+  const prefillBaseline = useRef<QuidityDraft | null>(null);
+  const latestPrefill = useRef<QuidityDraft | null>(null);
+  const [ownershipConflict, setOwnershipConflict] = useState(false);
   const active = useRef(true);
   const path = `/application-profiles/${profileId}/quidity`;
   const submission = state?.submission;
   const editing = Boolean(state && (!submission || editingCorrection));
   const canCorrect = Boolean(submission?.can_correct);
   const canRetry = Boolean(submission?.can_retry);
-  const canSend = Boolean(state?.configured && draft && !saving && !loading && !uncertain && !denied);
+  const canSend = Boolean(state?.configured && draft && !saving && !loading && !uncertain && !denied && !ownershipConflict);
   const waiting = submission?.status === "queued" || submission?.status === "sending" || submission?.status === "retry_pending";
 
   useEffect(() => { active.current = true; return () => { active.current = false; request.current?.abort(); }; }, []);
@@ -57,7 +62,13 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
     void call<QuidityState>(path, { signal: controller.signal }).then(next => {
       if (controller.signal.aborted || !active.current) return;
       setState(next); setError(""); setUncertain(false);
-      if (!hasDraft.current) { setDraft(hydrateQuidityDraft(next.draft)); hasDraft.current = true; }
+      const incoming = hydrateQuidityDraft(next.draft);
+      const baseline = prefillBaseline.current;
+      if (baseline && quidityOwnerListChanged(baseline, incoming)) setConsent(false);
+      if (baseline && quidityOwnerRefreshConflict(baseline, incoming, dirtyPaths.current)) { dirtyPaths.current.add("owners"); setConsent(false); setOwnershipConflict(true); }
+      latestPrefill.current = incoming;
+      setDraft(current => current ? mergeQuidityPrefill(current, incoming, dirtyPaths.current, baseline ?? current) : incoming);
+      prefillBaseline.current = incoming;
     }).catch(reason => {
       if (controller.signal.aborted || !active.current) return;
       if (reason instanceof ApiError && [401, 403, 404].includes(reason.status)) {
@@ -73,8 +84,28 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
     return () => window.clearTimeout(timer);
   }, [waiting, refresh, submission?.status, editingCorrection, saving, denied]);
 
+  function editDraft(next: QuidityDraft) {
+    if (!draft) return;
+    for (const path of quidityChangedPaths(draft, next)) dirtyPaths.current.add(path);
+    setDraft(next);
+  }
+  function sourceHint(path: string) {
+    const edited = [...dirtyPaths.current].some(field => field === path || path.startsWith(field + "."));
+    const source = state?.sources?.[path];
+    if (/^owners\.\d+\.ssn$/.test(path) && !draft?.owners[Number(path.split(".")[1])]?.ssn_on_file && !draft?.owners[Number(path.split(".")[1])]?.ssn_ref) return null;
+    return edited ? <small className={styles.source} aria-hidden="true">Edited for this submission</small>
+      : source ? <small className={styles.source} aria-hidden="true">{source.kind === "secure_identifier" ? "Saved securely" : source.label}{source.requires_review ? " · review" : ""}</small> : null;
+  }
+  const remainingMissing = (state?.missing_fields ?? []).filter(path => {
+    const value = path.split(".").reduce<unknown>((value, part) => value && typeof value === "object" ? (value as Record<string, unknown>)[part] : undefined, draft);
+    if (/^owners\.\d+\.ssn$/.test(path)) return !draft?.owners[Number(path.split(".")[1])]?.ssn_ref && !value;
+    return value === undefined || value === null || value === "";
+  });
+  const vendorBlockers = draft ? quidityVendorBlockers(draft) : [];
+
   function close() { if (!saveLock.current) onClose(); }
   function accept(next: QuidityState) {
+    dirtyPaths.current.clear(); setOwnershipConflict(false); prefillBaseline.current = hydrateQuidityDraft(next.draft);
     setState(next); setDraft(hydrateQuidityDraft(next.draft)); setConsent(false); setEditingCorrection(false);
     setValidation([]); setUncertain(false); onSubmitted?.();
   }
@@ -108,15 +139,15 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
   function submit(event: FormEvent) { event.preventDefault(); void send(false); }
   function beginCorrection() {
     if (!state || saving) return;
-    setDraft(hydrateQuidityDraft(state.draft)); setEditingCorrection(true); setConsent(false); setValidation([]); setError("");
+    dirtyPaths.current.clear(); setOwnershipConflict(false); setDraft(hydrateQuidityDraft(state.draft)); setEditingCorrection(true); setConsent(false); setValidation([]); setError("");
   }
 
   return <Drawer open onClose={close} closeOnBackdrop={!saving} title="Submit to Quidity" ariaLabel="Submit application to Quidity"
     sub="Two Year Term Loan · $5,001–$250,000" width="lg"
     headerActions={<Btn disabled={saving || loading || denied} onClick={() => setRefresh(value => value + 1)}>{loading ? "Refreshing…" : "Refresh status"}</Btn>}
     footer={<div className={styles.footer}><Btn disabled={saving} onClick={close}>Close</Btn><span className="sp" />
-      {editingCorrection ? <Btn disabled={saving} onClick={() => { setEditingCorrection(false); setDraft(hydrateQuidityDraft(state?.draft)); setConsent(false); setValidation([]); }}>Cancel correction</Btn> : null}
-      {editing && !denied ? <Btn variant="pri" type="submit" form={formId} disabled={!canSend || !consent}>{saving ? "Submitting…" : editingCorrection ? "Submit corrected application" : "Submit to Quidity"}</Btn> : null}
+      {editingCorrection ? <Btn disabled={saving} onClick={() => { dirtyPaths.current.clear(); setOwnershipConflict(false); setEditingCorrection(false); setDraft(hydrateQuidityDraft(state?.draft)); setConsent(false); setValidation([]); }}>Cancel correction</Btn> : null}
+      {editing && !denied ? <Btn variant="pri" type="submit" form={formId} disabled={!canSend || !consent}>{saving ? "Submitting…" : vendorBlockers.length ? "Save application" : editingCorrection ? "Save and submit to Quidity" : "Submit to Quidity"}</Btn> : null}
       {!editing && canRetry && !denied ? <Btn variant="pri" disabled={!canSend} onClick={() => void send(true)}>{saving ? "Retrying…" : "Retry Quidity submission"}</Btn> : null}
     </div>}>
     <div className={styles.body} data-private="true">
@@ -136,44 +167,50 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
           </dl>
           {submission.error ? <p role="status">{submission.error}</p> : null}
           {waiting ? <p>The internal file is saved. Delivery status updates here; retries use the same application reference.</p> : null}
+          {submission.status === "pending_completion" ? <p>The application is saved in the internal file. Complete the remaining identity information before Quidity receives it.</p> : null}
           {submission.status === "submitted" ? <p>Quidity received the application. Their team reviews the file before sending it to underwriting.</p> : null}
           {submission.missing_required?.length ? <div><strong>Required for review</strong><ul>{submission.missing_required.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
           {submission.recommended?.length ? <div><strong>Supporting documents</strong><ul>{submission.recommended.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
-          {canCorrect && !editingCorrection ? <Btn disabled={saving || loading} onClick={beginCorrection}>Correct application details</Btn> : null}
+          {canCorrect && !editingCorrection ? <Btn disabled={saving || loading} onClick={beginCorrection}>{submission.status === "pending_completion" ? "Complete application" : "Correct application details"}</Btn> : null}
         </section> : null}
         {editing && draft ? <form id={formId} onSubmit={submit} className={styles.form} autoComplete="off">
           <p>Review the business and owner details before submitting. The application will be linked to this internal file.</p>
-          {state.missing_fields?.length && !editingCorrection ? <p className="sub">Complete the required fields below. Existing file information has been filled in where available.</p> : null}
+          <section className={styles.prefill} aria-label="Application information">
+            <h4>Application information</h4>
+            <p>Available application details and uploaded document information are filled in below. Confirm imported values before saving.</p>
+            {Object.keys(state.sources ?? {}).length > 0 ? <details><summary>View information sources</summary><dl className={styles.sources}>{Object.entries(state.sources ?? {}).map(([field, source]) => <Fragment key={field}><dt>{quidityFieldLabel(field)}</dt><dd>{source.label}{source.requires_review ? " · review imported value" : ""}</dd></Fragment>)}</dl></details> : <p className="sub">No saved source values were found for the remaining fields.</p>}
+            {remainingMissing.length ? <div><strong>Still needed</strong><ul>{remainingMissing.map(field => <li key={field}>{quidityFieldLabel(field)}</li>)}</ul></div> : null}
+            {ownershipConflict ? <Callout tone="warn"><div role="alert"><strong>The saved ownership list changed while you were editing.</strong><p>Your edited ownership rows are preserved. Review the current application before continuing.</p><div className={styles.reviewActions}>
+              <Btn onClick={() => { if (!draft || !latestPrefill.current) return; for (const field of [...dirtyPaths.current]) if (field === "owners" || field.startsWith("owners.") || field === "sole_twenty_percent_owner") dirtyPaths.current.delete(field); setDraft({ ...draft, owners: latestPrefill.current.owners, sole_twenty_percent_owner: latestPrefill.current.sole_twenty_percent_owner }); setOwnershipConflict(false); }}>Load current ownership</Btn>
+              <Btn onClick={() => { dirtyPaths.current.add("owners"); setOwnershipConflict(false); }}>Keep edited ownership</Btn>
+            </div></div></Callout> : null}
+            {state.conflicts?.length ? <Callout tone="warn"><div role="status"><strong>Confirm conflicting information</strong><ul>{state.conflicts.map(conflict => <li key={conflict.field}>{quidityFieldLabel(conflict.field)}: {conflict.message}</li>)}</ul></div></Callout> : null}
+          </section>
+
           <fieldset disabled={saving || denied}><legend>Business</legend><div className={styles.grid}>
-            <Text label="Legal business name" value={draft.business.legal_name} maxLength={50} onValue={value => setDraft({ ...draft, business: { ...draft.business, legal_name: value } })} />
-            <Text label="DBA (optional)" value={draft.business.dba_name} maxLength={50} required={false} onValue={value => setDraft({ ...draft, business: { ...draft.business, dba_name: value } })} />
-            <Text label="Business EIN" value={draft.business.tax_id} inputMode="numeric" maxLength={10} placeholder="12-3456789" onValue={value => setDraft({ ...draft, business: { ...draft.business, tax_id: value } })} />
-            <Choice label="Business entity type" value={draft.business.entity_type} options={QUIDITY_ENTITIES} onValue={value => setDraft({ ...draft, business: { ...draft.business, entity_type: value } })} />
-            <Text label="Business phone" type="tel" value={draft.business.phone} maxLength={32} onValue={value => setDraft({ ...draft, business: { ...draft.business, phone: value } })} />
-            <Text label="Business email" type="email" value={draft.business.email} maxLength={120} onValue={value => setDraft({ ...draft, business: { ...draft.business, email: value } })} />
-            <Text label="Business start month (optional)" type="number" min={1} max={12} step={1} required={false} value={draft.business.start_month} onValue={value => setDraft({ ...draft, business: { ...draft.business, start_month: value } })} />
-            <Text label="Business start year (optional)" type="number" min={1800} max={new Date().getFullYear()} step={1} required={false} value={draft.business.start_year} onValue={value => setDraft({ ...draft, business: { ...draft.business, start_year: value } })} />
-          </div><AddressFields label="Business address" value={draft.business.address} onChange={value => setDraft({ ...draft, business: { ...draft.business, address: value } })} /></fieldset>
+            <Text label="Legal business name" hint={sourceHint("business.legal_name")} value={draft.business.legal_name} maxLength={50} onValue={value => editDraft({ ...draft, business: { ...draft.business, legal_name: value } })} />
+            <Text label="DBA (optional)" hint={sourceHint("business.dba_name")} value={draft.business.dba_name} maxLength={50} required={false} onValue={value => editDraft({ ...draft, business: { ...draft.business, dba_name: value } })} />
+            <Text label="Business EIN" hint={sourceHint("business.tax_id")} value={draft.business.tax_id} inputMode="numeric" maxLength={10} placeholder="12-3456789" onValue={value => editDraft({ ...draft, business: { ...draft.business, tax_id: value } })} />
+            <Choice label="Business entity type" hint={sourceHint("business.entity_type")} value={draft.business.entity_type} options={QUIDITY_ENTITIES} onValue={value => editDraft({ ...draft, business: { ...draft.business, entity_type: value } })} />
+            <Text label="Business phone" hint={sourceHint("business.phone")} type="tel" value={draft.business.phone} maxLength={32} onValue={value => editDraft({ ...draft, business: { ...draft.business, phone: value } })} />
+            <Text label="Business email" hint={sourceHint("business.email")} type="email" value={draft.business.email} maxLength={120} onValue={value => editDraft({ ...draft, business: { ...draft.business, email: value } })} />
+            <Text label="Business start month (optional)" hint={sourceHint("business.start_month")} type="number" min={1} max={12} step={1} required={false} value={draft.business.start_month} onValue={value => editDraft({ ...draft, business: { ...draft.business, start_month: value } })} />
+            <Text label="Business start year (optional)" hint={sourceHint("business.start_year")} type="number" min={1800} max={new Date().getFullYear()} step={1} required={false} value={draft.business.start_year} onValue={value => editDraft({ ...draft, business: { ...draft.business, start_year: value } })} />
+          </div><QuidityAddressFields disabled={saving || denied} label="Business address" value={draft.business.address} onChange={value => editDraft({ ...draft, business: { ...draft.business, address: value } })} /></fieldset>
           <fieldset disabled={saving || denied}><legend>Application contact</legend><div className={styles.grid}>
-            <Text label="Contact first name" value={draft.contact.first_name} maxLength={40} pattern="[A-Za-z][A-Za-z '\-]*" onValue={value => setDraft({ ...draft, contact: { ...draft.contact, first_name: value } })} />
-            <Text label="Contact last name" value={draft.contact.last_name} maxLength={80} pattern="[A-Za-z][A-Za-z '\-]*" onValue={value => setDraft({ ...draft, contact: { ...draft.contact, last_name: value } })} />
-            <Text label="Contact phone" type="tel" value={draft.contact.phone} maxLength={32} onValue={value => setDraft({ ...draft, contact: { ...draft.contact, phone: value } })} />
+            <Text label="Contact first name" hint={sourceHint("contact.first_name")} value={draft.contact.first_name} maxLength={40} pattern="[A-Za-z][A-Za-z '\-]*" onValue={value => editDraft({ ...draft, contact: { ...draft.contact, first_name: value } })} />
+            <Text label="Contact last name" hint={sourceHint("contact.last_name")} value={draft.contact.last_name} maxLength={80} pattern="[A-Za-z][A-Za-z '\-]*" onValue={value => editDraft({ ...draft, contact: { ...draft.contact, last_name: value } })} />
+            <Text label="Contact phone" hint={sourceHint("contact.phone")} type="tel" value={draft.contact.phone} maxLength={32} onValue={value => editDraft({ ...draft, contact: { ...draft.contact, phone: value } })} />
           </div></fieldset>
           <fieldset disabled={saving || denied}><legend>Loan request</legend><div className={styles.grid}>
-            <Text label="Requested amount ($)" type="number" min={5001} max={250000} step="0.01" value={draft.loan.amount_requested} onValue={value => setDraft({ ...draft, loan: { ...draft.loan, amount_requested: value } })} />
-            <Text label="Annual business revenue ($)" type="number" min={10000} max={50000000} step="0.01" value={draft.loan.annual_revenue} onValue={value => setDraft({ ...draft, loan: { ...draft.loan, annual_revenue: value } })} />
-            <Choice label="Use of funds" value={draft.loan.purpose} options={QUIDITY_PURPOSES} onValue={value => setDraft({ ...draft, loan: { ...draft.loan, purpose: value } })} />
-            <Choice label="Average daily bank balance (optional)" value={draft.loan.average_daily_balance} options={QUIDITY_BALANCES} required={false} onValue={value => setDraft({ ...draft, loan: { ...draft.loan, average_daily_balance: value } })} />
-            <label className={styles.full}><span className="lbl">Comments (optional)</span><Textarea rows={3} maxLength={1000} value={draft.loan.comments} onChange={event => setDraft({ ...draft, loan: { ...draft.loan, comments: event.target.value } })} /></label>
+            <Text label="Requested amount ($)" hint={sourceHint("loan.amount_requested")} type="number" min={5001} max={250000} step="0.01" value={draft.loan.amount_requested} onValue={value => editDraft({ ...draft, loan: { ...draft.loan, amount_requested: value } })} />
+            <Text label="Annual business revenue ($)" hint={sourceHint("loan.annual_revenue")} type="number" min={10000} max={50000000} step="0.01" value={draft.loan.annual_revenue} onValue={value => editDraft({ ...draft, loan: { ...draft.loan, annual_revenue: value } })} />
+            <Choice label="Use of funds" hint={sourceHint("loan.purpose")} value={draft.loan.purpose} options={QUIDITY_PURPOSES} onValue={value => editDraft({ ...draft, loan: { ...draft.loan, purpose: value } })} />
+            <Choice label="Average daily bank balance (optional)" hint={sourceHint("loan.average_daily_balance")} value={draft.loan.average_daily_balance} options={QUIDITY_BALANCES} required={false} onValue={value => editDraft({ ...draft, loan: { ...draft.loan, average_daily_balance: value } })} />
+            <label className={styles.full}><span className="lbl">Comments (optional)</span><Textarea rows={3} maxLength={1000} value={draft.loan.comments} onChange={event => editDraft({ ...draft, loan: { ...draft.loan, comments: event.target.value } })} /></label>
           </div></fieldset>
-          <fieldset disabled={saving || denied}><legend>Business owners</legend>
-            <p className="sub">Include one to three owners with combined ownership of 50%–100%. EIN and SSNs must be entered for each new or corrected submission.</p>
-            {draft.owners.map((owner, index) => <OwnerFields key={index} owner={owner} index={index} canRemove={draft.owners.length > 1}
-              onRemove={() => setDraft({ ...draft, owners: draft.owners.filter((_, i) => i !== index) })}
-              onChange={value => setDraft({ ...draft, owners: draft.owners.map((existing, i) => i === index ? value : existing) })} />)}
-            <div className={styles.ownerFooter}><span>Combined ownership: {draft.owners.reduce((total, owner) => total + (Number(owner.ownership_percentage) || 0), 0)}%</span>
-              {draft.owners.length < 3 ? <Btn onClick={() => setDraft({ ...draft, owners: [...draft.owners, emptyQuidityOwner()] })}>Add owner</Btn> : null}</div>
-          </fieldset>
+          <QuidityOwnersTable draft={draft} onChange={editDraft} sourceHint={sourceHint} disabled={saving || denied} />
+          {vendorBlockers.length ? <Callout tone="acc"><p>Save the complete ownership record now. Additional owner identity can be collected later; Quidity will receive the application when its requirements are complete.</p></Callout> : null}
           <label className={styles.consent}><input type="checkbox" required checked={consent} disabled={saving} onChange={event => setConsent(event.target.checked)} /><span>I authorize Qualified Commercial to submit this application and the business and owners' information, including business EIN, Social Security numbers, dates of birth and home addresses, to Quidity Direct for a two-year term loan review. I confirm that I am authorized to provide this information for each owner. Submission is not a loan approval.</span></label>
           <p className="sub">Quidity may need the last three months of business bank statements, owner driver’s licenses and a voided business check before underwriting.</p>
           {validation.length ? <Callout tone="bad"><div role="alert"><strong>Check these fields</strong><ul>{validation.map(item => <li key={item}>{item}</li>)}</ul></div></Callout> : null}
@@ -183,40 +220,13 @@ function ScopedQuiditySubmissionDrawer({ profileId, onClose, onSubmitted }: {
   </Drawer>;
 }
 
-function Text({ label, value, onValue, required = true, ...props }: {
-  label: string; value: string; onValue: (value: string) => void;
+function Text({ label, value, onValue, required = true, hint, ...props }: {
+  label: string; value: string; onValue: (value: string) => void; hint?: ReactNode;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
-  return <label className={styles.field}><span className="lbl">{label}</span><Input {...props} required={required} value={value} onChange={event => onValue(event.target.value)} /></label>;
+  return <label className={styles.field}><span className="lbl">{label}</span><Input {...props} aria-label={label} required={required} value={value} onChange={event => onValue(event.target.value)} />{hint}</label>;
 }
-function Choice({ label, value, onValue, options, required = true }: {
-  label: string; value: string; onValue: (value: string) => void; options: readonly (readonly [string, string])[]; required?: boolean;
+function Choice({ label, value, onValue, options, required = true, hint }: {
+  label: string; value: string; onValue: (value: string) => void; options: readonly (readonly [string, string])[]; required?: boolean; hint?: ReactNode;
 }) {
-  return <label className={styles.field}><span className="lbl">{label}</span><Select required={required} value={value} onChange={event => onValue(event.target.value)}><option value="">{required ? "Select…" : "Not provided"}</option>{options.map(([code, text]) => <option key={code} value={code}>{text}</option>)}</Select></label>;
-}
-function AddressFields({ label, value, onChange }: { label: string; value: QuidityAddress; onChange: (value: QuidityAddress) => void }) {
-  return <div className={styles.address}><h4>{label}</h4><div className={styles.grid}>
-    <Text label={label + " · street"} value={value.line1} maxLength={100} onValue={line1 => onChange({ ...value, line1 })} />
-    <Text label={label + " · suite / unit (optional)"} value={value.line2} required={false} maxLength={100} onValue={line2 => onChange({ ...value, line2 })} />
-    <Text label={label + " · city"} value={value.city} maxLength={60} onValue={city => onChange({ ...value, city })} />
-    <Text label={label + " · state"} value={value.state} minLength={2} maxLength={2} pattern="[A-Za-z]{2}" placeholder="NJ" onValue={state => onChange({ ...value, state: state.toUpperCase() })} />
-    <Text label={label + " · ZIP"} value={value.zip} maxLength={10} pattern="[0-9]{5}(-[0-9]{4})?" inputMode="numeric" onValue={zip => onChange({ ...value, zip })} />
-  </div></div>;
-}
-function OwnerFields({ owner, index, canRemove, onRemove, onChange }: {
-  owner: QuidityOwner; index: number; canRemove: boolean; onRemove: () => void; onChange: (owner: QuidityOwner) => void;
-}) {
-  const label = `Owner ${index + 1}`;
-  return <section className={styles.owner} aria-label={label}>
-    <div className={styles.ownerHeading}><h4>{label}</h4>{canRemove ? <Btn size="sm" aria-label={`Remove ${label.toLowerCase()}`} onClick={onRemove}>Remove owner</Btn> : null}</div>
-    <div className={styles.grid}>
-      <Text label={label + " · first name"} value={owner.first_name} maxLength={40} onValue={first_name => onChange({ ...owner, first_name })} />
-      <Text label={label + " · last name"} value={owner.last_name} maxLength={80} onValue={last_name => onChange({ ...owner, last_name })} />
-      <Text label={label + " · ownership (%)"} type="number" min="0.01" max={100} step="0.01" value={owner.ownership_percentage} onValue={ownership_percentage => onChange({ ...owner, ownership_percentage })} />
-      <Text label={label + " · date of birth"} type="date" min="1900-01-01" max={latestQuidityBirthDate()} value={owner.date_of_birth} onValue={date_of_birth => onChange({ ...owner, date_of_birth })} />
-      <Text label={label + " · SSN"} type="password" inputMode="numeric" autoComplete="new-password" maxLength={11} value={owner.ssn} onValue={ssn => onChange({ ...owner, ssn })} />
-      <Text label={label + " · personal email"} type="email" maxLength={120} value={owner.email} onValue={email => onChange({ ...owner, email })} />
-      <Text label={label + " · phone"} type="tel" maxLength={32} value={owner.phone} onValue={phone => onChange({ ...owner, phone })} />
-    </div>
-    <AddressFields label={label + " home address"} value={owner.home_address} onChange={home_address => onChange({ ...owner, home_address })} />
-  </section>;
+  return <label className={styles.field}><span className="lbl">{label}</span><Select aria-label={label} required={required} value={value} onChange={event => onValue(event.target.value)}><option value="">{required ? "Select…" : "Not provided"}</option>{options.map(([code, text]) => <option key={code} value={code}>{text}</option>)}</Select>{hint}</label>;
 }
