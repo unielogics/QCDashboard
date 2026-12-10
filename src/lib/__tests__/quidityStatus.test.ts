@@ -41,5 +41,6 @@ describe("safe append-only request log", () => {
   it("does not treat GET200 as an upload acknowledgement or invent a refresh sequence", () => {
     const event = deliveryEvent({ operation: "get_application", outcome: "checked", http_status: 200, attempt_number: null }); expect(quidityDeliveryOutcome(event)).toBe("Provider status checked"); expect(event.attempt_number).toBeNull();
   });
+  it("does not imply a started-only request remains active indefinitely", () => { const event = deliveryEvent({ event_type: "started", outcome: "started", http_status: null, request_finished_at: null }); expect(quidityDeliveryOutcome(event)).toBe("Started · result not recorded"); expect(event.http_status).toBeNull(); expect(event.request_finished_at).toBeNull(); });
   it("keeps an HTTP201 upload with uncertain receipt explicitly unconfirmed", () => { expect(quidityDeliveryOutcome(deliveryEvent())).toBe("Result not confirmed"); });
 });

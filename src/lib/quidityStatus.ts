@@ -62,7 +62,7 @@ export function quidityDeliveryAttempts(events: QuidityDeliveryEvent[]) {
 }
 export function quidityDeliveryOperation(operation: QuidityDeliveryEvent["operation"]) { return operation === "create_application" ? "Submit application" : operation === "upload_document" ? "Upload document" : "Refresh provider status"; }
 export function quidityDeliveryOutcome(event: QuidityDeliveryEvent) {
-  if (event.event_type === "started") return "Request in progress";
+  if (event.event_type === "started") return "Started · result not recorded";
   if (event.event_type === "lease_expired") return "Result not confirmed";
   const labels: Record<string, string> = { accepted: event.operation === "create_application" ? "Application acknowledged" : "Upload accepted", checked: "Provider status checked", rejected: "Request rejected", retry_scheduled: "Retry scheduled", uncertain: "Result not confirmed", not_sent: "Not sent", superseded: "Response from an earlier attempt" };
   return labels[event.outcome ?? ""] ?? (event.response_received ? "Response recorded" : "Result not confirmed");
