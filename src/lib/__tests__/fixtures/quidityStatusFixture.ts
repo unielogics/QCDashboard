@@ -1,0 +1,7 @@
+import type { QuidityDeliveryEvent, QuidityStatusSummary } from "../../quidityStatus";
+export function statusFixture(changes: Partial<QuidityStatusSummary> = {}): QuidityStatusSummary {
+  return { configured: true, environment: "sandbox", status: "receipt_unconfirmed", app_status: "submitted", app_acknowledged: true, app_received_at: "2026-12-09T22:00:00Z", reference_id: "QDS-HEADER-SYNTHETIC", provider_received_count: 6, provider_last_received_at: "2026-12-10T12:00:00Z", provider_checked_at: "2026-12-10T12:05:00Z", provider_last_checked_at: "2026-12-10T12:05:00Z", provider_error: false, confirmed_upload_count: 0, pending_upload_count: 0, uncertain_upload_count: 6, failed_upload_count: 0, last_queued_at: "2026-12-10T12:00:00Z", last_received_at: null, last_attempt_at: null, last_activity_at: "2026-12-10T12:05:00Z", ...changes };
+}
+export function deliveryEvent(changes: Partial<QuidityDeliveryEvent> = {}): QuidityDeliveryEvent {
+  return { id: "event-upload-finished", attempt_id: "attempt-upload", attempt_number: 1, operation: "upload_document", event_type: "finished", occurred_at: "2026-12-10T12:00:02Z", environment: "sandbox", reference_id: "QDS-HEADER-SYNTHETIC", request_id: "req_synthetic_upload", http_status: 201, outcome: "uncertain", reason: "receipt_unconfirmed", request_started_at: "2026-12-10T12:00:00Z", request_finished_at: "2026-12-10T12:00:02Z", response_received: true, validation_stage: "receipt_match", document_type: "bank_statement", statement_month: "2026-09", account_last_four: "1111", ...changes };
+}

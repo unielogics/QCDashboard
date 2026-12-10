@@ -143,13 +143,20 @@ jobs:
           src/lib/__tests__/offerDeliveryState.test.ts
 
       - name: Validate Quidity application rules
-        run: pnpm exec vitest run src/lib/__tests__/quiditySubmission.test.ts src/lib/__tests__/quidityDocuments.test.ts src/lib/__tests__/quidityReceipt.test.ts
+        run: pnpm exec vitest run src/lib/__tests__/quiditySubmission.test.ts src/lib/__tests__/quidityDocuments.test.ts src/lib/__tests__/quidityReceipt.test.ts src/lib/__tests__/quidityStatus.test.ts
 
       - name: Lint Quidity submission controls
         run: >-
           pnpm exec eslint
           src/components/file/QuiditySubmissionDrawer.tsx
           src/components/file/QuidityDocumentsPanel.tsx
+          src/components/file/QuidityStatusBadge.tsx
+          src/components/file/QuidityStatusDetails.tsx
+          src/components/file/QuidityDeliveryLog.tsx
+          src/lib/quidityStatus.ts
+          src/lib/__tests__/quidityStatus.test.ts
+          src/lib/__tests__/fixtures/quidityStatusFixture.ts
+          tests/quidity-header-status.spec.ts
           src/components/file/QuidityDocumentBatches.tsx
           src/components/file/QuidityApplicationReceipt.tsx
           src/lib/quidityReceipt.ts

@@ -13,6 +13,7 @@ import { Btn, Callout, CellChip, cx, Field, IconBtn, Input, Lbl, Linky, Panel, R
 import { Drawer } from "@/components/ds/Drawer";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
+import { QuidityStatusBadge } from "./QuidityStatusBadge";
 import { quiditySubmissionAction } from "@/lib/quiditySubmission";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { Icon } from "@/components/design-system/Icon";
@@ -2220,6 +2221,7 @@ export function LeadDetailPanel({
           </CellChip>
         ) : null}
         {detail && detail.intake.preferred_language === "es" ? <CellChip tone="acc" title="This client is written to in Spanish">Spanish client</CellChip> : null}
+        {detail && canUnderwrite && quidityProfileId ? <QuidityStatusBadge key={quidityScope} profileId={quidityProfileId} onOpen={() => setQuidityOpenScope(quidityScope)} /> : null}
         <PageActionMenu label="More actions for this file" items={[
           { group: "Room access", label: "Resend invitation", onSelect: openResendInvitation, hidden: !detail || !invitationStatus?.can_resend || invitationStatus.profileId !== invitationProfileId },
           { group: "Room access", label: "Check invitation status", onSelect: openResendInvitation, hidden: !detail || !canUnderwrite || !invitationRead.isError },
