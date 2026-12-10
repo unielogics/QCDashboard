@@ -51,14 +51,27 @@ test.beforeAll(async () => {
   css = result.outputFiles.find((f:{path:string})=>f.path.endsWith(".css")).text;
 });
 
-async function setup(page:Page, scenario: "normal" | "newer-term" | "client-terms" | "file-bucket" | "dealer-agreement" | "manual-only" | "filed-ach" | "middesk-monitoring" = "normal") {
+async function setup(page:Page, scenario: "normal" | "newer-term" | "client-terms" | "file-bucket" | "dealer-agreement" | "manual-only" | "filed-ach" | "middesk-monitoring" | "payments-paused" | "transfer-unavailable" = "normal") {
   const calls: string[] = [];
   const posts: Record<string,unknown>[] = [];
   const receipt = {id:"receipt-1",installment_id:"i-1",method:"manual",amount_cents:10000,status:"posted",date:today,reference:"CK-194",proof_path:"/proof/receipt-1"};
   const agreementId = scenario === "client-terms" ? "agreement-on-file" : loan.term_sheet_id;
   const needsAgreement = scenario === "dealer-agreement" || scenario === "manual-only" || scenario === "filed-ach";
   let linked = scenario !== "client-terms" && !needsAgreement;
-  let plan: Record<string, unknown> | null = null;
+  const paymentsPaused = scenario === "payments-paused";
+  const transferUnavailable = scenario === "transfer-unavailable";
+  const permissions = {
+    can_manage_private_schedule: !paymentsPaused,
+    can_stop_private_schedule: true,
+    can_send_authorization: !paymentsPaused && !transferUnavailable,
+  };
+  let plan: Record<string, unknown> | null = paymentsPaused || transferUnavailable ? {
+    id: "plan-for-facility", status: paymentsPaused ? "active" : "draft",
+    production_term_sheet_id: agreementId, production_term_sheet_version: 2,
+    creditor_name: "Fixture Capital", total_amount: 1100, installment_count: 1, record_version: 1,
+    installments: [{sequence: 1, due_date: "2027-01-01", amount_cents: 110000, status: "scheduled"}],
+    activation_blockers: ["ACH processing unavailable"],
+  } : null;
   const filed = [...loan.executed_contracts];
   let credited = false;
   let uploads = 0;
@@ -95,7 +108,7 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
     });
     if (scenario === "filed-ach" && apiPath.endsWith("/payments/summary")) {
       expect(url.searchParams.get("servicing_facility_id")).toBe(loan.id);
-      return json({private_funding_eligible:true,private_plan:plan,servicing_authorities:[],permissions:{can_manage_private_schedule:true}});
+      return json({private_funding_eligible:true,private_plan:plan,servicing_authorities:[],permissions});
     }
     if (apiPath.endsWith("/filed-contracts/filed-1/document")) return route.fulfill({contentType:"application/pdf",body:"%PDF-1.4\n%%EOF"});
     if (apiPath.endsWith("/filed-ach-plan")) {
@@ -170,7 +183,7 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
     }
     if (apiPath.endsWith("/payments/summary") || apiPath.endsWith("/private-plan-preview")) {
       expect(url.searchParams.get("production_term_sheet_id")).toBe(agreementId);
-      if (apiPath.endsWith("/payments/summary")) return json({private_funding_eligible:true,private_plan:plan,servicing_authorities:[],permissions:{can_manage_private_schedule:true}});
+      if (apiPath.endsWith("/payments/summary")) return json({private_funding_eligible:!paymentsPaused,private_plan:plan,servicing_authorities:[],permissions});
       return json({eligible:true,production_term_sheet_id:agreementId,production_term_sheet_version:scenario === "newer-term" ? 3 : 2,installments:[],installment_count:12});
     }
     if (apiPath.endsWith("/private-plans/from-term-sheet")) {
@@ -179,6 +192,13 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
       return json({});
     }
     if (apiPath === "/private-payment-plans/plan-for-facility/send-authorization") return json({});
+    if (apiPath === "/private-payment-plans/plan-for-facility/pause" || apiPath === "/private-payment-plans/plan-for-facility/cancel") {
+      expect(paymentsPaused).toBe(true);
+      const recordVersion = plan?.record_version as number;
+      expect(route.request().postDataJSON()).toEqual({ expected_record_version: recordVersion, reason: null, idempotency_key: expect.any(String) });
+      plan = { ...plan, record_version: recordVersion + 1, status: apiPath.endsWith("/pause") ? "paused" : "cancelled" };
+      return json({});
+    }
     throw Error("Unexpected request " + apiPath);
   });
   return {calls,posts,get uploads(){return uploads;}};
@@ -292,6 +312,39 @@ test("client terms can link an executed agreement and request the borrower's aut
   await page.getByRole("button",{name:"Send authorization request"}).click();
   await expect(page.getByText("Secure schedule authorization request sent to the client.")).toBeVisible();
   expect(f.calls.filter(p=>p.includes("send-authorization"))).toEqual(["/private-payment-plans/plan-for-facility/send-authorization"]);
+});
+
+test("staff can pause and cancel an existing ACH schedule with dispatch disabled", async ({page}) => {
+  const fixture = await setup(page, "payments-paused");
+  await page.goto(origin + "/loans/servicing/facility-1");
+  await page.getByRole("button", {name: "Plaid ACH", exact: true}).click();
+  await expect(page.getByRole("table")).toContainText("$1,100");
+  const pause = page.getByRole("button", {name: "Pause future installments"});
+  const cancel = page.getByRole("button", {name: "Cancel future installments", exact: true});
+  await pause.click();
+  await page.getByRole("dialog").getByRole("button", {name: "Pause schedule"}).click();
+  await expect(page.getByText("Future unclaimed installments paused.")).toBeVisible();
+  await expect(pause).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Review activation"})).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Send authorization request"})).toHaveCount(0);
+  await cancel.click();
+  await page.getByRole("dialog").getByRole("button", {name: "Cancel future installments", exact: true}).click();
+  await expect(page.getByText("Future unclaimed installments permanently cancelled.")).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  expect(fixture.calls.filter(path => path.startsWith("/private-payment-plans/"))).toEqual([
+    "/private-payment-plans/plan-for-facility/pause",
+    "/private-payment-plans/plan-for-facility/cancel",
+  ]);
+});
+
+test("a draft keeps its schedule visible when Plaid authorization is unavailable", async ({page}) => {
+  const fixture = await setup(page, "transfer-unavailable");
+  await page.goto(origin + "/loans/servicing/facility-1");
+  await page.getByRole("button", {name: "Plaid ACH", exact: true}).click();
+  await expect(page.getByRole("table")).toContainText("$1,100");
+  await expect(page.getByRole("button", {name: "Cancel future installments", exact: true})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Send authorization request"})).toHaveCount(0);
+  expect(fixture.calls.some(path => path.endsWith("/send-authorization"))).toBe(false);
 });
 
 test("staff can browse a file-scoped bucket and file a signed PDF from it",async({page})=>{

@@ -128,6 +128,8 @@ export function PrivateFundingSchedulePanel({
   }
 
   const canManage = summary.permissions.can_manage_private_schedule;
+  const canStop = summary.permissions.can_stop_private_schedule ?? canManage;
+  const canSendAuthorization = canManage && summary.permissions.can_send_authorization;
   const previewReady = !filedFacilityId && Boolean(preview.data?.eligible && preview.data.production_term_sheet_id);
   const canCreate = canManage && previewReady && agreementReference.trim().length > 0;
   const blockers = plan?.activation_blockers ?? [];
@@ -153,7 +155,7 @@ export function PrivateFundingSchedulePanel({
   }
 
   async function runLifecycle(action: "activate" | "pause" | "cancel") {
-    if (!plan) return;
+    if (!plan || !(action === "activate" ? canManage : canStop)) return;
     const ok = await onCommand(
       `/private-payment-plans/${plan.id}/${action}`,
       `${action}-private-plan`,
@@ -197,11 +199,11 @@ export function PrivateFundingSchedulePanel({
           </div>
           {replacementNeeded ? <Callout tone="warn"><b>The Production Term Sheet changed.</b> This schedule cannot continue. Create a replacement and obtain a fresh client authorization.</Callout> : null}
           {blockers.length ? <Callout tone="warn"><b>Activation checklist:</b> {blockers.join(" · ")}</Callout> : <Callout tone="ok">The server reports every activation prerequisite is satisfied.</Callout>}
-          {canManage ? <div className="payment-private-actions">
-            {!["active", "cancelled", "completed", "superseded"].includes(plan.status) ? <Btn variant="pri" disabled={busy || blockers.length > 0 || replacementNeeded} onClick={() => setConfirmAction("activate")}>Review activation</Btn> : null}
-            {plan.status === "active" ? <Btn disabled={busy} onClick={() => setConfirmAction("pause")}>Pause future installments</Btn> : null}
-            {!["cancelled", "completed", "superseded"].includes(plan.status) ? <Btn className="danger" disabled={busy} onClick={() => setConfirmAction("cancel")}>Cancel future installments</Btn> : null}
-            {["draft", "paused"].includes(plan.status) ? <Btn disabled={busy} onClick={() => onCommand(`/private-payment-plans/${plan.id}/send-authorization`, "send-private-authorization", plan.id, undefined, "Secure schedule authorization request sent to the client.")}>Send authorization request</Btn> : null}
+          {canManage || canStop ? <div className="payment-private-actions">
+            {canManage && !["active", "cancelled", "completed", "superseded"].includes(plan.status) ? <Btn variant="pri" disabled={busy || blockers.length > 0 || replacementNeeded} onClick={() => setConfirmAction("activate")}>Review activation</Btn> : null}
+            {canStop && plan.status === "active" ? <Btn disabled={busy} onClick={() => setConfirmAction("pause")}>Pause future installments</Btn> : null}
+            {canStop && !["cancelled", "completed", "superseded"].includes(plan.status) ? <Btn className="danger" disabled={busy} onClick={() => setConfirmAction("cancel")}>Cancel future installments</Btn> : null}
+            {canSendAuthorization && ["draft", "paused"].includes(plan.status) ? <Btn disabled={busy} onClick={() => onCommand(`/private-payment-plans/${plan.id}/send-authorization`, "send-private-authorization", plan.id, undefined, "Secure schedule authorization request sent to the client.")}>Send authorization request</Btn> : null}
           </div> : null}
         </section>
       ) : <Empty title="No private schedule prepared">Review the derived term-sheet schedule below, identify the executed agreement, and create the draft. Nothing is debited by preparing it.</Empty>}
@@ -225,7 +227,7 @@ export function PrivateFundingSchedulePanel({
         onCommand={onCommand} onSaved={() => setShowAuthority(false)} />}
 
       <ConfirmDialog
-        open={confirmAction === "activate"}
+        open={canManage && confirmAction === "activate"}
         onClose={() => setConfirmAction(null)}
         title={`Activate ${paymentMoney(plan?.total_amount ?? 0)} fixed payment schedule`}
         body={<><b>This enables future installment collection.</b> Every installment is revalidated against the current term sheet, funding confirmation, CCD mandate, payment account, and servicing authority before submission. Failed payments are never retried automatically.</>}
@@ -234,7 +236,7 @@ export function PrivateFundingSchedulePanel({
         onConfirm={() => void runLifecycle("activate")}
       />
       <ConfirmDialog
-        open={confirmAction === "pause"}
+        open={canStop && confirmAction === "pause"}
         onClose={() => setConfirmAction(null)}
         title="Pause future installments"
         body={<>Future unclaimed installments will stop. Any transfer already submitted to Plaid cannot be recalled by pausing.</>}
@@ -243,7 +245,7 @@ export function PrivateFundingSchedulePanel({
         onConfirm={() => void runLifecycle("pause")}
       />
       <ConfirmDialog
-        open={confirmAction === "cancel"}
+        open={canStop && confirmAction === "cancel"}
         onClose={() => setConfirmAction(null)}
         title="Permanently cancel future installments"
         body={<><b>This cannot resume the same schedule.</b> Future unclaimed installments and the standing mandate are cancelled. A later change requires a replacement version and fresh client authorization.</>}
