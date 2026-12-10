@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthedApi } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
+import { QUIDITY_PURPOSES } from "@/lib/quiditySubmission";
 import styles from "./RequestedFundingProgram.module.css";
 
 type ProgramSnapshot = {
@@ -15,7 +16,13 @@ export type IntakeProgramReview = {
   intake_id: string;
   requested_funding_program: ProgramSnapshot;
   requested_funding_programs?: ProgramSnapshot[];
-  small_business_loan_facts: { sic_code?: string | null; naics_code?: string | null; industry_description?: string | null };
+  small_business_loan_facts: {
+    sic_code?: string | null;
+    naics_code?: string | null;
+    industry_description?: string | null;
+    use_of_funds?: string[] | null;
+    primary_use_of_funds?: string | null;
+  };
 };
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -49,6 +56,12 @@ export function RequestedFundingProgramDetails({ review, canOpenCatalog }: { rev
   const multi = programs.length > 1;
   const amount = programs[0].requested_amount;
   const facts = review.small_business_loan_facts;
+  const savedUses = facts.use_of_funds ?? [];
+  const purposes = savedUses.flatMap(purpose => {
+    const label = QUIDITY_PURPOSES.find(([code]) => code === purpose)?.[1];
+    if (!label) return [];
+    return [savedUses.length > 1 && purpose === facts.primary_use_of_funds ? label + " (primary)" : label];
+  });
   const codes = [facts.sic_code && `SIC ${facts.sic_code}`, facts.naics_code && `NAICS ${facts.naics_code}`].filter(Boolean).join(" · ");
 
   return <details className={styles.request}>
@@ -60,6 +73,7 @@ export function RequestedFundingProgramDetails({ review, canOpenCatalog }: { rev
     <div className={styles.body}>
       <dl>
         {amount != null && <div><dt>Requested at intake</dt><dd>{currency.format(amount)}</dd></div>}
+        {purposes.length > 0 && <div><dt>Use of funds</dt><dd>{purposes.join(" · ")}</dd></div>}
         {facts.industry_description && <div><dt>Reported business activity</dt><dd>{facts.industry_description}</dd></div>}
         {codes && <div><dt>Reported industry codes</dt><dd>{codes}</dd></div>}
       </dl>
