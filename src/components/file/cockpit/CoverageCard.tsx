@@ -1106,6 +1106,7 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
   const retainedByTerms = entry ? recordedRetainedAnnual(plan) : null;
   return <>
     {entry && scheduleCard ? <CoveragePlanCard
+      businessName={businessName}
       obligations={obligations} retire={plan.retire} canEdit={requestedCanEdit} dirty={dirty} busy={save.isPending || termsPending || setupBudgetSaving} saveBlocked={debtEditPending}
       hasPlan={savedModifications.length > 0 || Boolean(cockpit.plan.evaluation.active)} totals={selectionTotals} newLoanSet={hasReplacement(plan)}
       comparison={comparison}
