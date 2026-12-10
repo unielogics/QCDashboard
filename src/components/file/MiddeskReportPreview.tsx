@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
-import { Btn } from "@/components/ds";
+import { Icon } from "@/components/design-system/Icon";
+import { Btn, IconBtn } from "@/components/ds";
 import { useAuthedApi } from "@/hooks/useApi";
 import { destroyPdfResource } from "@/lib/pdfLifecycle";
 import styles from "./MiddeskReportPreview.module.css";
@@ -123,9 +124,15 @@ function ReportPages({ pdf }: { pdf: PDFDocumentProxy }) {
   return (
     <div className={styles.reader}>
       <nav className={styles.pageControls} aria-label="Middesk report pages">
-        <Btn size="sm" disabled={pageNumber === 1} onClick={() => setPageNumber(current => Math.max(1, current - 1))}>Previous page</Btn>
+        <IconBtn aria-label="Previous page" title="Previous page" disabled={pageNumber === 1}
+          onClick={() => setPageNumber(current => Math.max(1, current - 1))}>
+          <Icon name="chevL" size={16} aria-hidden="true" />
+        </IconBtn>
         <span className="sub" aria-live="polite">Page {pageNumber} of {pdf.numPages}</span>
-        <Btn size="sm" disabled={pageNumber === pdf.numPages} onClick={() => setPageNumber(current => Math.min(pdf.numPages, current + 1))}>Next page</Btn>
+        <IconBtn aria-label="Next page" title="Next page" disabled={pageNumber === pdf.numPages}
+          onClick={() => setPageNumber(current => Math.min(pdf.numPages, current + 1))}>
+          <Icon name="chevR" size={16} aria-hidden="true" />
+        </IconBtn>
       </nav>
       <div className={styles.viewport} ref={viewport}>
         {width > 0 ? <ReportPage key={pageNumber + ":" + width} pdf={pdf} pageNumber={pageNumber} width={width} /> : null}
