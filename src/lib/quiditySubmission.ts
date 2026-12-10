@@ -1,3 +1,5 @@
+import type { QuidityDocumentsState } from "./quidityDocuments";
+
 export const QUIDITY_PURPOSES = [
   ["purchase_inventory", "Purchase inventory"],
   ["equipment_technology", "Equipment / technology"],
@@ -41,7 +43,7 @@ export type QuiditySubmission = {
 export type QuidityFieldSource = { kind: "application" | "document" | "snapshot" | "secure_identifier"; label: string; file_id?: string; requires_review: boolean };
 export type QuidityState = {
   configured: boolean; environment: "sandbox" | "live"; submission: QuiditySubmission | null;
-  draft: unknown; missing_fields: string[]; vendor_missing_fields?: string[];
+  draft: unknown; missing_fields: string[]; vendor_missing_fields?: string[]; documents?: QuidityDocumentsState;
   sources?: Record<string, QuidityFieldSource>; conflicts?: Array<{ field: string; message: string }>;
 };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
