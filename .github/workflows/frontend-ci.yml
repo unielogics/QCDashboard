@@ -427,6 +427,7 @@ jobs:
           tests/file-ein.spec.ts
           scripts/check-file-ein.cjs
           src/components/file/MiddeskSandboxResearch.tsx
+          src/components/file/MiddeskSearchReview.tsx
           src/lib/middeskSandbox.ts
           tests/middesk-sandbox.spec.ts
           scripts/check-middesk-sandbox.cjs

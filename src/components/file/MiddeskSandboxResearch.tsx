@@ -7,20 +7,43 @@ import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
 import { saveBlobAs } from "@/lib/bucketFileSelection";
 import { Role } from "@/lib/enums.generated";
-import { MIDDESK_FIXTURES, MIDDESK_RUN_LABELS, isMiddeskRun, isMiddeskRunInProgress, isMiddeskSandboxRead, middeskFixtureLabel,
-  type MiddeskFixture, type MiddeskRun, type MiddeskSandboxRead } from "@/lib/middeskSandbox";
+import { MIDDESK_FIXTURES, MIDDESK_RUN_LABELS, isMiddeskReviewedSearchAllowed, isMiddeskRun, isMiddeskRunInProgress, isMiddeskSandboxRead, middeskFixtureLabel,
+  type MiddeskBlockReason, type MiddeskFixture, type MiddeskReviewedSearch, type MiddeskRun, type MiddeskSandboxRead, type MiddeskSearchDraft } from "@/lib/middeskSandbox";
 import { MiddeskFindings } from "./MiddeskFindings";
 import { MiddeskReportPreview } from "./MiddeskReportPreview";
+import { MiddeskSearchReview } from "./MiddeskSearchReview";
 import styles from "./MiddeskSandboxResearch.module.css";
 
-type Props = { profileId: string | null; fallback?: ReactNode };
+type UnavailableView = (content: ReactNode) => ReactNode;
+type Props = { profileId: string | null; fallback?: UnavailableView };
 type Action = "run" | "refresh" | "download";
+type ReviewedRun = { fixture: MiddeskFixture; include_ein: boolean; reviewed_search: MiddeskReviewedSearch };
+
+const reasons: Record<MiddeskBlockReason, string> = {
+  pilot_file_required: "Extended research is not available for this file. Middesk research requires a designated synthetic test file.",
+  sandbox_disabled: "Middesk sandbox research is turned off. Ask an administrator to enable it.",
+  test_key_required: "The Middesk sandbox test API key is missing or invalid. Ask an administrator to check the test credential.",
+  webhook_signing_required: "The sandbox webhook signing secret is missing. Ask an administrator to complete the webhook setup.",
+};
+
+const permissionReason = "You do not have permission to use Middesk research on this file. Ask an administrator to verify your file access and underwriting role.";
+const missingOptionsReason = "The Middesk search options are unavailable. Check sandbox status or ask an administrator to verify the sandbox setup.";
+
+function Unavailable({ fallback, message, retry }: { fallback?: UnavailableView; message: string; retry?: { check: () => void; pending: boolean } }) {
+  const content = <>
+    <p role="status" className="sub">{message}</p>
+    {retry ? <Btn disabled={retry.pending} onClick={retry.check}>Check sandbox status</Btn> : null}
+  </>;
+  return fallback ? fallback(content) : <div className={styles.workspace}>{content}</div>;
+}
 
 export function MiddeskSandboxResearch({ profileId, fallback }: Props) {
   const viewer = useCurrentUser();
   const allowed = viewer.data?.role === Role.SUPER_ADMIN || viewer.data?.role === Role.LOAN_EXEC;
   if (!viewer.authReady || viewer.isPending) return null;
-  if (!viewer.authScope || !allowed || !profileId) return fallback ?? null;
+  if (viewer.isError) return <Unavailable fallback={fallback} message="Your Middesk research permissions could not be checked. Reload the file or ask an administrator to check your access." />;
+  if (!viewer.authScope || !allowed) return <Unavailable fallback={fallback} message={permissionReason} />;
+  if (!profileId) return <Unavailable fallback={fallback} message="This file does not have an application profile. Open the application workspace to link its profile before running Middesk research." />;
   return <ScopedResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId} authScope={viewer.authScope} fallback={fallback} />;
 }
 
@@ -33,7 +56,13 @@ function isTemporaryReadError(error: unknown): boolean {
   return error instanceof TypeError || (error instanceof ApiError && error.status >= 500);
 }
 
-function ScopedResearch({ profileId, authScope, fallback }: { profileId: string; authScope: string; fallback?: ReactNode }) {
+function readFailureMessage(error: unknown): string {
+  if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return permissionReason;
+  if (error instanceof ApiError && error.status === 404) return "The Middesk sandbox endpoint is unavailable. Ask an administrator to verify the sandbox setup.";
+  return "The Middesk sandbox status could not be loaded. Check your connection and try again.";
+}
+
+function ScopedResearch({ profileId, authScope, fallback }: { profileId: string; authScope: string; fallback?: UnavailableView }) {
   const call = useAuthedApi();
   const client = useQueryClient();
   const queryKey = useMemo(() => ["middesk-sandbox", authScope, profileId], [authScope, profileId]);
@@ -52,18 +81,48 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
   });
   const [fixture, setFixture] = useState<MiddeskFixture>("corporation");
   const [includeEin, setIncludeEin] = useState(true);
+  const [reviewDraft, setReviewDraft] = useState<MiddeskSearchDraft | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
   const [issue, setIssue] = useState<"request" | "conflict" | "download" | null>(null);
   const request = useRef<AbortController | null>(null);
   const busyRef = useRef(false);
-  const intent = useRef<{ fixture: MiddeskFixture; includeEin: boolean; requestId: string } | null>(null);
+  const requestIds = useRef(new Map<string, string>());
+  const lastReview = useRef<ReviewedRun | null>(null);
   useEffect(() => () => { request.current?.abort(); }, []);
 
   const selectedRun = query.data?.runs.find(run => run.id === selectedRunId) ?? query.data?.runs[0] ?? null;
   const activeRun = query.data?.runs.find(isMiddeskRunInProgress);
   const enabled = query.data?.visible === true && query.data.enabled && !query.isError;
+  const options = query.data?.review_options;
+  const canReview = enabled && Boolean(options) && !activeRun;
   const retainCachedResults = query.isRefetchError && isTemporaryReadError(query.error);
+  const retry = { check: () => { void query.refetch(); }, pending: query.isFetching || query.fetchStatus === "paused" };
+
+  function openReview() {
+    if (!canReview || !options || busyRef.current) return;
+    const previous = lastReview.current;
+    const defaults = options.defaults[fixture];
+    const initial = previous?.fixture === fixture && previous.include_ein === includeEin
+      ? previous.reviewed_search
+      : { ...defaults, ein: includeEin ? defaults.ein : null };
+    setReviewDraft(initial);
+    setIssue(null);
+  }
+
+  function confirmReview() {
+    if (!options || !reviewDraft || !isMiddeskReviewedSearchAllowed(options, reviewDraft, includeEin)) return;
+    if (!canReview) {
+      setReviewDraft(null);
+      return;
+    }
+    const { address_line1, city, state, postal_code } = reviewDraft.address;
+    void act("run", {
+      fixture,
+      include_ein: includeEin,
+      reviewed_search: { business_name: reviewDraft.business_name, address: { address_line1, city, state, postal_code }, ein: reviewDraft.ein },
+    });
+  }
 
   function rememberRun(run: MiddeskRun) {
     client.setQueryData<MiddeskSandboxRead>(queryKey, current => {
@@ -80,14 +139,18 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
     setSelectedRunId(run.id);
   }
 
-  async function act(action: Action) {
-    if (!enabled || busyRef.current) return;
-    if (action === "run" && activeRun) return;
+  async function act(action: Action, reviewedRun?: ReviewedRun) {
+    if (busyRef.current || (action !== "download" && !enabled)) return;
+    if (action === "run" && (!canReview || !reviewedRun)) {
+      setReviewDraft(null);
+      return;
+    }
     if (action !== "run" && !selectedRun) return;
     if (action === "download" && selectedRun?.report_available !== true) return;
     busyRef.current = true;
     const controller = new AbortController(); request.current = controller;
     setBusy(action); setIssue(null);
+    const payloadKey = reviewedRun ? JSON.stringify(reviewedRun) : null;
     try {
       if (action === "download" && selectedRun) {
         const pdf = await call<Blob>(`${path}/runs/${encodeURIComponent(selectedRun.id)}/report.pdf`, {
@@ -102,26 +165,29 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
       let result: unknown;
       if (action === "refresh" && selectedRun) {
         result = await call<unknown>(`${path}/runs/${encodeURIComponent(selectedRun.id)}/refresh`, { method: "POST", signal: controller.signal });
-      } else {
-        // Retain the request ID after an uncertain failure: retrying the same
-        // fixture must not create another provider operation.
-        if (!intent.current || intent.current.fixture !== fixture || intent.current.includeEin !== includeEin) {
-          intent.current = { fixture, includeEin, requestId: crypto.randomUUID() };
-        }
+      } else if (reviewedRun && payloadKey) {
+        // Only the explicitly confirmed payload owns this idempotency key.
+        // A reopened review can retry that exact search after a lost response.
+        const requestId = requestIds.current.get(payloadKey) ?? crypto.randomUUID();
+        requestIds.current.set(payloadKey, requestId);
+        lastReview.current = reviewedRun;
         result = await call<unknown>(`${path}/runs`, { method: "POST", signal: controller.signal,
-          body: JSON.stringify({ fixture, include_ein: includeEin, request_id: intent.current.requestId }) });
+          body: JSON.stringify({ ...reviewedRun, request_id: requestId }) });
       }
       if (!isMiddeskRun(result)) throw new Error("Invalid sandbox run");
       await client.cancelQueries({ queryKey, exact: true });
       if (controller.signal.aborted) return;
       rememberRun(result);
-      if (action === "run") intent.current = null;
+      if (payloadKey) {
+        requestIds.current.delete(payloadKey);
+        lastReview.current = null;
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       if (action === "run" && error instanceof ApiError && error.status === 409) {
         // Another tab or operator can start a run after our last read. Load
         // the existing run and let the operator reconcile it in place.
-        intent.current = null;
+        if (payloadKey) requestIds.current.delete(payloadKey);
         setIssue("conflict");
         const latest = await query.refetch();
         const existing = latest.data?.runs.find(isMiddeskRunInProgress);
@@ -131,47 +197,68 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
       }
     } finally {
       request.current = null;
-      if (!controller.signal.aborted) { busyRef.current = false; setBusy(null); }
+      if (!controller.signal.aborted) {
+        busyRef.current = false;
+        setBusy(null);
+        if (action === "run") setReviewDraft(null);
+      }
     }
   }
 
   // Ordinary files and older backends must not display a sandbox surface.
   // Visibility is separate from setup readiness for the designated pilot.
-  if (query.isPending) return null;
-  if ((query.isError && !retainCachedResults) || query.data?.visible !== true) return fallback ?? null;
+  if (query.isPending && query.fetchStatus !== "paused") return null;
+  if ((query.isError && !retainCachedResults) || !query.data) {
+    const denied = query.error instanceof ApiError && (query.error.status === 401 || query.error.status === 403);
+    return <Unavailable fallback={fallback} message={readFailureMessage(query.error)} retry={denied ? undefined : retry} />;
+  }
+  if (!query.data.visible) return <Unavailable fallback={fallback} message={reasons.pilot_file_required} />;
 
   return <Panel title="Extended Research" sub="Manual Middesk sandbox research" className={styles.panel}
     actions={<CellChip tone="acc">Sandbox · Synthetic data</CellChip>}>
     <section aria-label="Middesk sandbox research" className={styles.workspace}>
       <Callout tone="acc">Runs use predefined synthetic company fixtures. This file’s business details, EIN, owners, and documents are not sent to Middesk. Sandbox findings do not change file decisions.</Callout>
-      {!query.data.enabled ? <p role="status" className="sub">Middesk sandbox research is unavailable. Ask an administrator to check the sandbox configuration.</p> : null}
+      {!query.data.enabled ? <p role="status" className="sub">{query.data.block_reason
+        ? reasons[query.data.block_reason]
+        : "Middesk sandbox research is unavailable. Ask an administrator to check the sandbox configuration."}</p> : null}
+      {query.data.enabled && !options ? <p role="status" className="sub">{missingOptionsReason}</p> : null}
 
       <div className={styles.controls}>
         <label className={styles.field}><span className="lbl">Synthetic fixture</span>
-          <select className="field" aria-label="Synthetic fixture" value={fixture} disabled={!enabled || Boolean(busy)} onChange={event => {
-            setFixture(event.target.value as MiddeskFixture); intent.current = null; setIssue(null);
+          <select className="field" aria-label="Synthetic fixture" value={fixture} disabled={!options || !enabled || Boolean(busy)} onChange={event => {
+            setFixture(event.target.value as MiddeskFixture); setIssue(null);
           }}>{MIDDESK_FIXTURES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
         </label>
-        <label className={styles.checkbox}><input type="checkbox" checked={includeEin} disabled={!enabled || Boolean(busy)}
-          onChange={event => { setIncludeEin(event.target.checked); intent.current = null; setIssue(null); }} />Include synthetic EIN check</label>
+        <label className={styles.checkbox}><input type="checkbox" checked={includeEin} disabled={!options || !enabled || Boolean(busy)}
+          onChange={event => { setIncludeEin(event.target.checked); setIssue(null); }} />Include synthetic EIN check</label>
       </div>
       <div className={styles.actions}>
-        <Btn variant="pri" disabled={!enabled || Boolean(busy) || Boolean(activeRun)} onClick={() => { void act("run"); }}>
-          {busy === "run" ? "Running sandbox research…" : "Run sandbox research"}
+        <Btn variant="pri" disabled={!canReview || Boolean(busy)} onClick={openReview}>
+          Review search
         </Btn>
         {selectedRun ? <Btn disabled={!enabled || Boolean(busy)} onClick={() => { void act("refresh"); }}>
           {busy === "refresh" ? "Refreshing result…" : "Refresh sandbox result"}
         </Btn> : null}
-        {selectedRun?.report_available === true ? <Btn disabled={!enabled || Boolean(busy)} onClick={() => { void act("download"); }}>
+        {selectedRun?.report_available === true ? <Btn disabled={Boolean(busy)} onClick={() => { void act("download"); }}>
           {busy === "download" ? "Downloading report…" : "Download Middesk report"}
         </Btn> : null}
         {activeRun && activeRun.id !== selectedRun?.id ? <Btn disabled={Boolean(busy)} onClick={() => setSelectedRunId(activeRun.id)}>
           View active sandbox run
         </Btn> : null}
-        {retainCachedResults ? <Btn disabled={query.isFetching || Boolean(busy)} onClick={() => { void query.refetch(); }}>
+        {retainCachedResults || !query.data.enabled || !options ? <Btn disabled={retry.pending || Boolean(busy)} onClick={retry.check}>
           Check sandbox status
         </Btn> : null}
       </div>
+      {options && reviewDraft ? <MiddeskSearchReview
+        open
+        options={options}
+        search={reviewDraft}
+        includeEin={includeEin}
+        busy={busy === "run"}
+        onChange={setReviewDraft}
+        onClose={() => { if (!busyRef.current) setReviewDraft(null); }}
+        onConfirm={confirmReview}
+      /> : null}
       {retainCachedResults ? <p role="status" className="sub">The latest sandbox status is unavailable. Saved results are shown below.</p> : null}
       {issue === "request" ? <p role="alert" className={styles.error}>Sandbox research could not be completed. Try again or refresh the result.</p> : null}
       {issue === "download" ? <p role="alert" className={styles.error}>The Middesk report could not be downloaded. Try again.</p> : null}
@@ -181,19 +268,19 @@ function ScopedResearch({ profileId, authScope, fallback }: { profileId: string;
       {activeRun && activeRun.id !== selectedRun?.id ? <p role="status" className="sub">Finish the active sandbox run before starting another.</p> : null}
 
       {selectedRun ? <section aria-label="Synthetic research result" className={styles.result}>
-        <div className={styles.resultHead}><div><b>{middeskFixtureLabel(selectedRun.fixture)}</b>
-          <p className="sub">Synthetic report · Updated {runTime(selectedRun.updated_at)} · {selectedRun.include_ein ? "EIN requested" : "EIN not requested"}</p></div>
+        <div className={styles.resultHead}><div><b>Synthetic verification report</b>
+          <p className="sub">Starting scenario {middeskFixtureLabel(selectedRun.fixture)} · Updated {runTime(selectedRun.updated_at)} · {selectedRun.include_ein ? "EIN requested" : "EIN not requested"}</p></div>
           <CellChip tone={selectedRun.status === "failed" ? "bad" : selectedRun.status === "needs_review" ? "warn" : "mut"}>{MIDDESK_RUN_LABELS[selectedRun.status]}</CellChip>
         </div>
         {query.data && query.data.runs.length > 1 ? <label className={styles.field}><span className="lbl">Sandbox run history</span>
           <select className="field" aria-label="Sandbox run history" value={selectedRun.id} disabled={Boolean(busy)} onChange={event => setSelectedRunId(event.target.value)}>
-            {query.data.runs.map(run => <option key={run.id} value={run.id}>{middeskFixtureLabel(run.fixture)} · {MIDDESK_RUN_LABELS[run.status]} · {runTime(run.created_at)}</option>)}
+            {query.data.runs.map(run => <option key={run.id} value={run.id}>Starting scenario {middeskFixtureLabel(run.fixture)} · {MIDDESK_RUN_LABELS[run.status]} · {runTime(run.created_at)}</option>)}
           </select></label> : null}
         {isMiddeskRunInProgress(selectedRun) ? <p role="status" className="sub">{selectedRun.status === "pending" || selectedRun.status === "submitting"
           ? "Waiting for Middesk. This result updates automatically."
           : "Middesk has not confirmed this request. Refresh its result before starting another run."}</p> : null}
         {selectedRun.status === "failed" ? <p role="alert" className={styles.error}>This synthetic research run failed. Refresh the result or start another sandbox run.</p> : null}
-        {enabled && selectedRun.report_available ? <MiddeskReportPreview profileId={profileId} runId={selectedRun.id} /> : null}
+        {selectedRun.report_available ? <MiddeskReportPreview profileId={profileId} runId={selectedRun.id} /> : null}
         {selectedRun.findings.length ? <MiddeskFindings key={selectedRun.id} findings={selectedRun.findings} /> : null}
       </section> : enabled && !query.isPending ? <p className="sub">No sandbox research has been run for this file.</p> : null}
     </section>
