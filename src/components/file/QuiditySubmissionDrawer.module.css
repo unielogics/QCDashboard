@@ -25,3 +25,27 @@
 .status dd { margin: 0; }
 .status ul { margin: 6px 0 0; padding-inline-start: 20px; }
 @media (max-width: 650px) { .grid { grid-template-columns: minmax(0, 1fr); } .form fieldset, .owner, .status { padding: 14px; } .status dl { grid-template-columns: minmax(0, 1fr); gap: 4px; } .status dd { margin-bottom: 7px; } }
+
+.prefill { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunken2); }
+.prefill h4 { margin: 0; font-size: 14px; }
+.prefill ul { margin: 6px 0 0; padding-inline-start: 20px; font-size: 13px; }
+.prefill summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.sources { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 1fr); gap: 6px 16px; margin: 12px 0 0; font-size: 12px; line-height: 1.5; }
+.sources dt { color: var(--muted); }.sources dd { margin: 0; overflow-wrap: anywhere; }
+.source { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.35; font-weight: 400; }
+.ownership .ownershipQuestion { margin: 0; padding: 16px; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); }
+.ownershipQuestion legend { float: left; width: 100%; padding: 0; margin-bottom: 10px; font-size: 13px; font-weight: 600; }
+.ownershipQuestion > * { clear: both; }.ownershipQuestion p { margin-top: 10px; }
+.answers { display: flex; flex-wrap: wrap; gap: 12px 24px; }.answers label { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.ownerTable :global(.cellchip) { font-size: 11px; }
+.ownerDetailRow > td { width: auto !important; padding: 0 !important; background: var(--sunken2); }
+.ownerDetails { padding: 18px; display: grid; gap: 14px; min-width: 0; }
+.ownerDetails h4 { margin: 0; font-size: 13px; }.ownerDetails .address { margin-top: 0; }
+.ownership .ownerFooter { padding: 14px 16px; margin: 0; border-top: 1px solid var(--line); align-items: flex-start; }
+.ownerFooter p { flex: 1 1 260px; min-width: 0; }.savedIdentifier { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.address { display: grid; gap: 12px; }
+@media (max-width: 650px) { .sources { grid-template-columns: minmax(0, 1fr); gap: 3px; }.sources dd { margin-bottom: 7px; }.ownerDetails { padding: 14px; }.ownership :global(.verification-section-head > div:first-child) { min-width: 0; } }
+
+.ownerDetailPanels { display: grid; gap: 0; min-width: 0; }
+.ownerDetailPanels > section { min-width: 0; border-top: 1px solid var(--line); background: var(--sunken2); }
+.reviewActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

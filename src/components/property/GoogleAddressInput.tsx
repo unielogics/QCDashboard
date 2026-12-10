@@ -70,6 +70,7 @@ export function AddressInput({
   showZip = true,
   publicAccess = false,
   acceptTyped = false,
+  searchPlaceholder = "Start typing property address...",
 }: {
   value: AddressParts | null;
   onChange: (next: AddressParts) => void;
@@ -91,6 +92,7 @@ export function AddressInput({
    * open, for a form that stores the parts.
    */
   acceptTyped?: boolean;
+  searchPlaceholder?: string;
 }) {
   const [query, setQuery] = useState(() => formatAddressParts(value));
   const [localValue, setLocalValue] = useState<AddressParts>(() => normalize(value));
@@ -279,7 +281,7 @@ export function AddressInput({
                 setQuery(e.target.value);
                 setMenuOpen(true);
               }}
-              placeholder="Start typing property address..."
+              placeholder={searchPlaceholder}
               // Bespoke: a bare input INSIDE a `.field` shell — the shell owns
               // the border, radius, padding and background, so this one must
               // own none of them.

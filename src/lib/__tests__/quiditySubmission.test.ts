@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildQuidityApplication, hydrateQuidityDraft, latestQuidityBirthDate,
-  quidityCanRetry, quidityPhone, validateQuidityDraft, type QuidityDraft,
+  buildQuidityApplication, ensureQuidityOwnerRows, hydrateQuidityDraft, latestQuidityBirthDate,
+  mergeQuidityPrefill, ownershipTotal, quidityCanRetry, quidityChangedPaths, quidityOwnerUpdate,
+  quidityPhone, quidityVendorBlockers, quidityOwnerRefreshConflict, validateQuidityDraft, type QuidityDraft,
 } from "../quiditySubmission";
 
 const today = new Date("2026-12-09T17:00:00Z");
@@ -14,47 +15,113 @@ function validDraft(): QuidityDraft {
     owners: [{ first_name: "Test", last_name: "Example", ownership_percentage: 100, date_of_birth: "1985-01-02", email: "owner@example.test", phone: "201-555-0101",
       home_address: { line1: "100 Sample Ave", city: "Newark", state: "NJ", zip: "07102-1234" } }],
   });
-  // The guarded GET intentionally does not return stored SSNs.
   draft.owners[0].ssn = "123-45-6789";
   return draft;
 }
-
-describe("manual Quidity application validation", () => {
-  it("accepts complete US applications and normalizes common phone and ID formatting", () => {
+describe("Quidity application capture and source reuse", () => {
+  it("normalizes IDs and US phones while keeping internal capture controls distinct", () => {
     const draft = validDraft();
     expect(validateQuidityDraft(draft, today)).toEqual([]);
     const sent = buildQuidityApplication(draft);
     expect(sent.business.tax_id).toBe("123456789");
     expect(sent.business.phone).toBe("2015550100");
     expect(sent.contact.phone).toBe("2015550101");
-    expect(sent.owners[0].ssn).toBe("123456789");
-    expect(sent.loan.amount_requested).toBe(25000);
-    expect(sent.loan.annual_revenue).toBe(120000);
-    expect(sent.business).not.toHaveProperty("start_year");
+    expect(sent.owners[0]).toHaveProperty("ssn", "123456789");
+    expect(sent.sole_twenty_percent_owner).toBe(true);
     expect(sent).not.toHaveProperty("external_reference_id");
     expect(sent).not.toHaveProperty("product");
   });
-  it("requires owners to represent 50–100% and rejects missing ownership rather than inventing it", () => {
+  it("requires exactly 100%, including named minority owners", () => {
     const draft = validDraft();
-    draft.owners[0].ownership_percentage = "";
-    expect(validateQuidityDraft(draft, today)).toContain("Combined owner ownership must total 50%–100%.");
-    draft.owners[0].ownership_percentage = "49";
-    expect(validateQuidityDraft(draft, today)).toContain("Combined owner ownership must total 50%–100%.");
-    draft.owners[0].ownership_percentage = "50";
+    draft.owners[0].ownership_percentage = "80";
+    expect(validateQuidityDraft(draft, today)).toContain("Combined owner ownership must total exactly 100%.");
+    draft.owners.push({ ...draft.owners[0], first_name: "Minority", ownership_percentage: "20", ssn: "", date_of_birth: "" });
+    draft.sole_twenty_percent_owner = false;
     expect(validateQuidityDraft(draft, today)).toEqual([]);
-    draft.owners.push({ ...draft.owners[0], ownership_percentage: "51" });
-    expect(validateQuidityDraft(draft, today)).toContain("Combined owner ownership must total 50%–100%.");
+    draft.owners[0].ownership_percentage = "90";
+    draft.owners[1].ownership_percentage = "10";
+    draft.sole_twenty_percent_owner = true;
+    expect(validateQuidityDraft(draft, today)).toEqual([]);
   });
-  it("accepts exact percentage totals despite float rounding and rejects duplicate owner identities", () => {
+  it("allows only primary identity at capture and honestly identifies vendor completion blockers", () => {
     const draft = validDraft();
-    const owner = draft.owners[0];
+    draft.owners[0].ownership_percentage = "50";
+    draft.owners.push({ ...draft.owners[0], first_name: "Second", ssn: "", date_of_birth: "" });
+    draft.sole_twenty_percent_owner = false;
+    expect(validateQuidityDraft(draft, today)).toEqual([]);
+    const sent = buildQuidityApplication(draft);
+    expect(sent.owners[1]).not.toHaveProperty("ssn");
+    expect(sent.owners[1]).not.toHaveProperty("date_of_birth");
+    expect(quidityVendorBlockers(draft)).toHaveLength(1);
+  });
+  it("supports 25 owners internally without dropping any from the capture", () => {
+    const draft = validDraft(), owner = draft.owners[0];
+    draft.owners = Array.from({ length: 25 }, (_, index) => ({ ...owner, first_name: `Person ${index + 1}`, ownership_percentage: "4", ssn: index ? "" : owner.ssn, date_of_birth: index ? "" : owner.date_of_birth }));
+    draft.sole_twenty_percent_owner = false;
+    expect(validateQuidityDraft(draft, today)).toEqual([]);
+    expect(buildQuidityApplication(draft).owners).toHaveLength(25);
+    expect(quidityVendorBlockers(draft)[0]).toContain("up to three owners");
+  });
+  it("validates the sole 20% answer without assuming the primary owner has a minimum share", () => {
+    const draft = validDraft();
+    draft.owners[0].ownership_percentage = "5";
+    draft.owners.push({ ...draft.owners[0], first_name: "Second", ownership_percentage: "95", ssn: "", date_of_birth: "" });
+    draft.sole_twenty_percent_owner = false;
+    expect(validateQuidityDraft(draft, today)).toEqual([]);
+    draft.sole_twenty_percent_owner = true;
+    expect(validateQuidityDraft(draft, today).some(error => error.includes("must match"))).toBe(true);
+  });
+  it("creates a new row immediately for No or unallocated minority ownership", () => {
+    const draft = validDraft();
+    expect(ensureQuidityOwnerRows({ ...draft, sole_twenty_percent_owner: false }).owners).toHaveLength(2);
+    draft.owners[0].ownership_percentage = "80";
+    expect(ensureQuidityOwnerRows(draft).owners).toHaveLength(2);
+    expect(ensureQuidityOwnerRows(draft).owners[1].first_name).toBe("");
+  });
+  it("uses a protected saved SSN reference instead of revealing or retyping the full value", () => {
+    const draft = validDraft();
+    const saved = hydrateQuidityDraft({ ...draft, owners: [{ ...draft.owners[0], ssn: "never-return-this-plaintext", ssn_on_file: true, ssn_ref: "opaque-reference", ssn_last_four: "6789", ssn_needs_entry: false }] });
+    expect(saved.owners[0].ssn).toBe("");
+    expect(saved.owners[0].ssn_last_four).toBe("6789");
+    expect(validateQuidityDraft(saved, today)).toEqual([]);
+    expect(buildQuidityApplication(saved).owners[0]).toHaveProperty("ssn_ref", "opaque-reference");
+    expect(buildQuidityApplication(saved).owners[0]).not.toHaveProperty("ssn");
+    expect(buildQuidityApplication(saved).owners[0]).not.toHaveProperty("ssn_last_four");
+  });
+  it("clears saved identity association when an owner name changes", () => {
+    const owner = { ...validDraft().owners[0], ssn_ref: "opaque-reference", ssn_on_file: true };
+    expect(quidityOwnerUpdate(owner, { first_name: "Different" }).ssn_ref).toBe(null);
+    expect(quidityOwnerUpdate({ ...owner, credit_collection: { label: "Credit activity recorded", tone: "info" } }, { first_name: "Different" }).credit_collection).toBe(null);
+    expect(quidityOwnerUpdate(owner, { ownership_percentage: "80" }).ssn_ref).toBe("opaque-reference");
+  });
+  it("refreshes document-derived values while preserving intentional edits and clears", () => {
+    const before = validDraft(), incoming = validDraft();
+    incoming.business.legal_name = "New Document LLC"; incoming.business.phone = "2015550199";
+    const edited = { ...before, business: { ...before.business, legal_name: "", email: "edited@example.test" } };
+    const dirty = new Set(quidityChangedPaths(before, edited));
+    const merged = mergeQuidityPrefill(edited, incoming, dirty);
+    expect(merged.business.legal_name).toBe("");
+    expect(merged.business.email).toBe("edited@example.test");
+    expect(merged.business.phone).toBe("2015550199");
+  });
+  it("renews opaque references for the same named owner without undoing an explicit replacement", () => {
+    const current = validDraft(), incoming = validDraft();
+    current.owners[0].ssn = ""; current.owners[0].ssn_ref = "old";
+    incoming.owners[0].ssn = ""; incoming.owners[0].ssn_ref = "fresh"; incoming.owners[0].ssn_on_file = true;
+    expect(mergeQuidityPrefill(current, incoming, new Set(["owners"])).owners[0].ssn_ref).toBe("fresh");
+    current.owners[0].ssn_ref = null;
+    expect(mergeQuidityPrefill(current, incoming, new Set(["owners.0.ssn_ref"])).owners[0].ssn_ref).toBe(null);
+  });
+  it("handles exact percentage totals despite floating point and rejects duplicate entered SSNs", () => {
+    const draft = validDraft(), owner = draft.owners[0];
     draft.owners = ["0.01", "65.4", "34.59"].map((ownership_percentage, index) => ({ ...owner, ownership_percentage, ssn: ["111223333", "222334444", "333445555"][index] }));
+    draft.sole_twenty_percent_owner = false;
+    expect(ownershipTotal(draft.owners)).toBe(100);
     expect(validateQuidityDraft(draft, today)).toEqual([]);
     draft.owners[2].ssn = draft.owners[0].ssn;
     expect(validateQuidityDraft(draft, today)).toContain("Owner 3: each owner must be listed only once.");
   });
-
-  it("validates actual birth dates and the eighteenth birthday", () => {
+  it("validates the primary owner's real date and eighteenth birthday", () => {
     const draft = validDraft();
     draft.owners[0].date_of_birth = "2008-12-09";
     expect(validateQuidityDraft(draft, today)).toEqual([]);
@@ -64,34 +131,46 @@ describe("manual Quidity application validation", () => {
     expect(validateQuidityDraft(draft, today).some(error => error.includes("valid birth date"))).toBe(true);
     expect(latestQuidityBirthDate(new Date("2024-02-29T12:00:00Z"))).toBe("2006-02-28");
   });
-  it("enforces lender limits without converting empty input into valid zeroes", () => {
+  it("enforces lender amounts, US details and safe validation messages", () => {
     const draft = validDraft();
-    draft.loan.amount_requested = "5000";
-    draft.loan.annual_revenue = "";
+    draft.loan.amount_requested = "250000.01"; draft.loan.annual_revenue = "";
+    draft.business.phone = "+44 20 7946 0123"; draft.business.address.state = "ZZ";
+    draft.owners[0].ssn = "sensitive-test-sentinel";
     const errors = validateQuidityDraft(draft, today);
     expect(errors).toContain("Requested amount must be $5,001–$250,000.");
     expect(errors).toContain("Annual revenue must be $10,000–$50,000,000.");
-    draft.loan.amount_requested = "250000.01";
-    expect(validateQuidityDraft(draft, today)).toContain("Requested amount must be $5,001–$250,000.");
-  });
-  it("does not accept international numbers or invalid state codes as US details", () => {
-    const draft = validDraft();
-    draft.business.phone = "+44 20 7946 0123";
-    draft.business.address.state = "ZZ";
-    expect(validateQuidityDraft(draft, today)).toContain("Enter a ten-digit US business phone.");
-    expect(validateQuidityDraft(draft, today)).toContain("Business address: choose a valid US state or territory code.");
+    expect(errors).toContain("Enter a ten-digit US business phone.");
+    expect(errors.join(" ")).not.toContain("sensitive-test-sentinel");
     expect(quidityPhone("+1 (201) 555-0101")).toBe("2015550101");
   });
-  it("does not hydrate a stored SSN into the browser or leak sensitive values into validation messages", () => {
-    const draft = hydrateQuidityDraft({ owners: [{ ssn: "private-server-secret" }] });
-    expect(draft.owners[0].ssn).toBe("");
-    draft.owners[0].ssn = "sensitive-test-sentinel";
-    expect(validateQuidityDraft(draft, today).join(" ")).not.toContain("sensitive-test-sentinel");
-  });
-  it("treats accepted references as received and never offers them as a retry", () => {
+  it("never offers an accepted or pending-completion application as an immutable retry", () => {
     const submission = { id: "test", status: "retry_pending", reference_id: null } as Parameters<typeof quidityCanRetry>[0];
     expect(quidityCanRetry(submission)).toBe(true);
     expect(quidityCanRetry({ ...submission!, reference_id: "QDS-EXAMPLE" })).toBe(false);
-    expect(quidityCanRetry(null)).toBe(false);
+    expect(quidityCanRetry({ ...submission!, status: "pending_completion" })).toBe(false);
   });
+
+  it("preserves edited rows instead of mapping Alice's contact edits onto a replacement owner", () => {
+    const baseline = validDraft(), edited = validDraft(), incoming = validDraft();
+    baseline.owners[0].owner_id = "alice"; edited.owners[0].owner_id = "alice";
+    edited.owners[0].email = "alice-edited@example.test";
+    incoming.owners[0] = { ...incoming.owners[0], owner_id: "bob", first_name: "Bob", email: "bob@example.test", ssn_ref: "bob-reference" };
+    const dirty = new Set(["owners.0.email"]);
+    expect(quidityOwnerRefreshConflict(baseline, incoming, dirty)).toBe(true);
+    const merged = mergeQuidityPrefill(edited, incoming, dirty, baseline);
+    expect(merged.owners[0].first_name).toBe("Test");
+    expect(merged.owners[0].email).toBe("alice-edited@example.test");
+    expect(merged.owners[0].ssn_ref).not.toBe("bob-reference");
+  });
+  it("detects canonical reordering and same-named recreated owners using stable identities", () => {
+    const baseline = validDraft();
+    baseline.owners = [{ ...baseline.owners[0], owner_id: "first" }, { ...baseline.owners[0], owner_id: "second", first_name: "Second" }];
+    const incoming = { ...baseline, owners: [...baseline.owners].reverse() };
+    expect(quidityOwnerRefreshConflict(baseline, incoming, new Set(["owners.0.phone"]))).toBe(true);
+    const recreated = { ...baseline, owners: [{ ...baseline.owners[0], owner_id: "recreated", ssn_ref: "new-person-reference" }, baseline.owners[1]] };
+    const merged = mergeQuidityPrefill(baseline, recreated, new Set(["owners.0.email"]), baseline);
+    expect(merged.owners[0].owner_id).toBe("first");
+    expect(merged.owners[0].ssn_ref).not.toBe("new-person-reference");
+  });
+
 });

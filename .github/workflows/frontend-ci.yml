@@ -148,6 +148,9 @@ jobs:
         run: >-
           pnpm exec eslint
           src/components/file/QuiditySubmissionDrawer.tsx
+          src/components/file/QuidityOwnersTable.tsx
+          src/components/file/QuidityAddressFields.tsx
+          src/components/property/GoogleAddressInput.tsx
           src/lib/quiditySubmission.ts
           src/lib/__tests__/quiditySubmission.test.ts
           tests/quidity-submission.spec.ts
