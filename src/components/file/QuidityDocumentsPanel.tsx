@@ -106,7 +106,7 @@ export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>
   const busy = disabled || operation !== null;
   const canSend = Boolean(referenceId && documents.can_send && toSend.length && !busy && !unconfirmed && staleRevision === null);
   const unknown = documents.items.filter(item => quidityDocumentIsStatement(item) && (!item.statement_month || !item.account_last_four)).length;
-  const uncertain = documents.items.some(item => item.transfer?.status === "uncertain");
+  const uncertain = documents.items.some(item => item.transfer?.status === "uncertain") || documents.history.some(transfer => transfer.status === "uncertain");
   const rows = sortQuidityDocuments(documents.items);
   const internalHref = workspace ? fileHref(workspace.intakeId, "documents") : null;
   return <section className={styles.panel} aria-label="Quidity supporting documents">
@@ -115,10 +115,10 @@ export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>
     </header>
     <dl className={styles.counts}>
       <div><dt>Unique internal supporting files</dt><dd>{documents.internal_unique_files_count}</dd></div>
-      <div><dt>{environment === "sandbox" ? "Quidity metadata receipts" : "Quidity documents received"}</dt><dd>{documents.provider_received_count === null ? "Not yet confirmed" : documents.provider_received_count}</dd><small>Last confirmed: {timestamp(documents.provider_refreshed_at)}</small></div>
+      <div><dt>Documents listed by Quidity</dt><dd>{documents.provider_received_count === null ? "Not yet confirmed" : documents.provider_received_count}</dd><small>Provider list checked: {timestamp(documents.provider_refreshed_at)}</small></div>
       <div><dt>Selected to send</dt><dd>{toSend.length}</dd><small>Previously sent and pending files are excluded.</small></div>
     </dl>
-    {documents.provider_refresh_error && <Callout tone="warn"><strong>Quidity status could not be refreshed.</strong><p>{documents.provider_refresh_error}</p><p>Last check: {timestamp(documents.provider_last_checked_at)}. The last confirmed receipt count is kept above.</p></Callout>}
+    {documents.provider_refresh_error && <Callout tone="warn"><strong>Quidity status could not be refreshed.</strong><p>{documents.provider_refresh_error}</p><p>Last check: {timestamp(documents.provider_last_checked_at)}. The last successful provider count is kept above.</p></Callout>}
     {documents.target_identity_issue && <Callout tone="warn"><span role="alert">{documents.target_identity_issue}</span><p>Review the business association in the internal file before sending documents.</p></Callout>}
     {documents.coverage.accounts.length > 0 && <div className={styles.coverage} aria-label="Internal statement coverage">{documents.coverage.accounts.map(account => <div key={account.account_key}>
       <strong>{quidityDocumentAccount(account.account_last_four)}</strong><p>{account.available_complete_months.length} complete months available: {months(account.available_complete_months)}</p>
@@ -126,7 +126,7 @@ export const QuidityDocumentsPanel = forwardRef<QuidityDocumentsControls, Props>
       {account.stale && <p className={styles.warning}>Missing expected months: {months(account.missing_months)}. Expected period: {months(account.expected_months)}. Older available statements do not fill these gaps.</p>}
     </div>)}</div>}
     {unknown > 0 && <p className={styles.warning}>{unknown} statement file{unknown === 1 ? " needs" : "s need"} month or bank account review. Unknown values are not guessed.</p>}
-    {(uncertain || unconfirmed) && <Callout tone="warn"><strong>Some receipt confirmations are unknown.</strong><p>Refresh Quidity status to reconcile existing uploads. Unconfirmed files cannot be resent while their receipt is uncertain.</p><Btn onClick={onRefresh} disabled={busy}>Refresh Quidity status</Btn></Callout>}
+    {(uncertain || unconfirmed) && <Callout tone="warn"><strong>Individual file receipts remain unconfirmed.</strong><p>Quidity’s document list does not confirm a receipt for each internal file. Refresh checks for new receipt information. Unconfirmed transfers stay locked to prevent duplicate uploads.</p><Btn onClick={onRefresh} disabled={busy}>Refresh Quidity status</Btn></Callout>}
     {documents.selection_issue && <Callout tone="warn"><span role="alert">{documents.selection_issue}</span><p>Review these current choices and save the selection before sending.</p></Callout>}
     {selection.changed && !documents.selection_issue && <Callout tone="warn"><p>Files, content versions, or saved choices changed during refresh. Your choices are kept where the same eligible file is available; review the list before sending.</p></Callout>}
     <div className={styles.toolbar} aria-label="Document selection controls">

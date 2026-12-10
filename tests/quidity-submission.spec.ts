@@ -406,7 +406,7 @@ test("documents show latest recognized months and masked bank accounts beside ev
   const panel = documentsPanel(page);
   await expect(panel.getByRole("checkbox", { checked: true })).toHaveCount(6);
   await expect(panel.getByText("Unique internal supporting files", { exact: true })).toBeVisible();
-  await expect(panel.getByText("Quidity metadata receipts", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Documents listed by Quidity", { exact: true })).toBeVisible();
   await expect(statementRow(page)).toContainText("September 2026");
   await expect(statementRow(page)).toContainText("Bank account ••1111");
   await expect(statementRow(page, "Statement b-09.pdf")).toContainText("Bank account ••2222");
@@ -495,6 +495,42 @@ test("unconfirmed delivery is reconciled without duplicate sends or checkbox res
   expect(documentCalls(f, "documents/send")).toHaveLength(1); expect(documentCalls(f, "refresh")).toHaveLength(1); expect(writes(f)).toEqual([]); clean(f);
 });
 
+test("provider aggregate six does not confirm six ambiguous individual file receipts or allow resend", async ({ page }, info) => {
+  const docs = documentsFixture({ provider_received_count: 6, can_send: false });
+  docs.items = docs.items.map(item => item.selected ? { ...item, locked: true, transfer: documentTransfer({ id: `ambiguous-${item.item_id}`, status: "uncertain", received_at: null, statement_month: item.statement_month, account_key: item.account_key, account_last_four: item.account_last_four }) } : item);
+  docs.provider_documents_received = docs.items.filter(item => item.selected).map(item => ({ category: "Bank Statement", file_name: `Bank Statement ${item.statement_month}.pdf`, received_at: "2026-12-10T14:00:00Z" }));
+  const f = await fixture(page, { submission: accepted(), documents: docs }); await open(page);
+  const panel = documentsPanel(page);
+  await expect(panel.getByText("Documents listed by Quidity", { exact: true }).locator("..").locator("dd")).toHaveText("6");
+  await expect(panel).toContainText("Provider list checked:");
+  await expect(panel.getByText("Receipt unconfirmed", { exact: true })).toHaveCount(6);
+  await expect(panel.getByText("Individual file receipts remain unconfirmed.", { exact: true })).toBeVisible();
+  await expect(panel).toContainText("Quidity’s document list does not confirm a receipt for each internal file.");
+  await expect(panel.getByRole("button", { name: "Send selected (0)", exact: true })).toBeDisabled();
+  await panel.getByRole("button", { name: "Refresh Quidity status", exact: true }).click();
+  await expect(panel.getByText("Receipt unconfirmed", { exact: true })).toHaveCount(6);
+  await expect(panel.getByRole("checkbox", { checked: true, disabled: true })).toHaveCount(6);
+  await expect(panel.getByRole("button", { name: "Send selected (0)", exact: true })).toBeDisabled();
+  await panel.getByText("Individual file receipts remain unconfirmed.", { exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("quidity-aggregate-unconfirmed-receipts.png"), fullPage: true });
+  expect(documentCalls(f, "refresh")).toHaveLength(1); expect(documentCalls(f, "documents/send")).toEqual([]); expect(writes(f)).toEqual([]); clean(f);
+});
+
+test("history-only uncertain transfers keep the global receipt warning without enabling resend", async ({ page }) => {
+  const docs = documentsFixture({ items: [], internal_unique_files_count: 0, provider_received_count: 6, can_send: false,
+    history: Array.from({ length: 6 }, (_, index) => ({ ...documentTransfer({ id: `history-uncertain-${index}`, status: "uncertain", received_at: null }), file_id: `removed-${index}` })) });
+  const f = await fixture(page, { submission: accepted(), documents: docs }); await open(page);
+  const panel = documentsPanel(page);
+  await expect(panel.getByText("Individual file receipts remain unconfirmed.", { exact: true })).toBeVisible();
+  await expect(panel).toContainText("Unconfirmed transfers stay locked to prevent duplicate uploads.");
+  await expect(panel.getByRole("button", { name: "Send selected (0)", exact: true })).toBeDisabled();
+  await panel.getByRole("button", { name: "Refresh Quidity status", exact: true }).click();
+  await expect(panel.getByText("Individual file receipts remain unconfirmed.", { exact: true })).toBeVisible();
+  await panel.getByText("Earlier document receipts and attempts (6)", { exact: true }).click();
+  await expect(panel.getByText("uncertain", { exact: true })).toHaveCount(6);
+  expect(documentCalls(f, "refresh")).toHaveLength(1); expect(documentCalls(f, "documents/send")).toEqual([]); expect(writes(f)).toEqual([]); clean(f);
+});
+
 test("saving stale choices is available after reopening and failed provider refresh preserves known counts", async ({ page }) => {
   const docs = documentsFixture({ selection_issue: "A selected source was replaced. Review and save the current selection.", can_send: false });
   const f = await fixture(page, { submission: accepted(), documents: docs }); await open(page);
@@ -503,7 +539,7 @@ test("saving stale choices is available after reopening and failed provider refr
   await panel.getByRole("button", { name: "Save selection", exact: true }).click();
   f.state.providerFailure = true; await dialog(page).getByRole("button", { name: "Refresh status", exact: true }).click();
   await expect(panel).toContainText("Synthetic provider refresh unavailable");
-  await expect(panel).toContainText("The last confirmed receipt count is kept above.");
+  await expect(panel).toContainText("The last successful provider count is kept above.");
   expect(f.state.records[PROFILE].documents!.provider_received_count).toBe(0);
   expect(f.state.records[PROFILE].documents!.provider_refreshed_at).toBe("2026-12-10T14:00:00Z");
   expect(writes(f)).toEqual([]); clean(f);
