@@ -26,6 +26,19 @@ describe("the funding request saved at intake", () => {
     expect(html).toContain("/settings?section=funding_programs&amp;program=test_program");
   });
 
+  it("shows the applicant's saved uses and identifies the primary use", () => {
+    const application = {
+      ...review,
+      small_business_loan_facts: {
+        use_of_funds: ["purchase_inventory", "debt_consolidation_refinance"],
+        primary_use_of_funds: "debt_consolidation_refinance",
+      },
+    };
+    const html = renderToStaticMarkup(createElement(RequestedFundingProgramDetails, { review: application, canOpenCatalog: false }));
+    expect(html).toContain("Use of funds");
+    expect(html).toContain("Purchase inventory · Debt consolidation / refinance (primary)");
+  });
+
   it("shows an upper limit without inventing a floor and keeps the catalog link staff-role scoped", () => {
     const updated: IntakeProgramReview = {
       ...review,
@@ -41,6 +54,7 @@ describe("the funding request saved at intake", () => {
     expect(html).not.toContain("View current program");
     expect(html).not.toContain("Amount outside published range");
     expect(html).not.toContain("Reported industry codes");
+    expect(html).not.toContain("Use of funds");
   });
   it("displays both programs on the same request, flags only the affected offer, and keeps the shared amount once", () => {
     const primary = review.requested_funding_program;
