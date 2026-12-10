@@ -78,6 +78,7 @@ import { DealAnalyzerSection } from "./DealAnalyzerSection";
 import { BookingPageSettingsSection } from "@/components/settings/BookingPageSettingsSection";
 import { ClientAccessSection } from "@/components/settings/ClientAccessSection";
 import { FundingProgramsSection } from "@/components/settings/FundingProgramsSection";
+import { BlueprintConfigurationHealth } from "@/components/settings/FundingProgramBlueprintSettings";
 import { BlueprintBrandingSection, defaultBlueprintBranding } from "@/components/settings/BlueprintBrandingSection";
 import { CreditLinkingSection } from "@/components/settings/CreditLinkingSection";
 import { SignedFormsApprovalSection } from "@/components/settings/SignedFormsApprovalSection";
@@ -158,6 +159,7 @@ function defaultChecklist(loanType: string): LoanTypeChecklist {
 export default function SettingsPage() {
   const profile = useActiveProfile();
   const signedInUser = useCurrentUser();
+  const call = useAuthedApi();
   const canManageFeed = canManageChatgptFeed(signedInUser.data);
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -548,7 +550,12 @@ export default function SettingsPage() {
         )}
         {section === "deal_analyzer" && <DealAnalyzerSection />}
         {section === "property_intelligence" && <PropertyIntelligenceSection canEdit={canEdit} />}
-        {section === "connections" && <ConnectionsSection />}
+        {section === "connections" && (
+          <>
+            {canEdit ? <BlueprintConfigurationHealth call={call} publicPlaybookOnly /> : null}
+            <ConnectionsSection />
+          </>
+        )}
         {section === "email_footer" && (
           <EmailFooterSection
             draft={draft}

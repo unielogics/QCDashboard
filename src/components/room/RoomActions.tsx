@@ -108,6 +108,7 @@ function BankConnect({
   selectedProducts,
   roomKind,
   onConnected,
+  playbookBanking,
   locale = "en",
 }: {
   token: string;
@@ -121,6 +122,7 @@ function BankConnect({
   selectedProducts: string[];
   roomKind: RoomKind;
   onConnected: () => void;
+  playbookBanking: boolean;
   locale?: "en" | "es";
 }) {
   const t=useCallback((en:string,es:string)=>locale==="es"?es:en,[locale]);
@@ -370,7 +372,9 @@ function BankConnect({
       </div>
       <div className="panel-b">
         <p className="sub">
-          {t("Connect every business operating account you want considered.","Conecte cada cuenta operativa del negocio que desee incluir.")} {selectedProducts.includes("assets") && selectedProducts.includes("statements")
+          {playbookBanking
+            ? t("Connect your main business operating account.","Conecte la cuenta operativa principal de su negocio.")
+            : t("Connect every business operating account you want considered.","Conecte cada cuenta operativa del negocio que desee incluir.")} {selectedProducts.includes("assets") && selectedProducts.includes("statements")
             ? t("Plaid provides read-only balances and transaction history plus bank-produced statement PDFs.","Plaid proporciona saldos e historial de transacciones de solo lectura, además de estados en PDF emitidos por el banco.")
             : selectedProducts.includes("statements")
               ? t("Plaid retrieves bank-produced statement PDFs for the selected date range.","Plaid obtiene estados en PDF emitidos por el banco para el período seleccionado.")
@@ -388,10 +392,12 @@ function BankConnect({
                   <span className="sub" style={{ display: "block", marginTop: 3 }}>
                     {connection.accounts_label || t("Account details syncing","Sincronizando datos de la cuenta")} · {connection.statement_months.length ? `${connection.statement_months.length} ${locale === "es" ? connection.statement_months.length === 1 ? "mes de estados" : "meses de estados" : `statement month${connection.statement_months.length === 1 ? "" : "s"}`}` : t("evidence syncing","sincronizando registros")}
                   </span>
-                  {connection.unavailable_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{t("This institution cannot provide Statement PDFs through Plaid. Upload the requested bank PDFs instead; Assets will continue when selected.","Esta institución no proporciona estados en PDF mediante Plaid. Cargue los PDF solicitados; los datos bancarios seguirán disponibles si se seleccionaron.")}</span> : connection.pending_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{t("Authorize products for this bank:","Autorice los productos para este banco:")} {connection.pending_products.map((product) => product === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")).join(t(" and "," y "))}</span> : connection.update_mode_reason ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{bankUpdateMessage(connection,locale)}</span> : null}
+                  {connection.unavailable_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{playbookBanking
+                    ? t("This bank cannot share statement PDFs through Plaid. You can continue with your existing records or connect another operating account.","Este banco no puede compartir estados en PDF mediante Plaid. Puede continuar con sus registros actuales o conectar otra cuenta operativa.")
+                    : t("This institution cannot provide Statement PDFs through Plaid. Upload the requested bank PDFs instead; Assets will continue when selected.","Esta institución no proporciona estados en PDF mediante Plaid. Cargue los PDF solicitados; los datos bancarios seguirán disponibles si se seleccionaron.")}</span> : connection.pending_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{t("Authorize products for this bank:","Autorice los productos para este banco:")} {connection.pending_products.map((product) => product === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")).join(t(" and "," y "))}</span> : connection.update_mode_reason ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{bankUpdateMessage(connection,locale)}</span> : null}
                 </div>
                 <CellChip tone={connection.authorization_state === "authorized" ? "ok" : "warn"}>
-                  {connection.authorization_state === "client_authorization_required" ? t("Authorization needed","Se requiere autorización") : connection.authorization_state === "fallback_required" ? t("PDF upload needed","Se requiere cargar PDF") : connection.status}
+                  {connection.authorization_state === "client_authorization_required" ? t("Authorization needed","Se requiere autorización") : connection.authorization_state === "fallback_required" ? (playbookBanking ? t("Statement PDFs unavailable","Estados en PDF no disponibles") : t("PDF upload needed","Se requiere cargar PDF")) : connection.status}
                 </CellChip>
                 {connection.is_primary_operating ? (
                   <CellChip tone="acc">{t("Main operating bank","Banco operativo principal")}</CellChip>
@@ -496,6 +502,7 @@ export function RoomActions({
   onChanged,
   view = "all",
   focusRequestId,
+  playbookBanking = false,
   locale = "en",
 }: {
   token: string;
@@ -506,6 +513,8 @@ export function RoomActions({
   view?: "all" | "banking" | "agreements";
   /** Deep-links or in-room payment actions can open one pending request directly. */
   focusRequestId?: string | null;
+  /** Use the Playbook's Plaid-only banking guidance. */
+  playbookBanking?: boolean;
   /** Optional banking-language override; the server disclosure remains verbatim. */
   locale?: "en" | "es";
 }) {
@@ -715,6 +724,7 @@ export function RoomActions({
           selectedProducts={features.plaid_selected_products ?? ["assets"]}
           roomKind={roomKind}
           locale={locale}
+          playbookBanking={playbookBanking}
           onConnected={() => {
             void load();
             onChanged();
