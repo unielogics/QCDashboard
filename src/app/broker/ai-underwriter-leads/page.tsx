@@ -23,7 +23,7 @@ import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields
 // endpoints, the DEALER_PARTNER gate and both deep links are unchanged.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { PartnerFileDirectory } from "@/components/broker/workspace/PartnerFileDirectory";
 import { partnerViewerKey } from "@/lib/partnerWorkspace";
@@ -175,6 +175,9 @@ function BrokerFilesWorkspace() {
   const firm = usePartnerFirmWorkspace();
   const legacyOriginator = me?.role === "broker" && !firm.eligible;
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const submittedParam = searchParams.get("submitted");
+  const submittedLinkId = submittedParam && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(submittedParam) ? submittedParam : null;
   const initialFilesFilter = searchParams.get("drafts") === "1" ? "draft" : "all";
 
   const queryClient = useQueryClient();
@@ -238,6 +241,7 @@ function BrokerFilesWorkspace() {
   // Deep link from the global Messages inbox: ?lead=<id>&tab=messages opens
   // that lead straight on its Messages tab (files one click away).
   useEffect(() => {
+    if (submittedLinkId) return;
     const leadId = searchParams.get("lead");
     if (!leadId) return;
     const tab = searchParams.get("tab") === "messages" ? "messages" : "overview";
@@ -522,7 +526,18 @@ function BrokerFilesWorkspace() {
   return (
     <div className="grid">
       {firm.checking ? <p role="status">Checking your firm workspace…</p>
-        : firm.eligible ? <PartnerFileDirectory key={initialFilesFilter} initialStatus={initialFilesFilter} onOpen={id => void openLead(id)}
+        : firm.eligible ? <PartnerFileDirectory key={initialFilesFilter} initialStatus={initialFilesFilter}
+          compactSubmittedFiles={firm.data?.company.portal_type === "accountant"}
+          submittedLinkId={submittedLinkId}
+          onCloseSubmittedLink={() => {
+            const params = new URLSearchParams(searchParams);
+            params.delete("submitted");
+            params.delete("lead");
+            params.delete("tab");
+            const remaining = params.toString();
+            router.replace("/broker/ai-underwriter-leads" + (remaining ? "?" + remaining : ""), { scroll: false });
+          }}
+          onOpen={id => void openLead(id)}
           onStartFile={() => { setProspectSeed(null); openCreation(); }}
           onConvert={prospect => { setProspectSeed(prospect); setProgramKey(prospect.program_key || ""); openCreation(); }} />
         : legacyOriginator ? <OriginatorFileDirectory onOpen={id => void openLead(id)}

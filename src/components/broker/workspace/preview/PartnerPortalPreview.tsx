@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useCopied } from "@/components/file/ContactActions";
 import { partnerPreviewHref, type PartnerPreviewAccount, type PartnerPreviewPanel } from "@/lib/partnerPreview";
-import { PartnerFilesView, type PartnerFileFilter, type PartnerFileStatus } from "../PartnerFilesView";
+import { PartnerFilesView, partnerFileButtonId, type PartnerFileFilter, type PartnerFileStatus } from "../PartnerFilesView";
 import { PartnerPortalMasthead } from "../PartnerPortalMasthead";
+import { PartnerSubmittedFileFrame, PartnerSubmittedFileView, type PartnerSubmittedDocument, type PartnerSubmittedFile } from "../PartnerSubmittedFileView";
+import detailStyles from "../PartnerSubmittedFile.module.css";
 import styles from "../PartnerPortal.module.css";
 
 const accounts = {
@@ -50,9 +52,71 @@ function PreviewEin({ value, business }: { value: string; business: string }) {
 
 const decidedStatuses: readonly PartnerFileStatus[] = ["approved", "funded", "declined"];
 
-function MyFiles({ newFileHref }: { newFileHref: string }) {
+type PreviewFile = typeof files[number];
+
+const sampleDocuments = [
+  "Funding application.pdf", "November bank statement.pdf", "October bank statement.pdf",
+  "September bank statement.pdf", "Profit and loss statement.pdf", "Business tax return.pdf",
+];
+
+function PreviewSubmittedFile({ file, firm, onBack }: { file: PreviewFile; firm: string; onBack: () => void }) {
+  const [selected, setSelected] = useState(false);
+  const [added, setAdded] = useState(false);
+  const addedDocument = "Updated bank statement.pdf";
+  const documents: PartnerSubmittedDocument[] = sampleDocuments.slice(0, Number.parseInt(file.documents, 10)).map((file_name, index) => ({
+    id: "sample-document-" + index, file_name, content_type: "application/pdf", size_bytes: 480_000 + index * 20_000, received_at: "2026-12-09",
+  }));
+  if (added) documents.push({
+    id: "sample-additional-document", file_name: addedDocument, content_type: "application/pdf", size_bytes: 240_000, received_at: "2026-12-12",
+  });
+  const data: PartnerSubmittedFile = {
+    id: file.id, reference: file.id, business_name: file.business, company_name: firm, status: file.status,
+    submitted_at: "2026-12-09", documents, can_upload_documents: true,
+    submission: {
+      contact_name: "Sample Business Owner", email: "business@example.test", phone: "973-555-0148",
+      program_name: "Working capital", requested_amount: 150_000, loan_purpose: "Inventory and operating expenses",
+    },
+    qc_comments: [{
+      id: "sample-comment", body: "We received the application and started reviewing the funding request. Please add the latest bank statement when it is ready.",
+      author_name: "Qualified Commercial", created_at: "2026-12-11",
+    }],
+  };
+  return <PartnerSubmittedFileFrame title={file.business} data={data} onBack={onBack}>
+    <PartnerSubmittedFileView data={data} upload={
+      <div className={detailStyles.upload}
+        onDragOver={event => event.preventDefault()}
+        onDrop={event => event.preventDefault()}>
+        {added ? <p role="status" className={detailStyles.feedback}>One sample document received.</p>
+          : selected ? <div className={detailStyles.actions}>
+            <span>Selected sample: {addedDocument}</span>
+            <button className={styles.primary} type="button" onClick={() => setAdded(true)}>Add sample document</button>
+          </div>
+          : <div className={detailStyles.actions}>
+            <button className={styles.primary} type="button" onClick={() => setSelected(true)}>Choose sample document</button>
+          </div>}
+      </div>
+    } />
+  </PartnerSubmittedFileFrame>;
+}
+
+function MyFiles({ newFileHref, firm }: { newFileHref: string; firm: string }) {
   const [status, setStatus] = useState<PartnerFileFilter>("all");
   const [query, setQuery] = useState("");
+  const [submitted, setSubmitted] = useState<PreviewFile | null>(null);
+  const scrollBeforeOpen = useRef(0);
+  function open(file: PreviewFile) {
+    scrollBeforeOpen.current = window.scrollY;
+    setSubmitted(file);
+  }
+  function close() {
+    const id = submitted?.id;
+    setSubmitted(null);
+    window.requestAnimationFrame(() => {
+      const row = id ? document.getElementById(partnerFileButtonId(id)) : null;
+      (row ?? document.getElementById("partner-files-heading"))?.focus({ preventScroll: true });
+      window.scrollTo({ top: scrollBeforeOpen.current, behavior: "instant" });
+    });
+  }
   const search = query.trim().toLowerCase();
   const all = files.filter(({ id, business }) => id.toLowerCase().includes(search) || business.toLowerCase().includes(search));
   const groups = {
@@ -62,6 +126,7 @@ function MyFiles({ newFileHref }: { newFileHref: string }) {
     needs_info: all.filter(file => file.status === "needs_info"),
     decided: all.filter(file => decidedStatuses.includes(file.status)),
   };
+  if (submitted) return <PreviewSubmittedFile key={submitted.id} file={submitted} firm={firm} onBack={close} />;
   return (
     <PartnerFilesView
       newFileHref={newFileHref}
@@ -73,6 +138,9 @@ function MyFiles({ newFileHref }: { newFileHref: string }) {
       rows={groups[status].map(row => ({
         ...row,
         reference: row.id,
+        business: row.status === "draft" ? row.business : <button id={partnerFileButtonId(row.id)} type="button"
+          className={styles.fileLink} onClick={() => open(row)}>{row.business}</button>,
+        onOpen: row.status === "draft" ? undefined : () => open(row),
         ein: <PreviewEin value={row.ein} business={row.business} />,
       }))}
     />
@@ -102,9 +170,10 @@ export function PartnerPortalPreview({
         filesHref={base + "&panel=files"}
         paymentsHref={base + "&panel=payments"}
         current={panel === "new" ? null : panel}
+        showFiles={panel !== "new"}
       />
       <main className={styles.container + " " + styles.content}>
-        {panel === "files" ? <MyFiles newFileHref={base + "&panel=new"} /> : children}
+        {panel === "files" ? <MyFiles newFileHref={base + "&panel=new"} firm={accounts[account].firm} /> : children}
       </main>
     </div>
   );

@@ -37,6 +37,7 @@ export type UploadInitResponse = {
 
 export type UploadFileOptions<TComplete> = {
   requestedDocumentId?: string | null;
+  signal?: AbortSignal;
   /** Extra fields the surface's init endpoint accepts (uploader name, etc.). */
   extraInit?: Record<string, unknown>;
   /** Extra fields the surface's complete endpoint accepts (a note, etc.). */
@@ -66,16 +67,19 @@ export async function uploadFile<TComplete = unknown>(
   file: File,
   options: UploadFileOptions<TComplete> = {},
 ): Promise<UploadFileResult<TComplete>> {
-  const { requestedDocumentId, extraInit, extraComplete, onStage, storageRejectedMessage, mapComplete } = options;
+  const { requestedDocumentId, extraInit, extraComplete, onStage, storageRejectedMessage, mapComplete, signal } = options;
+  signal?.throwIfAborted();
   let fileId = options.storedFileId;
   let versionId = options.storedVersionId;
   if (!fileId) {
     onStage?.("preparing");
     // Readability is authoritative on the server; callers may omit a redundant decode.
     if (options.clientPdfCheck !== false) await assertPdfUploadUnlocked(file);
+    signal?.throwIfAborted();
     const contentType = file.type || "application/octet-stream";
     const init = await target.call<UploadInitResponse>(target.initPath, {
       method: "POST",
+      ...(signal ? { signal } : {}),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...(requestedDocumentId !== undefined ? { requested_document_id: requestedDocumentId } : {}),
@@ -85,6 +89,7 @@ export async function uploadFile<TComplete = unknown>(
         ...(extraInit ?? {}),
       }),
     });
+    signal?.throwIfAborted();
     versionId = init.version_id;
     if (init.already_uploaded) {
       fileId = init.file_id;
@@ -94,7 +99,10 @@ export async function uploadFile<TComplete = unknown>(
       const headers = init.headers ?? init.required_headers ?? { "Content-Type": contentType };
       const attempts = Math.max(1, Math.min(3, Math.floor(options.storageAttempts ?? 1)));
       for (let attempt = 0; attempt < attempts; attempt++) {
+        signal?.throwIfAborted();
         const controller = new AbortController();
+        const stopUpload = () => controller.abort();
+        signal?.addEventListener("abort", stopUpload, { once: true });
         const timer = options.storageTimeoutMs ? setTimeout(() => controller.abort(), options.storageTimeoutMs) : undefined;
         try {
           const put = await fetch(init.upload_url, { method: "PUT", body: file, headers, signal: controller.signal });
@@ -106,19 +114,23 @@ export async function uploadFile<TComplete = unknown>(
           if (versionId) options.onStored?.(fileId, versionId); else options.onStored?.(fileId);
           break;
         } catch (error) {
+          signal?.throwIfAborted();
           if (error instanceof TypeError && attempt + 1 < attempts) continue;
           if (error instanceof Error && error.name === "AbortError") throw new Error(`Upload timed out for ${file.name}. Please retry on a stable connection.`);
           throw error;
         } finally {
+          signal?.removeEventListener("abort", stopUpload);
           if (timer !== undefined) clearTimeout(timer);
         }
       }
     }
   }
   if (!fileId) throw new Error("The upload could not be prepared. Please try again.");
+  signal?.throwIfAborted();
   onStage?.("confirming");
   const complete = await target.call<unknown>(target.completePath, {
     method: "POST",
+    ...(signal ? { signal } : {}),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ file_id: fileId, ...(versionId ? { version_id: versionId } : {}), ...(extraComplete ?? {}) }),
   });

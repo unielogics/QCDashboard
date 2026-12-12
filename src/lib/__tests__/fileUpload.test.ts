@@ -34,4 +34,23 @@ describe("upload recovery", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(call).toHaveBeenCalledTimes(1);
   });
+
+  it("stops a storage transfer before confirmation when the caller closes the file", async () => {
+    const controller = new AbortController();
+    const fetch = vi.fn((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
+      options.signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")), { once: true });
+      controller.abort();
+    }));
+    vi.stubGlobal("fetch", fetch);
+    const call = vi.fn().mockResolvedValue({ file_id: "id", upload_url: "https://storage.example/upload" });
+
+    await expect(uploadFile({ initPath: "/init", completePath: "/complete", call }, file, {
+      clientPdfCheck: false,
+      signal: controller.signal,
+    })).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(call).toHaveBeenCalledOnce();
+    expect(call.mock.calls[0][0]).toBe("/init");
+  });
 });

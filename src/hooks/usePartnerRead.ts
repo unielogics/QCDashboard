@@ -37,18 +37,19 @@ export function usePartnerRead<T>(path: string, enabled = true, fileId?: string)
   const allowed = actorAllowed && (!firmPathRequested || isReferralPartner(viewer.data?.role) || (broker && firm.eligible));
   const authorityRead = path.endsWith("/partner-authority");
   const filesRead = path.startsWith("/partner-workspace/files?");
+  const submittedFileRead = /^\/partner-workspace\/files\/[^/?]+$/.test(path);
   const reader = useId();
   // Check newly mounted private file lists and financial readers against current access.
   const query = useQuery({
     queryKey: ["partner-workspace", identity, path, authorityRead ? reader : "shared"],
     queryFn: ({ signal }) => call<T>(path, { signal }),
     enabled: allowed && enabled,
-    staleTime: authorityRead || filesRead ? 0 : 15_000,
-    gcTime: authorityRead ? 0 : 300_000,
+    staleTime: authorityRead || filesRead || submittedFileRead ? 0 : 15_000,
+    gcTime: authorityRead || submittedFileRead ? 0 : 300_000,
     retry: false,
-    refetchInterval: authorityRead && enabled ? 30_000 : false,
+    refetchInterval: (authorityRead || submittedFileRead) && enabled ? 30_000 : false,
     refetchIntervalInBackground: false,
-    refetchOnMount: authorityRead || filesRead ? "always" : true,
+    refetchOnMount: authorityRead || filesRead || submittedFileRead ? "always" : true,
   });
   return { ...query, data: allowed && !query.isError ? query.data : undefined, identity };
 }

@@ -95,7 +95,7 @@ async function openManagement(page: Page) {
   await page.getByRole("menuitem", { name: "Manage files and prospects", exact: true }).click();
 }
 
-async function openAlpha(page: Page) { await page.getByRole("button", { name: "Alpha Holdings", exact: true }).click(); await expect(page.getByRole("dialog", { name: "Alpha Holdings", exact: true })).toBeVisible(); }
+async function openAlpha(page: Page) { await openManagement(page); await page.getByRole("button", { name: "Open Alpha Holdings", exact: true }).click(); await expect(page.getByRole("dialog", { name: "Alpha Holdings", exact: true })).toBeVisible(); }
 
 test("My files uses server search and pagination and keeps management filters and board available", async ({ page }, info) => {
   const f = await fixture(page); await expect(page.getByRole("button", { name: "Alpha Holdings", exact: true })).toBeVisible();
@@ -116,8 +116,8 @@ test("My files uses server search and pagination and keeps management filters an
 test("late file A detail cannot replace file B after close/reopen", async ({ page }) => {
   let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
   const f = await fixture(page, { handler: async r => { if (r.path === "/broker/ai-underwriter-leads/Alpha") { await held; return { body: detail("Alpha") }; } } });
-  await page.getByRole("button", { name: "Alpha Holdings", exact: true }).click(); await expect(page.getByText("Loading lead…")).toBeVisible(); await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Beta Holdings", exact: true }).click(); await expect(page.getByRole("dialog", { name: "Beta Holdings", exact: true })).toBeVisible(); release(); await page.waitForTimeout(100);
+  await openManagement(page); await page.getByRole("button", { name: "Open Alpha Holdings", exact: true }).click(); await expect(page.getByText("Loading lead…")).toBeVisible(); await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Open Beta Holdings", exact: true }).click(); await expect(page.getByRole("dialog", { name: "Beta Holdings", exact: true })).toBeVisible(); release(); await page.waitForTimeout(100);
   await expect(page.getByRole("dialog", { name: "Beta Holdings", exact: true })).toBeVisible(); await expect(page.getByRole("dialog", { name: "Alpha Holdings", exact: true })).toHaveCount(0); expect(f.errors).toEqual([]);
 });
 

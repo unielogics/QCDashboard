@@ -128,3 +128,40 @@
 @media (prefers-reduced-motion: reduce) {
   .tabs > button { transition: none; }
 }
+
+.intake {
+  justify-content: center;
+  gap: clamp(8px, 3vw, 30px);
+  border: 0;
+  border-bottom: 1px solid var(--line, #dce2ec);
+}
+
+.intake > button {
+  gap: 8px;
+  border: 0;
+  padding-inline: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.intake > button[aria-selected="true"] { color: var(--ink); font-weight: 700; }
+.intake > button[aria-selected="true"] .step {
+  color: var(--surface, #fff);
+  background: var(--accent, #214ea1);
+  border-color: var(--accent, #214ea1);
+  box-shadow: 0 0 0 3px var(--accent-100, #e9f0fc);
+}
+
+.intake .step { border-radius: 50%; }
+@media (max-width: 620px) {
+  .intake { justify-content: flex-start; }
+  .intake > button { padding-inline: 4px; }
+}
+
+.intake > button[data-completed="true"] { opacity: 1; }
+.intake > button[data-completed="true"] .step {
+  color: var(--surface, #fff);
+  background: var(--accent, #214ea1);
+  border-color: var(--accent, #214ea1);
+}

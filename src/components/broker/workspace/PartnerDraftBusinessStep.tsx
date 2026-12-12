@@ -60,6 +60,7 @@ function suggestedDetails(result: PrefillResult | null): Partial<BusinessDetails
 export function PartnerDraftBusinessStep({
   draft,
   visible,
+  initialEin,
   disabled,
   onChanged,
   onContinue,
@@ -68,6 +69,7 @@ export function PartnerDraftBusinessStep({
 }: {
   draft: PartnerApplicationDraft;
   visible: boolean;
+  initialEin?: string;
   disabled: boolean;
   onChanged: (result: PartnerApplicationDraft) => Promise<void>;
   onContinue: () => void;
@@ -76,7 +78,7 @@ export function PartnerDraftBusinessStep({
 }) {
   const { call, identity } = usePartnerApi(`application-draft:${draft.id}`);
   const path = draftPath(draft.id);
-  const [ein, setEin] = useState(draft.fields.business_ein ?? "");
+  const [ein, setEin] = useState(draft.fields.business_ein ?? initialEin ?? "");
   const [details, setDetails] = useState(() => fromDraft(draft));
   const [sourceConfirmed, setSourceConfirmed] = useState(false);
   const [lookupAuthorized, setLookupAuthorized] = useState(false);

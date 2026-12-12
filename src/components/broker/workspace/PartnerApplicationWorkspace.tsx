@@ -10,7 +10,6 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { Drawer } from "@/components/ds/Drawer";
 import { WorkspaceTabs } from "@/components/ds/WorkspaceTabs";
-import { formatEin } from "@/lib/fileEin";
 import { partnerDate, partnerMoney } from "@/lib/partnerWorkspace";
 import { partnerDraftTaskCall } from "@/lib/partnerDraftTask";
 import { changedDraftFields, draftApplicationProblem, draftPath, rebaseDraftFields, type PartnerApplicationDraft, type PartnerDraftFields } from "@/lib/partnerApplicationDraft";
@@ -18,13 +17,28 @@ import { PartnerDraftAuthorityForm, type PartnerDraftCreate } from "./PartnerDra
 import { PartnerDraftBusinessStep } from "./PartnerDraftBusinessStep";
 import { PartnerDraftDocuments, PartnerDraftSourcePreview } from "./PartnerDraftDocuments";
 import { PartnerDraftApplicationFields } from "./PartnerDraftApplicationFields";
+import { PartnerIntakeStart } from "./PartnerIntakeStart";
+import { PartnerIntakeReview } from "./PartnerIntakeReview";
 import { PartnerRoomAccess } from "./PartnerRoomAccess";
 import styles from "./PartnerApplicationDraft.module.css";
 
 export function PartnerApplicationWorkspace({
-  initialId, campaign, startAtBusiness = false,
-}: { initialId: string | null; campaign?: string | null; startAtBusiness?: boolean }) {
-  const [id, setId] = useState(initialId), [step, setStep] = useState(initialId ? startAtBusiness ? "business" : "documents" : "authorize"), [base, setBase] = useState<PartnerApplicationDraft | null>(null), [fields, setFields] = useState<PartnerDraftFields>({});
+  initialId, campaign, startAtBusiness = false, carriedEin, carriedFiles, compactSubmittedFile,
+  onDraftCreated, onEinHandled, onFilesHandled,
+}: {
+  initialId: string | null;
+  campaign?: string | null;
+  startAtBusiness?: boolean;
+  carriedEin?: string;
+  carriedFiles?: File[];
+  compactSubmittedFile?: boolean;
+  onDraftCreated: (id: string, ein: string, files: File[]) => void;
+  onEinHandled: () => void;
+  onFilesHandled: () => void;
+}) {
+  const [entryEin, setEntryEin] = useState(carriedEin ?? "");
+  const [stagedFiles, setStagedFiles] = useState<File[]>(carriedFiles ?? []);
+  const [id, setId] = useState(initialId), [step, setStep] = useState(initialId ? startAtBusiness ? "business" : "documents" : "entry"), [base, setBase] = useState<PartnerApplicationDraft | null>(null), [fields, setFields] = useState<PartnerDraftFields>({});
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [pin, setPin] = useState(""), [pinConfirm, setPinConfirm] = useState(""), [reviewed, setReviewed] = useState(false), [selected, setSelected] = useState<string[]>([]), [previewFile, setPreviewFile] = useState<string | null>(null), [documentsBusy, setDocumentsBusy] = useState(false), [cancelOpen, setCancelOpen] = useState(false), [clock, setClock] = useState(Date.now);
   const [businessBusy, setBusinessBusy] = useState(false);
   const [businessDirty, setBusinessDirty] = useState(false);
@@ -73,15 +87,21 @@ export function PartnerApplicationWorkspace({
     void client.invalidateQueries({ queryKey: ["partner-workspace"] });
   }
   function continueToDocuments() {
+    setEntryEin("");
+    onEinHandled();
     setStep("documents");
     if (id && startAtBusiness) router.replace(`/broker/applications/new?draft=${encodeURIComponent(id)}${campaign ? `&campaign=${encodeURIComponent(campaign)}` : ""}`);
+  }
+  function acceptStagedFiles() {
+    setStagedFiles([]);
+    onFilesHandled();
   }
   function create(value: PartnerDraftCreate) {
     if (background.isPendingProfile(pendingId)) return;
     setError("");
     const body = JSON.stringify({ ...value, idempotency_key: createId.current });
     try {
-      background.start<PartnerApplicationDraft, null>({ id: createId.current, entityKey: `partner-application-create:${identity}`, profileId: pendingId, label: "Client draft", context: null, reviewHref: "/broker/ai-underwriter-leads?drafts=1", save: signal => taskCall(draftPath(), { method: "POST", signal, body }), onAcknowledged: result => { if (mounted.current && activeIdentity.current === identity) { setId(result.id); setBase(result); setFields(result.fields); setStep("business"); router.replace(`/broker/applications/new?draft=${encodeURIComponent(result.id)}&step=business${campaign ? `&campaign=${encodeURIComponent(campaign)}` : ""}`); } }, refresh: async () => { await client.invalidateQueries({ queryKey: ["partner-application-drafts"] }); await client.invalidateQueries({ queryKey: ["partner-workspace"] }); } });
+      background.start<PartnerApplicationDraft, null>({ id: createId.current, entityKey: `partner-application-create:${identity}`, profileId: pendingId, label: "Client draft", context: null, reviewHref: "/broker/ai-underwriter-leads?drafts=1", save: signal => taskCall(draftPath(), { method: "POST", signal, body }), onAcknowledged: result => { if (mounted.current && activeIdentity.current === identity) { onDraftCreated(result.id, entryEin, stagedFiles); setId(result.id); setBase(result); setFields(result.fields); setStep("business"); router.replace(`/broker/applications/new?draft=${encodeURIComponent(result.id)}&step=business${campaign ? `&campaign=${encodeURIComponent(campaign)}` : ""}`); } }, refresh: async () => { await client.invalidateQueries({ queryKey: ["partner-application-drafts"] }); await client.invalidateQueries({ queryKey: ["partner-workspace"] }); } });
     } catch (cause) { setError(partnerError(cause)); }
   }
   async function reload() {
@@ -123,34 +143,119 @@ export function PartnerApplicationWorkspace({
   const validReview = Boolean(read && (!read.files.some(file => file.upload_status === "received" && file.analysis_status !== "archive" && !file.excluded) || read.review?.source_revision === read.source_revision && read.review?.business_name === fields.business_name && (read.authority?.snapshot?.tax_information_included === true || read.review?.non_tax_confirmed === true)));
   const applicationProblem = read ? draftApplicationProblem(fields) : null;
   const preview = read?.files.find(file => file.id === previewFile);
+  const nameSource = read?.field_sources.business_name;
+  const nameFile = !dirty && nameSource && typeof nameSource === "object" && "file_id" in nameSource
+    ? read?.files.find(file => file.id === nameSource.file_id) : undefined;
+  const nameEvidence = nameFile && nameSource && typeof nameSource === "object"
+    ? [nameFile.file_name, "page" in nameSource && typeof nameSource.page === "number" ? `Page ${nameSource.page}` : null].filter(Boolean).join(" · ")
+    : undefined;
+  const sourceSections = [
+    { id: "cash", title: "Cash flow", types: ["bank_statement"] },
+    { id: "tax", title: "Tax returns", types: ["business_tax_return", "personal_tax_return"] },
+    { id: "debt", title: "Debt", types: ["debt_schedule"] },
+    { id: "guarantor", title: "Guarantor", types: ["personal_financial_statement"] },
+  ].map(section => ({ ...section, files: read?.files.filter(file => file.upload_status === "received" && !file.excluded && section.types.includes(file.document_category ?? "")) ?? [] }));
   return <div className={styles.workspace}>
-    <header className={styles.heading}><div className={styles.brand}><div><span className={styles.kicker}>Funding files</span><h1>{read?.submission ? "Application submitted" : "New file"}</h1><p>{read ? `${read.client.full_name} · ${read.status === "draft" ? `Private draft · expires ${partnerDate(read.expires_at)}` : read.status}` : "Prepare a funding application for one client."}</p></div></div><div className={styles.actions}>{id ? <PageActionMenu label="Application actions" items={[{ label: "Reload application draft", onSelect: () => { if (!busy) void reload(); }, hidden: busy }, { label: "Cancel private draft", tone: "danger", onSelect: () => setCancelOpen(true), hidden: !active || busy }]} /> : null}<ActionIcon icon="x" label="Close application draft" onClick={() => router.push("/broker/ai-underwriter-leads")} /></div></header>
+    <header className={styles.heading} hidden={step === "entry"}><div className={styles.brand}><div><span className={styles.kicker}>Funding files</span><h1>{read?.submission ? "Application submitted" : "New file"}</h1><p>{read ? `${read.client.full_name} · ${read.status === "draft" ? `Private draft · expires ${partnerDate(read.expires_at)}` : read.status}` : "Prepare a funding application for one client."}</p></div></div><div className={styles.actions}>{id ? <PageActionMenu label="Application actions" items={[{ label: "Reload application draft", onSelect: () => { if (!busy) void reload(); }, hidden: busy }, { label: "Cancel private draft", tone: "danger", onSelect: () => setCancelOpen(true), hidden: !active || busy }]} /> : null}<ActionIcon icon="x" label="Close application draft" onClick={() => router.push("/broker/ai-underwriter-leads")} /></div></header>
     {error || query.error ? <Callout tone="bad">{error || "This draft could not be loaded. Check your current firm access and refresh."}</Callout> : null}{notice ? <Callout>{notice}</Callout> : null}
     {read?.submission ? <>
-      <section className={`${styles.panel} ${styles.receipt}`} aria-label="Application submission receipt"><h2>Initial application submitted</h2><p>The server confirmed the canonical client application. It was prepared by a partner; the client has not signed by this action.</p><div className={styles.summary}><div><small>Submitted</small><strong>{partnerDate(read.submission.submitted_at)}</strong></div><div><small>Application reference</small><strong>{read.submission.intake_id}</strong></div><div><small>Prepared by</small><strong>{read.submission.prepared_by_user_id}</strong></div></div>{read.submission.analysis_pending ? <Callout>Document analysis is still processing. This does not change the confirmed application submission.</Callout> : null}<div className={styles.actions}><a className="btn pri" href={`/broker/ai-underwriter-leads?lead=${encodeURIComponent(read.submission.intake_id)}`}>Open submitted file</a></div></section><PartnerRoomAccess profileId={read.submission.profile_id} />
+      <WorkspaceTabs id="partner-receipt" label="Funding file progress" variant="intake" value="submitted" onChange={() => {}} tabs={[
+        { value: "start", label: "Start", disabled: true }, { value: "documents", label: "Documents", disabled: true },
+        { value: "review", label: "Review and contact", disabled: true }, { value: "submitted", label: "Submitted" },
+      ]} />
+      <section id="partner-receipt-panel-submitted" className={`${styles.panel} ${styles.receipt}`} aria-label="Application submission receipt"><h2>Initial application submitted</h2><p>The server confirmed the canonical client application. It was prepared by a partner; the client has not signed by this action.</p><div className={styles.summary}><div><small>Submitted</small><strong>{partnerDate(read.submission.submitted_at)}</strong></div><div><small>Application reference</small><strong>{read.submission.intake_id}</strong></div><div><small>Documents submitted</small><strong>{read.submission.document_count ?? "—"}</strong></div></div>{read.submission.analysis_pending ? <Callout>Document analysis is still processing. This does not change the confirmed application submission.</Callout> : null}<div className={styles.actions}><a className="btn pri" href={`/broker/ai-underwriter-leads?${compactSubmittedFile ? "submitted" : "lead"}=${encodeURIComponent(read.submission.intake_id)}`}>Open submitted file</a></div></section><PartnerRoomAccess profileId={read.submission.profile_id} />
     </> : <>
-      <WorkspaceTabs id="partner-application" label="Application preparation" variant="workflow" value={step} onChange={setStep}
-        disabled={businessBusy} tabs={[
-          { value: "authorize", label: "Client authorization", disabled: Boolean(id) },
-          { value: "business", label: "Business & EIN", disabled: !active },
+      <WorkspaceTabs id="partner-application" label="Funding file progress" variant="intake"
+        value={step === "entry" || step === "authorize" || step === "business" ? "start" : step}
+        onChange={next => setStep(next === "start" ? id ? "business" : "entry" : next)}
+        disabled={busy} tabs={[
+          { value: "start", label: "Start", disabled: Boolean(id) && !active },
           { value: "documents", label: "Documents", disabled: !active || businessDirty },
-          { value: "review", label: "Review & submit", disabled: !active || businessDirty },
+          { value: "review", label: "Review and contact", disabled: !active || businessDirty },
+          { value: "submitted", label: "Submitted", disabled: true },
         ]} />
-      <div role="tabpanel" id="partner-application-panel-authorize" aria-labelledby="partner-application-tab-authorize" hidden={step !== "authorize"}>{!id ? <PartnerDraftAuthorityForm busy={pending} onCreate={create} /> : null}</div>
+      {!id ? <div role="tabpanel" id="partner-application-panel-start" aria-labelledby="partner-application-tab-start">
+        {step === "entry" ? <PartnerIntakeStart ein={entryEin} files={stagedFiles} onEin={setEntryEin} onFiles={setStagedFiles} onContinue={() => setStep("authorize")} /> : null}
+        {step === "authorize" ? <div className={styles.stack}>
+          <div className={styles.toolbar}><h2>Client authorization</h2><Btn disabled={busy} onClick={() => setStep("entry")}>Back to EIN / TIN</Btn></div>
+          <PartnerDraftAuthorityForm busy={pending} onCreate={create} />
+        </div> : null}
+      </div> : null}
       {id && !read && query.isPending ? <p role="status">Loading the saved application draft…</p> : null}
       {read && read.status !== "draft" ? <Callout tone="warn">This draft is {read.status}. Start a new authorized draft to prepare another application.</Callout> : null}
       {read?.status === "draft" ? <>
         {!active ? <Callout tone="warn">Current client authorization is missing, expired or revoked. Uploads and application submission are blocked. Record current evidence in a new draft.</Callout> : null}
-        {active ? <><details className={styles.panel}><summary>Recorded authorization · preparer evidence</summary><p className={styles.note}>{read.authority?.disclosure}</p><div className={styles.summary}><div><small>Purpose</small><strong>{read.authority?.snapshot?.purpose || "Recorded"}</strong></div><div><small>Recipient</small><strong>{read.authority?.snapshot?.recipient || "Recorded"}</strong></div><div><small>Obtained</small><strong>{partnerDate(read.authority?.snapshot?.consent_obtained_at)}</strong></div></div><p className={styles.note}>Client acknowledgement: not recorded by this preparer action.</p></details>
-        <div role="tabpanel" id="partner-application-panel-business" aria-labelledby="partner-application-tab-business" hidden={step !== "business"}>
-          {step === "business" && <PartnerDraftBusinessStep draft={read} visible disabled={pending || documentsBusy}
+        {active ? <><details className={styles.panel} id="recorded-authority"><summary>Recorded authorization · preparer evidence</summary><p className={styles.note}>{read.authority?.disclosure}</p><div className={styles.summary}><div><small>Purpose</small><strong>{read.authority?.snapshot?.purpose || "Recorded"}</strong></div><div><small>Recipient</small><strong>{read.authority?.snapshot?.recipient || "Recorded"}</strong></div><div><small>Obtained</small><strong>{partnerDate(read.authority?.snapshot?.consent_obtained_at)}</strong></div></div><p className={styles.note}>Client acknowledgement: not recorded by this preparer action.</p></details>
+        <div role="tabpanel" id="partner-application-panel-start" aria-labelledby="partner-application-tab-start" hidden={step !== "business"}>
+          {step === "business" && <PartnerDraftBusinessStep draft={read} visible initialEin={entryEin} disabled={pending || documentsBusy}
             onChanged={saveBusiness} onContinue={continueToDocuments} onDirty={setBusinessDirty} onWorking={setBusinessBusy} />}
         </div>
-        <div role="tabpanel" id="partner-application-panel-documents" aria-labelledby="partner-application-tab-documents" hidden={step !== "documents"}><PartnerDraftDocuments read={read} disabled={pending || !active} onBusy={setDocumentsBusy} onChanged={value => void install(value)} /><div className={styles.actions}><Btn disabled={busy} onClick={() => setStep("business")}>Back to business details</Btn><Btn variant="pri" disabled={busy} onClick={() => setStep("review")}>Review application</Btn></div></div>
+        <div role="tabpanel" id="partner-application-panel-documents" aria-labelledby="partner-application-tab-documents" hidden={step !== "documents"} className={styles.stack}>
+          <div className={styles.toolbar}><div className={styles.stepHeading}><span className={styles.kicker}>Step 2 of 3</span><h2>Documents</h2></div>
+            {read.fields.business_name ? <span className={styles.fileIdentity}>{read.fields.business_name}</span> : null}</div>
+          <PartnerDraftDocuments read={read} stagedFiles={stagedFiles} onStagedFilesAccepted={acceptStagedFiles} disabled={pending || !active} onBusy={setDocumentsBusy} onChanged={value => void install(value)} /><div className={styles.actions}><Btn disabled={busy} onClick={() => setStep("business")}>Back to business details</Btn><Btn variant="pri" disabled={busy} onClick={() => setStep("review")}>Continue to review</Btn></div></div>
         <div role="tabpanel" id="partner-application-panel-review" aria-labelledby="partner-application-tab-review" hidden={step !== "review"} className={styles.stack}>
-          <section className={styles.panel}><div className={styles.toolbar}><h2>Review application answers</h2><ActionIcon icon="save" label="Save application draft answers" busy={pending} disabled={!active || !dirty || busy} onClick={() => saveFields()} /></div><p className={styles.note}>Enter missing answers manually while analysis runs. Suggestions remain provisional until you choose and save them. The intended client identity stays fixed; start a new draft to correct their name, email or phone.</p><div className={styles.summary}><div><small>Client</small><strong>{read.client.full_name}</strong></div><div><small>Email</small><strong>{read.client.email}</strong></div><div><small>Phone</small><strong>{read.client.phone}</strong></div>{read.fields.business_ein ? <div data-private="true"><small>Business EIN</small><strong>{formatEin(read.fields.business_ein)}</strong><button className="btnreset" type="button" onClick={() => setStep("business")}>Edit business EIN</button></div> : null}</div><PartnerDraftApplicationFields read={read} fields={fields} disabled={pending || !active} onPreview={setPreviewFile} onChange={patch => { setFields(old => ({ ...old, ...patch })); setReviewed(false); }} />{dirty ? <p className={styles.note}>Unsaved answers · save before submitting</p> : <p className={styles.note}>Answers saved · version {base?.revision}</p>}<div className={styles.actions}><Btn disabled={!active || !dirty || busy} onClick={() => saveFields()}>Save answers</Btn></div></section>
+          <div className={styles.stepHeading}><span className={styles.kicker}>Step 3 of 3</span><h2>Review the file and client contact</h2></div>
+          <div className={styles.reviewLayout}>
+            <div className={styles.stack}>
+          <div id="review-business"><PartnerIntakeReview businessName={fields.business_name} ein={read.fields.business_ein}
+            businessSource={nameEvidence} amount={fields.requested_amount} purpose={fields.loan_purpose}
+            documents={read.files.filter(file => file.analysis_status !== "archive").map(file => ({
+              id: file.id,
+              name: file.file_name,
+              status: file.excluded ? "Excluded" : file.upload_status === "received"
+                ? read.review?.source_revision === read.source_revision && read.review.reviewed_file_ids.includes(file.id) ? "Included" : "Needs review"
+                : file.upload_status.replaceAll("_", " "),
+              onPreview: file.preview_path ? () => setPreviewFile(file.id) : undefined,
+            }))}
+            onEditBusiness={() => setStep("business")} onReviewDocuments={() => setStep("documents")} /></div>
+          {sourceSections.filter(section => section.files.length).map((section) => (
+            <section className={styles.panel} id={`review-${section.id}`} key={section.id}>
+              <div className={styles.toolbar}>
+                <h2>{section.title}</h2>
+                <button type="button" className={styles.reviewLink} onClick={() => setStep("documents")}>Review sources</button>
+              </div>
+              <ul className={styles.reviewDocumentList}>
+                {section.files.map(file => <li key={file.id}>
+                  <strong>{file.file_name}</strong>
+                  {file.preview_path ? <ActionIcon icon="eye" label={`Open ${file.file_name}`} onClick={() => setPreviewFile(file.id)} /> : null}
+                </li>)}
+              </ul>
+            </section>
+          ))}
+          <section className={styles.panel} id="review-contact">
+            <h2>Client contact</h2>
+            <div className={`${styles.summary} ${styles.reviewFacts}`}>
+              <div><small>Client</small><strong>{read.client.full_name}</strong></div>
+              <div><small>Email</small><strong>{read.client.email}</strong></div>
+              <div><small>Phone</small><strong>{read.client.phone}</strong></div>
+            </div>
+          </section>
+          <section className={styles.panel}>
+            <div className={styles.toolbar}>
+              <h2>Review application answers</h2>
+              <ActionIcon icon="save" label="Save application draft answers" busy={pending} disabled={!active || !dirty || busy} onClick={() => saveFields()} />
+            </div>
+            <PartnerDraftApplicationFields read={read} fields={fields} disabled={pending || !active} onPreview={setPreviewFile} onChange={patch => { setFields(old => ({ ...old, ...patch })); setReviewed(false); }} />
+            <div className={styles.toolbar}>
+              <p className={styles.note}>{dirty ? "Save your edits before submitting." : "Application answers saved."}</p>
+              <Btn disabled={!active || !dirty || busy} onClick={() => saveFields()}>Save answers</Btn>
+            </div>
+          </section>
           {Object.keys(read.prefill.suggestions || {}).some(key => !["full_name", "email", "phone", "business_ein"].includes(key)) ? <section className={styles.panel}><div className={styles.toolbar}><h2>Document suggestions</h2><Btn disabled={!selected.length || dirty || busy || !active} onClick={() => saveFields(selected)}>Apply selected suggestions</Btn></div><p className={styles.note}>Selecting a suggestion explicitly replaces that answer with the shown value. Review conflicting sources before applying them. Save manual answers first.</p>{Object.entries(read.prefill.suggestions).filter(([key]) => !["full_name", "email", "phone", "business_ein"].includes(key)).map(([key, value]) => <label className={styles.suggestion} key={key}><input type="checkbox" aria-label={`Apply suggestion for ${key.replaceAll("_", " ")}`} checked={selected.includes(key)} disabled={busy || dirty || !active} onChange={event => setSelected(old => event.target.checked ? [...old, key] : old.filter(item => item !== key))} /><span><strong>{key.replaceAll("_", " ")}: {typeof value.value === "object" ? JSON.stringify(value.value) : String(value.value)}</strong><small>{value.conflict ? "Conflicting source values · review required. " : ""}{value.quote}</small></span><ActionIcon icon="eye" label={`View suggestion source for ${key.replaceAll("_", " ")}`} onClick={event => { event.preventDefault(); setPreviewFile(value.file_id); }} /></label>)}</section> : null}
-          <section className={styles.panel}><h2>Submit the initial application</h2><p className={styles.note}>Uploads and AI analysis do not submit an application. Submission creates the actual client file and records you as its preparer. No client invitation is sent automatically.</p>{!validReview ? <Callout tone="warn">Review or exclude the current document set before submission. <Btn onClick={() => setStep("documents")}>Review sources</Btn></Callout> : null}{applicationProblem ? <p className={styles.note}>{applicationProblem}</p> : null}<div className={styles.grid}><Field label="New six-digit client room PIN"><Input aria-label="Draft client room PIN" type="password" inputMode="numeric" maxLength={6} value={pin} disabled={busy || !active} onChange={event => setPin(event.target.value.replace(/\D/g, ""))} /></Field><Field label="Confirm client room PIN"><Input aria-label="Confirm draft room PIN" type="password" inputMode="numeric" maxLength={6} value={pinConfirm} disabled={busy || !active} onChange={event => setPinConfirm(event.target.value.replace(/\D/g, ""))} /></Field></div><label className={styles.note}><input type="checkbox" checked={reviewed} disabled={busy || !active} onChange={event => setReviewed(event.target.checked)} /> I reviewed the saved application answers and included sources for the intended client. I am submitting as the preparer, not signing as the client.</label><div className={styles.toolbar}><span className={styles.note}>Requested: {partnerMoney(fields.requested_amount)} · {read.prefill.status === "running" || read.prefill.status === "queued" ? "AI processing continues separately" : `AI ${read.prefill.status}`}</span><Btn variant="pri" disabled={!active || busy || dirty || businessDirty || !reviewed || !validReview || Boolean(applicationProblem) || !/^\d{6}$/.test(pin) || pin !== pinConfirm || read.files.some(file => file.upload_status === "uploading")} onClick={submit}>Submit initial application</Btn></div></section>
+          <section className={styles.panel} id="review-submit"><h2>Submit to Qualified Commercial</h2><p className={styles.note}>Submitting creates the client file and records you as its preparer.</p>{!validReview ? <Callout tone="warn">Review or exclude the current document set before submission. <Btn onClick={() => setStep("documents")}>Review sources</Btn></Callout> : null}{applicationProblem ? <p className={styles.note}>{applicationProblem}</p> : null}<div className={styles.grid}><Field label="New six-digit client room PIN"><Input aria-label="Draft client room PIN" type="password" inputMode="numeric" maxLength={6} value={pin} disabled={busy || !active} onChange={event => setPin(event.target.value.replace(/\D/g, ""))} /></Field><Field label="Confirm client room PIN"><Input aria-label="Confirm draft room PIN" type="password" inputMode="numeric" maxLength={6} value={pinConfirm} disabled={busy || !active} onChange={event => setPinConfirm(event.target.value.replace(/\D/g, ""))} /></Field></div><label className={styles.note}><input type="checkbox" checked={reviewed} disabled={busy || !active} onChange={event => setReviewed(event.target.checked)} /> I reviewed the saved application answers and included sources for the intended client. I am submitting as the preparer, not signing as the client.</label><div className={styles.toolbar}><span className={styles.note}>Requested: {partnerMoney(fields.requested_amount)} · {read.prefill.status === "running" || read.prefill.status === "queued" ? "AI processing continues separately" : `AI ${read.prefill.status}`}</span><Btn variant="pri" disabled={!active || busy || dirty || businessDirty || !reviewed || !validReview || Boolean(applicationProblem) || !/^\d{6}$/.test(pin) || pin !== pinConfirm || read.files.some(file => file.upload_status === "uploading")} onClick={submit}>Submit to QC</Btn></div></section>
+            </div>
+            <aside className={`${styles.panel} ${styles.liveChecklist}`} aria-label="Review checklist">
+              <h2>Review checklist</h2>
+              <a href="#review-business">Business</a>
+              {sourceSections.filter(section => section.files.length).map(section => <a key={section.id} href={`#review-${section.id}`}>{section.title}</a>)}
+              <a href="#review-contact">Client contact</a>
+              <a href="#recorded-authority">Client authorization</a>
+              <button type="button" className={styles.reviewLink} onClick={() => setStep("documents")}>Document review</button>
+              <a href="#review-submit">Confirm and submit</a>
+              {applicationProblem ? <p className={styles.note}>{applicationProblem}</p> : null}
+            </aside>
+          </div>
         </div></> : null}
       </> : null}
     </>}

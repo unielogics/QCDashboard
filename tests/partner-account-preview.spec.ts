@@ -134,15 +134,38 @@ test("the consolidated menu opens and switches the two sample account views", as
   await expect(page.getByRole("link", { name: "New file", exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "My files", exact: true }).click();
   await expect(page.getByRole("link", { name: "New file", exact: true })).toHaveCount(1);
+  await page.getByRole("link", { name: "Return to admin" }).click();
+  await switcher.click();
+  await menu.getByRole("menuitem", { name: "CPA / tax preparer" }).click();
+  await expect(page.getByRole("link", { name: "New file", exact: true })).toHaveCount(1);
   await page.getByRole("link", { name: "New file", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "New file", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start a funding file", exact: true })).toBeVisible();
+  await expect(page.getByLabel("EIN or TIN", { exact: true })).toBeVisible();
+  if (["compact-1280", "mobile-390"].includes(info.project.name)) {
+    await info.attach("EIN-first intake", { body: await page.screenshot(), contentType: "image/png" });
+  }
+  await expect(page.getByRole("navigation", { name: "Partner workspace" }).getByRole("link", { name: "My files", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Try with sample files" }).click();
   await page.getByRole("button", { name: "Use sample authorization" }).click();
-  await page.getByRole("button", { name: "Show sample Middesk match" }).click();
+  await page.getByRole("button", { name: "Find business" }).click();
   await expect(page.getByText(/Suggested match for review/)).toBeVisible();
   await page.getByRole("button", { name: "Continue to documents" }).click();
-  await page.getByRole("button", { name: "Load sample documents" }).click();
-  await page.getByRole("button", { name: "Review sample file" }).click();
-  await expect(page.getByRole("button", { name: "Submit to QC" })).toBeDisabled();
+  await expect(page.getByText("2 of 4 ready in this sample")).toBeVisible();
+  if (["compact-1280", "mobile-390"].includes(info.project.name)) {
+    await info.attach("Intake documents", { body: await page.screenshot(), contentType: "image/png" });
+  }
+  await page.getByRole("button", { name: "Continue to review" }).click();
+  await expect(page.getByRole("heading", { name: "Review the file, then add a contact" })).toBeVisible();
+  if (["compact-1280", "mobile-390"].includes(info.project.name)) {
+    await info.attach("Intake review and contact", { body: await page.screenshot(), contentType: "image/png" });
+  }
+  const submitSample = page.getByRole("button", { name: "Submit sample file" });
+  await expect(submitSample).toBeDisabled();
+  await page.getByRole("button", { name: "Confirm all sample data" }).click();
+  await page.getByRole("button", { name: "Use sample contact" }).click();
+  await page.getByRole("checkbox", { name: "Confirm the authorization recorded for this sample file." }).check();
+  await submitSample.click();
+  await expect(page.getByRole("heading", { name: "Sample file submitted" })).toBeVisible();
   await page.getByRole("link", { name: "Return to admin" }).click();
   await expect(page).toHaveURL(ORIGIN + "/");
   await expect(switcher).toBeVisible();
@@ -167,3 +190,28 @@ for (const role of ["dealer_partner", "professional_referral_partner"]) {
     expect(requests).toEqual([]);
   });
 }
+
+test("the sample accountant can review submitted files and add a sample document without live requests", async ({ page }, info) => {
+  if (info.project.name === "compact-1280") await page.setViewportSize({ width: 1280, height: 950 });
+  const requests = await showFixture(page, "/admin/partner-preview?account=cpa&panel=files", "super_admin");
+  await page.getByRole("searchbox", { name: "Search files" }).fill("Harborline");
+  await page.getByRole("cell", { name: "FF-2417", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Harborline Supply Co., LLC", exact: true })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Application summary" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Comments from QC" })).toBeVisible();
+  await expect(page.getByText(/latest bank statement when it is ready/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  const screenshotDir = process.env.QC_SUBMITTED_FILE_SCREENSHOT_DIR;
+  if (screenshotDir) await page.screenshot({
+    path: path.join(screenshotDir, `submitted-file-${info.project.name}.png`),
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Choose sample document" }).click();
+  await page.getByRole("button", { name: "Add sample document" }).click();
+  await expect(page.getByRole("status")).toHaveText("One sample document received.");
+  await page.getByRole("button", { name: "My files", exact: true }).click();
+  await expect(page.getByRole("searchbox", { name: "Search files" })).toHaveValue("Harborline");
+  await expect(page.getByRole("button", { name: "Harborline Supply Co., LLC", exact: true })).toBeFocused();
+  expect(requests).toEqual([]);
+});

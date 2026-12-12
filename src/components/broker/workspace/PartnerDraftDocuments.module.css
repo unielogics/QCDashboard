@@ -1,0 +1,46 @@
+.checklist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.checklist li,
+.staged {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.checklist li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.checklist strong,
+.checklist li div span {
+  display: block;
+}
+
+.checklist span,
+.staged li {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.staged {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  flex-wrap: wrap;
+}
+
+.staged ul {
+  padding-left: 18px;
+  margin: 4px 0 0;
+}
+
+.staged button {
+  flex: none;
+}

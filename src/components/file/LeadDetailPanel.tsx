@@ -20,6 +20,7 @@ import { Icon } from "@/components/design-system/Icon";
 import { PreparationProgress } from "@/components/design-system/PreparationProgress";
 import { FileTeamStrip } from "@/components/file/FileTeamStrip";
 import { FileTimeline } from "@/components/file/FileTimeline";
+import { OperatorPartnerComments } from "@/components/file/OperatorPartnerComments";
 import { MerchantOfferStrip } from "@/components/admin/MerchantOfferStrip";
 import { DealerTermSheetDocumentActions } from "@/components/admin/DealerTermSheetDocumentActions";
 import { ApiError, api } from "@/lib/api";
@@ -2509,7 +2510,14 @@ export function LeadDetailPanel({
                   {communicationChannel === "underwriter" ? (cockpitResponse && cockpitAdapter ? <div className="intake-underwriter-stage"><LeadCockpit financialProfileId={canUnderwrite ? profileId : null} canEditFinancials={canUnderwrite} onOpenFinancialAction={() => { setPrototypeView("financials"); requestSharedCoverage(); }} onOpenEvidence={openEvidenceFiles} hideFinancialForms reviewStanding={reviewStanding} response={cockpitResponse} adapter={cockpitAdapter} variant={detail.intake.variant} initialMessages={detail.messages} onResponse={handleCockpitResponse} onRequestRerun={onRerun} programReadiness={programReadiness} /></div> : <div className="empty">Loading the private underwriting conversation...</div>) : null}
                   {communicationChannel === "client" && cockpitAdapter ? <AIIntakeClientConversation adapter={cockpitAdapter} intakeId={detail.intake.id} profileId={underwriting?.profile_id ?? profileId} clientName={detail.intake.full_name} /> : null}
                   {communicationChannel === "email" ? communicationProfileId ? <AIIntakeEmailWorkspace key={communicationProfileId} profileId={communicationProfileId} intakeId={detail.intake.id} initialThreadId={initialEmailThreadId} onThreadNavigate={onEmailThreadNavigate} clientName={detail.intake.full_name} contactSuppressed={Boolean(detail.intake.client_contact_suppressed)} offerSelectionCount={availableOfferSelections.length} onComposeOffer={openCurrentOffersComposer} /> : <div className="empty">Email is unavailable until this file’s communication profile can be loaded.</div> : null}
-                  {communicationChannel === "partner" ? <UnifiedThreadConversation threadId={`intake:${detail.intake.id}:partner`} emptyLabel="No dealer-partner messages yet." /> : null}
+                  {communicationChannel === "partner" ? <>
+                    {canUnderwrite && currentUserState.authScope ? <OperatorPartnerComments
+                      key={JSON.stringify([currentUserState.authScope, detail.intake.id])}
+                      authScope={currentUserState.authScope}
+                      intakeId={detail.intake.id}
+                    /> : null}
+                    <UnifiedThreadConversation threadId={`intake:${detail.intake.id}:partner`} emptyLabel="No dealer-partner messages yet." />
+                  </> : null}
                   {communicationChannel === "internal" ? <UnifiedThreadConversation threadId={`intake:${detail.intake.id}:internal`} emptyLabel="No private internal notes yet." /> : null}
                 </div>
               ) : null}

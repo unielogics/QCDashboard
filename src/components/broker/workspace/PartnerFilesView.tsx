@@ -29,6 +29,13 @@ const statusLabels = {
 
 export type PartnerFileStatus = keyof typeof statusLabels;
 
+export function PartnerFileStatusPill({ status }: { status: PartnerFileStatus }) {
+  const item = statusLabels[status];
+  return <span className={styles.tag + " " + item.tone}>{item.label}</span>;
+}
+
+export const partnerFileButtonId = (id: string) => "partner-file-open-" + id;
+
 export type PartnerFileViewRow = {
   id: string;
   reference: string;
@@ -37,6 +44,7 @@ export type PartnerFileViewRow = {
   created: string;
   documents: string;
   status: PartnerFileStatus;
+  onOpen?: () => void;
 };
 
 export function PartnerFilesView({
@@ -67,7 +75,7 @@ export function PartnerFilesView({
       <div className={styles.heading}>
         <div>
           <span className={styles.kicker}>Funding files</span>
-          <h1>My files</h1>
+          <h1 id="partner-files-heading" tabIndex={-1}>My files</h1>
         </div>
         <div className={styles.headingActions}>
           {actions}
@@ -119,19 +127,20 @@ export function PartnerFilesView({
               </tr>
             </thead>
             <tbody>
-              {rows.map(row => {
-                const status = statusLabels[row.status];
-                return (
-                  <tr key={row.id}>
+              {rows.map(row => (
+                  <tr key={row.id} className={row.onOpen ? styles.openFileRow : undefined}
+                    onClick={row.onOpen ? event => {
+                      if (!(event.target instanceof Element) || event.target.closest("a, button, input, [data-private]")) return;
+                      row.onOpen?.();
+                    } : undefined}>
                     <td className={styles.identifier}>{row.reference}</td>
                     <td className={styles.business}>{row.business}</td>
                     <td className={styles.identifier}>{row.ein}</td>
                     <td>{row.created}</td>
                     <td>{row.documents}</td>
-                    <td><span className={styles.tag + " " + status.tone}>{status.label}</span></td>
+                    <td><PartnerFileStatusPill status={row.status} /></td>
                   </tr>
-                );
-              })}
+              ))}
             </tbody>
           </table>
         </div>
