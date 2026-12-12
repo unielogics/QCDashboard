@@ -4184,6 +4184,8 @@ export type ContractDocument = {
 };
 export type ContractStatus = {
   required: boolean;
+  owner_signing_required?: boolean;
+  can_sign_as_owner?: boolean;
   signed_at: string | null;
   document_version: string;
   document: ContractDocument;
@@ -4193,11 +4195,13 @@ export type ContractStatus = {
 
 export function useContractStatus(contractType: string) {
   const apiCall = useAuthedApi();
-  const { isSignedIn } = useConsoleAuth();
+  const auth = useConsoleAuth();
+  const devUser = useDevUser();
+  const identity = currentUserIdentity(auth, devUser);
   return useQuery({
-    queryKey: ["contract-status", contractType],
-    queryFn: () => apiCall<ContractStatus>(`/contracts/${contractType}/status`),
-    enabled: !!isSignedIn,
+    queryKey: ["contract-status", contractType, identity],
+    queryFn: ({ signal }) => apiCall<ContractStatus>(`/contracts/${contractType}/status`, { signal }),
+    enabled: Boolean(identity),
     staleTime: 30 * 1000,
   });
 }
