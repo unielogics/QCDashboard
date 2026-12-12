@@ -2,10 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Btn, Callout, Field, Input, PageHeader } from "@/components/ds";
-import { isReferralPartner } from "@/lib/roleAccess";
-import { partnerViewerKey } from "@/lib/partnerWorkspace";
-import { useCurrentUser } from "@/hooks/useApi";
-import { usePartnerRead } from "@/hooks/usePartnerRead";
+import { usePartnerFirmWorkspace, usePartnerRead } from "@/hooks/usePartnerRead";
 import { partnerDate, type PartnerLead, type PartnerPage, type PartnerWorkspace } from "@/lib/partnerWorkspace";
 import styles from "@/components/broker/workspace/PartnerWorkspace.module.css";
 function Clients() {
@@ -21,4 +18,9 @@ function Clients() {
     {files.data ? <div className={styles.pagination}><span>{files.data.total} client matters</span><div className={styles.actions}><Btn disabled={!offset || files.isFetching} onClick={() => setOffset(Math.max(0, offset - 25))}>Previous</Btn><Btn disabled={offset + files.data.items.length >= files.data.total || files.isFetching} onClick={() => setOffset(offset + 25)}>Next</Btn></div></div> : null}
   </div>;
 }
-export default function ReferralClientsPage() { const viewer = useCurrentUser(); if (viewer.data && !isReferralPartner(viewer.data.role)) return <p><Link href="/clients">Open your existing client directory</Link></p>; return <Clients key={partnerViewerKey(viewer)} />; }
+export default function ReferralClientsPage() {
+  const workspace = usePartnerFirmWorkspace();
+  if (workspace.checking) return <p role="status">Checking your firm workspace…</p>;
+  if (!workspace.eligible) return <p><Link href="/clients">Open your existing client directory</Link></p>;
+  return <Clients key={workspace.identity} />;
+}

@@ -8,7 +8,7 @@ import { PartnerPayoutStatus } from "../PartnerPayoutStatus";
 import workspace from "../PartnerWorkspace.module.css";
 import styles from "./PartnerPreviewPanels.module.css";
 
-const steps = ["Client authorization", "Documents", "Review and submit"];
+const steps = ["Client authorization", "Business & EIN", "Documents", "Review and submit"];
 
 const sampleDocuments = [
   { name: "Example business tax return.pdf", kind: "Business tax return" },
@@ -40,6 +40,19 @@ export function PartnerPreviewNewFile() {
       )}
       {step === 1 && (
         <div className={styles.card}>
+          <h2>Find the business by EIN</h2>
+          <dl className={styles.facts}><div><dt>Business EIN</dt><dd>00-0006789</dd></div></dl>
+          <p>The preparer confirms permission before requesting the match.</p>
+          <Btn variant="pri" onClick={() => setMatched(true)} disabled={matched}>Show sample Middesk match</Btn>
+          {matched ? <p role="status">Harborline Supply Co., LLC · Suggested match for review</p> : null}
+          <div className={styles.actions}>
+            <Btn onClick={() => setStep(0)}>Back</Btn>
+            <Btn variant="pri" onClick={() => setStep(2)}>Continue to documents</Btn>
+          </div>
+        </div>
+      )}
+      {step === 2 && (
+        <div className={styles.card}>
           <h2>Add documents</h2>
           <div className={styles.drop} onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
             <Icon name="vault" size={24} />
@@ -59,12 +72,12 @@ export function PartnerPreviewNewFile() {
             </ul>
           )}
           <div className={styles.actions}>
-            <Btn onClick={() => setStep(0)}>Back</Btn>
-            <Btn variant="pri" onClick={() => setStep(2)} disabled={!docsLoaded}>Review sample file</Btn>
+            <Btn onClick={() => setStep(1)}>Back</Btn>
+            <Btn variant="pri" onClick={() => setStep(3)} disabled={!docsLoaded}>Review sample file</Btn>
           </div>
         </div>
       )}
-      {step === 2 && (
+      {step === 3 && (
         <div className={styles.card}>
           <h2>Review the prepared file</h2>
           <dl className={styles.facts}>
@@ -72,15 +85,9 @@ export function PartnerPreviewNewFile() {
             <div><dt>EIN</dt><dd>••-•••6789</dd><dd>Sample business identifier</dd></div>
             <div><dt>Funding request</dt><dd>Preparer input required</dd><dd>Confirm funding purpose and amount</dd></div>
           </dl>
-          <div className={styles.match}>
-            <h3>Middesk business lookup</h3>
-            <p>Confirm the business EIN before looking up suggested business details.</p>
-            <Btn onClick={() => setMatched(true)} disabled={matched}>Show sample Middesk match</Btn>
-            {matched && <p role="status">Harborline Supply Co., LLC · Suggested match for review</p>}
-          </div>
           <Callout tone="mut">The live workspace requires review and confirmation before submitting to QC. Submission is disabled in preview.</Callout>
           <div className={styles.actions}>
-            <Btn onClick={() => setStep(1)}>Back</Btn>
+            <Btn onClick={() => setStep(2)}>Back</Btn>
             <Btn variant="pri" disabled>Submit to QC</Btn>
           </div>
         </div>

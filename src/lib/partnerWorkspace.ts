@@ -1,5 +1,5 @@
 export type PartnerMember = { id: string; name: string; email: string; active: boolean; is_admin: boolean };
-export type PartnerWorkspace = { company: { id: string; name: string }; is_admin: boolean; can_manage_team: boolean; can_manage_compensation: boolean };
+export type PartnerWorkspace = { company: { id: string; name: string; portal_type?: "broker" | "accountant" | "partner" }; is_admin: boolean; can_manage_team: boolean; can_manage_compensation: boolean };
 export type PartnerLead = {
   id: string; intake_id: string; client_id?: string | null; bucket_id: string; profile_id: string | null; company_id: string; origin_company_id: string;
   origin_user_id: string | null; assigned_user_id: string | null; assignee_name: string | null; collaborator_ids: string[];

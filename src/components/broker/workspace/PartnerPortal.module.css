@@ -1,6 +1,6 @@
 @font-face {
   font-family: "Partner preview Inter";
-  src: url("../../../../app/mca-refinance-intake/fonts/inter-variable.woff2") format("woff2");
+  src: url("../../../app/mca-refinance-intake/fonts/inter-variable.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
@@ -8,13 +8,13 @@
 
 @font-face {
   font-family: "Partner preview Inter Tight";
-  src: url("../../../../app/mca-refinance-intake/fonts/inter-tight-variable.woff2") format("woff2");
+  src: url("../../../app/mca-refinance-intake/fonts/inter-tight-variable.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
 }
 
-.preview {
+.theme {
   --preview-background: #f5f7fa;
   --preview-surface: #fff;
   --preview-sunken: #eef1f6;
@@ -28,7 +28,6 @@
   --preview-shadow: 0 1px 2px rgb(15 23 32 / 6%), 0 1px 3px rgb(15 23 32 / 5%);
   --preview-heading: "Partner preview Inter Tight", "Partner preview Inter", system-ui, sans-serif;
 
-  min-height: 100vh;
   color: var(--preview-ink);
   background: var(--preview-background);
   color-scheme: light;
@@ -385,5 +384,65 @@
 
   .segment {
     padding-inline: 9px;
+  }
+}
+
+.preview {
+  min-height: 100vh;
+}
+
+.mastheadDetails,
+.headingActions,
+.listFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.mastheadDetails {
+  justify-content: flex-end;
+}
+
+.workspaceMasthead {
+  color: var(--preview-ink);
+  background: var(--preview-surface);
+}
+
+
+.listFooter {
+  justify-content: space-between;
+  margin-top: 0;
+  color: var(--preview-muted);
+  font-size: 14px;
+}
+
+.fileLink {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--preview-accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.fileLink:hover,
+.fileLink:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inlineError {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 580px) {
+  .workspaceMain {
+    padding-inline: 12px;
   }
 }

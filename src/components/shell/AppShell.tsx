@@ -269,6 +269,10 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
     return <div className="bareshell" />;
   }
 
+  if (isReferralPartner(user.role) && pathname.startsWith("/broker/")) {
+    return <div className="bareshell"><MfaBanner />{children}</div>;
+  }
+
   return (
     // `.app` ships `min-height: 100vh`; the console pins it to exactly the
     // viewport instead so <main> below can be the only scroller. That
