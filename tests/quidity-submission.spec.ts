@@ -27,7 +27,7 @@ test.beforeAll(async () => {
     export const useCurrentUser=()=>{const identity=useSyncExternalStore(subscribe,()=>window.fixtureIdentity);return{authScope:identity.scope,authReady:!!identity.scope,data:{role:identity.role}}};`;
   await esbuild.build({
     stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
-      import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{PageActionMenu}from'@/components/ds/PageActionMenu';import{QuiditySubmissionDrawer}from'@/components/file/QuiditySubmissionDrawer';
+      import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{PageActionMenu}from'@/components/ds/PageActionMenu';import{QuiditySubmissionDrawer}from'@/components/file/QuiditySubmissionDrawer';import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';
       import{quiditySubmissionAction}from'@/lib/quiditySubmission';import{useCurrentUser}from'@/hooks/useApi';
       window.fixtureIdentity={scope:'synthetic-staff-a',role:new URLSearchParams(location.search).get('role')||'super_admin'};
       window.fixtureChangeIdentity=identity=>{window.fixtureIdentity=identity;window.dispatchEvent(new Event('fixture-identity'))};
@@ -38,7 +38,7 @@ test.beforeAll(async () => {
           <PageActionMenu label="Actions" showLabel items={[quiditySubmissionAction(canUnderwrite,profileId,()=>setOpen(true))]}/>
           <button type="button" onClick={()=>setOpen(true)}>Fixture open drawer</button>
           {edit&&<p role="status">Existing internal editor: {edit}</p>}{open&&profileId?<QuiditySubmissionDrawer profileId={profileId} intakeId="synthetic-intake-a" canEditInternalContact={identity.data.role==='super_admin'} onEditInternal={target=>{setEdit(target);setOpen(false)}} onClose={()=>setOpen(false)}/>:null}</main>};
-      createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}><App/></QueryClientProvider>);` },
+      createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}})}><ConfirmationProvider><App/></ConfirmationProvider></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
     define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) },
@@ -105,6 +105,7 @@ async function fixture(page: Page, options: Options = {}) {
     if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>` });
     if (url.pathname === "/api/v1/property-intelligence/address/autocomplete") return json([{ place_id: "synthetic-address", text: "300 Verified Ave, Newark NJ 07102", secondary_text: null, provider: "aws" }]);
     if (url.pathname === "/api/v1/property-intelligence/address/resolve") return json({ address: { street: "300 Verified Ave", line2: "Suite 2", city: "Newark", state: "NJ", zip: "07102", country_code: "US", provider: "aws" }, provider: "aws", provider_place: { id: "synthetic-address" } });
+    if (url.pathname.startsWith("/api/v1/admin/funding-programs/ultraflex-cases/")) return json({ detail: "No staged UltraFlex case" }, 404);
 
     const evidence = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/(evidence-workspace|evidence\/files\/([^/]+)\/url)$/);
     if (evidence) {
