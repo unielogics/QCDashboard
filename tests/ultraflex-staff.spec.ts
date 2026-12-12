@@ -92,7 +92,7 @@ test("bank criteria publish their own version with fixed three periods", async (
   await expect(page.getByLabel("Required complete periods", { exact: true })).toHaveValue("3");
   await page.getByLabel("Qualifying deposits per period ($)", { exact: true }).fill("32000");
   await page.getByRole("button", { name: "Publish bank criteria", exact: true }).click();
-  await page.getByRole("button", { name: "Publish bank criteria", exact: true }).last().click();
+  await page.getByRole("dialog", { name: "Review before running" }).getByRole("button", { name: "Publish bank criteria", exact: true }).click();
   await expect(page.getByText("Bank criteria v3 published.")).toBeVisible();
   expect(f.calls.find(call => call.method === "PUT")?.body).toMatchObject({ expected_version: 2, bank: { required_periods: 3, min_qualifying_deposits: "32000" } });
   expect(f.errors).toEqual([]);
@@ -102,7 +102,7 @@ test("policy version conflict requires current-policy reload", async ({ page }) 
   const f = await fixture(page, { view: "settings", policyConflict: true });
   await page.getByLabel("True average daily balance per period ($)", { exact: true }).fill("3500");
   await page.getByRole("button", { name: "Publish bank criteria", exact: true }).click();
-  await page.getByRole("button", { name: "Publish bank criteria", exact: true }).last().click();
+  await page.getByRole("dialog", { name: "Review before running" }).getByRole("button", { name: "Publish bank criteria", exact: true }).click();
   await expect(page.getByText("The bank criteria changed in another session.", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish bank criteria", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Reload bank criteria", exact: true }).click();
