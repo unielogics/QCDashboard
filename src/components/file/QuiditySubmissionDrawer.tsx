@@ -19,6 +19,7 @@ import { QuidityDocumentsPanel, type QuidityDocumentsControls } from "./QuidityD
 import { quidityDocumentPending, quidityDocumentTransferPending } from "@/lib/quidityDocuments";
 import { QuidityAddressFields } from "./QuidityAddressFields";
 import { QuidityOwnersTable } from "./QuidityOwnersTable";
+import { UltraFlexCaseReview } from "./UltraFlexCaseReview";
 import styles from "./QuiditySubmissionDrawer.module.css";
 
 export function QuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitted, onEditInternal, canEditInternalContact = false }: {
@@ -214,6 +215,7 @@ function ScopedQuiditySubmissionDrawer({ profileId, intakeId, onClose, onSubmitt
       {!editing && canRetry && !denied ? <Btn variant="pri" disabled={!canSend} onClick={() => void send(true)}>{saving ? "Retrying…" : "Retry Quidity submission"}</Btn> : null}
     </div>}>
     <div className={styles.body} data-private="true">
+      <UltraFlexCaseReview profileId={profileId} disabled={saving || documentsBusy} onUpdated={() => { setRefresh(value => value + 1); onSubmitted?.(); }} />
       {loading && !state ? <p role="status">Loading application and Quidity status…</p> : null}
       {error ? <Callout tone="bad"><span role="alert">{error}</span></Callout> : null}
       {state ? <>

@@ -96,6 +96,7 @@ async function fixture(page: Page, options: { summary?: QuidityStatusSummary; ro
     const path = url.pathname.slice(7), method = request.method(), match = path.match(/^\/application-profiles\/([^/]+)\/quidity(?:\/(status|delivery-log|refresh))?$/);
     calls.push({ method, path, action: match?.[2] ?? null });
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
+    if (path.startsWith("/admin/funding-programs/ultraflex-cases/")) return json({ detail: "No staged UltraFlex case" }, 404);
     if (match) {
       const summary = state.summaries[match[1]] ?? first, action = match[2];
       if (action === "status" && method === "GET") {
