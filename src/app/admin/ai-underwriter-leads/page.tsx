@@ -660,6 +660,9 @@ export default function AdminAIUnderwriterLeadsPage() {
                   >
                     <td className="lead-file-cell">
                       <button type="button" className="linky" disabled={manuallyArchived} onClick={(event) => { event.stopPropagation(); void openLead(row.id); }}>{row.business_name || row.full_name}</button>
+                      {row.ultraflex_progress_stage && !["submitted", "enhanced"].includes(row.ultraflex_progress_stage) ? (
+                        <div className="sub"><CellChip tone="mut">UltraFlex in progress</CellChip></div>
+                      ) : null}
                       <FileTableEin profileId={row.profile_id ?? unified?.profile_id ?? null} fileName={row.business_name || row.full_name} />
                       <div className="sub num">{unified?.ref || row.id.slice(0, 8)}</div>
                       <CellChip tone={unified ? verticalTone(unified.vertical) : "acc"}>{unified?.vertical_label || variantLabel(row.variant)}</CellChip>

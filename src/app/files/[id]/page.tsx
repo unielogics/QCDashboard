@@ -20,6 +20,7 @@ import { needsFullFileAnalysis } from "@/lib/fileOpening";
 import { FileWorkspaceProvider } from "@/components/file/FileWorkspaceContext";
 import { RequestedFundingProgram } from "@/components/file/RequestedFundingProgram";
 import { BlueprintTypeChange } from "@/components/file/BlueprintTypeChange";
+import { UltraFlexDraftProgress } from "@/components/file/UltraFlexDraftProgress";
 
 const LIST_HREF = "/admin/ai-underwriter-leads";
 
@@ -91,6 +92,10 @@ export default function FilePage() {
       {file.detail?.intake.id === leadId && file.detail.application_source?.campaign === "small_business_loans" && (
         <RequestedFundingProgram intakeId={leadId} actorId={me.id} canOpenCatalog={canGovern} />
       )}
+      {file.detail?.intake.intake_state?.ultraflex_draft_progress ? (
+        <UltraFlexDraftProgress key={leadId} progress={file.detail.intake.intake_state.ultraflex_draft_progress}
+          profileId={file.detail.application_profile_id ?? file.detail.intake.profile_id} canSend={canGovern} />
+      ) : null}
       {file.detail?.intake.intake_state?.experience_mode === "blueprint" && file.detail.intake.outcome_status === "screening" && (
         <BlueprintTypeChange intakeId={leadId} revision={Number((file.detail.intake.intake_state.blueprint as { revision?: number } | undefined)?.revision ?? 1)} onChanged={() => file.reload({ background: false })} />
       )}

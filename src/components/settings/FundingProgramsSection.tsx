@@ -22,6 +22,8 @@ import { programLogicWarnings, type ProgramLogicAction } from "./fundingProgramC
 import { fundingProgramStatusBadges, programSaveEffect, summarizeProgramEffects } from "./fundingProgramSummaryModel";
 import { applySharedIndustryExclusions, baselineNoteGroups, baselineReferenceFromRules, industryPrefixes, jsonEquivalent, sharedIndustryExclusions, validateEditorContent } from "./fundingProgramEditorModel";
 import { FundingProgramTabs, FundingProgramTabPanel, isProgramTab, type ProgramTab } from "./FundingProgramTabs";
+import { UltraFlexBankScreenSettings } from "./UltraFlexBankScreenSettings";
+import { ULTRAFLEX_PROGRAM_KEY } from "@/lib/ultraflexStaff";
 import styles from "./FundingProgramEditor.module.css";
 import summaryStyles from "./FundingProgramSummary.module.css";
 
@@ -107,6 +109,7 @@ export function FundingProgramsSection() {
   const saveInFlight = useRef(false);
   const [saveUncertain, setSaveUncertain] = useState(false);
   const [calculationDirty, setCalculationDirty] = useState(false);
+  const [bankScreenDirty, setBankScreenDirty] = useState(false);
   const uncertainEnable = useRef(false);
   const [serverValidation, setServerValidation] = useState<{ fingerprint: string; issues: ProgramValidationIssue[] } | null>(null);
   const pendingFocus = useRef<ProgramValidationIssue | null>(null);
@@ -146,7 +149,7 @@ export function FundingProgramsSection() {
   const baseline = versionDraft(savedVersion);
   const criteriaDirty = !jsonEquivalent(version.rules, baseline.rules) || !jsonEquivalent(version.requirements, baseline.requirements);
   const catalogDirty = Boolean(selected && catalog && !jsonEquivalent(JSON.stringify(catalog), JSON.stringify(catalogDraft(selected))));
-  const dirty = criteriaDirty || catalogDirty || calculationDirty;
+  const dirty = criteriaDirty || catalogDirty || calculationDirty || bankScreenDirty;
   const effectSummary = useMemo(() => summarizeProgramEffects(catalog?.scopes || [], version.rules, version.requirements), [catalog?.scopes, version.rules, version.requirements]);
   const logicWarnings = useMemo(() => programLogicWarnings({ programKey: selectedKey, rulesText: version.rules, requirementsText: version.requirements, scopes: catalog?.scopes || [], catalog: rows }), [selectedKey, version.rules, version.requirements, catalog?.scopes, rows]);
   const publishedHasFit = Boolean(selected?.published_version?.rules.fit);
@@ -269,6 +272,7 @@ export function FundingProgramsSection() {
     finally { setBusy(""); }
   }
   async function saveProgram(enable: boolean) {
+    if (bankScreenDirty) { setError("Publish or discard the UltraFlex bank-screen edits before saving or enabling other program criteria."); chooseTab("criteria"); return; }
     if (calculationDirty) { setError("Save the blueprint calculation draft before saving or enabling program criteria."); return; }
     if (!selected || !catalog || busy || saveUncertain || saveInFlight.current || !checkAction(enable ? "publish" : "save")) return;
     saveInFlight.current = true;
@@ -408,7 +412,7 @@ export function FundingProgramsSection() {
       <fieldset className="funding-program-editor" disabled={Boolean(busy) || saveUncertain} aria-label="Edit funding program">{selected && catalog ? <>
         <div className={styles.programNavigation}><div className={styles.workspaceActions}><div><strong>{selected.name}</strong><div className={summaryStyles.badges}>{fundingProgramStatusBadges(selected, dirty).map((badge) => <CellChip key={badge.label} tone={badge.tone}>{badge.label}</CellChip>)}</div><p>{activeTab === "blueprint" ? "Calculation drafts publish separately from eligibility and document settings." : dirty ? "Save changes keeps changed criteria in draft. Save & enable makes them live." : savedVersion?.status === "draft" ? "Review the saved draft, then enable when ready." : "Changes to published criteria are saved in a new version."}</p></div>{activeTab !== "blueprint" ? <div className={styles.actionRow}><Btn onClick={() => void saveProgram(false)}>{busy === "save" ? "Saving…" : "Save changes"}</Btn><Btn variant="pri" onClick={() => void saveProgram(true)}>{busy === "enable" ? "Enabling…" : "Save & enable"}</Btn></div> : null}</div>
         <FundingProgramTabs prefix={tabPrefix} active={activeTab} onChange={chooseTab}
-          pending={{ overview: catalogDirty, availability: catalogDirty, criteria: criteriaDirty, blueprint: calculationDirty }}
+          pending={{ overview: catalogDirty, availability: catalogDirty, criteria: criteriaDirty || bankScreenDirty, blueprint: calculationDirty }}
           attention={Object.fromEntries(["details", "availability", "criteria", "review"].map(section => [section === "details" ? "overview" : section, visibleIssues.filter(issue => issue.section === section).length]))} />
         </div>
         <FundingProgramTabPanel prefix={tabPrefix} tab="overview" active={activeTab} className={styles.overviewPanel}>
@@ -431,9 +435,10 @@ export function FundingProgramsSection() {
           <div className={styles.row}><Btn onClick={() => void loadSuggestedBaseline()}><Icon name="spark" size={15} />{busy === "baseline" ? "Loading suggestion…" : "Load suggested baseline"}</Btn><span className={styles.muted}>Editable starting point from website references and proposed QC policy. Never published automatically.</span></div>
           {selected.program_key === "sba_express" ? <p className={styles.muted}>SBA Express has a published maximum of $500,000. A $350,000 maximum would be a stricter QC policy, not the SBA program limit. Set only the approved limit you want to enforce; this guidance does not change your checks. <a href="https://www.sba.gov/sba-lenders/" target="_blank" rel="noopener noreferrer">Review SBA terms</a>.</p> : null}
           {baselineReference ? <details className={styles.details}><summary className={styles.baselineSummary}><span>Baseline reference · {baselineReference.version}</span><CellChip tone="warn">Review before publishing</CellChip></summary><div className={styles.baseline}>{baselineNotes.website.length ? <><strong>Website facts</strong><ul>{baselineNotes.website.map((note, index) => <li key={index}>{note}</li>)}</ul></> : null}{baselineNotes.proposed.length ? <><strong>Proposed QC policy · editable</strong><ul>{baselineNotes.proposed.map((note, index) => <li key={index}>{note}</li>)}</ul></> : null}{baselineNotes.review.length ? <><strong>Items needing review</strong><ul>{baselineNotes.review.map((note, index) => <li key={index}>{note}</li>)}</ul></> : null}<div className={styles.row}>{baselineReference.source_urls.filter((url) => /^https?:\/\//i.test(url)).map((url, index) => <a key={url} href={url} target="_blank" rel="noopener noreferrer">Website reference {index + 1}</a>)}</div></div></details> : null}
+          {selected.program_key === ULTRAFLEX_PROGRAM_KEY ? <UltraFlexBankScreenSettings key={selected.program_key} call={call} onDirtyChange={setBankScreenDirty} disabled={criteriaDirty || catalogDirty || calculationDirty} /> : null}
           <FundingProgramCriteriaEditor programKey={selected.program_key} rules={version.rules} requirements={version.requirements} onRules={(rules) => setVersion((current) => ({ ...current, rules }))} onRequirements={(requirements) => setVersion((current) => ({ ...current, requirements }))} /></FundingProgramTabPanel>
         <FundingProgramTabPanel prefix={tabPrefix} tab="blueprint" active={activeTab}>
-          <FundingProgramBlueprintSettings key={selected.program_key} program={selected} call={call} onChange={setRows} onDirtyChange={setCalculationDirty} disabled={criteriaDirty || catalogDirty} onNavigate={(target) => focusIssue({ target, message: "", area: "criteria" })} />
+          <FundingProgramBlueprintSettings key={selected.program_key} program={selected} call={call} onChange={setRows} onDirtyChange={setCalculationDirty} disabled={criteriaDirty || catalogDirty || bankScreenDirty} onNavigate={(target) => focusIssue({ target, message: "", area: "criteria" })} />
         </FundingProgramTabPanel>
         <FundingProgramTabPanel prefix={tabPrefix} tab="review" active={activeTab} className={cx(styles.actions, sectionClass("review"))}>
           <h3>Review & publish</h3>

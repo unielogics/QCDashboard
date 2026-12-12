@@ -49,6 +49,7 @@ export function productionTermLabel(value: unknown, labels: Record<string, strin
 
 export type LeadRow = {
   id: string;
+  ultraflex_progress_stage?: string | null;
   profile_id?: string | null;
   fee_economics?: import("@/lib/dealEconomics").FeeEconomics | null;
   projected_fee_economics?: import("@/lib/dealEconomics").ProjectedFeeEconomics | null;
