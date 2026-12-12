@@ -73,6 +73,7 @@ const isSuperAdminOnlyPage = createRouteMatcher([
   "/admin/lenders(.*)",
   "/admin/borrowers(.*)",
   "/admin/capital-partner-applications(.*)",
+  "/admin/partner-preview",
   "/admin/marketplace(.*)",
   "/admin/buckets(.*)",
   "/settings(.*)",

@@ -1,0 +1,127 @@
+.panel,
+.card {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.panel h1,
+.panel h2,
+.panel h3,
+.panel p {
+  margin: 0;
+}
+
+.panel h1 {
+  font-size: clamp(24px, 4vw, 34px);
+}
+
+.card {
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.card > button,
+.match > button {
+  justify-self: start;
+}
+
+.card h2 {
+  font-size: 18px;
+}
+
+.card p,
+.muted {
+  color: var(--muted);
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  border-bottom: 2px solid transparent;
+  padding: 6px 0;
+  color: var(--muted);
+}
+
+.steps li[aria-current="step"] {
+  border-color: var(--accent);
+  color: var(--text, var(--ink));
+  font-weight: 650;
+}
+
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 12px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+.documents {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.documents li,
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 8px 16px;
+}
+
+.documents li {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+
+.documents li > :last-child {
+  justify-self: start;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.facts {
+  margin: 0;
+}
+
+.facts dt,
+.facts dd:last-child {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 3px 0 0;
+}
+
+.match {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.caption {
+  padding: 10px;
+  text-align: left;
+}

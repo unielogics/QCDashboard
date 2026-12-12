@@ -26,6 +26,7 @@ import { ConsoleAccessNotice } from "@/components/shell/ConsoleAccessNotice";
 import { CapitalReadinessClaimGate } from "@/components/application/CapitalReadinessClaimGate";
 import { OPERATOR_CONSOLE_ROLES } from "@/lib/consoles";
 import { useConsoleAuth } from "@/lib/consoleAuth";
+import { PARTNER_PREVIEW_PATH } from "@/lib/partnerPreview";
 
 export default function AppShell({
   children,
@@ -45,7 +46,9 @@ export default function AppShell({
   // Public token/session routes must not initialize authenticated console
   // queries or global keyboard handlers. Apart from avoiding needless 401s,
   // this isolates legal signing from failures in operator-shell behavior.
-  if (isBareRoute) {
+  // The preview has its own administrator gate and sample data. Leave operator
+  // data hooks out of its shell.
+  if (isBareRoute || pathname === PARTNER_PREVIEW_PATH) {
     return <div className="bareshell">{children}</div>;
   }
 
