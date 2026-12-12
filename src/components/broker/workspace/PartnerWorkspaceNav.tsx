@@ -31,15 +31,15 @@ export function PartnerWorkspaceNav() {
       paymentsHref={paymentsHref}
       current={current}
       actions={<PageActionMenu label="Workspace actions" items={[
-        { label: "Clients", href: "/broker/clients" },
-        { label: "Active programs", href: "/broker/programs" },
-        { label: "Documents", href: "/broker/buckets", hidden: !referralPartner },
-        { label: "Team messages", href: "/broker/messages", hidden: !referralPartner },
-        { label: "Firm & team", href: "/broker/team" },
-        { label: "Local introductions", href: "/broker/referrals", hidden: !referralPartner },
-        { label: "Referral preferences", href: "/broker/referrals?view=preferences", hidden: !referralPartner },
-        { label: "Foreclosure rescue files", href: "/foreclosure-rescues", hidden: !referralPartner },
-        { label: "Profile & settings", href: "/profile" },
+        { label: "Clients", group: "Workspace", href: "/broker/clients" },
+        { label: "Active programs", group: "Workspace", href: "/broker/programs" },
+        { label: "Documents", group: "Workspace", href: "/broker/buckets", hidden: !referralPartner },
+        { label: "Team messages", group: "Workspace", href: "/broker/messages", hidden: !referralPartner },
+        { label: "Firm & team", group: "Account", href: "/broker/team" },
+        { label: "Local introductions", group: "Workspace", href: "/broker/referrals", hidden: !referralPartner },
+        { label: "Referral preferences", group: "Workspace", href: "/broker/referrals?view=preferences", hidden: !referralPartner },
+        { label: "Foreclosure rescue files", group: "Workspace", href: "/foreclosure-rescues", hidden: !referralPartner },
+        { label: "Profile & settings", group: "Account", href: "/profile" },
       ]} />}
     />
   );
