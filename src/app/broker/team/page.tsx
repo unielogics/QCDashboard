@@ -1,7 +1,12 @@
 "use client";
-import { PartnerTeamView } from "@/components/broker/workspace/PartnerTeamView";
+
 import Link from "next/link";
-import { isReferralPartner } from "@/lib/roleAccess";
-import { partnerViewerKey } from "@/lib/partnerWorkspace";
-import { useCurrentUser } from "@/hooks/useApi";
-export default function PartnerTeamPage() { const viewer = useCurrentUser(); if (viewer.data && !isReferralPartner(viewer.data.role)) return <p>This firm workspace is for referral partners. <Link href="/pipeline">Open your existing pipeline</Link></p>; return <PartnerTeamView key={partnerViewerKey(viewer)} />; }
+import { PartnerTeamView } from "@/components/broker/workspace/PartnerTeamView";
+import { usePartnerFirmWorkspace } from "@/hooks/usePartnerRead";
+
+export default function PartnerTeamPage() {
+  const workspace = usePartnerFirmWorkspace();
+  if (workspace.checking) return <p role="status">Checking your firm workspace…</p>;
+  if (!workspace.eligible) return <p>This firm workspace is available to eligible partners. <Link href="/pipeline">Open your existing pipeline</Link></p>;
+  return <PartnerTeamView key={workspace.identity} />;
+}

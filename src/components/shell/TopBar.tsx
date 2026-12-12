@@ -96,9 +96,10 @@ export default function TopBar() {
         <span className="themebtn-l">{theme === "dark" ? "Light" : "Obsidian"}</span>
       </button>
 
-      {/* Console switcher — the same authenticated account across Funding,
-          Field Desk and Audit; the server says which of them this login may enter. */}
-      <ConsoleSwitcher consoles={user?.consoles} current="funding" />
+      {/* The same login opens its available consoles and any administrator previews. */}
+      <div className={cx(styles.views, user?.role === Role.SUPER_ADMIN && styles.adminViews)}>
+        <ConsoleSwitcher consoles={user?.consoles} current="funding" role={user?.role} />
+      </div>
 
       <div className={styles.alerts}><NotificationCenter /></div>
 

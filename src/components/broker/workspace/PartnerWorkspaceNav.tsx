@@ -1,31 +1,46 @@
 "use client";
 
-import { useCurrentUser } from "@/hooks/useApi";
-import { isReferralPartner } from "@/lib/roleAccess";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
-import styles from "./PartnerWorkspace.module.css";
+import { useCurrentUser } from "@/hooks/useApi";
+import { usePartnerFirmWorkspace } from "@/hooks/usePartnerRead";
+import { isReferralPartner } from "@/lib/roleAccess";
+import { PartnerPortalMasthead } from "./PartnerPortalMasthead";
 
-const destinations = [
-  { label: "Files", href: "/broker/ai-underwriter-leads" },
-  { label: "Clients", href: "/broker/clients" },
-  { label: "Earnings", href: "/broker/earnings" },
-];
+const filesHref = "/broker/ai-underwriter-leads";
+const paymentsHref = "/broker/earnings";
+
 export function PartnerWorkspaceNav() {
-  const pathname = usePathname(), viewer = useCurrentUser();
-  if (!isReferralPartner(viewer.data?.role)) return null;
-  return <div className={styles.navigation}>
-    <nav aria-label="Partner workspace" className={styles.destinations}>{destinations.map(item => <Link key={item.href} href={item.href} aria-current={pathname === item.href ? "page" : undefined}>{item.label}</Link>)}</nav>
-    <PageActionMenu label="Workspace actions" items={[
-      { label: "Active programs", href: "/broker/programs" },
-      { label: "Documents", href: "/broker/buckets" },
-      { label: "Team messages", href: "/broker/messages" },
-      { label: "Firm & team", href: "/broker/team" },
-      { label: "Local introductions", href: "/broker/referrals" },
-      { label: "Referral preferences", href: "/broker/referrals?view=preferences" },
-      { label: "Foreclosure rescue files", href: "/foreclosure-rescues" },
-      { label: "Profile & settings", href: "/profile" },
-    ]} />
-  </div>;
+  const pathname = usePathname();
+  const viewer = useCurrentUser();
+  const workspace = usePartnerFirmWorkspace();
+  if (!workspace.eligible || !workspace.data) return null;
+
+  const role = viewer.data?.role;
+  const referralPartner = isReferralPartner(role);
+  const portalType = workspace.data.company.portal_type ?? (role === "broker" ? "broker" : "partner");
+  const portal = { accountant: "Accountant portal", broker: "Broker portal", partner: "Partner portal" }[portalType];
+  const current = pathname === filesHref ? "files" : pathname === paymentsHref ? "payments" : null;
+
+  return (
+    <PartnerPortalMasthead
+      workspace
+      firm={workspace.data.company.name}
+      portal={portal}
+      filesHref={filesHref}
+      paymentsHref={paymentsHref}
+      current={current}
+      actions={<PageActionMenu label="Workspace actions" items={[
+        { label: "Clients", group: "Workspace", href: "/broker/clients" },
+        { label: "Active programs", group: "Workspace", href: "/broker/programs" },
+        { label: "Documents", group: "Workspace", href: "/broker/buckets", hidden: !referralPartner },
+        { label: "Team messages", group: "Workspace", href: "/broker/messages", hidden: !referralPartner },
+        { label: "Firm & team", group: "Account", href: "/broker/team" },
+        { label: "Local introductions", group: "Workspace", href: "/broker/referrals", hidden: !referralPartner },
+        { label: "Referral preferences", group: "Workspace", href: "/broker/referrals?view=preferences", hidden: !referralPartner },
+        { label: "Foreclosure rescue files", group: "Workspace", href: "/foreclosure-rescues", hidden: !referralPartner },
+        { label: "Profile & settings", group: "Account", href: "/profile" },
+      ]} />}
+    />
+  );
 }

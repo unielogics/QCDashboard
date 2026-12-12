@@ -1,8 +1,11 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Btn, Callout, Field, Input, PageHeader, Select } from "@/components/ds";
 import { ActionIcon } from "@/components/ds/ActionIcon";
+import { PageActionMenu } from "@/components/ds/PageActionMenu";
+import { FileTableEin } from "@/components/file/FileTableEin";
 import { usePartnerRead } from "@/hooks/usePartnerRead";
 import { useReferralPrograms } from "@/hooks/useReferralPrograms";
 import { partnerDate, partnerListQuery, type PartnerLead, type PartnerMember, type PartnerPage, type PartnerProspect, type PartnerWorkspace } from "@/lib/partnerWorkspace";
@@ -10,8 +13,10 @@ import { PartnerApplicationDraftList } from "./PartnerApplicationDraftList";
 import { PartnerProspectDialog } from "./PartnerProspectDialog";
 import { PartnerLeadEditor } from "./PartnerLeadEditor";
 import styles from "./PartnerWorkspace.module.css";
+import portalStyles from "./PartnerPortal.module.css";
+import { PartnerFilesView, type PartnerFileCounts, type PartnerFileFilter, type PartnerFileStatus } from "./PartnerFilesView";
 const initial = { q: "", status: "all", program: "", assignee: "", followUp: "", sort: "updated", offset: 0 };
-export function PartnerFileDirectory({ onOpen, onStartFile, onConvert }: { onOpen: (id: string) => void; onStartFile: () => void; onConvert: (prospect: PartnerProspect) => void }) {
+function PartnerFileManagement({ onOpen, onStartFile, onConvert, onBack }: FileActions & { onBack: () => void }) {
   const [filters, setFilters] = useState(initial), [kind, setKind] = useState<"leads" | "prospects">("leads"), [view, setView] = useState("list");
   const [prospect, setProspect] = useState<PartnerProspect | "new" | null>(null), [editing, setEditing] = useState<PartnerLead | null>(null);
   const client = useQueryClient(), programs = useReferralPrograms(), workspace = usePartnerRead<PartnerWorkspace>("/partner-workspace/me"), members = usePartnerRead<{ items: PartnerMember[] }>("/partner-workspace/members");
@@ -23,7 +28,7 @@ export function PartnerFileDirectory({ onOpen, onStartFile, onConvert }: { onOpe
   const open = (row: PartnerLead | PartnerProspect) => kind === "prospects" ? setProspect(row as PartnerProspect) : onOpen((row as PartnerLead).intake_id);
   const card = (row: PartnerLead | PartnerProspect) => <div className={styles.file} key={row.id}><button type="button" className={`btnreset ${styles.fileMain}`} onClick={() => open(row)} aria-label={`Open ${row.business_name || row.contact_name || row.email || "prospect"}`}><strong>{row.business_name || row.contact_name || row.email || "Untitled prospect"}</strong><span className={styles.muted}>{row.contact_name || "Name not recorded"}{row.email ? ` · ${row.email}` : ""}</span><span className={styles.status}>{row.archived ? "Archived" : row.status.replaceAll("_", " ")}{"program_keys" in row && row.program_keys.length ? ` · ${row.program_keys.map(key => programs.data?.find(p => p.program_key === key)?.name || key.replaceAll("_", " ")).join(", ")}` : ""}</span></button><div className={styles.fileMeta}><span>{"assignee_name" in row ? row.assignee_name || "Unassigned" : members.data?.items.find(m => m.id === row.assigned_user_id)?.name || "Assigned member"}</span><span>{row.follow_up_on ? `Follow up ${partnerDate(row.follow_up_on)}` : "No follow-up date"}</span></div>{kind === "leads" ? <ActionIcon icon="pencil" label={`Manage ${row.business_name || row.contact_name}`} onClick={() => setEditing(row as PartnerLead)} /> : null}</div>;
   return <div className={styles.detail}>
-    <PageHeader title="Files" lede={workspace.data ? `${workspace.data.company.name} · ${workspace.data.is_admin ? "Firm files" : "Your assigned and shared files"}` : "Your clients and funding applications"} actions={<div className={styles.actions}><Btn onClick={() => setProspect("new")}>Capture prospect</Btn><Btn onClick={onStartFile}>New file</Btn><a className="btn pri" href="/broker/applications/new">New application</a></div>} />
+    <PageHeader title="Manage files and prospects" lede={workspace.data ? `${workspace.data.company.name} · ${workspace.data.is_admin ? "Firm files" : "Your assigned and shared files"}` : "Your clients and funding applications"} actions={<div className={styles.actions}><Btn onClick={onBack}>Back to My files</Btn><Btn onClick={() => setProspect("new")}>Capture prospect</Btn><Btn onClick={onStartFile}>Start a lead</Btn></div>} />
     <PartnerApplicationDraftList />
     <div className={styles.filters}>
       <Field label="Search files" className={styles.search}><Input aria-label="Search partner files" placeholder="Client, business, email or phone" value={filters.q} onChange={e => set("q", e.target.value)} /></Field>
@@ -43,4 +48,95 @@ export function PartnerFileDirectory({ onOpen, onStartFile, onConvert }: { onOpe
     {prospect ? <PartnerProspectDialog key={prospect === "new" ? "new" : prospect.id} prospect={prospect === "new" ? undefined : prospect} onClose={() => setProspect(null)} onSaved={() => { if (prospect === "new") { setKind("prospects"); setFilters(initial); } reload(); }} onConvert={item => { setProspect(null); onConvert(item); }} /> : null}
     {editing ? <PartnerLeadEditor key={`${editing.id}:${editing.expected_version}`} lead={editing} onClose={() => setEditing(null)} onSaved={reload} /> : null}
   </div>;
+}
+
+type FileActions = {
+  onOpen: (id: string) => void;
+  onStartFile: () => void;
+  onConvert: (prospect: PartnerProspect) => void;
+};
+
+type PartnerFileSummary = {
+  id: string;
+  kind: "draft" | "file";
+  reference: string;
+  business_name: string;
+  created_at: string;
+  profile_id: string | null;
+  document_progress: string;
+  status: PartnerFileStatus;
+};
+
+const PAGE_SIZE = 25;
+
+export function PartnerFileDirectory({
+  initialStatus,
+  onOpen,
+  ...actions
+}: FileActions & { initialStatus: PartnerFileFilter }) {
+  const [status, setStatus] = useState(initialStatus);
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [managementOpen, setManagementOpen] = useState(false);
+  const params = new URLSearchParams({
+    q: query.trim(),
+    status,
+    offset: String(offset),
+    limit: String(PAGE_SIZE),
+  });
+  const files = usePartnerRead<PartnerPage<PartnerFileSummary> & { counts: PartnerFileCounts }>(
+    `/partner-workspace/files?${params}`, !managementOpen,
+  );
+
+  if (managementOpen) {
+    return <PartnerFileManagement {...actions} onOpen={onOpen} onBack={() => setManagementOpen(false)} />;
+  }
+
+  const rows = (files.data?.items ?? []).map(row => {
+    const { id, business_name: business } = row;
+    return {
+      id: `${row.kind}:${id}`,
+      reference: row.reference,
+      business: row.kind === "draft"
+        ? <Link className={portalStyles.fileLink} href={`/broker/applications/new?draft=${encodeURIComponent(id)}`}>{business}</Link>
+        : <button type="button" className={portalStyles.fileLink} onClick={() => onOpen(id)}>{business}</button>,
+      ein: row.profile_id || row.kind === "draft"
+        ? <FileTableEin profileId={row.profile_id} draftId={row.kind === "draft" ? id : undefined} fileName={business} compact />
+        : "—",
+      created: partnerDate(row.created_at),
+      documents: row.document_progress,
+      status: row.status,
+    };
+  });
+
+  const total = files.data?.total ?? 0;
+  return (
+    <section className={portalStyles.theme + " " + portalStyles.container + " " + portalStyles.content}>
+      <PartnerFilesView
+        newFileHref="/broker/applications/new"
+        query={query}
+        status={status}
+        onQuery={value => { setQuery(value); setOffset(0); }}
+        onStatus={value => { setStatus(value); setOffset(0); }}
+        rows={rows}
+        counts={files.data?.counts}
+        actions={<PageActionMenu label="File actions" items={[
+          { label: "Manage files and prospects", group: "Workspace", onSelect: () => setManagementOpen(true) },
+        ]} />}
+        feedback={files.error ? (
+          <div className={portalStyles.empty + " " + portalStyles.inlineError} role="alert">
+            Files could not be loaded. Check your workspace access.
+            <Btn onClick={() => void files.refetch()}>Try again</Btn>
+          </div>
+        ) : files.isPending ? <p className={portalStyles.empty} role="status">Loading files…</p> : undefined}
+        footer={(offset > 0 || total > PAGE_SIZE) && <>
+          <span>{total ? `${Math.min(offset + 1, total)}–${Math.min(offset + rows.length, total)} of ${total} files` : "0 files"}</span>
+          <div className={styles.actions}>
+            <Btn disabled={!offset || files.isFetching} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</Btn>
+            <Btn disabled={offset + PAGE_SIZE >= total || files.isFetching} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Btn>
+          </div>
+        </>}
+      />
+    </section>
+  );
 }

@@ -28,7 +28,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PartnerFileDirectory } from "@/components/broker/workspace/PartnerFileDirectory";
 import { partnerViewerKey } from "@/lib/partnerWorkspace";
 import type { PartnerLead, PartnerProspect } from "@/lib/partnerWorkspace";
-import { usePartnerRead } from "@/hooks/usePartnerRead";
+import { usePartnerFirmWorkspace, usePartnerRead } from "@/hooks/usePartnerRead";
 import { PartnerRoomAccess } from "@/components/broker/workspace/PartnerRoomAccess";
 import { PartnerMessageAccess } from "@/components/broker/workspace/PartnerMessageAccess";
 import { PartnerDocuments } from "@/components/broker/workspace/PartnerDocuments";
@@ -52,7 +52,7 @@ import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { useUI } from "@/store/ui";
 import { ApiError } from "@/lib/api";
 import { OriginatorFileDirectory } from "@/components/broker/workspace/OriginatorFileDirectory";
-import { canUseReferralIntake } from "@/lib/roleAccess";
+import { canUseReferralIntake, isReferralPartner } from "@/lib/roleAccess";
 import Link from "next/link";
 import { useReferralPrograms, REFERRAL_TYPE_LABELS } from "@/hooks/useReferralPrograms";
 import { MAIN_STREET_INTENTS } from "@/lib/intakeIndustries";
@@ -172,8 +172,10 @@ function BrokerFilesWorkspace() {
 
   const { call: authedFetch } = usePartnerApi();
   const { data: me, isLoading: meLoading } = useCurrentUser();
-  const legacyOriginator = me?.role === "broker";
+  const firm = usePartnerFirmWorkspace();
+  const legacyOriginator = me?.role === "broker" && !firm.eligible;
   const searchParams = useSearchParams();
+  const initialFilesFilter = searchParams.get("drafts") === "1" ? "draft" : "all";
 
   const queryClient = useQueryClient();
   const [prospectSeed, setProspectSeed] = useState<PartnerProspect | null>(null);
@@ -203,7 +205,7 @@ function BrokerFilesWorkspace() {
   // Resolve the lead's file record the first time its Updates tab is opened.
   // Read-only: `/find` never creates a file, and a 404 just means there is
   // nothing on this file yet.
-  const partnerRecord = usePartnerRead<PartnerLead>(`/partner-workspace/leads/${encodeURIComponent(selectedId ?? "none")}`, Boolean(selectedId) && !legacyOriginator, selectedId ?? "none");
+  const partnerRecord = usePartnerRead<PartnerLead>(`/partner-workspace/leads/${encodeURIComponent(selectedId ?? "none")}`, Boolean(selectedId) && firm.eligible, selectedId ?? "none");
   useEffect(() => {
     if (!selectedId || !partnerRecord.isError || !(partnerRecord.error instanceof ApiError) || ![401, 403, 404].includes(partnerRecord.error.status)) return;
     detailGeneration.current.controller.abort();
@@ -519,14 +521,20 @@ function BrokerFilesWorkspace() {
 
   return (
     <div className="grid">
-      {legacyOriginator ? <OriginatorFileDirectory onOpen={id => void openLead(id)} onStartFile={() => { setProspectSeed(null); openCreation(); }} /> : <PartnerFileDirectory onOpen={id => void openLead(id)} onStartFile={() => { setProspectSeed(null); openCreation(); }} onConvert={prospect => { setProspectSeed(prospect); setProgramKey(prospect.program_key || ""); openCreation(); }} />}
+      {firm.checking ? <p role="status">Checking your firm workspace…</p>
+        : firm.eligible ? <PartnerFileDirectory key={initialFilesFilter} initialStatus={initialFilesFilter} onOpen={id => void openLead(id)}
+          onStartFile={() => { setProspectSeed(null); openCreation(); }}
+          onConvert={prospect => { setProspectSeed(prospect); setProgramKey(prospect.program_key || ""); openCreation(); }} />
+        : legacyOriginator ? <OriginatorFileDirectory onOpen={id => void openLead(id)}
+          onStartFile={() => { setProspectSeed(null); openCreation(); }} />
+        : <Callout tone="warn">An approved firm workspace is required to open your files.</Callout>}
       {notice ? <Callout tone="acc">{notice}</Callout> : null}
 
       <Modal
         open={!!selectedId}
         onClose={closeLead}
         size="stage"
-        insetLeft={sidebarWidth}
+        insetLeft={isReferralPartner(me?.role) ? 0 : sidebarWidth}
         icon="layers"
         title={detail?.intake.business_name || detail?.intake.full_name || "Lead"}
         headerAccessory={

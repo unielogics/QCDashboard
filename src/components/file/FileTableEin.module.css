@@ -6,3 +6,5 @@
 .feedback, .error { display: block; margin-top: 2px; }
 .feedback { color: var(--ok); }
 .error { color: var(--danger); }
+.compact .row { flex-wrap: nowrap; }
+.compact .copy { width: 24px; height: 24px; min-width: 24px; }
