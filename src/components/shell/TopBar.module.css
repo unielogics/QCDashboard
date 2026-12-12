@@ -9,6 +9,6 @@
 }
 @media (max-width: 760px) {
   .bar:global(.top) { display: flex; min-height: 54px; padding: 10px 14px; }
-  .bar > :not(.alerts):not(.views) { display: none; }
+  .bar > :not(.alerts):not(.adminViews) { display: none; }
   .alerts { margin-left: auto; }
 }

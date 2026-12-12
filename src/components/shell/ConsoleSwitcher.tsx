@@ -1,7 +1,9 @@
 "use client";
 
 import { PageActionMenu, type PageActionMenuItem } from "@/components/ds/PageActionMenu";
-import { partnerPreviewHref, type PartnerPreviewAccount } from "@/lib/partnerPreview";
+import { Role } from "@/lib/enums.generated";
+import { partnerPreviewHref } from "@/lib/partnerPreview";
+import { isReferralPartner } from "@/lib/roleAccess";
 import type { ConsoleLink } from "@/lib/types";
 
 const partnerPreviews = [
@@ -10,35 +12,48 @@ const partnerPreviews = [
 ] as const;
 
 export function ConsoleSwitcher({
-  consoles,
+  consoles = [],
   current,
-  showPartnerPreviews = false,
+  role,
 }: {
-  consoles: ConsoleLink[] | undefined;
-  current: ConsoleLink["key"] | PartnerPreviewAccount;
-  showPartnerPreviews?: boolean;
+  consoles?: ConsoleLink[];
+  current: ConsoleLink["key"];
+  role?: string;
 }) {
-  if (!showPartnerPreviews && (consoles?.length ?? 0) < 2) return null;
+  if (!role || isReferralPartner(role)) return null;
 
-  const groups = showPartnerPreviews ? "Consoles" : undefined;
-  const items: PageActionMenuItem[] = (consoles ?? []).map(({ key, label, url }) => ({
-    label,
-    href: url,
-    group: groups,
-    disabled: key === current,
-  }));
+  if (role !== Role.SUPER_ADMIN) {
+    if (consoles.length < 2) return null;
 
-  if (showPartnerPreviews) {
-    items.push(...partnerPreviews.map(({ key, label }) => ({
+    return (
+      <nav className="chip" aria-label="Consoles">
+        {consoles.map((console, index) => (
+          <span key={console.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            {index > 0 ? <span aria-hidden="true" style={{ color: "var(--faint)" }}>·</span> : null}
+            {console.key === current ? <b aria-current="page">{console.label}</b> : (
+              <a href={console.url} title={`Open ${console.label} under the same account`} style={{ color: "var(--accent)", textDecoration: "none" }}>
+                {console.label}
+              </a>
+            )}
+          </span>
+        ))}
+      </nav>
+    );
+  }
+
+  const items: PageActionMenuItem[] = [
+    ...consoles.map(({ key, label, url }) => ({
+      label,
+      href: url,
+      group: "Consoles",
+      disabled: key === current,
+    })),
+    ...partnerPreviews.map(({ key, label }) => ({
       label,
       href: partnerPreviewHref(key),
       group: "Account previews",
-      disabled: key === current,
-    })));
-  }
-
-  const active = consoles?.find(({ key }) => key === current)
-    ?? partnerPreviews.find(({ key }) => key === current);
-
+    })),
+  ];
+  const active = consoles.find(({ key }) => key === current);
   return <PageActionMenu items={items} label="Switch view" showLabel triggerLabel={active?.label ?? "Switch view"} />;
 }

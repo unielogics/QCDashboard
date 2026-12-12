@@ -97,8 +97,8 @@ export default function TopBar() {
       </button>
 
       {/* The same login opens its available consoles and any administrator previews. */}
-      <div className={styles.views}>
-        <ConsoleSwitcher consoles={user?.consoles} current="funding" showPartnerPreviews={user?.role === Role.SUPER_ADMIN} />
+      <div className={cx(styles.views, user?.role === Role.SUPER_ADMIN && styles.adminViews)}>
+        <ConsoleSwitcher consoles={user?.consoles} current="funding" role={user?.role} />
       </div>
 
       <div className={styles.alerts}><NotificationCenter /></div>

@@ -2,7 +2,10 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { ActionIcon } from "@/components/ds/ActionIcon";
+import { useCopied } from "@/components/file/ContactActions";
 import { Icon } from "@/components/design-system/Icon";
+import { QCMark } from "@/components/QCMark";
 import { partnerPreviewHref, type PartnerPreviewAccount, type PartnerPreviewPanel } from "@/lib/partnerPreview";
 import styles from "./PartnerPortalPreview.module.css";
 
@@ -18,14 +21,14 @@ const destinations = [
 ] as const;
 
 const files = [
-  { id: "FF-2417", business: "Harborline Supply Co., LLC", ein: "••-•••6789", created: "Dec 11, 2026", documents: "6 of 6", status: "With bank" },
-  { id: "FF-2409", business: "Northgate Auto Group, Inc.", ein: "••-•••4417", created: "Dec 9, 2026", documents: "6 of 6", status: "With bank" },
-  { id: "FF-2398", business: "Cedar & Pine Landscaping LLC", ein: "••-•••2086", created: "Dec 4, 2026", documents: "6 of 6", status: "Approved" },
-  { id: "FF-2394", business: "Westfield Dental Partners PLLC", ein: "••-•••9153", created: "Dec 2, 2026", documents: "5 of 6", status: "Needs info" },
-  { id: "FF-2371", business: "Lakeshore Fabrication, Inc.", ein: "••-•••7740", created: "Nov 24, 2026", documents: "6 of 6", status: "Funded" },
-  { id: "FF-2362", business: "Brightpath Logistics LLC", ein: "••-•••3398", created: "Nov 19, 2026", documents: "6 of 6", status: "Declined" },
-  { id: "FF-2358", business: "Ridgeway Bakery Co.", ein: "••-•••5521", created: "Nov 17, 2026", documents: "3 of 6", status: "Draft" },
-  { id: "FF-2350", business: "Summit Roofing Group, LLC", ein: "••-•••1264", created: "Nov 12, 2026", documents: "6 of 6", status: "Funded" },
+  { id: "FF-2417", business: "Harborline Supply Co., LLC", ein: "00-0006789", created: "Dec 11, 2026", documents: "6 of 6", status: "With bank" },
+  { id: "FF-2409", business: "Northgate Auto Group, Inc.", ein: "00-0004417", created: "Dec 9, 2026", documents: "6 of 6", status: "With bank" },
+  { id: "FF-2398", business: "Cedar & Pine Landscaping LLC", ein: "00-0002086", created: "Dec 4, 2026", documents: "6 of 6", status: "Approved" },
+  { id: "FF-2394", business: "Westfield Dental Partners PLLC", ein: "00-0009153", created: "Dec 2, 2026", documents: "5 of 6", status: "Needs info" },
+  { id: "FF-2371", business: "Lakeshore Fabrication, Inc.", ein: "00-0007740", created: "Nov 24, 2026", documents: "6 of 6", status: "Funded" },
+  { id: "FF-2362", business: "Brightpath Logistics LLC", ein: "00-0003398", created: "Nov 19, 2026", documents: "6 of 6", status: "Declined" },
+  { id: "FF-2358", business: "Ridgeway Bakery Co.", ein: "00-0005521", created: "Nov 17, 2026", documents: "3 of 6", status: "Draft" },
+  { id: "FF-2350", business: "Summit Roofing Group, LLC", ein: "00-0001264", created: "Nov 12, 2026", documents: "6 of 6", status: "Funded" },
 ] as const;
 
 type FileStatus = typeof files[number]["status"];
@@ -46,6 +49,29 @@ const filters: ReadonlyArray<{ label: string; statuses: readonly FileStatus[] }>
   { label: "Needs info", statuses: ["Needs info"] },
   { label: "Decided", statuses: ["Approved", "Funded", "Declined"] },
 ];
+
+function PreviewEin({ value, business }: { value: string; business: string }) {
+  const [state, copy] = useCopied();
+  const copied = state === "copied";
+
+  return (
+    <>
+      <div className={styles.einCell}>
+        <span>{value}</span>
+        <ActionIcon
+          className={styles.copyEin}
+          icon={copied ? "check" : "copy"}
+          size={12}
+          label={`${copied ? "EIN copied" : "Copy EIN"} for ${business}`}
+          tone={copied ? "ok" : undefined}
+          onClick={() => void copy(value)}
+        />
+      </div>
+      {copied ? <span className="sr-only" role="status">EIN copied.</span> : null}
+      {state === "failed" ? <span className={styles.copyError} role="alert">Could not copy. Select the EIN and copy it.</span> : null}
+    </>
+  );
+}
 
 function MyFiles({ newFileHref }: { newFileHref: string }) {
   const [filter, setFilter] = useState("All");
@@ -119,7 +145,7 @@ function MyFiles({ newFileHref }: { newFileHref: string }) {
                 <tr key={row.id}>
                   <td className={styles.identifier}>{row.id}</td>
                   <td className={styles.business}>{row.business}</td>
-                  <td className={styles.identifier}>{row.ein}</td>
+                  <td className={styles.identifier}><PreviewEin value={row.ein} business={row.business} /></td>
                   <td>{row.created}</td>
                   <td>{row.documents}</td>
                   <td><span className={styles.tag + " " + statusTone[row.status]}>{row.status}</span></td>
@@ -138,12 +164,10 @@ export function PartnerPortalPreview({
   account,
   panel,
   children,
-  accountSwitcher,
 }: {
   account: PartnerPreviewAccount;
   panel: PartnerPreviewPanel;
   children?: ReactNode;
-  accountSwitcher?: ReactNode;
 }) {
   const { firm, portal } = accounts[account];
   const base = partnerPreviewHref(account);
@@ -154,16 +178,17 @@ export function PartnerPortalPreview({
       <div className={styles.previewStrip}>
         <div className={styles.container + " " + styles.previewBar}>
           <span>Admin preview · Sample data</span>
-          <div className={styles.previewActions}>
-            {accountSwitcher}
-            <Link href="/">Return to admin</Link>
-          </div>
+          <Link href="/">Return to admin</Link>
         </div>
       </div>
       <header className={styles.masthead}>
         <div className={styles.container + " " + styles.navigation}>
           <Link className={styles.brand} href={newFile}>
-            Qualified Commercial <span className={styles.tag + " " + styles.neutral}>{portal}</span>
+            <span className={styles.brandIdentity}>
+              <span aria-hidden="true"><QCMark size={34} /></span>
+              Qualified Commercial
+            </span>
+            <span className={styles.tag + " " + styles.neutral}>{portal}</span>
           </Link>
           <nav className={styles.links} aria-label="Primary">
             {destinations.map(item => (

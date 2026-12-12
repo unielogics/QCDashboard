@@ -32,7 +32,7 @@ test.beforeAll(async () => {
         const root = createRoot(document.querySelector("#root"));
         root.render(location.pathname === "/" ?
           <ConsoleSwitcher current="funding" consoles={window.actor.consoles}
-            showPartnerPreviews={window.actor.role === "super_admin"} /> :
+            role={window.actor.role} /> :
           <PartnerPreviewPage />);
       `,
     },
@@ -86,6 +86,11 @@ async function showFixture(page: Page, pathname: string, role: string) {
 
 test("the consolidated menu opens and switches the two sample account views", async ({ page }, info) => {
   if (info.project.name === "compact-1280") await page.setViewportSize({ width: 1280, height: 950 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (value: string) => sessionStorage.setItem("copied-ein", value) },
+    });
+  });
   const requests = await showFixture(page, "/", "super_admin");
   const switcher = page.getByRole("button", { name: "Switch view" });
   await switcher.click();
@@ -99,7 +104,11 @@ test("the consolidated menu opens and switches the two sample account views", as
   await menu.getByRole("menuitem", { name: "CPA / tax preparer" }).click();
   await expect(page.getByRole("heading", { name: "My files" })).toBeVisible();
   await expect(page.getByText("Accountant portal", { exact: true })).toBeVisible();
+  const brand = page.getByRole("link", { name: "Qualified Commercial Accountant portal" });
+  await expect(brand.locator('svg[aria-label="Qualified Commercial"]')).toBeVisible();
+  await expect(switcher).toHaveCount(0);
   await expect(page.getByRole("columnheader")).toHaveCount(6);
+  await expect(page.getByText("00-0006789", { exact: true })).toBeVisible();
 
   const search = page.getByRole("searchbox", { name: "Search files" });
   await search.fill("does not exist");
@@ -111,10 +120,15 @@ test("the consolidated menu opens and switches the two sample account views", as
   if (info.project.name === "compact-1280" || info.project.name === "mobile-390") {
     await info.attach("My files preview", { body: await page.screenshot(), contentType: "image/png" });
   }
+  await page.getByRole("button", { name: "Copy EIN for Harborline Supply Co., LLC" }).click();
+  await expect(page.getByRole("button", { name: "EIN copied for Harborline Supply Co., LLC" })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("copied-ein"))).toBe("00-0006789");
 
+  await page.getByRole("link", { name: "Return to admin" }).click();
   await switcher.click();
   await menu.getByRole("menuitem", { name: "Broker agency" }).click();
   await expect(page.getByText("Broker portal", { exact: true })).toBeVisible();
+  await expect(switcher).toHaveCount(0);
   await page.getByRole("link", { name: "My payments", exact: true }).click();
   await expect(page.getByRole("heading", { name: "My payments", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "New file", exact: true }).click();
@@ -125,19 +139,27 @@ test("the consolidated menu opens and switches the two sample account views", as
   await page.getByRole("button", { name: "Show sample Middesk match" }).click();
   await expect(page.getByText(/Suggested match for review/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Submit to QC" })).toBeDisabled();
-  await switcher.click();
-  await menu.getByRole("menuitem", { name: "Funding", exact: true }).click();
+  await page.getByRole("link", { name: "Return to admin" }).click();
   await expect(page).toHaveURL(ORIGIN + "/");
+  await expect(switcher).toBeVisible();
   expect(requests).toEqual([]);
 });
 
 test("a nonadmin keeps their console links and cannot open preview data directly", async ({ page }) => {
   const requests = await showFixture(page, "/", "loan_exec");
-  await page.getByRole("button", { name: "Switch view" }).click();
-  await expect(page.getByRole("menuitem", { name: "Field Desk" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "CPA / tax preparer" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Consoles" }).getByRole("link", { name: "Field Desk" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch view" })).toHaveCount(0);
   await page.goto(ORIGIN + "/admin/partner-preview?account=broker&panel=payments");
   await expect(page.getByText("Account previews are available to administrators.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "My payments" })).toHaveCount(0);
   expect(requests).toEqual([]);
 });
+
+for (const role of ["dealer_partner", "professional_referral_partner"]) {
+  test(`the ${role} role does not see a console or account switcher`, async ({ page }) => {
+    const requests = await showFixture(page, "/", role);
+    await expect(page.getByRole("navigation", { name: "Consoles" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Switch view" })).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+}

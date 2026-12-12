@@ -47,21 +47,17 @@
   font-size: 12px;
 }
 
-.previewBar,
-.previewActions {
+.previewBar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-}
-
-.previewBar {
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   min-height: 34px;
   padding-block: 4px;
 }
 
-.previewActions > a {
+.previewBar a {
   color: var(--preview-accent);
 }
 
@@ -91,6 +87,13 @@
   font-weight: 700;
   letter-spacing: -0.02em;
   text-decoration: none;
+}
+
+.brandIdentity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
 }
 
 .links {
@@ -235,6 +238,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+.einCell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.einCell > span:first-child {
+  user-select: text;
+}
+
+.einCell .copyEin {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+}
+
+.copyError {
+  display: block;
+  color: var(--danger);
+  font-size: 12px;
+}
+
 .search {
   flex: 0 1 280px;
   width: 100%;
@@ -276,9 +302,9 @@
 }
 
 .fileColumn { width: 114px; }
-.einColumn { width: 122px; }
+.einColumn { width: 145px; }
 .dateColumn { width: 132px; }
-.documentsColumn { width: 92px; }
+.documentsColumn { width: 104px; }
 .statusColumn { width: 150px; }
 
 .table th,

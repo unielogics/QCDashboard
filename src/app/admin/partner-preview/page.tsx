@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PartnerPortalPreview } from "@/components/broker/workspace/preview/PartnerPortalPreview";
 import { PartnerPreviewNewFile, PartnerPreviewPayments } from "@/components/broker/workspace/preview/PartnerPreviewPanels";
-import { ConsoleSwitcher } from "@/components/shell/ConsoleSwitcher";
 import { useCurrentUser } from "@/hooks/useApi";
 import { SIGN_IN_URL } from "@/lib/appUrl";
 import { useConsoleAuth } from "@/lib/consoleAuth";
@@ -44,7 +43,6 @@ function PartnerPreview() {
       key={account}
       account={account}
       panel={panel}
-      accountSwitcher={<ConsoleSwitcher consoles={user.consoles} current={account} showPartnerPreviews />}
     >
       {panel === "new" && <PartnerPreviewNewFile />}
       {panel === "payments" && <PartnerPreviewPayments account={account} />}
