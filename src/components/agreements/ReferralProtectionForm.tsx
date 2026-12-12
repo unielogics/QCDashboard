@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AgreementPageStyles } from "@/components/agreements/AgreementPageStyles";
 import { DisclosureRowsEditor, type DisclosureRow } from "@/components/DisclosureRowsEditor";
 import { AgreementMasthead } from "./AgreementMasthead";
-import { OWNER_REFERRAL_AGREEMENT_URL } from "@/lib/referralAgreement";
+import { OWNER_REFERRAL_AGREEMENT_URL, PARTNER_FILES_URL } from "@/lib/referralAgreement";
 import portal from "@/components/broker/workspace/PartnerPortal.module.css";
 import { SignaturePad, type SignaturePadHandle } from "@/components/design-system/SignaturePad";
 import { AddressInput, formatAddressParts } from "@/components/property/GoogleAddressInput";
@@ -38,6 +38,11 @@ export type ReferralAgreementSignature = {
   company_entity_type: string;
   company_state_of_formation: string;
   company_principal_address: string;
+};
+type ReferralReview = {
+  rendered: ReviewedReferralAgreement;
+  signerName: string;
+  details: Omit<ReferralAgreementSignature, "typed_name" | "esign_consent" | "signature_data_url">;
 };
 type FormState = {
   effectiveDate: string; companyName: string; companyEntityType: string; companyStateOfFormation: string;
@@ -72,7 +77,7 @@ export function ReferralProtectionForm({
   const mounted = useRef(false);
   const downloadTimer = useRef<number>();
   const [reviewing, setReviewing] = useState(false);
-  const [rendered, setRendered] = useState<ReviewedReferralAgreement>();
+  const [review, setReview] = useState<ReferralReview>();
   const [receipt, setReceipt] = useState<ContractAgreementRead>();
   const signatureRef = useRef<SignaturePadHandle | null>(null);
   const agreementEndRef = useRef<HTMLDivElement | null>(null);
@@ -158,15 +163,24 @@ export function ReferralProtectionForm({
       setError("Complete every required field and finish any Schedule A row you started.");
       return;
     }
+    const details: ReferralReview["details"] = {
+      field_values: structuredClone(fieldValues),
+      signer_email: owner?.signer_email ?? form.noticeEmail.trim(),
+      company_name: form.companyName.trim(),
+      company_entity_type: form.companyEntityType.trim(),
+      company_state_of_formation: form.companyStateOfFormation.trim(),
+      company_principal_address: form.companyAddress.trim(),
+    };
+    const signerName = form.officerName;
     pendingRender.current = true;
     setReviewing(true);
     setError("");
     try {
-      const agreement = await onRender(fieldValues);
+      const rendered = await onRender(details.field_values);
       if (!mounted.current) return;
-      setRendered(agreement);
-      setTypedName(owner ? "" : form.officerName);
-      if (owner) setEsignConsent(false);
+      setReview({ rendered, signerName, details });
+      setTypedName(owner ? "" : signerName);
+      setEsignConsent(false);
       setDocumentReviewed(false);
       setSignatureCaptured(false);
       setStep("review");
@@ -187,14 +201,14 @@ export function ReferralProtectionForm({
     );
     observer.observe(agreementEndRef.current);
     return () => observer.disconnect();
-  }, [step, rendered]);
+  }, [step, review]);
 
-  const typedNameMatches = normalizeName(typedName) === normalizeName(form.officerName) && Boolean(typedName.trim());
-  const signingReady = Boolean(rendered) && documentReviewed && typedNameMatches && signatureCaptured && esignConsent;
+  const typedNameMatches = Boolean(review && typedName.trim() && normalizeName(typedName) === normalizeName(review.signerName));
+  const signingReady = documentReviewed && typedNameMatches && signatureCaptured && esignConsent;
 
   async function submitAgreement() {
     if (pendingSign.current) return;
-    if (!signingReady || !rendered) {
+    if (!signingReady || !review) {
       setError("Complete each signing requirement shown below before submitting.");
       focusFirstMissingRequirement(
         { documentReviewed, typedNameMatches, signatureCaptured, esignConsent },
@@ -207,11 +221,11 @@ export function ReferralProtectionForm({
     setError("");
     try {
       const agreement = await onSign({
-        typed_name: typedName.trim(), esign_consent: true, signature_data_url: signatureRef.current?.getDataUrl() || "",
-        field_values: fieldValues, signer_email: form.noticeEmail.trim(), company_name: form.companyName.trim(),
-        company_entity_type: form.companyEntityType.trim(), company_state_of_formation: form.companyStateOfFormation.trim(),
-        company_principal_address: form.companyAddress.trim(),
-      }, rendered);
+        ...review.details,
+        typed_name: typedName.trim(),
+        esign_consent: true,
+        signature_data_url: signatureRef.current?.getDataUrl() || "",
+      }, review.rendered);
       if (!mounted.current) return;
       setReceipt(agreement);
       setStep("signed");
@@ -316,9 +330,9 @@ export function ReferralProtectionForm({
           <section className="nda-review" aria-labelledby="referral-review-title">
             <div className="nda-review-head">
               <div><span>Step 2 of 3</span><h2 id="referral-review-title">Review the complete agreement</h2></div>
-              <ActionIcon icon={"pencil"} label="Edit details" type="button" onClick={() => { setStep("details"); setError(""); setDocumentReviewed(false); }} />
+              <ActionIcon icon={"pencil"} label="Edit details" type="button" disabled={submitting} onClick={() => { if (pendingSign.current) return; setStep("details"); setError(""); setDocumentReviewed(false); }} />
             </div>
-            <DocumentView document={rendered?.document} />
+            <DocumentView document={review?.rendered.document} />
             <div ref={agreementEndRef} className="nda-document-end" tabIndex={-1}>
               <span aria-hidden="true">✓</span><div><strong>End of agreement</strong><small>Continue below to complete the electronic signature.</small></div>
             </div>
@@ -362,10 +376,10 @@ export function ReferralProtectionForm({
             <div className="nda-complete-mark">✓</div>
             <p className="nda-eyebrow">Execution complete</p>
             <h2 id="referral-signed-title">Agreement signed</h2>
-            <p>Your executed agreement is recorded as <strong>{receipt.contract_number}</strong>. {receipt.email_delivery_status === "sent" ? <>A signed PDF has been sent to <strong>{owner?.signer_email ?? form.noticeEmail}</strong>.</> : <>Email delivery was unavailable, but the signed PDF remains available below.</>}</p>
+            <p>Your executed agreement is recorded as <strong>{receipt.contract_number}</strong>. {receipt.email_delivery_status === "sent" ? <>A signed PDF has been sent to <strong>{review?.details.signer_email}</strong>.</> : <>Email delivery was unavailable, but the signed PDF remains available below.</>}</p>
             {downloadStarted ? <p className="nda-download-note">Your signed PDF download has started automatically.</p> : null}
             {receipt.certificate_download_url ? <ActionIcon icon={"download"} label="Download signed PDF" className="nda-primary" href={receipt.certificate_download_url} download={`${receipt.contract_number}.pdf`} /> : null}
-            {owner ? <a className="nda-return" href="/broker/ai-underwriter-leads">Continue to My files</a> : null}
+            {owner ? <a className="nda-return" href={PARTNER_FILES_URL}>Continue to My files</a> : null}
           </section>
         ) : null}
       </section>

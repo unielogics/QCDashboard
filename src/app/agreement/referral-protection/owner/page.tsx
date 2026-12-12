@@ -4,7 +4,7 @@ import { SignInButton } from "@clerk/nextjs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { AgreementMasthead } from "@/components/agreements/AgreementMasthead";
-import { OWNER_REFERRAL_AGREEMENT_URL } from "@/lib/referralAgreement";
+import { OWNER_REFERRAL_AGREEMENT_URL, PARTNER_FILES_URL } from "@/lib/referralAgreement";
 import { ReferralProtectionForm, type ReferralOwnerContext, type ReviewedReferralAgreement } from "@/components/agreements/ReferralProtectionForm";
 import styles from "@/components/agreements/AgreementPortal.module.css";
 import portal from "@/components/broker/workspace/PartnerPortal.module.css";
@@ -82,7 +82,7 @@ export default function OwnerReferralProtectionPage() {
       <h1>Agreement signed</h1>
       <p>The agreement for <strong>{owner.company_name}</strong> is already signed{owner.contract_number ? <> and recorded as <strong>{owner.contract_number}</strong></> : null}.</p>
       {owner.certificate_download_url ? <a href={owner.certificate_download_url} download className={portal.primary}>Download signed PDF</a> : null}
-      <a href="/broker/ai-underwriter-leads">Continue to My files</a>
+      <a href={PARTNER_FILES_URL}>Continue to My files</a>
     </OwnerAgreementMessage>;
   }
 

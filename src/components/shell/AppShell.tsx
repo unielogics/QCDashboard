@@ -27,7 +27,7 @@ import { CapitalReadinessClaimGate } from "@/components/application/CapitalReadi
 import { OPERATOR_CONSOLE_ROLES } from "@/lib/consoles";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { PARTNER_PREVIEW_PATH } from "@/lib/partnerPreview";
-import { OWNER_REFERRAL_AGREEMENT_PATH } from "@/lib/referralAgreement";
+import { OWNER_REFERRAL_AGREEMENT_PATH, requiresFirmAgreementGate } from "@/lib/referralAgreement";
 
 export default function AppShell({
   children,
@@ -262,7 +262,7 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
     return <PlatformAccessGate />;
   }
 
-  if (isReferralPartner(user?.role) && referralProtectionStatus?.required) {
+  if (referralProtectionStatus && requiresFirmAgreementGate(user, referralProtectionStatus)) {
     const ownerRequired = referralProtectionStatus.owner_signing_required;
     return (
       <div className="bareshell" style={{ padding: "18vh 20px" }}>

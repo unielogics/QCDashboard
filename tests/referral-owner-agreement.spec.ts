@@ -6,7 +6,9 @@ const origin = "https://agreement-fixture.test";
 const rootPath = "/agreement";
 const publicPath = rootPath + "/referral-protection";
 const ownerPath = publicPath + "/owner";
-const ownerApi = "/contracts/referral-protection/owner";
+const publicApi = "/contracts/referral-protection";
+const publicRender = "/contracts/referral_protection/render";
+const ownerApi = publicApi + "/owner";
 const preview = {
   document_version: "2026-test",
   fields: [],
@@ -116,7 +118,12 @@ test.beforeAll(async () => {
   css = result.outputFiles.find((file: { path: string }) => file.path.endsWith(".css"))!.contents;
 });
 
-async function openFixture(page: Page, url: string, account: "owner" | "signed-owner" | "staff" | "signed-out") {
+async function openFixture(
+  page: Page,
+  url: string,
+  account: "owner" | "signed-owner" | "staff" | "signed-out",
+  delays: { render?: Promise<void>; sign?: Promise<void> } = {},
+) {
   const calls: Array<{ route: string; method: string; body: Record<string, unknown> | null }> = [];
   await page.route("**/*", async route => {
     const request = route.request();
@@ -146,6 +153,20 @@ async function openFixture(page: Page, url: string, account: "owner" | "signed-o
         certificate_download_url: "/fixtures/signed-agreement.pdf",
       } });
       return route.fulfill({ json: ownerContext });
+    }
+    if (apiPath === publicRender) {
+      await delays.render;
+      const fields = body?.field_values as { referral_partner_legal_name?: string } | undefined;
+      return route.fulfill({ json: {
+        ...preview, document: { ...preview.document, title: "Agreement for " + fields?.referral_partner_legal_name },
+      } });
+    }
+    if (apiPath === publicApi + "/sign") {
+      await delays.sign;
+      return route.fulfill({ json: {
+        id: "synthetic-agreement", contract_number: "AG-PUBLIC-1", signed_at: "2026-12-12T12:00:00Z",
+        email_delivery_status: "sent", certificate_download_url: null,
+      } });
     }
     if (apiPath === ownerApi + "/render") {
       return route.fulfill({ json: { ...preview, document_hash: "synthetic-render-hash" } });
@@ -195,6 +216,7 @@ test("an already-signed firm owner gets a receipt and no signing form", async ({
   await expect(page.getByText("AG-EXISTING-1", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Download signed PDF" })).toHaveAttribute("href", "/fixtures/signed-agreement.pdf");
   await expect(page.getByRole("button", { name: "Sign and complete agreement" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Continue to My files" })).toHaveAttribute("href", origin + "/broker/ai-underwriter-leads");
   expect(calls).toEqual([{ route: ownerApi + "/context", method: "GET", body: null }]);
 });
 
@@ -217,19 +239,11 @@ test("the approved firm owner reviews the locked company and signs the exact ren
   await typedName.fill(ownerContext.signer_name);
   const submit = page.getByRole("button", { name: "Sign and complete agreement" });
   await expect(submit).toBeDisabled();
-  await page.getByText("End of agreement", { exact: true }).scrollIntoViewIfNeeded();
-  const canvas = page.getByLabel("Draw your legally binding signature");
-  await canvas.scrollIntoViewIfNeeded();
-  const box = (await canvas.boundingBox())!;
-  await page.mouse.move(box.x + 15, box.y + 15);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 90, box.y + 41, { steps: 8 });
-  await page.mouse.up();
-  await page.getByLabel(/I consent to electronic records and signatures/).check();
+  await affirmSignature(page);
   await expect(submit).toBeEnabled();
   await submit.click();
   await expect(page.getByRole("heading", { name: "Agreement signed" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Continue to My files" })).toHaveAttribute("href", "/broker/ai-underwriter-leads");
+  await expect(page.getByRole("link", { name: "Continue to My files" })).toHaveAttribute("href", origin + "/broker/ai-underwriter-leads");
 
   const render = calls.find(call => call.route === ownerApi + "/render");
   const sign = calls.find(call => call.route === ownerApi + "/sign");
@@ -242,4 +256,60 @@ test("the approved firm owner reviews the locked company and signs the exact ren
   expect(sign?.body).not.toHaveProperty("company_name");
   expect(sign?.body).not.toHaveProperty("signer_email");
   expect(calls.filter(call => call.method === "POST").map(call => call.route)).toEqual([ownerApi + "/render", ownerApi + "/sign"]);
+});
+
+async function affirmSignature(page: Page) {
+  await page.getByText("End of agreement", { exact: true }).scrollIntoViewIfNeeded();
+  const canvas = page.getByLabel("Draw your legally binding signature");
+  await canvas.scrollIntoViewIfNeeded();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + 15, box.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 90, box.y + 41, { steps: 8 });
+  await page.mouse.up();
+  await page.getByLabel(/I consent to electronic records and signatures/).check();
+}
+
+test("public agreement signs only the fields and recipient sent for review", async ({ page }) => {
+  let releaseRender!: () => void;
+  let releaseSign!: () => void;
+  const render = new Promise<void>(resolve => { releaseRender = resolve; });
+  const sign = new Promise<void>(resolve => { releaseSign = resolve; });
+  const calls = await openFixture(page, publicPath, "signed-out", { render, sign });
+  await page.getByLabel("Referral partner legal name").fill("Original Brokerage LLC");
+  await page.getByLabel("Entity type").selectOption("Limited liability company");
+  await page.getByLabel("State of formation").fill("New Jersey");
+  await page.getByLabel("Principal place of business").fill("10 Synthetic Ave");
+  await page.getByLabel("Attention").fill("Original Officer");
+  await page.getByLabel("Notice email").fill("original@example.test");
+  await page.getByLabel("Notice street").fill("10 Synthetic Ave");
+  await page.getByLabel("Notice city").fill("Newark");
+  await page.getByLabel("Full legal name", { exact: true }).fill("Original Officer");
+  await page.getByLabel("Title", { exact: true }).fill("Managing Member");
+  await page.getByLabel("No Schedule A relationships to disclose").check();
+  await page.getByRole("button", { name: "Review populated agreement" }).click();
+  await expect.poll(() => calls.find(call => call.route === publicRender)?.body).toBeTruthy();
+
+  await page.getByLabel("Referral partner legal name").fill("Changed Brokerage LLC");
+  await page.getByLabel("Notice email").fill("changed@example.test");
+  await page.getByLabel("Full legal name", { exact: true }).fill("Changed Officer");
+  releaseRender();
+
+  await expect(page.getByRole("heading", { name: "Agreement for Original Brokerage LLC" })).toBeVisible();
+  await expect(page.getByLabel("Type your full legal name")).toHaveValue("Original Officer");
+  await affirmSignature(page);
+  const submit = page.getByRole("button", { name: "Sign and complete agreement" });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByRole("button", { name: "Edit details" })).toBeDisabled();
+  await expect.poll(() => calls.find(call => call.route === publicApi + "/sign")?.body).toMatchObject({
+    typed_name: "Original Officer",
+    company_name: "Original Brokerage LLC",
+    signer_email: "original@example.test",
+    field_values: calls.find(call => call.route === publicRender)?.body?.field_values,
+  });
+  releaseSign();
+  await expect(page.getByRole("heading", { name: "Agreement signed" })).toBeVisible();
+  await expect(page.getByText("original@example.test", { exact: true })).toBeVisible();
+  await expect(page.getByText("changed@example.test", { exact: true })).toHaveCount(0);
 });
