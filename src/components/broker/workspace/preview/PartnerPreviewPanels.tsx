@@ -1,100 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Icon } from "@/components/design-system/Icon";
-import { Btn, Callout, CellChip } from "@/components/ds";
 import { partnerMoney, type PartnerPayout } from "@/lib/partnerWorkspace";
 import { PartnerPayoutStatus } from "../PartnerPayoutStatus";
 import workspace from "../PartnerWorkspace.module.css";
 import styles from "./PartnerPreviewPanels.module.css";
 
-const steps = ["Client authorization", "Business & EIN", "Documents", "Review and submit"];
-
-const sampleDocuments = [
-  { name: "Example business tax return.pdf", kind: "Business tax return" },
-  { name: "Example operating statements.pdf", kind: "Bank statements" },
-  { name: "Example profit and loss.pdf", kind: "Profit and loss statement" },
-];
-
-export function PartnerPreviewNewFile() {
-  const [step, setStep] = useState(0);
-  const [docsLoaded, setDocsLoaded] = useState(false);
-  const [matched, setMatched] = useState(false);
-
-  return (
-    <section className={styles.panel} aria-labelledby="preview-intake-heading">
-      <h1 id="preview-intake-heading">New file</h1>
-      <ol className={styles.steps} aria-label="File intake steps">
-        {steps.map((label, index) => (
-          <li key={label} aria-current={step === index ? "step" : undefined}>
-            {label}
-          </li>
-        ))}
-      </ol>
-      {step === 0 && (
-        <div className={styles.card}>
-          <h2>Record client authorization</h2>
-          <p>Confirm the intended client and record their existing permission for the document use, recipients and purpose. Tax documents require specific tax-information permission.</p>
-          <Btn variant="pri" onClick={() => setStep(1)}>Use sample authorization</Btn>
-        </div>
-      )}
-      {step === 1 && (
-        <div className={styles.card}>
-          <h2>Find the business by EIN</h2>
-          <dl className={styles.facts}><div><dt>Business EIN</dt><dd>00-0006789</dd></div></dl>
-          <p>The preparer confirms permission before requesting the match.</p>
-          <Btn variant="pri" onClick={() => setMatched(true)} disabled={matched}>Show sample Middesk match</Btn>
-          {matched ? <p role="status">Harborline Supply Co., LLC · Suggested match for review</p> : null}
-          <div className={styles.actions}>
-            <Btn onClick={() => setStep(0)}>Back</Btn>
-            <Btn variant="pri" onClick={() => setStep(2)}>Continue to documents</Btn>
-          </div>
-        </div>
-      )}
-      {step === 2 && (
-        <div className={styles.card}>
-          <h2>Add documents</h2>
-          <div className={styles.drop} onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
-            <Icon name="vault" size={24} />
-            <strong>Drop documents or a ZIP</strong>
-            <p>Load a sample packet to see how the portal organizes documents.</p>
-            <Btn variant="pri" onClick={() => setDocsLoaded(true)} disabled={docsLoaded}>Load sample documents</Btn>
-          </div>
-          {docsLoaded && (
-            <ul className={styles.documents} aria-label="Sample documents">
-              {sampleDocuments.map(document => (
-                <li key={document.name}>
-                  <strong>{document.name}</strong>
-                  <span>{document.kind}</span>
-                  <CellChip tone="ok">Received</CellChip>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className={styles.actions}>
-            <Btn onClick={() => setStep(1)}>Back</Btn>
-            <Btn variant="pri" onClick={() => setStep(3)} disabled={!docsLoaded}>Review sample file</Btn>
-          </div>
-        </div>
-      )}
-      {step === 3 && (
-        <div className={styles.card}>
-          <h2>Review the prepared file</h2>
-          <dl className={styles.facts}>
-            <div><dt>Legal business name</dt><dd>Harborline Supply Co., LLC</dd><dd>Sample business tax return · page 1</dd></div>
-            <div><dt>EIN</dt><dd>••-•••6789</dd><dd>Sample business identifier</dd></div>
-            <div><dt>Funding request</dt><dd>Preparer input required</dd><dd>Confirm funding purpose and amount</dd></div>
-          </dl>
-          <Callout tone="mut">The live workspace requires review and confirmation before submitting to QC. Submission is disabled in preview.</Callout>
-          <div className={styles.actions}>
-            <Btn onClick={() => setStep(2)}>Back</Btn>
-            <Btn variant="pri" disabled>Submit to QC</Btn>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
+export { PartnerPreviewNewFile } from "./PartnerPreviewIntake";
 
 const samplePayments = [
   { file: "Harborline Supply Co., LLC", projected: 125000, earned: 0, paid: 0,

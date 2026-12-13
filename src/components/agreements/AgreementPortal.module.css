@@ -1,0 +1,149 @@
+.masthead {
+  background: var(--preview-surface);
+  border-bottom: 1px solid var(--preview-line);
+}
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  padding-block: 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--preview-ink);
+  font: 700 17px/1.25 var(--preview-heading);
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.portalLabel {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #e6eaef;
+  color: #353e4a;
+  font-family: "Partner preview Inter", system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.page {
+  min-height: 100vh;
+}
+
+.heading,
+.heading h1,
+.heading p {
+  margin: 0;
+}
+
+.heading h1 {
+  margin-bottom: 10px;
+  color: var(--preview-ink);
+  font: 600 34px/1.14 var(--preview-heading);
+  letter-spacing: -0.021em;
+}
+
+.heading p,
+.ownerEntry p,
+.card p {
+  color: var(--preview-muted);
+}
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.card,
+.ownerEntry,
+.message {
+  padding: 24px;
+  border: 1px solid var(--preview-line);
+  border-radius: 12px;
+  background: var(--preview-surface);
+  box-shadow: var(--preview-shadow);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--preview-ink);
+  text-decoration: none;
+}
+
+.card:hover {
+  border-color: var(--preview-accent);
+}
+
+.card h2,
+.ownerEntry h2 {
+  margin: 0;
+  color: var(--preview-ink);
+  font: 600 19px/1.3 var(--preview-heading);
+  letter-spacing: -0.01em;
+}
+
+.card p,
+.ownerEntry p,
+.message p {
+  margin: 0;
+}
+
+.cardAction {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--preview-accent);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.ownerEntry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.ownerEntry h2 {
+  margin-bottom: 4px;
+}
+
+.ownerEntry a {
+  flex: none;
+}
+
+.message {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  max-width: 620px;
+}
+
+.message h1 {
+  margin: 0;
+  font: 600 26px/1.2 var(--preview-heading);
+}
+
+@media (max-width: 680px) {
+  .options {
+    grid-template-columns: 1fr;
+  }
+
+  .card,
+  .ownerEntry,
+  .message {
+    padding: 18px;
+  }
+}

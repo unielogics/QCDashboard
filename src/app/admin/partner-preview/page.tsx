@@ -9,7 +9,7 @@ import { useCurrentUser } from "@/hooks/useApi";
 import { SIGN_IN_URL } from "@/lib/appUrl";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { Role } from "@/lib/enums.generated";
-import type { PartnerPreviewAccount, PartnerPreviewPanel } from "@/lib/partnerPreview";
+import { partnerPreviewHref, type PartnerPreviewAccount, type PartnerPreviewPanel } from "@/lib/partnerPreview";
 
 function PartnerPreview() {
   const auth = useConsoleAuth();
@@ -44,7 +44,7 @@ function PartnerPreview() {
       account={account}
       panel={panel}
     >
-      {panel === "new" && <PartnerPreviewNewFile />}
+      {panel === "new" && <PartnerPreviewNewFile filesHref={partnerPreviewHref(account)} />}
       {panel === "payments" && <PartnerPreviewPayments account={account} />}
     </PartnerPortalPreview>
   );

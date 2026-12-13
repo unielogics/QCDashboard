@@ -6,7 +6,8 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DisclosureRowsEditor, type DisclosureRow } from "@/components/DisclosureRowsEditor";
 import { AgreementPageStyles } from "@/components/agreements/AgreementPageStyles";
-import { QCMark } from "@/components/QCMark";
+import { AgreementMasthead } from "@/components/agreements/AgreementMasthead";
+import portal from "@/components/broker/workspace/PartnerPortal.module.css";
 import { SignaturePad, type SignaturePadHandle } from "@/components/design-system/SignaturePad";
 import {
   type ContractDocument,
@@ -211,23 +212,17 @@ export default function MutualNdaSignPage() {
   }
 
   return (
-    <main className="nda-page">
-      <header className="nda-header">
-        <a href="https://qualifiedcommercial.com" className="nda-brand" aria-label="Qualified Commercial home">
-          <QCMark size={38} />
-          <span><strong>Qualified Commercial</strong><small>Secure agreement center</small></span>
-        </a>
-        <span className="nda-secure">Encrypted document workflow</span>
-      </header>
+    <main className={portal.theme + " nda-page"}>
+      <AgreementMasthead />
 
       <section className="nda-shell">
         <div className="nda-intro">
           <p className="nda-eyebrow">Mutual protection agreement</p>
-          <h1>Mutual NDA &amp;<br />Non-Circumvention</h1>
+          <h1>Mutual NDA &amp; Non-Circumvention</h1>
           <p>Complete your organization details, disclose any pre-existing relationships, review the populated agreement, and sign securely.</p>
           <div className="nda-steps" aria-label="Signing progress">
             {(["details", "review", "signed"] as Step[]).map((item, index) => (
-              <div key={item} className={step === item ? "active" : stepIndex(step) > index ? "done" : ""}>
+              <div key={item} aria-current={step === item ? "step" : undefined} className={step === item ? "active" : stepIndex(step) > index ? "done" : ""}>
                 <span>{stepIndex(step) > index ? "✓" : index + 1}</span>
                 {item === "details" ? "Complete details" : item === "review" ? "Review agreement" : "Signed"}
               </div>

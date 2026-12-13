@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Btn, Callout, Field, Input, PageHeader, Select } from "@/components/ds";
@@ -14,7 +14,9 @@ import { PartnerProspectDialog } from "./PartnerProspectDialog";
 import { PartnerLeadEditor } from "./PartnerLeadEditor";
 import styles from "./PartnerWorkspace.module.css";
 import portalStyles from "./PartnerPortal.module.css";
-import { PartnerFilesView, type PartnerFileCounts, type PartnerFileFilter, type PartnerFileStatus } from "./PartnerFilesView";
+import { PartnerFilesView, partnerFileButtonId, type PartnerFileCounts, type PartnerFileFilter, type PartnerFileStatus } from "./PartnerFilesView";
+import { LivePartnerSubmittedFile } from "./LivePartnerSubmittedFile";
+
 const initial = { q: "", status: "all", program: "", assignee: "", followUp: "", sort: "updated", offset: 0 };
 function PartnerFileManagement({ onOpen, onStartFile, onConvert, onBack }: FileActions & { onBack: () => void }) {
   const [filters, setFilters] = useState(initial), [kind, setKind] = useState<"leads" | "prospects">("leads"), [view, setView] = useState("list");
@@ -71,13 +73,27 @@ const PAGE_SIZE = 25;
 
 export function PartnerFileDirectory({
   initialStatus,
+  compactSubmittedFiles = false,
+  submittedLinkId,
+  onCloseSubmittedLink,
   onOpen,
   ...actions
-}: FileActions & { initialStatus: PartnerFileFilter }) {
+}: FileActions & {
+  initialStatus: PartnerFileFilter;
+  compactSubmittedFiles?: boolean;
+  submittedLinkId?: string | null;
+  onCloseSubmittedLink?: () => void;
+}) {
   const [status, setStatus] = useState(initialStatus);
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [managementOpen, setManagementOpen] = useState(false);
+  const [submitted, setSubmitted] = useState<PartnerFileSummary | null>(null);
+  const [dismissedLink, setDismissedLink] = useState<string | null>(null);
+  const activeFile = submitted ?? (submittedLinkId && submittedLinkId !== dismissedLink
+    ? { id: submittedLinkId, business_name: "Funding file" } : null);
+  const scrollBeforeOpen = useRef(0);
+  useEffect(() => { if (!submittedLinkId) setDismissedLink(null); }, [submittedLinkId]);
   const params = new URLSearchParams({
     q: query.trim(),
     status,
@@ -85,11 +101,40 @@ export function PartnerFileDirectory({
     limit: String(PAGE_SIZE),
   });
   const files = usePartnerRead<PartnerPage<PartnerFileSummary> & { counts: PartnerFileCounts }>(
-    `/partner-workspace/files?${params}`, !managementOpen,
+    `/partner-workspace/files?${params}`, !managementOpen && !activeFile,
   );
 
   if (managementOpen) {
     return <PartnerFileManagement {...actions} onOpen={onOpen} onBack={() => setManagementOpen(false)} />;
+  }
+
+  function openSubmitted(row: PartnerFileSummary) {
+    if (!compactSubmittedFiles) {
+      onOpen(row.id);
+      return;
+    }
+    scrollBeforeOpen.current = window.scrollY;
+    setSubmitted(row);
+  }
+
+  function backToFiles() {
+    const id = activeFile?.id;
+    setSubmitted(null);
+    if (submittedLinkId && !submitted) {
+      setDismissedLink(submittedLinkId);
+      onCloseSubmittedLink?.();
+    }
+    window.requestAnimationFrame(() => {
+      const row = id ? document.getElementById(partnerFileButtonId(id)) : null;
+      (row ?? document.getElementById("partner-files-heading"))?.focus({ preventScroll: true });
+      window.scrollTo({ top: scrollBeforeOpen.current, behavior: "instant" });
+    });
+  }
+
+  if (activeFile) {
+    return <div className={portalStyles.theme + " " + portalStyles.container + " " + portalStyles.content}>
+      <LivePartnerSubmittedFile key={activeFile.id} id={activeFile.id} title={activeFile.business_name} onBack={backToFiles} />
+    </div>;
   }
 
   const rows = (files.data?.items ?? []).map(row => {
@@ -99,7 +144,8 @@ export function PartnerFileDirectory({
       reference: row.reference,
       business: row.kind === "draft"
         ? <Link className={portalStyles.fileLink} href={`/broker/applications/new?draft=${encodeURIComponent(id)}`}>{business}</Link>
-        : <button type="button" className={portalStyles.fileLink} onClick={() => onOpen(id)}>{business}</button>,
+        : <button id={partnerFileButtonId(id)} type="button" className={portalStyles.fileLink} onClick={() => openSubmitted(row)}>{business}</button>,
+      onOpen: compactSubmittedFiles && row.kind === "file" ? () => openSubmitted(row) : undefined,
       ein: row.profile_id || row.kind === "draft"
         ? <FileTableEin profileId={row.profile_id} draftId={row.kind === "draft" ? id : undefined} fileName={business} compact />
         : "—",

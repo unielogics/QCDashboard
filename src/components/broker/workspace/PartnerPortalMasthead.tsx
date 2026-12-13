@@ -11,6 +11,7 @@ export function PartnerPortalMasthead({
   current,
   actions,
   workspace = false,
+  showFiles = true,
 }: {
   firm: string;
   portal: string;
@@ -19,6 +20,7 @@ export function PartnerPortalMasthead({
   current: "files" | "payments" | null;
   actions?: ReactNode;
   workspace?: boolean;
+  showFiles?: boolean;
 }) {
   return (
     <header className={[styles.masthead, workspace && styles.workspaceMasthead, workspace && styles.theme].filter(Boolean).join(" ")}>
@@ -31,7 +33,7 @@ export function PartnerPortalMasthead({
           <span className={styles.tag + " " + styles.neutral}>{portal}</span>
         </Link>
         <nav className={styles.links} aria-label="Partner workspace">
-          <Link href={filesHref} aria-current={current === "files" ? "page" : undefined}>My files</Link>
+          {showFiles ? <Link href={filesHref} aria-current={current === "files" ? "page" : undefined}>My files</Link> : null}
           <Link href={paymentsHref} aria-current={current === "payments" ? "page" : undefined}>My payments</Link>
         </nav>
         <div className={styles.mastheadDetails}>

@@ -1,0 +1,51 @@
+.panel,
+.form,
+.error {
+  display: grid;
+  gap: 12px;
+}
+
+.panel p {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.error > button {
+  justify-self: start;
+}
+
+.history {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.history li {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+}
+
+.history header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+
+.history time,
+.empty {
+  color: var(--muted);
+}
+
+.history p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

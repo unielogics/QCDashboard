@@ -17,9 +17,10 @@ test.beforeAll(async () => {
   const esbuild = viteRequire("esbuild");
   const mocks: Record<string, string> = {
     "@/hooks/useApi": `
+      import { ApiError } from "@/lib/api";
       const call = async (path, options) => {
         const response = await fetch(path, options);
-        if (!response.ok) throw new Error("Fixture request denied");
+        if (!response.ok) throw new ApiError(response.status, "Fixture request denied");
         return response.json();
       };
       export const useAuthedApi = () => call;
@@ -49,7 +50,10 @@ test.beforeAll(async () => {
           return <>
             <PartnerWorkspaceNav />
             {workspace.checking ? <p role="status">Checking workspace</p> : workspace.eligible
-              ? <PartnerFileDirectory initialStatus="all" onOpen={setOpened} onStartFile={() => {}} onConvert={() => {}} />
+              ? <PartnerFileDirectory initialStatus="all" compactSubmittedFiles={workspace.data?.company.portal_type === "accountant"}
+                  submittedLinkId={new URLSearchParams(location.search).get("submitted")}
+                  onCloseSubmittedLink={() => history.replaceState(null, "", location.pathname)}
+                  onOpen={setOpened} onStartFile={() => {}} onConvert={() => {}} />
               : <p>Open your personal pipeline</p>}
             {opened && <output>Opened {opened}</output>}
           </>;
@@ -85,8 +89,13 @@ test.beforeAll(async () => {
   fixtureCss = result.outputFiles.find((file: { path: string }) => file.path.endsWith(".css"))!.contents;
 });
 
-async function openFiles(page: Page, firmApproved: boolean, role = "broker") {
-  const calls: Array<{ path: string; method: string }> = [];
+async function openFiles(
+  page: Page, firmApproved: boolean, role = "broker",
+  options: { portal?: "accountant" | "broker"; denied?: boolean; canUpload?: boolean; search?: string } = {},
+) {
+  const calls: Array<{ path: string; method: string; body?: Record<string, unknown> | null }> = [];
+  let received = false;
+  const additionalDocument = { id: "supplement", file_name: "additional.txt", content_type: "text/plain", size_bytes: 17, received_at: "2026-12-12" };
   await page.route("**/*", async route => {
     const request = route.request();
     const { origin, pathname, search } = new URL(request.url());
@@ -104,7 +113,7 @@ async function openFiles(page: Page, firmApproved: boolean, role = "broker") {
 
     calls.push({ path: pathname + search, method: request.method() });
     if (pathname === "/partner-workspace/me") {
-      return route.fulfill(firmApproved ? { json: { company: { id: firmId, name: "Synthetic Broker Firm", portal_type: "broker" }, is_admin: false } }
+      return route.fulfill(firmApproved ? { json: { company: { id: firmId, name: "Synthetic Broker Firm", portal_type: options.portal ?? "broker" }, is_admin: false } }
         : { status: 403, json: { detail: "Firm standing required" } });
     }
     if (pathname === `/partner-workspace/application-drafts/${draftId}/business-ein`) {
@@ -112,6 +121,31 @@ async function openFiles(page: Page, firmApproved: boolean, role = "broker") {
     }
     if (pathname === `/application-profiles/${profileId}/business-ein`) {
       return route.fulfill({ json: { ein: "123456789", conflict: false } });
+    }
+    if (pathname === `/partner-workspace/files/${intakeId}`) {
+      if (options.denied) return route.fulfill({ status: 404, json: { detail: "File not found" } });
+      return route.fulfill({ json: {
+        id: intakeId, reference: "QF-SUBMITTED", business_name: "Synthetic Submitted", company_name: "Synthetic Broker Firm",
+        status: "needs_info", submitted_at: "2026-12-12",
+        submission: { contact_name: "Synthetic Owner", email: "synthetic@example.test", phone: "9735550148",
+          program_name: "Working capital", requested_amount: 120000, loan_purpose: "Operating expenses" },
+        documents: received ? [additionalDocument] : [],
+        qc_comments: [{ id: "qc-message", body: "Please add the latest bank statement.", author_name: "Qualified Commercial", created_at: "2026-12-12" }],
+        can_upload_documents: options.canUpload ?? true,
+      } });
+    }
+    if (pathname === `/partner-workspace/files/${intakeId}/files/upload-init`) {
+      calls.at(-1)!.body = request.postDataJSON();
+      return route.fulfill({ json: { file_id: "supplement", upload_url: fixtureOrigin + "/fixture-storage",
+        required_headers: { "Content-Type": "text/plain" }, already_uploaded: false } });
+    }
+    if (pathname === "/fixture-storage") {
+      return route.fulfill({ status: 200 });
+    }
+    if (pathname === `/partner-workspace/files/${intakeId}/files/complete`) {
+      calls.at(-1)!.body = request.postDataJSON();
+      received = true;
+      return route.fulfill({ json: additionalDocument });
     }
     if (pathname === "/partner-workspace/files") {
       const filters = new URLSearchParams(search);
@@ -128,7 +162,7 @@ async function openFiles(page: Page, firmApproved: boolean, role = "broker") {
     }
     return route.abort();
   });
-  await page.goto(fixtureOrigin + "/broker/ai-underwriter-leads");
+  await page.goto(fixtureOrigin + "/broker/ai-underwriter-leads" + (options.search ?? ""));
   return calls;
 }
 
@@ -174,4 +208,55 @@ test("employees use the portal branding of their approved firm", async ({ page }
   await openFiles(page, true, "professional_referral_partner");
   await expect(page.getByText("Broker portal", { exact: true })).toBeVisible();
   await expect(page.getByText("Accountant portal", { exact: true })).toHaveCount(0);
+});
+
+test("the accountant opens the compact submitted file and uploads a supplement to that exact file", async ({ page }) => {
+  const calls = await openFiles(page, true, "dealer_partner", { portal: "accountant" });
+  const search = page.getByRole("searchbox", { name: "Search files" });
+  await search.fill("Submitted");
+  await page.getByRole("cell", { name: "QF-SUBMITTED", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Synthetic Submitted", exact: true })).toBeFocused();
+  await expect(page.getByText("Operating expenses")).toBeVisible();
+  await expect(page.getByText("Please add the latest bank statement.")).toBeVisible();
+  await page.getByLabel("Choose additional documents").setInputFiles({
+    name: "additional.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic content."),
+  });
+  await expect(page.getByRole("list", { name: "Documents selected to upload" })).toBeVisible();
+  expect(calls.filter(call => call.method !== "GET")).toEqual([]);
+  await expect(page.getByRole("button", { name: "Upload to this file" })).toBeDisabled();
+  await page.getByLabel("These documents belong to this client.").check();
+  await page.getByLabel("Do these documents include tax information?").selectOption("no");
+  await page.getByRole("button", { name: "Upload to this file" }).click();
+  await expect(page.getByRole("list", { name: "Received documents" }).getByText("additional.txt")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("One document received.");
+  const upload = `/partner-workspace/files/${intakeId}/files`;
+  expect(calls.filter(call => call.method !== "GET")).toEqual([
+    { method: "POST", path: upload + "/upload-init",
+      body: { file_name: "additional.txt", content_type: "text/plain", size_bytes: 18, idempotency_key: expect.any(String), source_confirmed: true, includes_tax_information: false } },
+    { method: "PUT", path: "/fixture-storage" },
+    { method: "POST", path: upload + "/complete", body: { file_id: "supplement" } },
+  ]);
+  await page.getByRole("button", { name: "My files", exact: true }).click();
+  await expect(search).toHaveValue("Submitted");
+  await expect(page.getByRole("button", { name: "Synthetic Submitted", exact: true })).toBeFocused();
+});
+
+test("an unavailable submitted file shows no financial summary, comments or upload controls", async ({ page }) => {
+  const calls = await openFiles(page, true, "dealer_partner", { portal: "accountant", denied: true });
+  await page.getByRole("button", { name: "Synthetic Submitted", exact: true }).click();
+  await expect(page.getByText("This submitted file is no longer available to this account.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Application summary" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Comments from QC" })).toHaveCount(0);
+  await expect(page.getByLabel("Choose additional documents")).toHaveCount(0);
+  expect(calls.every(call => call.method === "GET")).toBe(true);
+});
+
+test("the exact submitted file link opens the compact receipt and returns to the list", async ({ page }) => {
+  const calls = await openFiles(page, true, "dealer_partner", { portal: "accountant", search: `?submitted=${intakeId}` });
+  await expect(page.getByRole("heading", { name: "Synthetic Submitted" })).toBeVisible();
+  expect(calls).toContainEqual({ path: `/partner-workspace/files/${intakeId}`, method: "GET" });
+  expect(calls.some(call => call.path.startsWith("/partner-workspace/files?"))).toBe(false);
+  await page.getByRole("button", { name: "My files", exact: true }).click();
+  await expect(page).toHaveURL(fixtureOrigin + "/broker/ai-underwriter-leads");
+  await expect(page.getByRole("heading", { name: "My files" })).toBeVisible();
 });

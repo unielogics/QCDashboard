@@ -446,3 +446,10 @@
     padding-inline: 12px;
   }
 }
+.openFileRow {
+  cursor: pointer;
+}
+
+.openFileRow:hover {
+  background: #f6f9fd;
+}

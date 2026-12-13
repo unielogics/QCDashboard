@@ -30,6 +30,7 @@ export function PartnerWorkspaceNav() {
       filesHref={filesHref}
       paymentsHref={paymentsHref}
       current={current}
+      showFiles={pathname !== "/broker/applications/new"}
       actions={<PageActionMenu label="Workspace actions" items={[
         { label: "Clients", group: "Workspace", href: "/broker/clients" },
         { label: "Active programs", group: "Workspace", href: "/broker/programs" },
