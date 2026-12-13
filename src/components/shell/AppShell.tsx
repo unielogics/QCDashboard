@@ -27,6 +27,7 @@ import { CapitalReadinessClaimGate } from "@/components/application/CapitalReadi
 import { OPERATOR_CONSOLE_ROLES } from "@/lib/consoles";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { PARTNER_PREVIEW_PATH } from "@/lib/partnerPreview";
+import { OWNER_REFERRAL_AGREEMENT_PATH, requiresFirmAgreementGate } from "@/lib/referralAgreement";
 
 export default function AppShell({
   children,
@@ -261,8 +262,24 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
     return <PlatformAccessGate />;
   }
 
-  if (isReferralPartner(user?.role) && referralProtectionStatus?.required) {
-    return <div className="bareshell" style={{ padding: "18vh 20px" }}><div className="card" style={{ maxWidth: 620, margin: "0 auto" }}><span className="eyebrow">Firm enrollment</span><h1>Referral Protection Agreement required</h1><p className="sub">An authorized firm representative must complete the company agreement before the referral workspace can open.</p><a className="btn pri" href="/agreement/referral-protection">Review company agreement</a></div></div>;
+  if (referralProtectionStatus && requiresFirmAgreementGate(user, referralProtectionStatus)) {
+    const ownerRequired = referralProtectionStatus.owner_signing_required;
+    return (
+      <div className="bareshell" style={{ padding: "18vh 20px" }}>
+        <div className="card" style={{ maxWidth: 620, margin: "0 auto" }}>
+          <span className="eyebrow">Firm enrollment</span>
+          <h1>Referral Protection Agreement required</h1>
+          {ownerRequired && !referralProtectionStatus.can_sign_as_owner ? (
+            <p className="sub">Your approved firm owner must sign the company agreement before your workspace can open.</p>
+          ) : (
+            <>
+              <p className="sub">An authorized firm representative must complete the company agreement before the referral workspace can open.</p>
+              <a className="btn pri" href={ownerRequired ? OWNER_REFERRAL_AGREEMENT_PATH : "/agreement/referral-protection"}>Review company agreement</a>
+            </>
+          )}
+        </div>
+      </div>
+    );
   }
 
   if (isDealerPartnerOutOfBounds) {
