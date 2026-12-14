@@ -136,6 +136,37 @@
   font: 600 26px/1.2 var(--preview-heading);
 }
 
+.setupActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.setupRows {
+  width: 100%;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.setupRows li {
+  padding-block: 14px;
+}
+
+.setupRows li + li {
+  border-top: 1px solid var(--preview-line);
+}
+
+.setupRows h2 {
+  margin: 0 0 5px;
+  font: 600 17px/1.3 var(--preview-heading);
+}
+
+.setupRows p {
+  margin: 0 0 10px;
+  color: var(--preview-muted);
+}
+
 @media (max-width: 680px) {
   .options {
     grid-template-columns: 1fr;

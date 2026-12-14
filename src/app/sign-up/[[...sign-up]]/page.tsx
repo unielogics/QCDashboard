@@ -28,6 +28,8 @@ export default function SignUpPage() {
   const [emailMarketing, setEmailMarketing] = useState(false);
   const [updatesEmail, setUpdatesEmail] = useState("");
   const [confirmedEmail, setConfirmedEmail] = useState("");
+  const partnerInvitation = searchParams.get("role") === "partner" && Boolean(searchParams.get("__clerk_ticket"));
+  const includeMarketing = !partnerInvitation && emailMarketing;
 
   useEffect(() => {
     const handoff = readCapitalReadinessHandoffFragment();
@@ -148,18 +150,17 @@ export default function SignUpPage() {
             >
               Funding / AI / Communications Disclosure
             </Link>
-            , and consent under the TCPA to receive email and SMS communications about my loan
-            file (reply STOP to opt out at any time).
+            {partnerInvitation ? "." : ", and consent under the TCPA to receive email and SMS communications about my loan file (reply STOP to opt out at any time)."}
           </span>
         </label>
-        <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 12, color: "#E2E8F0", fontSize: 13 }}>
+        {!partnerInvitation && <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 12, color: "#E2E8F0", fontSize: 13 }}>
           <input type="checkbox" checked={emailMarketing} onChange={(e) => {
             setEmailMarketing(e.target.checked);
             setConfirmedEmail("");
           }} />
           Email me financing education and lending updates from Qualified Commercial. I can unsubscribe at any time.
-        </label>
-        {emailMarketing && (
+        </label>}
+        {includeMarketing && (
           <form onSubmit={(e) => { e.preventDefault(); setConfirmedEmail(updatesEmail.trim().toLowerCase()); }}
             style={{ display: "grid", gap: 6, marginTop: 8, color: "#E2E8F0", fontSize: 13 }}>
             <label htmlFor="signup-updates-email">Email address for updates and account creation</label>
@@ -187,13 +188,13 @@ export default function SignUpPage() {
         </div>
       </div>
 
-      {accepted && (!emailMarketing || confirmedEmail) ? (
+      {accepted && (!includeMarketing || confirmedEmail) ? (
         <SignUp
           appearance={CLERK_APPEARANCE}
           routing="path"
           path="/sign-up"
-          initialValues={emailMarketing ? { emailAddress: confirmedEmail } : undefined}
-          unsafeMetadata={emailMarketing ? {
+          initialValues={includeMarketing ? { emailAddress: confirmedEmail } : undefined}
+          unsafeMetadata={includeMarketing ? {
             qc_lending_updates_v1: true,
             qc_lending_updates_email_v1: confirmedEmail,
           } : {}}

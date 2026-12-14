@@ -26,8 +26,10 @@ import {
   roleUsesHouseProfile,
   teamRoleOptions,
   canUseReferralIntake,
+  isReferralPartner,
 } from "@/lib/roleAccess";
-import type { OperatorAccountAccessType, ReferralCompany, UserRow } from "@/lib/types";
+import type { OperatorAccountAccessType, PartnerFirmPortalType, ReferralCompany, UserRow } from "@/lib/types";
+import { matchingPartnerCompany, TEAM_PARTNER_WORKSPACES, teamPartnerWorkspace } from "@/lib/teamPartnerAccess";
 
 const CONSOLES: OperatorAccountAccessType[] = ["funding", "field_desk", "audit"];
 const OUTREACH_ELIGIBLE_ROLES = new Set<Role>([
@@ -88,6 +90,9 @@ export function TeamMemberDrawer({
   const [certificateBusy, setCertificateBusy] = useState(false);
   const [outreachEnabled, setOutreachEnabled] = useState(false);
   const [outreachDirty, setOutreachDirty] = useState(false);
+  const [attachmentPortal, setAttachmentPortal] = useState<PartnerFirmPortalType | "">("");
+  const [attachmentCompanyId, setAttachmentCompanyId] = useState("");
+  const [attachmentConfirmed, setAttachmentConfirmed] = useState(false);
   const initializedUserId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -112,6 +117,9 @@ export function TeamMemberDrawer({
     setCertificateBusy(false);
     setOutreachEnabled(false);
     setOutreachDirty(false);
+    setAttachmentPortal("");
+    setAttachmentCompanyId("");
+    setAttachmentConfirmed(false);
   }, [user]);
 
   const profile = roleAccessProfile(role);
@@ -123,9 +131,18 @@ export function TeamMemberDrawer({
   const hasConsoleAccess = Boolean((INHERITED_CONSOLES[role] ?? []).length || (GRANTABLE_CONSOLES[role] ?? []).length);
   const houseCompany = companies.find((company) => company.kind === "house");
   const selectedCompany = companies.find((company) => company.id === companyId);
+  const linkedCompanyId = user?.referral_partner_company_id || companyId;
+  const linkedCompany = companies.find(company => company.id === linkedCompanyId);
+  const partnerWorkspace = teamPartnerWorkspace(user?.role ?? role, user?.partner_portal_type ?? linkedCompany?.portal_type);
+  const canAttachPartner = Boolean(user && !isSelf && !linkedCompanyId && isReferralPartner(user.role)
+    && user.partner_seat !== "owner" && user.account_status === "active" && user.login_state === "active");
+  const attachableCompanies = attachmentPortal ? companies.filter(company => matchingPartnerCompany(company, attachmentPortal)) : [];
+  const canSubmitAttachment = Boolean(attachmentPortal && attachmentConfirmed && attachableCompanies.some(company => company.id === attachmentCompanyId));
   const allowedCompanies = useMemo(
-    () => companies.filter((company) => partnerCompanyRequired ? company.kind !== "house" : houseProfileRequired ? company.kind === "house" : true),
-    [companies, houseProfileRequired, partnerCompanyRequired],
+    () => companies
+      .filter(company => company.id === linkedCompanyId || (company.portal_type !== "accountant" && company.portal_type !== "broker"))
+      .filter(company => partnerCompanyRequired ? company.kind !== "house" : houseProfileRequired ? company.kind === "house" : true),
+    [companies, houseProfileRequired, linkedCompanyId, partnerCompanyRequired],
   );
   const outreachRow = useMemo(
     () => outreachAccess.data?.items.find((item) => item.user_id === user?.id) ?? null,
@@ -186,6 +203,29 @@ export function TeamMemberDrawer({
       setNotice(result.message);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The account action could not be completed.");
+    }
+  };
+
+  const attachPartnerStaff = async () => {
+    if (busy || !canAttachPartner || !canSubmitAttachment || !attachmentPortal) return;
+    setError("");
+    setNotice("");
+    try {
+      await update.mutateAsync({
+        userId: user.id,
+        referral_partner_company_id: attachmentCompanyId,
+        partner_onboarding: { portal_type: attachmentPortal, seat: "staff", confirm_match: true, expected_email: user.email },
+      });
+      if (initializedUserId.current !== user.id) return;
+      setCompanyId(attachmentCompanyId);
+      setAttachmentPortal("");
+      setAttachmentCompanyId("");
+      setAttachmentConfirmed(false);
+      setNotice("Member linked to the firm. Their role is unchanged.");
+    } catch (reason) {
+      if (initializedUserId.current === user.id) {
+        setError(reason instanceof Error ? reason.message : "Firm access could not be updated.");
+      }
     }
   };
 
@@ -254,7 +294,7 @@ export function TeamMemberDrawer({
     open
     onClose={onClose}
     title={user.name}
-    sub={`${user.email} · ${profile.workspace}`}
+    sub={user.email + " · " + (partnerWorkspace?.workspace ?? profile.workspace)}
     width="lg"
     closeOnBackdrop={!busy}
     footer={<><Btn onClick={onClose} disabled={busy}>Close</Btn><span className="sp" /><Btn variant="pri" onClick={() => void save()} disabled={busy || !name.trim()}>Save access</Btn></>}
@@ -263,7 +303,7 @@ export function TeamMemberDrawer({
       <div className="client-access-summary">
         <div><span className="lbl">Login</span><CellChip tone={loginTone}>{(user.login_state || "not invited").replaceAll("_", " ")}</CellChip></div>
         <div><span className="lbl">Last active</span><b>{when(user.last_seen_at)}</b></div>
-        <div><span className="lbl">Workspace</span><b>{profile.workspace}</b></div>
+        <div><span className="lbl">Workspace</span><b>{partnerWorkspace?.workspace ?? profile.workspace}</b></div>
         <div><span className="lbl">Joined</span><b>{when(user.created_at)}</b></div>
       </div>
 
@@ -276,7 +316,7 @@ export function TeamMemberDrawer({
           <Field label="Email"><Input aria-label="Email" value={user.email} disabled /></Field>
           <Field label="Mobile phone"><Input aria-label="Mobile phone" value={phone} onChange={(event) => setPhone(event.target.value)} inputMode="tel" placeholder="Add a mobile number" /></Field>
           <Field label="Business profile">
-            <Select aria-label="Business profile" value={companyId} onChange={(event) => setCompanyId(event.target.value)}>
+            <Select aria-label="Business profile" value={companyId} onChange={(event) => setCompanyId(event.target.value)} disabled={Boolean(partnerWorkspace)}>
               <option value="">Select a business profile…</option>
               {allowedCompanies.map((company) => <option key={company.id} value={company.id}>{company.name} · {company.kind === "house" ? "House" : company.signed ? "Signed" : "Unsigned"}</option>)}
             </Select>
@@ -284,16 +324,56 @@ export function TeamMemberDrawer({
         </div>
       </Panel>
 
-      <Panel title="Role and file access" sub="Referral Partners work across programs. Real Estate Originators also have property pipeline and analysis tools.">
+      {partnerWorkspace ? (
+        <Panel title="Firm workspace">
+          <b>{partnerWorkspace.label} · {linkedCompany?.name ?? user.referral_partner_company_name}</b>
+          {user.partner_seat === "owner" ? <CellChip>Firm owner</CellChip> : user.partner_seat === "staff" ? <CellChip>Firm staff</CellChip> : null}
+        </Panel>
+      ) : canAttachPartner ? (
+        <Panel title="Attach to a firm" sub="Link this existing login as staff. Their access role stays the same.">
+          <Field label="Firm workspace">
+            <Select aria-label="Firm workspace" value={attachmentPortal} disabled={busy} onChange={event => {
+              const value = event.target.value;
+              setAttachmentPortal(value === "accountant" || value === "broker" ? value : "");
+              setAttachmentCompanyId("");
+              setAttachmentConfirmed(false);
+            }}>
+              <option value="">Choose a workspace…</option>
+              <option value="accountant">{TEAM_PARTNER_WORKSPACES.accountant.label}</option>
+              <option value="broker">{TEAM_PARTNER_WORKSPACES.broker.label}</option>
+            </Select>
+          </Field>
+          {attachmentPortal ? <Field label="Existing firm">
+            <Select aria-label="Existing firm" value={attachmentCompanyId} disabled={busy} onChange={event => {
+              setAttachmentCompanyId(event.target.value);
+              setAttachmentConfirmed(false);
+            }}>
+              <option value="">Select a firm…</option>
+              {attachableCompanies.map(company => <option key={company.id} value={company.id}>{company.name}</option>)}
+            </Select>
+            {!attachableCompanies.length ? <p className="sub">No firms are available in this category.</p> : null}
+          </Field> : null}
+          {attachmentCompanyId ? <label className="row">
+            <input type="checkbox" checked={attachmentConfirmed} disabled={busy}
+              onChange={event => setAttachmentConfirmed(event.target.checked)} />
+            I confirm {user.email} belongs to this staff member at the selected firm.
+          </label> : null}
+          <Row><Btn onClick={() => void attachPartnerStaff()} disabled={busy || !canSubmitAttachment}>Attach staff</Btn></Row>
+        </Panel>
+      ) : null}
+
+      <Panel title="Role and file access" sub={partnerWorkspace
+        ? "This account’s firm and agreements determine its workspace."
+        : "Referral Partners work across programs. Real Estate Originators also have property pipeline and analysis tools."}>
         <Field label="Access profile">
-          <Select aria-label="Access profile" value={role} onChange={(event) => chooseRole(event.target.value as Role)} disabled={isSelf}>
+          <Select aria-label="Access profile" value={role} onChange={(event) => chooseRole(event.target.value as Role)} disabled={isSelf || Boolean(partnerWorkspace)}>
             {teamRoleOptions(user.role).map((value) => {
-              const option = roleAccessProfile(value);
+              const option = value === user.role && partnerWorkspace ? partnerWorkspace : roleAccessProfile(value);
               return <option key={value} value={value}>{option.label} · {option.workspace}</option>;
             })}
           </Select>
         </Field>
-        <Callout tone={role === Role.DEALER_PARTNER ? "acc" : "mut"}><b>{profile.label}</b> · {profile.scope}</Callout>
+        <Callout tone={role === Role.DEALER_PARTNER ? "acc" : "mut"}><b>{partnerWorkspace?.label ?? profile.label}</b> · {profile.scope}</Callout>
         {hasConsoleAccess ? <div className="row">
           {CONSOLES.map((console) => {
             const inherited = (INHERITED_CONSOLES[role] ?? []).includes(console);
@@ -309,7 +389,9 @@ export function TeamMemberDrawer({
               onClick={() => toggleConsole(console)}
             >{CONSOLE_LABELS[console]}{inherited ? " · included" : ""}</button>;
           })}
-        </div> : <Callout tone="mut">Role portal only · this role does not sign in to Funding, Field Desk, or Audit.</Callout>}
+        </div> : <Callout tone="mut">{partnerWorkspace
+          ? "Signs in through Funding and opens the firm’s partner portal."
+          : "Role portal only · this role does not sign in to Funding, Field Desk, or Audit."}</Callout>}
         <div className={`team-outreach-package${selectedOutreachEnabled ? " on" : ""}`}>
           <div className="team-outreach-copy">
             <div className="row team-outreach-title">

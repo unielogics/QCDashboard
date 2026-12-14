@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AgreementMasthead } from "@/components/agreements/AgreementMasthead";
-import { OWNER_REFERRAL_AGREEMENT_URL } from "@/lib/referralAgreement";
+import { OWNER_REFERRAL_AGREEMENT_URL, PARTNER_ONBOARDING_URL } from "@/lib/referralAgreement";
 import portal from "@/components/broker/workspace/PartnerPortal.module.css";
 import styles from "@/components/agreements/AgreementPortal.module.css";
 
@@ -38,10 +38,13 @@ export default function AgreementPortalPage() {
         </div>
         <section className={styles.ownerEntry} aria-labelledby="firm-owner-title">
           <div>
-            <h2 id="firm-owner-title">Approved accounting firm owners</h2>
-            <p>Use your firm account to review and sign the company agreement.</p>
+            <h2 id="firm-owner-title">Invited partner firms</h2>
+            <p>Sign in with the email from your invitation to complete your agreement steps.</p>
           </div>
-          <a className={portal.primary} href={OWNER_REFERRAL_AGREEMENT_URL}>Open firm owner agreement</a>
+          <div className={styles.setupActions}>
+            <a className={portal.primary} href={PARTNER_ONBOARDING_URL}>Open agreement setup</a>
+            <a className={styles.cardAction} href={OWNER_REFERRAL_AGREEMENT_URL}>Open firm owner agreement</a>
+          </div>
         </section>
       </main>
     </div>

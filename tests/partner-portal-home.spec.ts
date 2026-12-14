@@ -27,7 +27,7 @@ test.beforeAll(async () => {
     export const useContractStatus = (kind) => ({
       data: (kind === "referral_protection" && window.ownerPending)
         ? {required: true, owner_signing_required: true, can_sign_as_owner: false}
-        : {required: false}
+        : {required: kind === "platform_access" && window.platformPending === true}
     });
   `;
   const mocks: Record<string, string> = {
@@ -65,7 +65,7 @@ test.beforeAll(async () => {
         import AppShell from "@/components/shell/AppShell";
         import { PartnerWorkspaceNav } from "@/components/broker/workspace/PartnerWorkspaceNav";
         import "@/app/globals.css";
-        const views = { "/broker/applications/new": "Start a funding file", "/broker/ai-underwriter-leads": "My files", "/broker/earnings": "My payments" };
+        const views = { "/agreement/partner-onboarding": "Agreement setup", "/broker/applications/new": "Start a funding file", "/broker/ai-underwriter-leads": "My files", "/broker/earnings": "My payments" };
         const view = views[location.pathname];
         const params = new URLSearchParams(location.search);
         const linkedFile = params.get("draft") || params.get("submitted");
@@ -97,12 +97,14 @@ test.beforeAll(async () => {
   css = result.outputFiles.find((file: { path: string }) => file.path.endsWith(".css")).contents;
 });
 
-async function fixture(page: Page, { type, role, ownerPending = false }: {
+async function fixture(page: Page, { type, role, ownerPending = false, platformPending = false, classifiedType }: {
   type: "accountant" | "broker" | "denied";
   role: "broker" | "professional_referral_partner";
   ownerPending?: boolean;
+  platformPending?: boolean;
+  classifiedType?: "accountant" | "broker";
 }) {
-  const viewer = { id: "viewer", role, name: "Morgan McCall", email: "sample@example.test", account_status: "active", referral_partner_company_id: id };
+  const viewer = { id: "viewer", role, name: "Morgan McCall", email: "sample@example.test", account_status: "active", referral_partner_company_id: id, partner_portal_type: classifiedType };
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -113,7 +115,7 @@ async function fixture(page: Page, { type, role, ownerPending = false }: {
     }
     if (url.pathname === "/fixture.js") return route.fulfill({ body: Buffer.from(script), contentType: "application/javascript" });
     if (url.pathname === "/fixture.css") return route.fulfill({ body: Buffer.from(css), contentType: "text/css" });
-    return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script>window.viewer=${JSON.stringify(viewer)};window.ownerPending=${ownerPending};</script><script src="/fixture.js"></script>` });
+    return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script>window.viewer=${JSON.stringify(viewer)};window.ownerPending=${ownerPending};window.platformPending=${platformPending};</script><script src="/fixture.js"></script>` });
   });
 }
 
@@ -165,4 +167,13 @@ test("pending CPA owner enrollment still blocks the portal", async ({ page }) =>
   await expect(page.getByRole("heading", { name: "Referral Protection Agreement required" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Review company agreement" })).toHaveCount(0);
   await expect(page).toHaveURL(origin + "/");
+});
+
+
+test("an invited classified partner is sent to agreement setup before the firm is ready", async ({ page }) => {
+  await fixture(page, { type: "denied", role: "professional_referral_partner", classifiedType: "accountant", platformPending: true });
+  await page.goto(origin + "/");
+  await expect(page).toHaveURL(origin + "/agreement/partner-onboarding");
+  await expect(page.getByRole("heading", { name: "Agreement setup" })).toBeVisible();
+  await expect(page.getByLabel("Funding sidebar")).toHaveCount(0);
 });

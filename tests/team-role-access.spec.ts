@@ -260,7 +260,7 @@ test("team directory separates industry workspaces and exposes safe row actions"
 
   const drawer = page.getByRole("dialog", { name: "Avery Auto" });
   await expect(drawer).toContainText("Start files in any active program");
-  await expect(drawer.getByRole("link", { name: "Open this agent’s auto files" })).toHaveAttribute(
+  await expect(drawer.getByRole("link", { name: "Open this partner’s files" })).toHaveAttribute(
     "href",
     `/admin/ai-underwriter-leads?partner=${AUTO_AGENT_ID}`,
   );
