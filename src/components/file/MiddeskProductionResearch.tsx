@@ -2,15 +2,18 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Btn, Callout, CellChip, Input, Panel } from "@/components/ds";
+import { Btn, BtnLink, Callout, CellChip, Input, Panel } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
 import { businessProfileFieldProblem } from "@/lib/businessProfile";
 import { Role } from "@/lib/enums.generated";
-import { isCompleteProductionAddress, isMiddeskProductionRead, isMiddeskProductionRun, type MiddeskProductionBusiness,
-  type MiddeskProductionRead, type MiddeskProductionRun } from "@/lib/middeskProduction";
+import {
+  isCompleteProductionAddress, isMiddeskProductionDetails, isMiddeskProductionRead, isMiddeskProductionRun,
+  isMiddeskProductionUcc, type MiddeskProductionBusiness, type MiddeskProductionRead, type MiddeskProductionRun,
+} from "@/lib/middeskProduction";
 import { MiddeskFindings } from "./MiddeskFindings";
+import { MiddeskProductionEvidence, MiddeskUccResults } from "./MiddeskProductionEvidence";
 import { MiddeskReportPreview } from "./MiddeskReportPreview";
 import { MiddeskSandboxResearch } from "./MiddeskSandboxResearch";
 import styles from "./MiddeskProductionResearch.module.css";
@@ -64,13 +67,21 @@ const statusLabels: Record<MiddeskProductionRun["status"], string> = {
   submission_unconfirmed: "Submission unconfirmed",
 };
 
-const findingStatus = { match: "passed", review: "needs_review", no_match: "mismatch" } as const;
+const findingStatus = { match: "passed", review: "needs_review", no_match: "mismatch", pending: "pending", unavailable: "unavailable" } as const;
+const middeskBusinessId = /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i;
+const researchDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York" });
+
+function ResearchLoading() {
+  return <Panel title="Extended Research"><p className="sub" role="status">Checking Middesk research access…</p></Panel>;
+}
 
 export function MiddeskResearch({ profileId, fallback, onBusinessDetailsSaved }: Props) {
   const viewer = useCurrentUser();
   const allowed = viewer.data?.role === Role.SUPER_ADMIN || viewer.data?.role === Role.LOAN_EXEC;
-  if (!profileId || !viewer.authReady || !viewer.authScope || viewer.isPending || viewer.isError || !allowed) {
-    return <MiddeskSandboxResearch profileId={profileId} fallback={fallback} />;
+  if (profileId && (!viewer.authReady || viewer.isPending)) return <ResearchLoading />;
+  if (!profileId || !viewer.authScope || viewer.isError || !allowed) {
+    return <MiddeskSandboxResearch profileId={profileId} fallback={fallback}
+      unavailableMessage={profileId && viewer.data && !allowed ? "Live Middesk research requires a Super Admin or Loan Executive account." : undefined} />;
   }
   return <ScopedProductionResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId}
     authScope={viewer.authScope} fallback={fallback} onBusinessDetailsSaved={onBusinessDetailsSaved}
@@ -95,12 +106,19 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
   });
 
   const [review, setReview] = useState<Review | null>(null);
+  const [uccReview, setUccReview] = useState<string | null>(null);
+  const [uccNeedsRefresh, setUccNeedsRefresh] = useState(false);
   const [busy, setBusy] = useState(false);
   const [detailsSaved, setDetailsSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
   const request = useRef<{ business: MiddeskProductionBusiness; identityRevision: string | null; id: string } | null>(null);
   const run = capability.data?.run;
+  const evidence = isMiddeskProductionDetails(run?.details) ? run.details : null;
+  const ucc = isMiddeskProductionUcc(run?.ucc) ? run.ucc : null;
+  const providerBusinessId = run?.provider_business_id;
+  const middeskUrl = typeof providerBusinessId === "string" && providerBusinessId.length === 36 && middeskBusinessId.test(providerBusinessId)
+    ? `https://app.middesk.com/businesses/${providerBusinessId}` : null;
   const business = capability.data?.business;
   const legalName = business?.legal_name?.trim();
   const savedAddress = business?.address_defaults;
@@ -115,9 +133,10 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
   const canReview = capability.data?.enabled === true && !capability.isError && Boolean(business)
     && (Boolean(legalName) || canEnterLegalName) && !run;
   const reviewPayload = reviewedBusiness(review);
-  const canRefresh = capability.data?.enabled === true && !capability.isError && Boolean(
-    run && ["pending", "complete", "needs_review"].includes(run.status),
-  );
+  const hasResult = run && (run.status === "complete" || run.status === "needs_review");
+  const canRefresh = capability.data?.enabled === true && !capability.isError && (run?.status === "pending" || Boolean(hasResult));
+  const canRequestUcc = capability.data?.enabled === true && !capability.isError && Boolean(hasResult)
+    && !uccNeedsRefresh && ucc?.status === "not_ordered" && ucc.can_request;
 
   function updateRun(newRun: MiddeskProductionRun) {
     client.setQueryData<MiddeskProductionRead>(queryKey, current => current && { ...current, business: null, run: newRun });
@@ -196,6 +215,34 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     }
   }
 
+  async function submitUcc() {
+    if (busyRef.current || !run || uccReview !== run.id || !canRequestUcc) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    setUccReview(null);
+    try {
+      await client.cancelQueries({ queryKey, exact: true });
+      const result = await api<unknown>(path + "/runs/" + encodeURIComponent(run.id) + "/ucc", {
+        method: "POST", retryDelaysMs: [], body: JSON.stringify({ confirmed: true }),
+      });
+      if (!isMiddeskProductionRun(result) || result.id !== run.id || !isMiddeskProductionUcc(result.ucc)) {
+        throw new Error("Invalid Middesk UCC response");
+      }
+      updateRun(result);
+    } catch {
+      const latest = await capability.refetch();
+      const currentUcc = latest.data?.run?.ucc;
+      if (!isMiddeskProductionUcc(currentUcc) || currentUcc.status === "not_ordered") {
+        setUccNeedsRefresh(true);
+        setError("The UCC request could not be confirmed. Refresh the report status before trying again.");
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
   async function refreshRun() {
     if (busyRef.current || !run || !canRefresh) return;
     busyRef.current = true;
@@ -208,6 +255,7 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
       });
       if (!isMiddeskProductionRun(result) || result.id !== run.id) throw new Error("Invalid refreshed Middesk run");
       updateRun(result);
+      if (isMiddeskProductionUcc(result.ucc)) setUccNeedsRefresh(false);
     } catch {
       setError("The report status could not be refreshed. The saved result is shown below.");
     } finally {
@@ -219,11 +267,13 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
   if (capability.data?.block_reason === "pilot_file_required" ||
     (capability.error instanceof ApiError && capability.error.status === 404)) {
     return <MiddeskSandboxResearch profileId={profileId} fallback={fallback}
-      unavailableMessage="Extended Research is unavailable for this file. Live Middesk verification is available on enabled files." />;
+      unavailableMessage={capability.data?.block_reason === "pilot_file_required"
+        ? "Extended Research is unavailable for this file. Live Middesk verification is enabled for selected files."
+        : "The live Middesk research service could not be found. Check this file's research access."} />;
   }
-  if (capability.isPending && capability.fetchStatus !== "paused") return null;
-  if (capability.isError || !capability.data) {
-    const denied = capability.error instanceof ApiError && [401, 403].includes(capability.error.status);
+  if (capability.isPending && capability.fetchStatus !== "paused") return <ResearchLoading />;
+  const denied = capability.error instanceof ApiError && [401, 403].includes(capability.error.status);
+  if (denied || !capability.data) {
     const notice = denied
       ? <p role="status" className="sub">You do not have permission to use Extended Research on this file.</p>
       : <div className={styles.workspace}>
@@ -233,39 +283,51 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     return fallback ? fallback(notice) : <Panel title="Extended Research">{notice}</Panel>;
   }
 
-  const unavailable = capability.data.block_reason === "production_disabled" || capability.data.block_reason === "credential_required"
-    ? "Live Middesk verification is unavailable. Check the provider configuration."
-    : canEnterLegalName ? "Save the legal business name on the file to start verification."
-      : "Ask a Super Admin to save the legal business name on this file to start verification.";
-  const hasResult = run && (run.status === "complete" || run.status === "needs_review");
+  const unavailable = capability.data.block_reason === "production_disabled"
+    ? "Live Middesk verification is disabled."
+    : capability.data.block_reason === "credential_required" ? "Live Middesk credentials are missing. Contact an administrator."
+      : canEnterLegalName ? "Save the legal business name on the file to start verification."
+        : "Ask a Super Admin to save the legal business name on this file to start verification.";
+  const checks = evidence?.checks?.length ? evidence.checks : run?.findings ?? [];
 
   return <Panel title="Extended Research" sub="Business verification for underwriting."
     actions={<CellChip tone="acc">Live · Middesk Verify</CellChip>}>
     <section className={styles.workspace} aria-label="Live Middesk verification" aria-busy={busy}>
-      {!run && !canReview ? <p role="status" className="sub">{unavailable}</p> : null}
+      {capability.isError ? <p role="status" className="sub">Research status is temporarily unavailable. The last saved result is shown below.</p> : null}
+      {!capability.isError && (!capability.data.enabled || (!run && !canReview)) ? <p role="status" className="sub">{unavailable}</p> : null}
+      {!run && canReview ? <p className="sub">No live Middesk verification is linked to this file.</p> : null}
       <div className={styles.actions}>
         {canReview ? <Btn variant="pri" disabled={busy} onClick={openReview}>
           Review business verification
         </Btn> : null}
         {canRefresh ? <Btn disabled={busy} onClick={() => { void refreshRun(); }}>Refresh report status</Btn> : null}
-        {(!run && error) || run?.status === "submitting" ? <Btn disabled={busy} onClick={() => { void capability.refetch(); }}>Check saved status</Btn> : null}
+        {middeskUrl ? <BtnLink href={middeskUrl} target="_blank" rel="noopener noreferrer">Open in Middesk</BtnLink> : null}
+        {capability.isError || (!run && error) || run?.status === "submitting" ? <Btn disabled={busy} onClick={() => { void capability.refetch(); }}>Check saved status</Btn> : null}
       </div>
       {detailsSaved ? <p role="status" className="sub">Business details saved on this file.</p> : null}
       {busy ? <p role="status" className="sub">Updating research status…</p> : null}
       {error ? <p role="alert" className={styles.error}>{error}</p> : null}
       {run ? <div className={styles.receipt}>
-        <div><CellChip tone={run.status === "needs_review" || run.status === "failed" || run.status === "submission_unconfirmed" ? "warn" : "acc"}>
-          {statusLabels[run.status]}
-        </CellChip></div>
+        <div className={styles.researchHeading}>
+          <CellChip tone={run.status === "needs_review" || run.status === "failed" || run.status === "submission_unconfirmed" ? "warn" : "acc"}>
+            {statusLabels[run.status]}
+          </CellChip>
+          <span className="sub">Requested <time dateTime={run.created_at}>{researchDate.format(new Date(run.created_at))}</time>
+            {" · Last updated "}<time dateTime={run.updated_at}>{researchDate.format(new Date(run.updated_at))}</time> ET</span>
+        </div>
         {run.status === "submission_unconfirmed" ? <p role="status" className="sub">
           Middesk did not confirm receipt of the order. Contact an administrator to reconcile it before any new submission.
         </p> : null}
         {run.status === "pending" || run.status === "submitting" ?
           <p role="status" className="sub">The verification is in progress. Check the report status when it is ready.</p> : null}
         {run.status === "failed" ? <p role="status" className="sub">Middesk could not complete the verification. Contact an administrator to review this run.</p> : null}
-        {hasResult ? <MiddeskFindings findings={run.findings.map(finding => ({
-          key: finding.category, label: finding.label, status: findingStatus[finding.status],
+        {hasResult || checks.length ? <MiddeskFindings findings={checks.map(finding => ({
+          key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail || finding.sub_label,
         }))} /> : null}
+        {evidence ? <MiddeskProductionEvidence details={evidence} /> : hasResult ?
+          <p className="sub">Refresh the report status to retrieve available details for this saved verification.</p> : null}
+        {hasResult || (ucc && ucc.status !== "not_ordered") ? <MiddeskUccResults ucc={ucc} canRequest={canRequestUcc} busy={busy}
+          onReview={() => { setError(null); setUccReview(run.id); }} /> : null}
         {hasResult && run.report_available ? <MiddeskReportPreview profileId={profileId} runId={run.id} production /> : null}
       </div> : null}
     </section>
@@ -305,6 +367,15 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
       <Callout tone="acc">{review.manualName || review.manualAddress
         ? "Confirm and run saves the completed business details on this file and sends the name and address to Middesk for verification."
         : "Confirm and run sends the name and address above to Middesk for a live business verification."}</Callout>
+    </Drawer> : null}
+    {uccReview && uccReview === run?.id ? <Drawer open width="md" onClose={() => setUccReview(null)} title="Review UCC search"
+      sub="Request a UCC filing search for the existing Middesk verification on this file."
+      footer={<>
+        <Btn type="button" onClick={() => setUccReview(null)}>Cancel</Btn>
+        <Btn type="button" variant="pri" disabled={!canRequestUcc || busy} onClick={() => { void submitUcc(); }}>Confirm and search</Btn>
+      </>}>
+      {evidence?.name ? <p className={styles.uccBusiness}><strong>{evidence.name}</strong></p> : null}
+      <Callout tone="acc">Confirm and search requests a separate live UCC search on this Middesk record and may incur a fee.</Callout>
     </Drawer> : null}
   </Panel>;
 }
