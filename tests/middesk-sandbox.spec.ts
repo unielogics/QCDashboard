@@ -5,7 +5,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { MiddeskBlockReason, MiddeskMonitoring, MiddeskMonitoringCheck, MiddeskReviewOptions, MiddeskRun } from "../src/lib/middeskSandbox";
-import type { MiddeskProductionRead, MiddeskProductionRun } from "../src/lib/middeskProduction";
+import type { MiddeskProduct, MiddeskProductKey, MiddeskProductionRead, MiddeskProductionRun } from "../src/lib/middeskProduction";
 import { pdfFontCompatibility } from "./fixtures/pdfFontCompatibility";
 
 // Real panel/styles/fetcher, isolated identities and fully intercepted requests.
@@ -56,6 +56,25 @@ const COMPLETE_UCC = {
     secured_parties: ["Synthetic Equipment Finance"], collateral_type: "Equipment", document_count: 1,
   }],
 } satisfies NonNullable<MiddeskProductionRun["ucc"]>;
+const PRODUCT_LABELS = {
+  web_analysis: "Web Analysis",
+  industry_classification: "Industry Classification",
+  tax_liens: "Business Federal & State Tax Lien Search",
+  ucc_liens: "Business UCC Lien Search",
+  litigations: "Business Litigation Search",
+  bankruptcies: "Business Bankruptcy Search",
+} satisfies Record<MiddeskProductKey, string>;
+const productKeys = Object.keys(PRODUCT_LABELS) as MiddeskProductKey[];
+const productStates = (overrides: Partial<Record<MiddeskProductKey, Partial<MiddeskProduct>>> = {}): MiddeskProduct[] =>
+  productKeys.map(product => ({
+    product, status: "not_ordered", can_request: true, count: null, records: [], ...overrides[product],
+  }));
+const newBusiness = {
+  enabled: true, products_enabled: true, block_reason: null, business: PRODUCTION_BUSINESS, run: null,
+} satisfies MiddeskProductionRead;
+const linkedBusiness = {
+  ...newBusiness, business: null, run: { ...COMPLETED_VERIFY, ucc: NOT_ORDERED_UCC, products: productStates() },
+} satisfies MiddeskProductionRead;
 const REVIEW_OPTIONS: MiddeskReviewOptions = {
   business_names: ["Synthetic Corporation", "Synthetic Repair LLC"],
   addresses: [OLD_ADDRESS, NEW_ADDRESS],
@@ -124,7 +143,11 @@ const monitoringState = (overrides: Partial<MiddeskMonitoring> = {}): MiddeskMon
 type Call = { method: string; path: string; actor: string; body: unknown };
 type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
   enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
-  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean; production?: { read?: MiddeskProductionRead; readStatus?: number; ambiguous?: boolean; rejectOnce?: boolean; savesAddress?: boolean; savesName?: boolean } };
+  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean;
+  production?: {
+    read?: MiddeskProductionRead; readStatus?: number; ambiguous?: boolean; rejectOnce?: boolean; savesAddress?: boolean;
+    savesName?: boolean; orderResult?: MiddeskProductionRun; refreshResult?: MiddeskProductionRun;
+  } };
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 async function fixture(page: Page, options: Options = {}) {
@@ -151,10 +174,10 @@ async function fixture(page: Page, options: Options = {}) {
       const mime = relative.endsWith(".mjs") ? "text/javascript" : relative.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
       return route.fulfill({ contentType: mime, body: await readFile(asset) });
     }
-    const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf|ucc))?)?$/);
+    const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf|ucc|orders))?)?$/);
     if (live && options.production) {
       const method = request.method();
-      const body = method === "POST" && (!live[2] || live[3] === "ucc") ? request.postDataJSON() : null;
+      const body = method === "POST" && live[3] !== "refresh" ? request.postDataJSON() : null;
       calls.push({ method, path: url.pathname, actor: request.headers().authorization ?? "", body });
       if (method === "GET" && !live[3]) {
         if (options.production.readStatus) return json({ detail: SECRET }, options.production.readStatus);
@@ -170,6 +193,11 @@ async function fixture(page: Page, options: Options = {}) {
         return route.fulfill({ contentType: "application/pdf", body: pdfFontCompatibility });
       }
       const currentRun = state.productionRun;
+      if (method === "POST" && live[3] === "orders" && currentRun && live[2] === currentRun.id) {
+        if (!options.production.orderResult) return json({ detail: SECRET }, 503);
+        state.productionRun = options.production.orderResult;
+        return json(state.productionRun);
+      }
       if (method === "POST" && live[3] === "ucc" && currentRun && live[2] === currentRun.id) {
         if (currentRun.ucc?.status !== "not_ordered" || !currentRun.ucc.can_request || body?.confirmed !== true) {
           return json({ detail: "The synthetic UCC request requires confirmation and one saved run." }, 409);
@@ -178,7 +206,7 @@ async function fixture(page: Page, options: Options = {}) {
         return json(state.productionRun);
       }
       if (method === "POST" && live[3] === "refresh" && currentRun && live[2] === currentRun.id) {
-        state.productionRun = { ...currentRun, status: "complete", report_available: true,
+        state.productionRun = options.production.refreshResult ?? { ...currentRun, status: "complete", report_available: true,
           findings: currentRun.findings.length ? currentRun.findings : [{ category: "registration", status: "match", label: "State registration" }],
           ...(currentRun.ucc?.status === "pending" ? { ucc: COMPLETE_UCC } : {}),
         };
@@ -189,7 +217,8 @@ async function fixture(page: Page, options: Options = {}) {
           state.rejectProductionOnce = false;
           return json({ detail: SECRET }, 503);
         }
-        state.productionRun = options.production.ambiguous ? { ...PRODUCTION_RUN, status: "submission_unconfirmed" } : PRODUCTION_RUN;
+        state.productionRun = options.production.ambiguous ? { ...PRODUCTION_RUN, status: "submission_unconfirmed" }
+          : { ...PRODUCTION_RUN, suggested_products: body?.products ?? [] };
         return json({
           ...state.productionRun,
           ...(options.production.savesAddress ? { business_address_saved: true } : {}),
@@ -802,6 +831,11 @@ const livePanel = (page: Page) => page.getByRole("region", { name: "Live Middesk
 const reviewLive = (page: Page) => page.getByRole("button", { name: "Review business verification" });
 const liveReview = (page: Page) => page.getByRole("dialog", { name: "Review business verification" });
 const confirmLive = (page: Page) => liveReview(page).getByRole("button", { name: "Confirm and run" });
+const reviewAdditional = (page: Page) => livePanel(page).getByRole("button", { name: "Review additional searches", exact: true });
+const additionalReview = (page: Page) => page.getByRole("dialog", { name: "Review additional searches", exact: true });
+const productChoice = (page: Page, key: MiddeskProductKey) => livePanel(page).getByRole("checkbox", { name: PRODUCT_LABELS[key], exact: true });
+const confirmAdditional = (page: Page) => additionalReview(page).getByRole("button", { name: "Confirm and search", exact: true });
+const verifyRunsPath = `/api/v1/application-profiles/${PROFILE}/middesk/production/runs`;
 
 test("live Middesk disclosures and close actions do not order research", async ({ page }) => {
   const f = await fixture(page, { production: {} });
@@ -823,7 +857,12 @@ test("live Middesk disclosures and close actions do not order research", async (
 });
 
 test("live confirmation sends only the displayed name and address and reads the same run", async ({ page }) => {
-  const f = await fixture(page, { production: {} });
+  const f = await fixture(page, { production: { read: newBusiness } });
+  for (const key of productKeys) {
+    await expect(productChoice(page, key)).toBeEnabled();
+    await expect(productChoice(page, key)).not.toBeChecked();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await reviewLive(page).click();
   await confirmLive(page).click();
   await expect(livePanel(page)).toContainText("Pending");
@@ -839,6 +878,161 @@ test("live confirmation sends only the displayed name and address and reads the 
   await livePanel(page).getByText("Read full Middesk report").click();
   await expect(livePanel(page).getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
   expect(f.calls.some(call => call.path === base + "/runs/" + PRODUCTION_RUN.id + "/report.pdf")).toBe(true);
+  clean(f);
+});
+
+test("new Verify saves only the requested suggestions and requires fresh confirmation after verification", async ({ page }) => {
+  const suggested: MiddeskProductKey[] = ["tax_liens", "ucc_liens"];
+  const f = await fixture(page, { production: {
+    read: newBusiness, refreshResult: { ...linkedBusiness.run, suggested_products: suggested },
+  } });
+  await productChoice(page, "tax_liens").check();
+  await productChoice(page, "ucc_liens").check();
+  await reviewLive(page).click();
+  await expect(liveReview(page)).toContainText("Only Verify is ordered now");
+  for (const key of suggested) await expect(liveReview(page)).toContainText(PRODUCT_LABELS[key]);
+  await expect(liveReview(page)).not.toContainText(PRODUCT_LABELS.litigations);
+  expect(posts(f)).toEqual([]);
+  await confirmLive(page).click();
+  await expect(livePanel(page)).toContainText("Pending");
+  await expect(page.getByRole("button", { name: "Review additional searches", disabled: false })).toHaveCount(0);
+  expect(posts(f)).toEqual([{
+    method: "POST", path: verifyRunsPath, actor: "Bearer synthetic-staff-a",
+    body: { request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i), confirmed: true, business: PRODUCTION_BUSINESS, products: suggested },
+  }]);
+  await livePanel(page).getByRole("button", { name: "Refresh report status" }).click();
+  await expect(livePanel(page)).toContainText("Office address verified");
+  await page.reload();
+  for (const key of suggested) await expect(productChoice(page, key)).toBeChecked();
+  await expect(productChoice(page, "bankruptcies")).not.toBeChecked();
+  await productChoice(page, "tax_liens").uncheck();
+  await reviewAdditional(page).click();
+  await expect(additionalReview(page)).toContainText(PRODUCT_LABELS.ucc_liens);
+  await expect(additionalReview(page)).not.toContainText(PRODUCT_LABELS.tax_liens);
+  await additionalReview(page).getByRole("button", { name: "Cancel" }).click();
+  expect(posts(f).map(call => call.path)).toEqual([verifyRunsPath, verifyRunsPath + "/" + PRODUCTION_RUN.id + "/refresh"]);
+  clean(f);
+});
+
+test("linked Middesk orders require fee confirmation and never repeat a pending or finished search", async ({ page }) => {
+  const pending = { status: "pending", can_request: false } as const;
+  const ordered = {
+    ...linkedBusiness.run, ucc: PENDING_UCC,
+    products: productStates({ web_analysis: pending, industry_classification: pending, ucc_liens: pending, litigations: pending }),
+  };
+  const completed = { status: "complete", can_request: false } as const;
+  const f = await fixture(page, { production: {
+    read: linkedBusiness, orderResult: ordered,
+    refreshResult: { ...ordered, ucc: COMPLETE_UCC, products: productStates({
+      web_analysis: { ...completed, count: null },
+      industry_classification: { ...completed, count: 1, records: [{ title: "Cabinet making", fields: [{ label: "NAICS", value: "337110" }] }] },
+      ucc_liens: { ...completed, count: 1, records: [{ title: "UCC filing", fields: [{ label: "Loan principal", value: "$72,500.00" }] }] },
+      litigations: { ...completed, count: 0 },
+    }) },
+  } });
+  const selected: MiddeskProductKey[] = ["web_analysis", "industry_classification", "ucc_liens", "litigations"];
+  await expect(reviewAdditional(page)).toBeDisabled();
+  for (const key of selected) await productChoice(page, key).check();
+  await reviewAdditional(page).click();
+  const review = additionalReview(page);
+  await expect(review).toContainText("Synthetic Cabinetry LLC");
+  await expect(review).toContainText(COMPLETED_VERIFY.details.website);
+  await expect(review.getByRole("textbox", { name: "Business website" })).toHaveCount(0);
+  await expect(review).toContainText(/may incur a fee/i);
+  for (const key of selected) await expect(review).toContainText(PRODUCT_LABELS[key]);
+  await expect(review).not.toContainText(PRODUCT_LABELS.bankruptcies);
+  await expect(review).not.toContainText(PRODUCT_LABELS.tax_liens);
+  expect(posts(f)).toHaveLength(0);
+  await confirmAdditional(page).evaluate(button => { (button as HTMLElement).click(); (button as HTMLElement).click(); });
+  await expect(review).toHaveCount(0);
+  await expect(livePanel(page).getByRole("region", { name: "UCC filings" })).toContainText("Search pending");
+  for (const key of selected) await expect(productChoice(page, key)).toBeDisabled();
+  const base = verifyRunsPath + "/" + PRODUCTION_RUN.id;
+  expect(posts(f)).toEqual([{ path: base + "/orders", method: "POST", actor: "Bearer synthetic-staff-a", body: { confirmed: true, products: selected } }]);
+  await livePanel(page).getByRole("button", { name: "Refresh report status" }).click();
+  await expect(livePanel(page)).toContainText("SYNTH-UCC-569");
+  await livePanel(page).getByText("UCC order details", { exact: true }).click();
+  await expect(livePanel(page).getByText("$72,500.00", { exact: true })).toBeVisible();
+  await page.reload();
+  for (const key of selected) await expect(productChoice(page, key)).toBeDisabled();
+  await expect(productChoice(page, "bankruptcies")).toBeEnabled();
+  const details = (key: MiddeskProductKey) => livePanel(page).locator("details").filter({ has: page.locator("summary", { hasText: PRODUCT_LABELS[key] }) });
+  await expect(details("litigations")).toContainText("No records returned");
+  await expect(details("web_analysis")).toContainText("has not provided a result");
+  await expect(details("web_analysis")).not.toContainText("No records returned");
+  await details("industry_classification").locator("summary").click();
+  await expect(details("industry_classification").getByText("337110", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(posts(f).map(call => call.path)).toEqual([base + "/orders", base + "/refresh"]);
+  clean(f);
+});
+
+test("Web Analysis requires a valid business website if the linked business has none", async ({ page }) => {
+  const run = { ...linkedBusiness.run, details: { ...COMPLETED_VERIFY.details, website: null } };
+  const f = await fixture(page, { production: {
+    read: { ...linkedBusiness, run },
+    orderResult: { ...run, products: productStates({ web_analysis: { status: "pending", can_request: false } }) },
+  } });
+  await productChoice(page, "web_analysis").check();
+  await reviewAdditional(page).click();
+  const website = additionalReview(page).getByRole("textbox", { name: "Business website" });
+  await expect(website).toBeEmpty();
+  await expect(confirmAdditional(page)).toBeDisabled();
+  for (const invalid of ["missing domain", "https://www.example.com/apply", "https://www.example.com?ref=1"]) {
+    await website.fill(invalid);
+    await expect(confirmAdditional(page)).toBeDisabled();
+  }
+  await website.fill("www.example.com");
+  await expect(confirmAdditional(page)).toBeEnabled();
+  expect(posts(f)).toHaveLength(0);
+  await confirmAdditional(page).click();
+  await expect(livePanel(page)).toHaveAttribute("aria-busy", "false");
+  await expect(productChoice(page, "web_analysis")).toBeDisabled();
+  expect(posts(f)).toEqual([{
+    method: "POST", path: verifyRunsPath + "/" + PRODUCTION_RUN.id + "/orders", actor: "Bearer synthetic-staff-a",
+    body: { confirmed: true, products: ["web_analysis"], website: "https://www.example.com" },
+  }]);
+  clean(f);
+});
+
+test("a saved Verify needs current order status before new searches and cannot reorder uncertain results", async ({ page }) => {
+  const f = await fixture(page, { production: {
+    read: { ...linkedBusiness, run: { ...linkedBusiness.run, products: [] } },
+    refreshResult: { ...linkedBusiness.run, products: productStates({
+      tax_liens: { status: "submission_unconfirmed", can_request: false },
+      litigations: { status: "failed", can_request: false },
+      industry_classification: { status: "unavailable", can_request: false },
+    }) },
+  } });
+  const verification = livePanel(page);
+  await expect(verification).toContainText("Office address verified");
+  await expect(verification.getByRole("checkbox", { disabled: false })).toHaveCount(0);
+  await expect(verification.getByRole("button", { name: "Review UCC search" })).toHaveCount(0);
+  await verification.getByRole("button", { name: "Refresh report status" }).click();
+  await expect(productChoice(page, "bankruptcies")).toBeEnabled();
+  await expect(productChoice(page, "tax_liens")).toBeDisabled();
+  await expect(productChoice(page, "litigations")).toBeDisabled();
+  await expect(productChoice(page, "industry_classification")).toBeDisabled();
+  await expect(verification).toContainText("Submission unconfirmed");
+  await expect(verification).toContainText("Search failed");
+  await expect(verification).not.toContainText("No records returned");
+  expect(posts(f).map(call => call.path)).toEqual([verifyRunsPath + "/" + PRODUCTION_RUN.id + "/refresh"]);
+  clean(f);
+});
+
+test("an interrupted additional search is never retried automatically", async ({ page }) => {
+  const f = await fixture(page, { production: { read: linkedBusiness } });
+  await productChoice(page, "bankruptcies").check();
+  await reviewAdditional(page).click();
+  await confirmAdditional(page).click();
+  await expect(livePanel(page).getByRole("alert")).toContainText(/could not be confirmed/i);
+  await expect(livePanel(page)).not.toContainText(SECRET);
+  await expect(reviewAdditional(page)).toBeDisabled();
+  await expect(livePanel(page)).toContainText("Office address verified");
+  expect(posts(f)).toEqual([{
+    method: "POST", path: verifyRunsPath + "/" + PRODUCTION_RUN.id + "/orders",
+    actor: "Bearer synthetic-staff-a", body: { confirmed: true, products: ["bankruptcies"] },
+  }]);
   clean(f);
 });
 

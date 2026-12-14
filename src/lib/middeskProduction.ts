@@ -18,7 +18,8 @@ type ProductionBusinessRead = {
 
 const runStates = ["submitting", "pending", "complete", "needs_review", "failed", "submission_unconfirmed"] as const;
 const findingStatuses = ["match", "review", "no_match", "pending", "unavailable"] as const;
-const uccStates = ["not_ordered", "submitting", "pending", "complete", "failed", "submission_unconfirmed", "unavailable"] as const;
+const searchStates = ["not_ordered", "submitting", "pending", "complete", "failed", "submission_unconfirmed", "unavailable"] as const;
+export const middeskProductKeys = ["web_analysis", "industry_classification", "tax_liens", "ucc_liens", "litigations", "bankruptcies"] as const;
 const blockReasons = ["pilot_file_required", "production_disabled", "credential_required", "business_identity_required"] as const;
 const addressFields = ["address_line1", "city", "state", "postal_code"] as const;
 
@@ -51,8 +52,17 @@ export type MiddeskProductionDetails = {
   watchlist_hit_count?: number | null;
 };
 
+export type MiddeskProductKey = typeof middeskProductKeys[number];
+export type MiddeskProduct = {
+  product: MiddeskProductKey;
+  status: typeof searchStates[number];
+  can_request: boolean;
+  count: number | null;
+  records: { title: string; fields: { label: string; value: string }[] }[];
+};
+
 export type MiddeskProductionUcc = {
-  status: typeof uccStates[number];
+  status: typeof searchStates[number];
   can_request: boolean;
   filing_count: number | null;
   filings: {
@@ -73,10 +83,13 @@ export type MiddeskProductionRun = {
   provider_business_id?: string | null;
   details?: MiddeskProductionDetails | null;
   ucc?: MiddeskProductionUcc | null;
+  products?: MiddeskProduct[] | null;
+  suggested_products?: MiddeskProductKey[] | null;
 };
 
 export type MiddeskProductionRead = {
   enabled: boolean;
+  products_enabled?: boolean;
   block_reason: BlockReason | null;
   business: ProductionBusinessRead | null;
   identity_revision?: string | null;
@@ -126,11 +139,25 @@ export function isMiddeskProductionDetails(value: unknown): value is MiddeskProd
 }
 
 export function isMiddeskProductionUcc(value: unknown): value is MiddeskProductionUcc {
-  return record(value) && member(uccStates, value.status) && typeof value.can_request === "boolean"
+  return record(value) && member(searchStates, value.status) && typeof value.can_request === "boolean"
     && (value.filing_count === null || count(value.filing_count))
     && Array.isArray(value.filings) && value.filings.every(filing => record(filing)
       && optionalText(filing, ["filing_number", "status", "state", "filing_date", "lapse_date", "collateral_type", "collateral"])
       && textList(filing.secured_parties) && (filing.document_count == null || count(filing.document_count)));
+}
+
+export function isMiddeskProductList(value: unknown): value is MiddeskProduct[] {
+  return Array.isArray(value) && value.every(item =>
+    record(item) && member(middeskProductKeys, item.product) && member(searchStates, item.status)
+    && typeof item.can_request === "boolean" && (item.count === null || count(item.count))
+    && Array.isArray(item.records) && item.records.every((row: unknown) =>
+      record(row) && nonEmpty(row.title) && Array.isArray(row.fields) && row.fields.every((field: unknown) =>
+        record(field) && nonEmpty(field.label) && nonEmpty(field.value))))
+    && new Set(value.map(item => item.product)).size === value.length;
+}
+
+export function isMiddeskProductSelection(value: unknown): value is MiddeskProductKey[] {
+  return Array.isArray(value) && value.every(key => member(middeskProductKeys, key)) && new Set(value).size === value.length;
 }
 
 function isBusinessRead(value: unknown): value is ProductionBusinessRead {

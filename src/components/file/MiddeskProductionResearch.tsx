@@ -1,18 +1,20 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, BtnLink, Callout, CellChip, Input, Panel } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
-import { businessProfileFieldProblem } from "@/lib/businessProfile";
+import { businessProfileFieldProblem, readWebsite } from "@/lib/businessProfile";
 import { Role } from "@/lib/enums.generated";
 import {
   isCompleteProductionAddress, isMiddeskProductionDetails, isMiddeskProductionRead, isMiddeskProductionRun,
-  isMiddeskProductionUcc, type MiddeskProductionBusiness, type MiddeskProductionRead, type MiddeskProductionRun,
+  isMiddeskProductionUcc, isMiddeskProductList, isMiddeskProductSelection, middeskProductKeys,
+  type MiddeskProductKey, type MiddeskProductionBusiness, type MiddeskProductionRead, type MiddeskProductionRun,
 } from "@/lib/middeskProduction";
 import { MiddeskFindings } from "./MiddeskFindings";
+import { MiddeskOrderOptions, MiddeskOrderSummary, MiddeskProductResults } from "./MiddeskOrderOptions";
 import { MiddeskProductionEvidence, MiddeskUccResults } from "./MiddeskProductionEvidence";
 import { MiddeskReportPreview } from "./MiddeskReportPreview";
 import { MiddeskSandboxResearch } from "./MiddeskSandboxResearch";
@@ -26,10 +28,27 @@ type Props = {
 type BusinessAddress = MiddeskProductionBusiness["address"];
 type Review = {
   business: MiddeskProductionBusiness;
+  products: MiddeskProductKey[];
   manualName: boolean;
   manualAddress: boolean;
   identityRevision: string | null;
 };
+type SearchReview = {
+  runId: string;
+  businessId?: string | null;
+  legacy: boolean;
+  products: MiddeskProductKey[];
+  website?: string;
+};
+
+function reviewedWebsite(input: string): string | null {
+  const raw = input.trim();
+  if (!/^(?:https:\/\/)?[a-z0-9.-]+\/?$/i.test(raw)) return null;
+  const site = readWebsite(raw);
+  if (site.kind !== "site" || site.website.length > 255
+    || /\.(local|localhost|internal|invalid|home|test|example)$/.test(site.website)) return null;
+  return site.website;
+}
 
 const blankAddress: BusinessAddress = { address_line1: "", city: "", state: "", postal_code: "" };
 const addressInputs: Array<{ field: keyof BusinessAddress; label: string; maxLength: number }> = [
@@ -106,13 +125,15 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
   });
 
   const [review, setReview] = useState<Review | null>(null);
-  const [uccReview, setUccReview] = useState<string | null>(null);
-  const [uccNeedsRefresh, setUccNeedsRefresh] = useState(false);
+  const [choices, setChoices] = useState<{ runId?: string; products: MiddeskProductKey[] } | null>(null);
+  const [searchReview, setSearchReview] = useState<SearchReview | null>(null);
+  const websiteHint = useId();
+  const [needsRefresh, setNeedsRefresh] = useState(false);
   const [busy, setBusy] = useState(false);
   const [detailsSaved, setDetailsSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
-  const request = useRef<{ business: MiddeskProductionBusiness; identityRevision: string | null; id: string } | null>(null);
+  const request = useRef<Pick<Review, "business" | "identityRevision" | "products"> & { id: string } | null>(null);
   const run = capability.data?.run;
   const evidence = isMiddeskProductionDetails(run?.details) ? run.details : null;
   const ucc = isMiddeskProductionUcc(run?.ucc) ? run.ucc : null;
@@ -135,8 +156,23 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
   const reviewPayload = reviewedBusiness(review);
   const hasResult = run && (run.status === "complete" || run.status === "needs_review");
   const canRefresh = capability.data?.enabled === true && !capability.isError && (run?.status === "pending" || Boolean(hasResult));
-  const canRequestUcc = capability.data?.enabled === true && !capability.isError && Boolean(hasResult)
-    && !uccNeedsRefresh && ucc?.status === "not_ordered" && ucc.can_request;
+  const productMode = capability.data?.products_enabled === true;
+  const products = isMiddeskProductList(run?.products) ? run.products : [];
+  const suggestions = isMiddeskProductSelection(run?.suggested_products) ? run.suggested_products : [];
+  const canOrder = canRefresh && Boolean(hasResult) && !needsRefresh;
+  const canRequestUcc = capability.data?.products_enabled === undefined && canOrder
+    && ucc?.status === "not_ordered" && ucc.can_request;
+  const available = middeskProductKeys.filter(key => productMode && (canReview || products.some(item =>
+    item.product === key && item.status === "not_ordered" && item.can_request)));
+  const selected = available.filter(key =>
+    (choices && choices.runId === run?.id ? choices.products : suggestions).includes(key));
+  const webAnalysis = searchReview?.products.includes("web_analysis");
+  const savedWebsite = evidence?.website?.trim();
+  const addingWebsite = webAnalysis && !savedWebsite;
+  const website = addingWebsite ? reviewedWebsite(searchReview?.website ?? "") : null;
+  const canSubmitSearches = searchReview && searchReview.runId === run?.id
+    && searchReview.businessId === providerBusinessId && (searchReview.legacy ? canRequestUcc
+      : canOrder && searchReview.products.length > 0 && searchReview.products.every(key => available.includes(key)));
 
   function updateRun(newRun: MiddeskProductionRun) {
     client.setQueryData<MiddeskProductionRead>(queryKey, current => current && { ...current, business: null, run: newRun });
@@ -157,6 +193,7 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     setReview({
       manualName: !legalName,
       manualAddress: !completeAddress,
+      products: selected,
       identityRevision,
       business: { legal_name: legalName ?? lastBusiness?.legal_name ?? "", address: completeAddress ?? address },
     });
@@ -164,7 +201,7 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
 
   async function submitReview() {
     if (busyRef.current || !review || !reviewPayload || !canReview) return;
-    const sourceStillMatches = review.identityRevision === identityRevision
+    const sourceStillMatches = review.identityRevision === identityRevision && review.products.every(key => available.includes(key))
       && (review.manualName ? !legalName : reviewPayload.legal_name === legalName)
       && (review.manualAddress
         ? completeAddress === null && addressInputs.every(({ field }) =>
@@ -180,8 +217,9 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     setError(null);
     setReview(null);
     if (!request.current || request.current.identityRevision !== review.identityRevision
-      || JSON.stringify(request.current.business) !== JSON.stringify(reviewPayload)) {
-      request.current = { business: reviewPayload, identityRevision: review.identityRevision, id: crypto.randomUUID() };
+      || JSON.stringify(request.current.business) !== JSON.stringify(reviewPayload)
+      || request.current.products.join() !== review.products.join()) {
+      request.current = { business: reviewPayload, products: review.products, identityRevision: review.identityRevision, id: crypto.randomUUID() };
     }
     try {
       await client.cancelQueries({ queryKey, exact: true });
@@ -192,6 +230,7 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
           request_id: request.current.id,
           confirmed: true,
           business: reviewPayload,
+          ...(review.products.length ? { products: review.products } : {}),
           ...(review.identityRevision ? { identity_revision: review.identityRevision } : {}),
         }),
       });
@@ -215,28 +254,35 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     }
   }
 
-  async function submitUcc() {
-    if (busyRef.current || !run || uccReview !== run.id || !canRequestUcc) return;
+  async function submitSearches() {
+    if (busyRef.current || !run || !searchReview || !canSubmitSearches || (addingWebsite && !website)) return;
     busyRef.current = true;
     setBusy(true);
     setError(null);
-    setUccReview(null);
+    setSearchReview(null);
     try {
       await client.cancelQueries({ queryKey, exact: true });
-      const result = await api<unknown>(path + "/runs/" + encodeURIComponent(run.id) + "/ucc", {
-        method: "POST", retryDelaysMs: [], body: JSON.stringify({ confirmed: true }),
+      const suffix = searchReview.legacy ? "/ucc" : "/orders";
+      const result = await api<unknown>(path + "/runs/" + encodeURIComponent(run.id) + suffix, {
+        method: "POST", retryDelaysMs: [],
+        body: JSON.stringify({
+          confirmed: true,
+          ...(searchReview.legacy ? {} : { products: searchReview.products }),
+          ...(website ? { website } : {}),
+        }),
       });
-      if (!isMiddeskProductionRun(result) || result.id !== run.id || !isMiddeskProductionUcc(result.ucc)) {
-        throw new Error("Invalid Middesk UCC response");
+      if (!isMiddeskProductionRun(result) || result.id !== run.id
+        || (searchReview.legacy ? !isMiddeskProductionUcc(result.ucc) || result.ucc.status === "not_ordered"
+          : !isMiddeskProductList(result.products) || !searchReview.products.every(key =>
+            result.products?.some(row => row.product === key && row.status !== "not_ordered")))) {
+        throw new Error("Invalid Middesk search response");
       }
       updateRun(result);
+      setChoices({ runId: run.id, products: [] });
     } catch {
-      const latest = await capability.refetch();
-      const currentUcc = latest.data?.run?.ucc;
-      if (!isMiddeskProductionUcc(currentUcc) || currentUcc.status === "not_ordered") {
-        setUccNeedsRefresh(true);
-        setError("The UCC request could not be confirmed. Refresh the report status before trying again.");
-      }
+      setNeedsRefresh(true);
+      setError("The search request could not be confirmed. Refresh the report status before trying again.");
+      await capability.refetch();
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -255,7 +301,9 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
       });
       if (!isMiddeskProductionRun(result) || result.id !== run.id) throw new Error("Invalid refreshed Middesk run");
       updateRun(result);
-      if (isMiddeskProductionUcc(result.ucc)) setUccNeedsRefresh(false);
+      if (productMode ? isMiddeskProductList(result.products) && result.products.length : isMiddeskProductionUcc(result.ucc)) {
+        setNeedsRefresh(false);
+      }
     } catch {
       setError("The report status could not be refreshed. The saved result is shown below.");
     } finally {
@@ -289,17 +337,29 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
       : canEnterLegalName ? "Save the legal business name on the file to start verification."
         : "Ask a Super Admin to save the legal business name on this file to start verification.";
   const checks = evidence?.checks?.length ? evidence.checks : run?.findings ?? [];
+  const showProducts = productMode && (canReview || (canRefresh && hasResult && products.length > 0));
+  const showUcc = (!productMode && hasResult) || (ucc && ucc.status !== "not_ordered");
 
   return <Panel title="Extended Research" sub="Business verification for underwriting."
     actions={<CellChip tone="acc">Live · Middesk Verify</CellChip>}>
     <section className={styles.workspace} aria-label="Live Middesk verification" aria-busy={busy}>
       {capability.isError ? <p role="status" className="sub">Research status is temporarily unavailable. The last saved result is shown below.</p> : null}
       {!capability.isError && (!capability.data.enabled || (!run && !canReview)) ? <p role="status" className="sub">{unavailable}</p> : null}
-      {!run && canReview ? <p className="sub">No live Middesk verification is linked to this file.</p> : null}
+      {showProducts ? <MiddeskOrderOptions existing={Boolean(run)} businessName={evidence?.name}
+        products={products} available={available} selected={selected} disabled={busy || needsRefresh}
+        onChange={products => setChoices({ runId: run?.id, products })} /> : null}
+      {productMode && hasResult && !products.length && canRefresh ?
+        <p className="sub">Refresh the report status to check available searches on this Middesk record.</p> : null}
+      {!run && canReview && !productMode ? <p className="sub">No live Middesk verification is linked to this file.</p> : null}
       <div className={styles.actions}>
         {canReview ? <Btn variant="pri" disabled={busy} onClick={openReview}>
           Review business verification
         </Btn> : null}
+        {showProducts && run && available.length ? <Btn variant="pri" disabled={busy || !canOrder || !selected.length}
+          onClick={() => {
+            setError(null);
+            setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: false, products: selected });
+          }}>Review additional searches</Btn> : null}
         {canRefresh ? <Btn disabled={busy} onClick={() => { void refreshRun(); }}>Refresh report status</Btn> : null}
         {middeskUrl ? <BtnLink href={middeskUrl} target="_blank" rel="noopener noreferrer">Open in Middesk</BtnLink> : null}
         {capability.isError || (!run && error) || run?.status === "submitting" ? <Btn disabled={busy} onClick={() => { void capability.refetch(); }}>Check saved status</Btn> : null}
@@ -310,7 +370,7 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
       {run ? <div className={styles.receipt}>
         <div className={styles.researchHeading}>
           <CellChip tone={run.status === "needs_review" || run.status === "failed" || run.status === "submission_unconfirmed" ? "warn" : "acc"}>
-            {statusLabels[run.status]}
+            {productMode ? "Verify · " : ""}{statusLabels[run.status]}
           </CellChip>
           <span className="sub">Requested <time dateTime={run.created_at}>{researchDate.format(new Date(run.created_at))}</time>
             {" · Last updated "}<time dateTime={run.updated_at}>{researchDate.format(new Date(run.updated_at))}</time> ET</span>
@@ -319,15 +379,23 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
           Middesk did not confirm receipt of the order. Contact an administrator to reconcile it before any new submission.
         </p> : null}
         {run.status === "pending" || run.status === "submitting" ?
-          <p role="status" className="sub">The verification is in progress. Check the report status when it is ready.</p> : null}
+          <>
+            <p role="status" className="sub">The verification is in progress. Check the report status when it is ready.</p>
+            <MiddeskOrderSummary selected={suggestions} />
+          </> : null}
         {run.status === "failed" ? <p role="status" className="sub">Middesk could not complete the verification. Contact an administrator to review this run.</p> : null}
+        <MiddeskProductResults products={products.filter(item => item.product !== "ucc_liens" || !showUcc)} />
+        {showUcc ? <MiddeskUccResults ucc={ucc} product={products.find(item => item.product === "ucc_liens")}
+          canRequest={canRequestUcc} busy={busy}
+          onReview={() => {
+            setError(null);
+            setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: true, products: ["ucc_liens"] });
+          }} /> : null}
         {hasResult || checks.length ? <MiddeskFindings findings={checks.map(finding => ({
           key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail || finding.sub_label,
         }))} /> : null}
         {evidence ? <MiddeskProductionEvidence details={evidence} /> : hasResult ?
           <p className="sub">Refresh the report status to retrieve available details for this saved verification.</p> : null}
-        {hasResult || (ucc && ucc.status !== "not_ordered") ? <MiddeskUccResults ucc={ucc} canRequest={canRequestUcc} busy={busy}
-          onReview={() => { setError(null); setUccReview(run.id); }} /> : null}
         {hasResult && run.report_available ? <MiddeskReportPreview profileId={profileId} runId={run.id} production /> : null}
       </div> : null}
     </section>
@@ -364,18 +432,35 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
             }} />
         </label>)}
       </div> : null}
+      <MiddeskOrderSummary selected={review.products} />
       <Callout tone="acc">{review.manualName || review.manualAddress
         ? "Confirm and run saves the completed business details on this file and sends the name and address to Middesk for verification."
-        : "Confirm and run sends the name and address above to Middesk for a live business verification."}</Callout>
+        : "Confirm and run sends the name and address above to Middesk for a live business verification."} Verify may incur a fee.</Callout>
     </Drawer> : null}
-    {uccReview && uccReview === run?.id ? <Drawer open width="md" onClose={() => setUccReview(null)} title="Review UCC search"
-      sub="Request a UCC filing search for the existing Middesk verification on this file."
+    {searchReview && searchReview.runId === run?.id ? <Drawer open width="md" onClose={() => setSearchReview(null)}
+      title={searchReview.legacy ? "Review UCC search" : "Review additional searches"}
+      sub="Add searches to the existing Middesk record on this file."
       footer={<>
-        <Btn type="button" onClick={() => setUccReview(null)}>Cancel</Btn>
-        <Btn type="button" variant="pri" disabled={!canRequestUcc || busy} onClick={() => { void submitUcc(); }}>Confirm and search</Btn>
+        <Btn type="button" onClick={() => setSearchReview(null)}>Cancel</Btn>
+        <Btn type="button" variant="pri" disabled={!canSubmitSearches || busy || (addingWebsite && !website)}
+          onClick={() => { void submitSearches(); }}>Confirm and search</Btn>
       </>}>
-      {evidence?.name ? <p className={styles.uccBusiness}><strong>{evidence.name}</strong></p> : null}
-      <Callout tone="acc">Confirm and search requests a separate live UCC search on this Middesk record and may incur a fee.</Callout>
+      <p className={styles.uccBusiness}><strong>{evidence?.name || (middeskUrl ? providerBusinessId : "Linked business on this file")}</strong></p>
+      <MiddeskOrderSummary existing selected={searchReview.products} />
+      {webAnalysis && (addingWebsite ? <div className={styles.fields}>
+        <label><span className="lbl">Business website</span>
+          <Input required inputMode="url" autoCapitalize="none" spellCheck={false} maxLength={255}
+            placeholder="www.example.com" value={searchReview.website ?? ""}
+            aria-invalid={Boolean(searchReview.website && !website)} aria-describedby={websiteHint}
+            onChange={event => setSearchReview({ ...searchReview, website: event.target.value })} />
+        </label>
+        <p id={websiteHint} className={searchReview.website && !website ? styles.error : "sub"}>
+          {website ? <>Confirming saves <strong>{website}</strong> to this business in Middesk for Web Analysis.</>
+            : "Web Analysis requires a public domain such as www.example.com. Leave out paths, ports and query strings."}
+        </p>
+      </div> : <dl className={styles.fields}><div><dt className="lbl">Business website</dt><dd>{savedWebsite}</dd></div></dl>)}
+      {canSubmitSearches ? <Callout tone="warn">Each selected search may incur a fee. Confirm and search places a live order with Middesk.</Callout>
+        : <Callout tone="warn">Order availability changed. Close this review and refresh the report status.</Callout>}
     </Drawer> : null}
   </Panel>;
 }
