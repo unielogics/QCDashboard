@@ -67,15 +67,18 @@ async function fixture(page: Page, options: { route?: string; holdAI?: boolean; 
   });
   await page.goto(ORIGIN + (options.route || `/broker/applications/new${options.resume ? `?draft=${ID}` : ""}`)); return { requests, errors, getDraft: () => draft };
 }
-async function authorize(page: Page, tax = false, wait = true, continueToDocuments = true) {
-  await expect(page.getByLabel("EIN or TIN", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+async function authorize(page: Page, tax = false, wait = true, openBusiness = false) {
+  const enter = page.getByLabel("EIN or TIN", { exact: true });
+  const record = page.getByRole("button", { name: "Record client authorization", exact: true });
+  await expect(enter.or(record)).toBeVisible();
+  if (await enter.isVisible()) await page.getByLabel("Browse files", { exact: true }).setInputFiles({
+    name: "Prepared packet.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-synthetic-authorized-source"),
+  });
+  await record.click();
   await page.getByLabel("Draft client full name").fill("Morgan Owner"); await page.getByLabel("Draft business name").fill("Morgan Services LLC"); await page.getByLabel("Draft client email").fill("morgan@example.test"); await page.getByLabel("Draft client phone").fill("9735550148"); await page.getByLabel("Existing authorization reference").fill("Signed client use and disclosure authorization REF-2027-01"); await page.getByLabel("Authorization jurisdiction").selectOption("NJ"); await page.getByLabel("Authorization obtained at").fill("2026-12-01T12:00"); await page.getByRole("checkbox", { name: "Business financial statements", exact: true }).check(); if (tax) { await page.getByRole("checkbox", { name: "Tax information included", exact: true }).check(); await page.getByLabel("Tax-information consent reference").fill("Specific tax information consent REF-TAX-01"); } await page.getByRole("checkbox", { name: /existing authorization covers document/ }).check(); await page.getByRole("checkbox", { name: /existing authorization permits disclosure/ }).check(); await page.getByRole("checkbox", { name: /recording the existing evidence accurately/ }).check(); await page.getByRole("button", { name: "Record authority & create draft", exact: true }).click(); if (wait) {
-    await expect(page.getByRole("tab", { name: "Start", exact: true })).toHaveAttribute("aria-selected", "true");
-    if (continueToDocuments) {
-      await page.getByRole("button", { name: "Continue to documents", exact: true }).click();
-      await expect(page.getByRole("tab", { name: "Documents", exact: true })).toHaveAttribute("aria-selected", "true");
-    }
+    await expect(page.getByRole("tab", { name: "Documents", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Upload authorized client documents")).toBeVisible();
+    if (openBusiness) await page.getByRole("button", { name: /^(Review business EIN|Business details)$/ }).click();
   }
 }
 async function sourceReview(page: Page) { await page.getByLabel("Source review for Prepared packet.pdf").selectOption("use"); await page.getByLabel("Draft document review note").fill("Reviewed packet against the intended client and entity; no unrelated sources included."); await page.getByRole("checkbox", { name: /reviewed the included sources for this intended/ }).check(); const nonTax = page.getByRole("checkbox", { name: /reviewed every included source and confirm/ }); if (await nonTax.count()) await nonTax.check(); await page.getByRole("button", { name: "Save source review", exact: true }).click(); await expect(page.getByText("Current document set reviewed", { exact: true })).toBeVisible(); }
@@ -84,7 +87,7 @@ async function finish(page: Page) { await page.getByLabel("Draft client room PIN
 test("prepared client packet completes authority, upload, source-linked prefill and actual application receipt within five minutes", async ({ page }, info) => {
   const f = await fixture(page), started = Date.now(); await expect(page.getByLabel("Upload authorized client documents")).toHaveCount(0); await authorize(page, true); expect(f.requests[0]?.path).not.toContain("upload");
   const create = f.requests.find(r => r.path === "/partner-workspace/application-drafts" && r.method === "POST")!; expect(create.body?.authority).toMatchObject({ consent_version: "tax-migration-evidence-v1", source_reference: "Signed client use and disclosure authorization REF-2027-01", tax_information_included: true, use_authorized: true, disclosure_authorized: true, attested: true }); expect(create.body?.authority).not.toHaveProperty("client_acknowledged");
-  await page.getByLabel("Upload authorized client documents").setInputFiles({ name: "Prepared packet.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-synthetic-authorized-source") }); await expect(page.getByText(/AI prefill: completed/)).toBeVisible(); await sourceReview(page); await expect(page.getByRole("complementary", { name: "Background saves", exact: true })).toHaveCount(0); await page.screenshot({ path: `${OUT}/draft-documents-${info.project.name}.png`, fullPage: true, style: "[data-audit-tools]{display:none!important}" });
+  await page.getByRole("button", { name: "Upload selected files", exact: true }).click(); await expect(page.getByText(/AI prefill: completed/)).toBeVisible(); await sourceReview(page); await expect(page.getByRole("complementary", { name: "Background saves", exact: true })).toHaveCount(0); await page.screenshot({ path: `${OUT}/draft-documents-${info.project.name}.png`, fullPage: true, style: "[data-audit-tools]{display:none!important}" });
   await page.getByRole("button", { name: "Continue to review", exact: true }).click(); await page.getByLabel("Draft program", { exact: true }).selectOption("working_capital"); await page.getByLabel("Draft requested financing").fill("100000"); await page.getByLabel("Draft loan purpose").fill("Inventory and operating capital"); await page.getByLabel("Draft funding need").selectOption("working_capital"); await page.getByRole("button", { name: "Save answers", exact: true }).click(); await expect(page.getByText(/answers saved/i)).toBeVisible(); for (const key of Object.keys(business)) await page.getByRole("checkbox", { name: `Apply suggestion for ${key.replaceAll("_", " ")}`, exact: true }).check(); await page.getByRole("button", { name: "Apply selected suggestions", exact: true }).click(); await expect(page.getByLabel("Draft client room PIN")).toBeEnabled(); await expect(page.getByRole("button", { name: "Save answers", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "View suggestion source for business street", exact: true }).click(); await expect(page.getByText("Authorized source preview")).toBeVisible(); await page.getByRole("button", { name: "Close source preview", exact: true }).click(); await finish(page); await expect(page.getByLabel("Application submission receipt")).toBeVisible(); expect(f.requests.filter(r => r.path.endsWith("/submit"))).toHaveLength(1); expect(f.requests.some(r => /reminders|invitation|\/messages/.test(r.path))).toBe(false); const elapsed = Date.now() - started; expect(elapsed).toBeLessThan(300000); expect(f.getDraft().submission?.client_signed).toBe(false); await page.screenshot({ path: `${OUT}/draft-submitted-${info.project.name}.png`, fullPage: true, style: "[data-audit-tools]{display:none!important}" }); await writeFile(`${OUT}/prepared-packet-${info.project.name}.json`, JSON.stringify({ elapsed_ms: elapsed, under_five_minutes: true, actual_component: true, network: "synthetic API/cloud bytes", server_receipt_required: true, real_backend_validation: "separate backend integration tests", no_real_customer_writes: true }, null, 2)); expect(f.errors).toEqual([]);
 });
@@ -98,9 +101,16 @@ test("an unconfirmed submission shell never becomes an application success", asy
 });
 
 test("same-session firm transfer before delayed token prevents the old draft creation", async ({ page }) => {
-  const f = await fixture(page); await page.evaluate(() => { const w = window as unknown as { holdToken: Promise<void>; releaseToken: () => void }; w.holdToken = new Promise(resolve => { w.releaseToken = resolve; }); });
+  const f = await fixture(page); await expect(page.getByLabel("EIN or TIN")).toBeVisible(); await page.evaluate(() => { const w = window as unknown as { holdToken: Promise<void>; releaseToken: () => void }; w.holdToken = new Promise(resolve => { w.releaseToken = resolve; }); });
   // Fill and start the explicitly authorized operation without waiting for a new draft.
-  await authorize(page, false, false); await page.getByRole("button", { name: "Switch audit firm", exact: true }).click(); await page.evaluate(() => (window as unknown as { releaseToken: () => void }).releaseToken()); await page.waitForTimeout(100); expect(f.requests.filter(r => r.path === "/partner-workspace/application-drafts" && r.method === "POST")).toHaveLength(0); await expect(page.getByLabel("Upload authorized client documents")).toHaveCount(0); expect(f.errors).toEqual([]);
+  await authorize(page, false, false);
+  await page.getByRole("dialog", { name: "Client contact and authorization" }).getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Switch audit firm", exact: true }).click();
+  await page.evaluate(() => (window as unknown as { releaseToken: () => void }).releaseToken());
+  await expect(page.getByLabel("EIN or TIN", { exact: true })).toBeVisible();
+  expect(f.requests.filter(r => r.path === "/partner-workspace/application-drafts" && r.method === "POST")).toHaveLength(0);
+  await expect(page.getByLabel("Upload authorized client documents")).toHaveCount(0);
+  expect(f.errors).toEqual([]);
 });
 
 test("referral preferences save explicit opt-in and attestations without claiming QC approval", async ({ page }, info) => {
@@ -156,10 +166,14 @@ test("a ZIP receipt exposes extracted entries for individual source review inste
 test("authorized EIN lookup reviews a match before filling and saving business details", async ({ page }, info) => {
   const run = await fixture(page, { lookup: "matched" });
   await page.getByLabel("EIN or TIN", { exact: true }).fill("000006789");
-  await page.getByLabel("Browse files", { exact: true }).setInputFiles({ name: "Prepared packet.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
+  await expect(page.getByRole("tab", { name: "Documents", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByLabel("Browse documents", { exact: true }).setInputFiles([
+    { name: "Prepared packet.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") },
+    { name: "Remove this sample.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") },
+  ]);
   await expect(page.getByRole("list", { name: "Selected files" })).toContainText("Prepared packet.pdf");
   expect(run.requests.some(request => /business-prefill|upload-init/.test(request.path))).toBe(false);
-  await authorize(page, false, true, false);
+  await authorize(page, false, true, true);
   const lookup = page.getByRole("button", { name: "Find business", exact: true });
   await expect(lookup).toBeDisabled();
   await expect(page.getByLabel("Business EIN", { exact: true })).toHaveValue("00-0006789");
@@ -177,9 +191,11 @@ test("authorized EIN lookup reviews a match before filling and saving business d
   await expect(page.getByLabel("Business name", { exact: true })).toHaveValue("Morgan Funding LLC");
   await expect(page.getByLabel("Street address", { exact: true })).toHaveValue("12 Market Street");
   await info.attach("Real partner EIN step with synthetic data", { body: await page.screenshot({ fullPage: true, style: "[data-audit-tools]{display:none!important}" }), contentType: "image/png" });
-  await page.getByRole("button", { name: "Continue to documents" }).click();
+  await page.getByRole("button", { name: "Save business details", exact: true }).click();
   await expect(page.getByLabel("Upload authorized client documents")).toBeVisible();
   expect(run.requests.some(request => request.path.endsWith("/upload-init"))).toBe(false);
+  await page.getByRole("button", { name: "Remove selected Remove this sample.pdf" }).click();
+  await expect(page.getByText("Remove this sample.pdf", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Upload selected files" }).click();
   await expect(page.getByRole("tabpanel", { name: "Documents" }).getByText("Prepared packet.pdf", { exact: true })).toBeVisible();
   expect(run.requests.find(request => request.path.endsWith("/business-prefill") && request.method === "POST")?.body)
@@ -192,16 +208,34 @@ test("authorized EIN lookup reviews a match before filling and saving business d
 
 test("no EIN match keeps manual details editable and proceeds without another lookup", async ({ page }) => {
   const run = await fixture(page, { lookup: "no_match" });
-  await authorize(page, false, true, false);
+  await authorize(page, false, true, true);
   await page.getByLabel("Business EIN", { exact: true }).fill("00-0006789");
   await page.getByRole("checkbox", { name: /confirmed this business EIN/ }).check();
   await page.getByRole("checkbox", { name: /permission to send this business EIN/ }).check();
   await page.getByRole("button", { name: "Find business", exact: true }).click();
   await expect(page.getByText(/No business matched this EIN/)).toBeVisible();
   await page.getByLabel("Business name", { exact: true }).fill("Manually entered LLC");
-  await page.getByRole("button", { name: "Continue to documents" }).click();
+  await page.getByRole("button", { name: "Save business details", exact: true }).click();
   await expect(page.getByLabel("Upload authorized client documents")).toBeVisible();
   expect(run.getDraft().fields.business_name).toBe("Manually entered LLC");
   expect(run.requests.filter(request => request.path.endsWith("/business-prefill") && request.method === "POST")).toHaveLength(1);
+  expect(run.errors).toEqual([]);
+});
+
+
+test("a CPA packet reaches Documents and Review before any client data transfers", async ({ page }) => {
+  const run = await fixture(page);
+  await page.getByLabel("Browse files", { exact: true }).setInputFiles({ name: "Selection.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
+  await expect(page.getByRole("tab", { name: "Documents", exact: true })).toHaveAttribute("aria-selected", "true");
+  const record = page.getByRole("button", { name: "Record client authorization", exact: true });
+  await record.click();
+  const dialog = page.getByRole("dialog", { name: "Client contact and authorization" });
+  await expect(dialog.getByLabel("Draft client email")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(record).toBeFocused();
+  await page.getByRole("button", { name: "Continue to review", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Review the file, then add a contact" })).toBeVisible();
+  await expect(page.getByLabel("Draft client email")).toBeVisible();
+  expect(run.requests.some(request => request.method === "POST" || request.method === "PUT")).toBe(false);
   expect(run.errors).toEqual([]);
 });

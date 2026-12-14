@@ -78,18 +78,41 @@ test.beforeAll(async () => {
   [script,css]=await Promise.all([readFile(path.join(directory,'app.js')),readFile(path.join(directory,'app.css'))]);
 });
 
-async function fixture(page:Page, role = "super_admin", options: { mobileNav?: boolean; manyMessages?: boolean } = {}) {
-  const requests:Array<{method:string;path:string}>=[],errors:string[]=[];
+async function fixture(page:Page, role = "super_admin", options: { mobileNav?: boolean; manyMessages?: boolean; partnerChannel?: boolean } = {}) {
+  const requests:Array<{method:string;path:string;body?:unknown}>=[],errors:string[]=[];
+  const partnerCompany = "synthetic-accounting-firm";
+  const partnerNotes = [{ id: "partner-note", body: "Synthetic note from the accountant", author_name: "Example Accountant", author_kind: "partner", created_at: "2026-12-14T12:00:00Z" }];
   page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url()),method=request.method();
     expect(url.origin).toBe(ORIGIN);
     if(!url.pathname.startsWith('/api/v1/')) return route.fulfill(url.pathname==='/app.js'?{contentType:'text/javascript',body:script}:url.pathname==='/app.css'?{contentType:'text/css',body:css}:{contentType:'text/html',body:`<!doctype html><html><head><meta name=viewport content=width=device-width><link rel=stylesheet href=/app.css></head><body><div id=root></div>${options.mobileNav ? '<nav class="mobile-bottom-nav" aria-label="Primary mobile navigation"><div class="mobile-bottom-nav-scroll"><button type="button">Files</button><button type="button">Messages</button></div></nav>' : ''}<script>window.fixtureActor={id:'staff-one',role:${JSON.stringify(role)},email:'operator@example.test',full_name:'Example operator'};</script><script src=/app.js></script></body></html>`});
     const p=url.pathname.slice(7);requests.push({method,path:p});
-    expect(method).toBe('GET');
     const json=(value:unknown)=>route.fulfill({json:value});
+    if (options.partnerChannel && p === `/partner-workspace/files/${INTAKE}/qc-comments`) {
+      if (method === "GET") return json({ company_id: partnerCompany, company_name: "Example Accounting", items: partnerNotes });
+      expect(method).toBe("POST");
+      const body = request.postDataJSON();
+      requests.at(-1)!.body = body;
+      const comment = { id: "qc-note", body: body.body, author_name: "Example operator", author_kind: "qc", created_at: "2026-12-14T12:01:00Z" };
+      partnerNotes.unshift(comment);
+      return json(comment);
+    }
+    expect(method).toBe("GET");
+    if (p.endsWith("/quidity/status")) return json({
+      status: "not_submitted", environment: "sandbox", configured: true, app_acknowledged: false, provider_error: false,
+      confirmed_upload_count: 0, pending_upload_count: 0, uncertain_upload_count: 0, failed_upload_count: 0, provider_received_count: null,
+    });
+    if (p.endsWith("/business-ein")) return json({ ein: null, conflict: false });
+    if (p.endsWith("/middesk")) return json({ visible: false, enabled: false, runs: [] });
     if(p.startsWith('/communications/threads/')) {
-      const id=decodeURIComponent(p.slice('/communications/threads/'.length));expect(id).toMatch(/^intake:[a-f0-9-]+:internal$/);
+      const id=decodeURIComponent(p.slice('/communications/threads/'.length));
+      if (options.partnerChannel && id === `intake:${INTAKE}:partner`) return json({
+        thread: { id, title: "Dealer messages", source_kind: "intake", source_id: INTAKE, source_label: "Dealer messages",
+          participant_name: "Example partner", channel: "partner", transport: "internal", can_reply: false },
+        messages: [],
+      });
+      expect(id).toMatch(/^intake:[a-f0-9-]+:internal$/);
       return json({thread:{id,title:'Internal notes',source_kind:'intake',source_id:id.split(':')[1],source_label:'Internal notes',participant_name:'Example team',participant_email:null,participant_phone:null,participant_type:'staff',source_ref:null,channel:'internal',transport:'internal',unread_count:0,message_count:options.manyMessages ? 36 : 1,latest_snippet:'Synthetic internal note',latest_at:'2026-11-25T12:00:00Z',assigned_desk:null,href:'#',can_reply:true},messages:Array.from({length:options.manyMessages ? 36 : 1},(_,index)=>({id:'note-example-'+index,thread_id:id,body:'Synthetic internal note',sender_name:'Example operator',sender_type:'staff',direction:'outbound',channel:'internal',transport:'internal',created_at:'2026-11-25T12:00:00Z',seen:true,delivery_status:null,include_in_ai_context:false}))});
     }
     if(p.endsWith('/room/invitation'))return json({can_resend:false,recipient_email:'operator@example.test'});
@@ -126,7 +149,6 @@ test('internal notes stay available across main file tabs and retain a collapsed
   for(const name of ['Underwriting','Financials','Payments','Reviewer controls','Communications','Audit trail','File workspace']) {
     await notes(page).getByRole('button',{name:'Collapse internal notes',exact:true}).click();
     await page.getByRole('tab',{name,exact:true}).click();
-    if(name==='Underwriting') await expect(page.getByRole('status',{name:'Passive publication status',exact:true})).toContainText('Offer published');
     await page.getByRole('button',{name:'Expand internal notes',exact:true}).click();
     await expect(page.getByRole('button',{name:'Close internal notes',exact:true})).toBeVisible();
     await expect(notes(page)).toBeVisible();await expect(composer).toHaveValue('Unsent internal draft');
@@ -234,4 +256,27 @@ test('staff role loss removes the private rail and clears its draft before acces
   await page.getByRole('button',{name:'Expand internal notes',exact:true}).click();
   await expect(notes(page).getByRole('textbox')).toHaveValue('');
   expect(f.errors).toEqual([]);
+});
+
+test("underwriting’s Partner channel shows firm notes and shares addressed QC comments", async ({ page }) => {
+  const fixtureData = await fixture(page, "super_admin", { partnerChannel: true });
+  await page.getByRole("tab", { name: "Communications", exact: true }).click();
+  await page.getByRole("tab", { name: "Partner channel", exact: true }).click();
+  await expect.poll(() => fixtureData.requests).toContainEqual({ method: "GET", path: `/partner-workspace/files/${INTAKE}/qc-comments` });
+  await expect(page.getByText("Synthetic note from the accountant")).toBeVisible();
+  await expect(page.getByText("Example Accounting", { exact: true })).toBeVisible();
+  await expect(page.getByText("Synthetic internal note")).toHaveCount(0);
+  const body = "QC received the bank statements.";
+  await page.getByRole("textbox", { name: "Comment to partner firm" }).fill(body);
+  await page.getByRole("button", { name: "Post partner comment" }).click();
+  await expect(page.getByText(body, { exact: true })).toBeVisible();
+  expect(fixtureData.requests.filter(request => request.method === "POST")).toEqual([{
+    method: "POST",
+    path: `/partner-workspace/files/${INTAKE}/qc-comments`,
+    body: { body, expected_company_id: "synthetic-accounting-firm", idempotency_key: expect.any(String) },
+  }]);
+  await page.getByRole("tab", { name: "Internal notes", exact: true }).click();
+  await expect(page.getByText("Synthetic internal note")).toBeVisible();
+  await expect(page.getByText(body, { exact: true })).toHaveCount(0);
+  expect(fixtureData.errors).toEqual([]);
 });

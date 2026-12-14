@@ -59,7 +59,7 @@ export function PartnerFilesView({
   footer,
   feedback,
 }: {
-  newFileHref: string;
+  newFileHref?: string;
   status: PartnerFileFilter;
   query: string;
   onStatus: (value: PartnerFileFilter) => void;
@@ -77,13 +77,13 @@ export function PartnerFilesView({
           <span className={styles.kicker}>Funding files</span>
           <h1 id="partner-files-heading" tabIndex={-1}>My files</h1>
         </div>
-        <div className={styles.headingActions}>
+        {(actions || newFileHref) && <div className={styles.headingActions}>
           {actions}
-          <Link className={styles.primary} href={newFileHref}>
+          {newFileHref && <Link className={styles.primary} href={newFileHref}>
             <Icon name="plus" size={16} aria-hidden="true" />
             New file
-          </Link>
-        </div>
+          </Link>}
+        </div>}
       </div>
       <div className={styles.filters}>
         <div className={styles.segments} role="radiogroup" aria-label="Filter files">

@@ -216,7 +216,7 @@ test("an already-signed firm owner gets a receipt and no signing form", async ({
   await expect(page.getByText("AG-EXISTING-1", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Download signed PDF" })).toHaveAttribute("href", "/fixtures/signed-agreement.pdf");
   await expect(page.getByRole("button", { name: "Sign and complete agreement" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Continue to My files" })).toHaveAttribute("href", origin + "/broker/ai-underwriter-leads");
+  await expect(page.getByRole("link", { name: "Start a funding file" })).toHaveAttribute("href", origin + "/broker/applications/new");
   expect(calls).toEqual([{ route: ownerApi + "/context", method: "GET", body: null }]);
 });
 
@@ -243,7 +243,7 @@ test("the approved firm owner reviews the locked company and signs the exact ren
   await expect(submit).toBeEnabled();
   await submit.click();
   await expect(page.getByRole("heading", { name: "Agreement signed" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Continue to My files" })).toHaveAttribute("href", origin + "/broker/ai-underwriter-leads");
+  await expect(page.getByRole("link", { name: "Start a funding file" })).toHaveAttribute("href", origin + "/broker/applications/new");
 
   const render = calls.find(call => call.route === ownerApi + "/render");
   const sign = calls.find(call => call.route === ownerApi + "/sign");

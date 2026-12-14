@@ -9,7 +9,8 @@ import { useCurrentUser } from "@/hooks/useApi";
 import { SIGN_IN_URL } from "@/lib/appUrl";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { Role } from "@/lib/enums.generated";
-import { partnerPreviewHref, type PartnerPreviewAccount, type PartnerPreviewPanel } from "@/lib/partnerPreview";
+import { partnerFirstName } from "@/lib/partnerWorkspace";
+import { partnerPreviewHref, partnerPreviewPanel, type PartnerPreviewAccount } from "@/lib/partnerPreview";
 
 function PartnerPreview() {
   const auth = useConsoleAuth();
@@ -35,16 +36,16 @@ function PartnerPreview() {
   }
 
   const account: PartnerPreviewAccount = params.get("account") === "broker" ? "broker" : "cpa";
-  const requestedPanel = params.get("panel");
-  const panel: PartnerPreviewPanel = requestedPanel === "new" || requestedPanel === "payments" ? requestedPanel : "files";
+  const panel = partnerPreviewPanel(account, params.get("panel"));
 
   return (
     <PartnerPortalPreview
       key={account}
       account={account}
       panel={panel}
+      firstName={partnerFirstName(user)}
     >
-      {panel === "new" && <PartnerPreviewNewFile filesHref={partnerPreviewHref(account)} />}
+      {panel === "new" && <PartnerPreviewNewFile filesHref={partnerPreviewHref(account, "files")} />}
       {panel === "payments" && <PartnerPreviewPayments account={account} />}
     </PartnerPortalPreview>
   );

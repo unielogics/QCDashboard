@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AgreementPageStyles } from "@/components/agreements/AgreementPageStyles";
 import { DisclosureRowsEditor, type DisclosureRow } from "@/components/DisclosureRowsEditor";
 import { AgreementMasthead } from "./AgreementMasthead";
-import { OWNER_REFERRAL_AGREEMENT_URL, PARTNER_FILES_URL } from "@/lib/referralAgreement";
+import { OWNER_REFERRAL_AGREEMENT_URL, PARTNER_NEW_FILE_URL } from "@/lib/referralAgreement";
 import portal from "@/components/broker/workspace/PartnerPortal.module.css";
 import { SignaturePad, type SignaturePadHandle } from "@/components/design-system/SignaturePad";
 import { AddressInput, formatAddressParts } from "@/components/property/GoogleAddressInput";
@@ -379,7 +379,7 @@ export function ReferralProtectionForm({
             <p>Your executed agreement is recorded as <strong>{receipt.contract_number}</strong>. {receipt.email_delivery_status === "sent" ? <>A signed PDF has been sent to <strong>{review?.details.signer_email}</strong>.</> : <>Email delivery was unavailable, but the signed PDF remains available below.</>}</p>
             {downloadStarted ? <p className="nda-download-note">Your signed PDF download has started automatically.</p> : null}
             {receipt.certificate_download_url ? <ActionIcon icon={"download"} label="Download signed PDF" className="nda-primary" href={receipt.certificate_download_url} download={`${receipt.contract_number}.pdf`} /> : null}
-            {owner ? <a className="nda-return" href={PARTNER_FILES_URL}>Continue to My files</a> : null}
+            {owner ? <a className="nda-return" href={PARTNER_NEW_FILE_URL}>Start a funding file</a> : null}
           </section>
         ) : null}
       </section>

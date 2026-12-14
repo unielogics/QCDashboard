@@ -129,7 +129,7 @@
 .programs li[data-ready="true"] {
   color: var(--ok);
   border-color: var(--ok);
-  background: var(--ok-soft, var(--surface));
+  background: var(--ok-soft, #e7f4eb);
 }
 
 .programs p, .category p, .checklist p { font-size: 13px; color: var(--muted); }

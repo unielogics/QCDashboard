@@ -4,27 +4,25 @@
   min-width: 0;
 }
 
-.back {
-  justify-self: start;
-  display: inline-flex;
+.heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+}
+
+.headingActions {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--preview-accent);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
-.back:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.close {
+  min-width: 36px;
+  min-height: 36px;
 }
 
-.heading,
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -133,6 +131,43 @@
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.entries li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.viewDocument {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--preview-line-strong);
+  border-radius: 6px;
+  background: var(--preview-surface);
+  color: var(--preview-accent);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.viewDocument:hover {
+  background: var(--preview-canvas, #f6f9fd);
+}
+
+.noteForm {
+  display: grid;
+  gap: 10px;
+}
+
+.noteForm textarea {
+  width: 100%;
+  min-height: 84px;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.noteForm .actions {
+  justify-content: flex-end;
 }
 
 .entries svg {
@@ -269,6 +304,12 @@
 
   .heading h1 {
     font-size: 28px;
+  }
+
+  .headingActions {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+    gap: 6px;
   }
 
   .facts {

@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Btn, Callout, Field, Input } from "@/components/ds";
+import { Btn, Field, Input } from "@/components/ds";
+import { ActionIcon } from "@/components/ds/ActionIcon";
 import { WorkspaceTabs } from "@/components/ds/WorkspaceTabs";
 import { formatEin, normalizeEin } from "@/lib/fileEin";
 import { PartnerIntakeStart, partnerPacketFileTypes } from "../PartnerIntakeStart";
 import draft from "../PartnerApplicationDraft.module.css";
 import styles from "./PartnerPreviewPanels.module.css";
 
-const sampleEin = "00-0006789";
+const sampleEin = "12-3456789";
 const sampleCompany = "Harborline Supply Co., LLC";
 const categories = [
   { key: "bank", name: "Bank statements", detail: "Last six months, one per month", target: 6, files: ["Jun", "Jul", "Aug", "Sep", "Oct", "Nov"].map(month => `Statement_${month}-2026.pdf`) },
@@ -51,13 +52,13 @@ const taxComparison = [
 
 export function PartnerPreviewNewFile({ filesHref = "?account=cpa" }: { filesHref?: string }) {
   const [step, setStep] = useState("start");
-  const [phase, setPhase] = useState<"entry" | "authorize" | "business">("entry");
   const [ein, setEin] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [staged, setStaged] = useState<File[]>([]);
   const [documents, setDocuments] = useState<SampleDocument[]>([]);
   const [match, setMatch] = useState<"idle" | "found" | "none">("idle");
-  const [authority, setAuthority] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [fromSamplePacket, setFromSamplePacket] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, "approve" | "skip">>({});
   const [approved, setApproved] = useState<string[]>([]);
   const [phone, setPhone] = useState("");
@@ -83,25 +84,34 @@ export function PartnerPreviewNewFile({ filesHref = "?account=cpa" }: { filesHre
   }
 
   function startSample() {
-    setEin(sampleEin);
     addDocuments(samplePacket);
-    setPhase("authorize");
+    setFromSamplePacket(true);
+    enterDocuments(sampleEin);
   }
 
-  function beginAuthorizedFile() {
-    setAuthority(true);
-    addDocuments(staged.map(file => ({ name: file.name, category: "other" })));
-    setStaged([]);
-    setPhase("business");
-  }
-
-  function findSampleBusiness() {
-    if (normalizeEin(ein) === normalizeEin(sampleEin) || normalizeEin(ein) === "123456789") {
-      setMatch("found");
-      setBusinessName(sampleCompany);
-    } else {
-      setMatch("none");
+  function enterDocuments(enteredEin: string) {
+    const matchFound = normalizeEin(enteredEin) === normalizeEin(sampleEin) || normalizeEin(enteredEin) === "000006789";
+    if (enteredEin !== ein || matchFound !== (match === "found")) {
+      setBusinessName(matchFound ? sampleCompany : "");
+      setDecisions({});
     }
+    setEin(enteredEin);
+    setMatch(matchFound ? "found" : enteredEin ? "none" : "idle");
+    setStarted(true);
+    chooseStep("documents");
+  }
+
+  function selectStartFiles(files: File[]) {
+    const removed = staged.filter(file => !files.some(next => next.name === file.name)).map(file => file.name);
+    if (removed.length) setDocuments(current => current.filter(item => !removed.includes(item.name)));
+    const added = files.filter(file => !staged.some(previous => previous.name === file.name));
+    if (added.length) addDocuments(added.map(file => ({ name: file.name, category: "other" })));
+    setStaged(files);
+  }
+
+  function moveDocument(name: string, category: Category) {
+    setDocuments(current => current.map(item => item.name === name ? { ...item, category } : item));
+    setApproved([]);
   }
 
   function chooseStep(next: string) {
@@ -118,44 +128,18 @@ export function PartnerPreviewNewFile({ filesHref = "?account=cpa" }: { filesHre
     <section className={styles.panel} aria-label="New file preview">
       <WorkspaceTabs id="sample-funding-file" label="Funding file progress" variant="intake" value={step} onChange={chooseStep} tabs={[
         { value: "start", label: "Start", disabled: step === "submitted" },
-        { value: "documents", label: "Documents", disabled: !authority || phase !== "business" || step === "submitted" },
-        { value: "review", label: "Review and contact", disabled: !authority || phase !== "business" || step === "submitted" },
+        { value: "documents", label: "Documents", disabled: !started || step === "submitted" },
+        { value: "review", label: "Review and contact", disabled: !started || step === "submitted" },
         { value: "submitted", label: "Submitted", disabled: step !== "submitted" },
       ]} />
       <div role="tabpanel" id={`sample-funding-file-panel-${step}`} aria-labelledby={`sample-funding-file-tab-${step}`} className={styles.panel}>
-        {step === "start" && phase === "entry" ? <PartnerIntakeStart ein={ein} files={staged} onEin={setEin} onFiles={setStaged}
-          onContinue={() => setPhase("authorize")} onSample={startSample} /> : null}
-        {step === "start" && phase === "authorize" ? (
-          <section className={styles.card}>
-            <h2>Client authorization</h2>
-            <p>Record who authorized your firm to use and share this client’s documents for the funding review.</p>
-            <dl className={styles.facts}>
-              <div><dt>Recipient</dt><dd>Qualified Commercial</dd></div>
-              <div><dt>Purpose</dt><dd>Prepare the client’s funding file</dd></div>
-            </dl>
-            <div className={styles.actions}><Btn onClick={() => setPhase("entry")}>Back</Btn><Btn variant="pri" onClick={beginAuthorizedFile}>Use sample authorization</Btn></div>
-          </section>
-        ) : null}
-        {step === "start" && phase === "business" ? (
-          <section className={styles.card}>
-            <h2>Find the business by EIN</h2>
-            <div className={draft.einActions}>
-              <Field label="Business EIN"><Input value={ein} inputMode="numeric" maxLength={10} onChange={event => {
-                setEin(event.target.value); setMatch("idle"); setBusinessName(""); setDecisions({});
-              }} /></Field>
-              <Btn variant="pri" onClick={findSampleBusiness} disabled={!normalizeEin(ein)}>Find business</Btn>
-            </div>
-            {match === "found" ? <Callout><span role="status">{sampleCompany} · Suggested match for review</span></Callout> : null}
-            {match === "none" ? <Callout tone="mut">No sample match. Enter the business name to continue.</Callout> : null}
-            <Field label="Legal business name"><Input value={businessName} onChange={event => setBusinessName(event.target.value)} /></Field>
-            <div className={styles.actions}><Btn onClick={() => setPhase("entry")}>Back</Btn><Btn variant="pri" onClick={() => chooseStep("documents")}>Continue to documents</Btn></div>
-          </section>
-        ) : null}
+        {step === "start" ? <PartnerIntakeStart ein={ein} files={staged} onEin={value => { setEin(value); setFromSamplePacket(false); }} onFiles={selectStartFiles}
+          onContinue={enterDocuments} onSample={startSample} advanceOnEntry /> : null}
         {step === "documents" ? (
           <>
             <div className={styles.summaryHeader}>
               <div><small>Step 2 of 3</small><h1>Documents</h1></div>
-              {businessName || formatEin(ein) ? <span className={styles.companyBadge}>{[businessName, formatEin(ein)].filter(Boolean).join(" · ")}</span> : null}
+              {businessName || formatEin(ein) ? <span className={styles.companyBadge}>{[businessName, formatEin(ein) && `EIN ${formatEin(ein)}`].filter(Boolean).join(" · ")}{fromSamplePacket && documents.some(document => document.name === "1120S_2025_filed.pdf" && document.category === "businessTax") ? <small>Read from 1120S_2025_filed.pdf</small> : match === "found" ? <small>Sample business match</small> : null}</span> : null}
             </div>
             <div className={styles.toolbar}><h2>Applications these files can complete</h2><span>{ready.length} of {programs.length} ready in this sample</span></div>
             <ul className={styles.programs}>
@@ -170,22 +154,31 @@ export function PartnerPreviewNewFile({ filesHref = "?account=cpa" }: { filesHre
                 event.preventDefault(); addDocuments(Array.from(event.dataTransfer.files).map(file => ({ name: file.name, category: "other" })));
               }}>
                 <strong>Drop files anywhere in this box</strong>
+                <p>Drag a file to another category or choose the category beside its name.</p>
                 <input type="file" className={draft.uploadInput} aria-label="Browse preview documents" accept={partnerPacketFileTypes} multiple onChange={event => {
                   addDocuments(Array.from(event.target.files || []).map(file => ({ name: file.name, category: "other" }))); event.target.value = "";
                 }} />
               </div>
               {categories.map(category => {
                 const items = documents.filter(document => document.category === category.key);
-                return <section key={category.key} className={styles.category}>
+                return <section key={category.key} className={styles.category} onDragOver={event => event.preventDefault()} onDrop={event => {
+                  const fileName = event.dataTransfer.getData("text/x-funding-document");
+                  if (fileName) { event.preventDefault(); moveDocument(fileName, category.key); }
+                }}>
                   <div className={styles.toolbar}><div><h3>{category.name}</h3><p>{category.detail}</p></div><small>{category.target ? `${items.length} of ${category.target}` : items.length}</small></div>
-                  {items.length ? <ul className={styles.previewFileList}>{items.map(document => <li key={document.name}>
+                  {items.length ? <ul className={styles.previewFileList}>{items.map(document => <li key={document.name} draggable onDragStart={event => {
+                    event.dataTransfer.setData("text/x-funding-document", document.name);
+                    event.dataTransfer.effectAllowed = "move";
+                  }}>
                     <span>{document.name}</span>
-                    <select aria-label={`Category for ${document.name}`} value={document.category} onChange={event => {
-                      const next = event.target.value as Category;
-                      setDocuments(current => current.map(item => item.name === document.name ? { ...item, category: next } : item));
+                    <select aria-label={`Category for ${document.name}`} value={document.category} onChange={event => moveDocument(document.name, event.target.value as Category)}>
+                      {categories.map(option => <option key={option.key} value={option.key}>{option.name}</option>)}
+                    </select>
+                    <ActionIcon icon="x" label={`Remove ${document.name}`} onClick={() => {
+                      setDocuments(current => current.filter(item => item.name !== document.name));
+                      setStaged(current => current.filter(file => file.name !== document.name));
                       setApproved([]);
-                    }}>{categories.map(option => <option key={option.key} value={option.key}>{option.name}</option>)}</select>
-                    <Btn aria-label={`Remove ${document.name}`} onClick={() => { setDocuments(current => current.filter(item => item.name !== document.name)); setApproved([]); }}>Remove</Btn>
+                    }} />
                   </li>)}</ul> : null}
                 </section>;
               })}
@@ -204,6 +197,7 @@ export function PartnerPreviewNewFile({ filesHref = "?account=cpa" }: { filesHre
                     <Btn onClick={() => setDecisions(Object.fromEntries(companyFields.map(([label]) => [label, "approve"] as const)))}>Approve all</Btn>
                   </div>
                   <div className={styles.einBand}><span>EIN / TIN</span><strong>{formatEin(ein) || "Not entered"}</strong></div>
+                  {match !== "found" ? <Field label="Legal business name"><Input aria-label="Legal business name" value={businessName} onChange={event => { setBusinessName(event.target.value); setDecisions({}); }} /></Field> : null}
                   <ul className={styles.companyFacts}>
                     {companyFields.map(([label, original], index) => {
                       const value = index === 0 ? businessName : match === "found" ? original : "";
@@ -217,23 +211,26 @@ export function PartnerPreviewNewFile({ filesHref = "?account=cpa" }: { filesHre
                     })}
                   </ul>
                 </section>
-                {financeSections.map((section, index) => (
-                  <section className={styles.card} id={`sample-review-${section.id}`} key={section.id}>
-                    <div className={styles.toolbar}><div><h2>{index + 2}. {section.title}</h2><p>{section.source}</p></div>
+                {financeSections.map((section, index) => {
+                  const sourceCategories: Record<string, Category[]> = { cash: ["bank"], tax: ["businessTax"], debt: ["debt"], guarantor: ["pfs", "personalTax"] };
+                  const sampleSources = samplePacket.filter(document => sourceCategories[section.id].includes(document.category));
+                  const hasSampleSources = sampleSources.every(source => documents.some(document => document.name === source.name && document.category === source.category));
+                  return <section className={styles.card} id={`sample-review-${section.id}`} key={section.id}>
+                    <div className={styles.toolbar}><div><h2>{index + 2}. {section.title}</h2><p>{hasSampleSources ? section.source : "Add the documents for this section to see a sample summary."}</p></div>
                       <label className={styles.confirm}><input type="checkbox" checked={approved.includes(section.id)} onChange={event => confirmSection(section.id, event.target.checked)} /> Confirm {section.title.toLowerCase()}</label>
                     </div>
-                    {section.id === "tax" ? <div className={styles.taxTable}><table><thead><tr>{["Line", "2025", "2024", "Change"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>
+                    {hasSampleSources ? section.id === "tax" ? <div className={styles.taxTable}><table><thead><tr>{["Line", "2025", "2024", "Change"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>
                       {taxComparison.map(([title, ...values]) => <tr key={title}><th scope="row">{title}</th>{values.map((value, column) => <td key={column}>{value}</td>)}</tr>)}
                     </tbody></table></div> : <dl className={styles.facts}>
                       {section.values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-                    </dl>}
-                  </section>
-                ))}
+                    </dl> : null}
+                  </section>;
+                })}
                 <section className={styles.card} id="sample-review-contact">
                   <div className={styles.toolbar}><h2>6. Client contact</h2><Btn onClick={() => { setPhone("2065550148"); setEmail("sample@example.test"); }}>Use sample contact</Btn></div>
                   <div className={draft.grid}>
-                    <Field label="Phone number"><Input type="tel" value={phone} onChange={event => setPhone(event.target.value)} /></Field>
-                    <Field label="Email"><Input type="email" value={email} onChange={event => setEmail(event.target.value)} /></Field>
+                    <Field label="Phone number"><Input aria-label="Phone number" type="tel" value={phone} onChange={event => setPhone(event.target.value)} /></Field>
+                    <Field label="Email"><Input aria-label="Email" type="email" value={email} onChange={event => setEmail(event.target.value)} /></Field>
                   </div>
                 </section>
                 <section className={styles.card} id="sample-review-authorization">
@@ -257,7 +254,7 @@ export function PartnerPreviewNewFile({ filesHref = "?account=cpa" }: { filesHre
             <div className={styles.previewFooter}>
               <Btn onClick={() => chooseStep("documents")}>Back</Btn>
               <span>Sample only</span>
-              <Btn variant="pri" disabled={completed !== 7} onClick={() => chooseStep("submitted")}>Submit sample file</Btn>
+              <Btn variant="pri" disabled={completed !== 7 || !businessName.trim()} onClick={() => chooseStep("submitted")}>Submit sample file</Btn>
             </div>
           </>
         ) : null}

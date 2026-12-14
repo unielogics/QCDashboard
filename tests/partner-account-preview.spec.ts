@@ -77,7 +77,7 @@ async function showFixture(page: Page, pathname: string, role: string) {
     if (url.pathname === "/favicon.ico") return route.fulfill({ status: 204 });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script>window.actor=${JSON.stringify({ role, consoles, account_status: "active" })};</script><script src="/fixture.js"></script>`,
+      body: `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script>window.actor=${JSON.stringify({ role, consoles, name: "Jordan Example", account_status: "active" })};</script><script src="/fixture.js"></script>`,
     });
   });
   await page.goto(ORIGIN + pathname);
@@ -102,11 +102,23 @@ test("the consolidated menu opens and switches the two sample account views", as
   await expect(switcher).toBeFocused();
   await switcher.click();
   await menu.getByRole("menuitem", { name: "CPA / tax preparer" }).click();
-  await expect(page.getByRole("heading", { name: "My files" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Start a funding file", exact: true })).toBeVisible();
   await expect(page.getByText("Accountant portal", { exact: true })).toBeVisible();
+  await expect(page.getByText("Welcome back, Jordan")).toBeVisible();
+  await expect(page.getByText("Whitfield & Lane CPAs", { exact: true })).toBeVisible();
+  await expect(page.getByText("Admin preview · Sample data")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Verified firm" })).toHaveCount(0);
   const brand = page.getByRole("link", { name: "Qualified Commercial Accountant portal" });
   await expect(brand.locator('svg[aria-label="Qualified Commercial"]')).toBeVisible();
   await expect(switcher).toHaveCount(0);
+  const masthead = page.getByRole("banner");
+  const newFile = page.getByRole("link", { name: "New file", exact: true });
+  await expect(newFile).toHaveCount(1);
+  await expect(masthead.getByRole("link", { name: "New file", exact: true })).toBeVisible();
+  await masthead.getByRole("link", { name: "My files", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My files" })).toBeVisible();
+  await expect(newFile).toHaveCount(1);
+  await expect(page.getByRole("main").getByRole("link", { name: "New file", exact: true })).toHaveCount(0);
   await expect(page.getByRole("columnheader")).toHaveCount(6);
   await expect(page.getByText("00-0006789", { exact: true })).toBeVisible();
 
@@ -128,6 +140,7 @@ test("the consolidated menu opens and switches the two sample account views", as
   await switcher.click();
   await menu.getByRole("menuitem", { name: "Broker agency" }).click();
   await expect(page.getByText("Broker portal", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My files", exact: true })).toBeVisible();
   await expect(switcher).toHaveCount(0);
   await page.getByRole("link", { name: "My payments", exact: true }).click();
   await expect(page.getByRole("heading", { name: "My payments", exact: true })).toBeVisible();
@@ -137,19 +150,18 @@ test("the consolidated menu opens and switches the two sample account views", as
   await page.getByRole("link", { name: "Return to admin" }).click();
   await switcher.click();
   await menu.getByRole("menuitem", { name: "CPA / tax preparer" }).click();
-  await expect(page.getByRole("link", { name: "New file", exact: true })).toHaveCount(1);
-  await page.getByRole("link", { name: "New file", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Start a funding file", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "My payments", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My payments", exact: true })).toBeVisible();
+  await expect(newFile).toBeVisible();
+  await brand.click();
   await expect(page.getByRole("heading", { name: "Start a funding file", exact: true })).toBeVisible();
   await expect(page.getByLabel("EIN or TIN", { exact: true })).toBeVisible();
   if (["compact-1280", "mobile-390"].includes(info.project.name)) {
     await info.attach("EIN-first intake", { body: await page.screenshot(), contentType: "image/png" });
   }
-  await expect(page.getByRole("navigation", { name: "Partner workspace" }).getByRole("link", { name: "My files", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Partner workspace" }).getByRole("link", { name: "My files", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Try with sample files" }).click();
-  await page.getByRole("button", { name: "Use sample authorization" }).click();
-  await page.getByRole("button", { name: "Find business" }).click();
-  await expect(page.getByText(/Suggested match for review/)).toBeVisible();
-  await page.getByRole("button", { name: "Continue to documents" }).click();
   await expect(page.getByText("2 of 4 ready in this sample")).toBeVisible();
   if (["compact-1280", "mobile-390"].includes(info.project.name)) {
     await info.attach("Intake documents", { body: await page.screenshot(), contentType: "image/png" });
@@ -198,10 +210,17 @@ test("the sample accountant can review submitted files and add a sample document
   await page.getByRole("cell", { name: "FF-2417", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Harborline Supply Co., LLC", exact: true })).toBeFocused();
   await expect(page.getByRole("heading", { name: "Application summary" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Comments from QC" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Partner channel" })).toBeVisible();
   await expect(page.getByText(/latest bank statement when it is ready/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "View Funding application.pdf" }).click();
+  await expect(page.getByRole("dialog").getByText("Sample document preview")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByLabel("Add a sample note").fill("Sample note for the review team.");
+  await page.getByRole("button", { name: "Post sample note" }).click();
+  await expect(page.getByText("Sample note for the review team.")).toBeVisible();
   const screenshotDir = process.env.QC_SUBMITTED_FILE_SCREENSHOT_DIR;
   if (screenshotDir) await page.screenshot({
     path: path.join(screenshotDir, `submitted-file-${info.project.name}.png`),
@@ -210,8 +229,28 @@ test("the sample accountant can review submitted files and add a sample document
   await page.getByRole("button", { name: "Choose sample document" }).click();
   await page.getByRole("button", { name: "Add sample document" }).click();
   await expect(page.getByRole("status")).toHaveText("One sample document received.");
-  await page.getByRole("button", { name: "My files", exact: true }).click();
+  await page.getByRole("button", { name: "Close submitted file", exact: true }).click();
   await expect(page.getByRole("searchbox", { name: "Search files" })).toHaveValue("Harborline");
   await expect(page.getByRole("button", { name: "Harborline Supply Co., LLC", exact: true })).toBeFocused();
+  expect(requests).toEqual([]);
+});
+
+
+test("the CPA sample EIN moves to Documents on the ninth digit without live lookup", async ({ page }, info) => {
+  const requests = await showFixture(page, "/admin/partner-preview?account=cpa", "super_admin");
+  const ein = page.getByLabel("EIN or TIN", { exact: true });
+  await expect(ein).toBeVisible();
+  if (["compact-1280", "mobile-390"].includes(info.project.name)) {
+    await info.attach("CPA landing", { body: await page.screenshot(), contentType: "image/png" });
+  }
+  await ein.fill("12345678");
+  await expect(page.getByRole("heading", { name: "Start a funding file" })).toBeVisible();
+  await ein.fill("123456789");
+  await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+  await expect(page.getByText("Harborline Supply Co., LLC · EIN 12-3456789", { exact: false })).toBeVisible();
+  await expect(page.getByText("0 of 4 ready in this sample")).toBeVisible();
+  await page.getByRole("button", { name: "Continue to review", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Review the file, then add a contact" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Client authorization/ })).toBeVisible();
   expect(requests).toEqual([]);
 });

@@ -7,6 +7,7 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { FileTableEin } from "@/components/file/FileTableEin";
 import { usePartnerRead } from "@/hooks/usePartnerRead";
+import { PARTNER_NEW_FILE_PATH } from "@/lib/partnerPortalRoutes";
 import { useReferralPrograms } from "@/hooks/useReferralPrograms";
 import { partnerDate, partnerListQuery, type PartnerLead, type PartnerMember, type PartnerPage, type PartnerProspect, type PartnerWorkspace } from "@/lib/partnerWorkspace";
 import { PartnerApplicationDraftList } from "./PartnerApplicationDraftList";
@@ -159,7 +160,7 @@ export function PartnerFileDirectory({
   return (
     <section className={portalStyles.theme + " " + portalStyles.container + " " + portalStyles.content}>
       <PartnerFilesView
-        newFileHref="/broker/applications/new"
+        newFileHref={compactSubmittedFiles ? undefined : PARTNER_NEW_FILE_PATH}
         query={query}
         status={status}
         onQuery={value => { setQuery(value); setOffset(0); }}

@@ -3,11 +3,13 @@
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ActionIcon } from "@/components/ds/ActionIcon";
+import { Modal } from "@/components/design-system/Modal";
+import { Field, Textarea } from "@/components/ds";
 import { useCopied } from "@/components/file/ContactActions";
 import { partnerPreviewHref, type PartnerPreviewAccount, type PartnerPreviewPanel } from "@/lib/partnerPreview";
 import { PartnerFilesView, partnerFileButtonId, type PartnerFileFilter, type PartnerFileStatus } from "../PartnerFilesView";
 import { PartnerPortalMasthead } from "../PartnerPortalMasthead";
-import { PartnerSubmittedFileFrame, PartnerSubmittedFileView, type PartnerSubmittedDocument, type PartnerSubmittedFile } from "../PartnerSubmittedFileView";
+import { PartnerSubmittedFileFrame, PartnerSubmittedFileView, type PartnerSubmittedDocument, type PartnerSubmittedFile, type PartnerSubmittedFileNote } from "../PartnerSubmittedFileView";
 import detailStyles from "../PartnerSubmittedFile.module.css";
 import styles from "../PartnerPortal.module.css";
 
@@ -62,16 +64,20 @@ const sampleDocuments = [
 function PreviewSubmittedFile({ file, firm, onBack }: { file: PreviewFile; firm: string; onBack: () => void }) {
   const [selected, setSelected] = useState(false);
   const [added, setAdded] = useState(false);
+  const [openDocument, setOpenDocument] = useState<PartnerSubmittedDocument | null>(null);
+  const [noteBody, setNoteBody] = useState("");
+  const [sampleNotes, setSampleNotes] = useState<PartnerSubmittedFileNote[]>([]);
   const addedDocument = "Updated bank statement.pdf";
   const documents: PartnerSubmittedDocument[] = sampleDocuments.slice(0, Number.parseInt(file.documents, 10)).map((file_name, index) => ({
-    id: "sample-document-" + index, file_name, content_type: "application/pdf", size_bytes: 480_000 + index * 20_000, received_at: "2026-12-09",
+    id: "sample-document-" + index, file_name, content_type: "application/pdf", size_bytes: 480_000 + index * 20_000, received_at: "2026-12-09", preview_available: true,
   }));
   if (added) documents.push({
-    id: "sample-additional-document", file_name: addedDocument, content_type: "application/pdf", size_bytes: 240_000, received_at: "2026-12-12",
+    id: "sample-additional-document", file_name: addedDocument, content_type: "application/pdf", size_bytes: 240_000, received_at: "2026-12-12", preview_available: true,
   });
   const data: PartnerSubmittedFile = {
     id: file.id, reference: file.id, business_name: file.business, company_name: firm, status: file.status,
     submitted_at: "2026-12-09", documents, can_upload_documents: true,
+    approved_amount: file.status === "approved" || file.status === "funded" ? 125_000 : null,
     submission: {
       contact_name: "Sample Business Owner", email: "business@example.test", phone: "973-555-0148",
       program_name: "Working capital", requested_amount: 150_000, loan_purpose: "Inventory and operating expenses",
@@ -79,10 +85,27 @@ function PreviewSubmittedFile({ file, firm, onBack }: { file: PreviewFile; firm:
     qc_comments: [{
       id: "sample-comment", body: "We received the application and started reviewing the funding request. Please add the latest bank statement when it is ready.",
       author_name: "Qualified Commercial", created_at: "2026-12-11",
-    }],
+    }, ...sampleNotes],
   };
   return <PartnerSubmittedFileFrame title={file.business} data={data} onBack={onBack}>
-    <PartnerSubmittedFileView data={data} upload={
+    <PartnerSubmittedFileView data={data} onViewDocument={setOpenDocument} noteComposer={
+      <form className={detailStyles.noteForm} onSubmit={event => {
+        event.preventDefault();
+        const body = noteBody.trim();
+        if (!body) return;
+        setSampleNotes(notes => [...notes, {
+          id: "sample-note-" + notes.length, body, author_name: "Avery", author_kind: "partner", created_at: "2026-12-12",
+        }]);
+        setNoteBody("");
+      }}>
+        <Field label="Add a sample note">
+          <Textarea aria-label="Add a sample note" rows={2} maxLength={2000} value={noteBody} onChange={event => setNoteBody(event.target.value)} />
+        </Field>
+        <div className={detailStyles.actions}>
+          <button type="submit" className={styles.primary} disabled={!noteBody.trim()}>Post sample note</button>
+        </div>
+      </form>
+    } upload={
       <div className={detailStyles.upload}
         onDragOver={event => event.preventDefault()}
         onDrop={event => event.preventDefault()}>
@@ -96,10 +119,14 @@ function PreviewSubmittedFile({ file, firm, onBack }: { file: PreviewFile; firm:
           </div>}
       </div>
     } />
+    {openDocument && <Modal open title={openDocument.file_name} onClose={() => setOpenDocument(null)} size="md">
+      <p>Sample document preview</p>
+      <p>{file.business} · {file.id}</p>
+    </Modal>}
   </PartnerSubmittedFileFrame>;
 }
 
-function MyFiles({ newFileHref, firm }: { newFileHref: string; firm: string }) {
+function MyFiles({ newFileHref, firm }: { newFileHref?: string; firm: string }) {
   const [status, setStatus] = useState<PartnerFileFilter>("all");
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState<PreviewFile | null>(null);
@@ -150,30 +177,34 @@ function MyFiles({ newFileHref, firm }: { newFileHref: string; firm: string }) {
 export function PartnerPortalPreview({
   account,
   panel,
+  firstName,
   children,
 }: {
   account: PartnerPreviewAccount;
   panel: PartnerPreviewPanel;
+  firstName?: string;
   children?: ReactNode;
 }) {
-  const base = partnerPreviewHref(account);
+  const accountant = account === "cpa";
+  const newFileHref = partnerPreviewHref(account, "new");
   return (
     <div className={styles.theme + " " + styles.preview}>
-      <div className={styles.previewStrip}>
-        <div className={styles.container + " " + styles.previewBar}>
-          <span>Admin preview · Sample data</span>
-          <Link href="/">Return to admin</Link>
-        </div>
-      </div>
       <PartnerPortalMasthead
         {...accounts[account]}
-        filesHref={base + "&panel=files"}
-        paymentsHref={base + "&panel=payments"}
+        filesHref={partnerPreviewHref(account, "files")}
+        paymentsHref={partnerPreviewHref(account, "payments")}
+        homeHref={accountant ? partnerPreviewHref(account) : undefined}
+        newFileHref={accountant ? newFileHref : undefined}
         current={panel === "new" ? null : panel}
-        showFiles={panel !== "new"}
+        showFiles={accountant || panel !== "new"}
+        welcome={accountant ? { firstName } : undefined}
+        utility={<>
+          <span>Admin preview · Sample data</span>
+          <Link href="/">Return to admin</Link>
+        </>}
       />
-      <main className={styles.container + " " + styles.content}>
-        {panel === "files" ? <MyFiles newFileHref={base + "&panel=new"} firm={accounts[account].firm} /> : children}
+      <main className={[styles.container, styles.content, panel === "new" && styles.intakeContent].filter(Boolean).join(" ")}>
+        {panel === "files" ? <MyFiles newFileHref={accountant ? undefined : newFileHref} firm={accounts[account].firm} /> : children}
       </main>
     </div>
   );
