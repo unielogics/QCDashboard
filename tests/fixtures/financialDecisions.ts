@@ -67,6 +67,7 @@ export async function fixture(page: Page, options: {
     else if (pathname.endsWith("/collateral")) body = { profile_id: WORKSPACE_PROFILE, revision: 1, enabled: false, can_edit: true, properties: [], assets: [], property_options: [], source_file_options: [] };
     else if (pathname.endsWith("/operating-plan/summary")) body = { has_plan: false, state: "not_started", expense_count: 0, action_count: 0, reviewed_action_count: 0, missing_count: 0, cost_mix: [] };
     else if (pathname.endsWith("/operating-plan/evidence")) body = { files: [], expense_candidates: [], merchant_sources: [], merchant_offers: [], warnings: [] };
+    else if (pathname.endsWith("/middesk/production")) body = { enabled: false, block_reason: "pilot_file_required", business: null, run: null };
     else if (pathname.endsWith("/middesk")) body = { visible: false, enabled: false, runs: [] };
     else if (pathname.endsWith("/business-ein")) body = { ein: null, source: "none", can_edit: true };
     else if (pathname === "/settings") body = { data: {} };
