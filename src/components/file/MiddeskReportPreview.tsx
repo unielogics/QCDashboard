@@ -8,34 +8,35 @@ import { useAuthedApi } from "@/hooks/useApi";
 import { destroyPdfResource } from "@/lib/pdfLifecycle";
 import styles from "./MiddeskReportPreview.module.css";
 
-type Props = { profileId: string; runId: string };
+type Props = { profileId: string; runId: string; production?: boolean };
 type ReportState =
   | { status: "loading" }
   | { status: "failed" }
   | { status: "ready"; pdf: PDFDocumentProxy };
 
 export function MiddeskReportPreview(props: Props) {
-  return <ReportDisclosure key={JSON.stringify([props.profileId, props.runId])} {...props} />;
+  return <ReportDisclosure key={JSON.stringify([props.profileId, props.runId, props.production])} {...props} />;
 }
 
-function ReportDisclosure({ profileId, runId }: Props) {
+function ReportDisclosure({ profileId, runId, production }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
     <details className={styles.disclosure} onToggle={event => setOpen(event.currentTarget.open)}>
       <summary className={styles.summary}>Read full Middesk report</summary>
-      {open ? <ReportReader profileId={profileId} runId={runId} /> : null}
+      {open ? <ReportReader profileId={profileId} runId={runId} production={production} /> : null}
     </details>
   );
 }
 
-function ReportReader({ profileId, runId }: Props) {
+function ReportReader({ profileId, runId, production }: Props) {
   const api = useAuthedApi();
   const apiRef = useRef(api);
   apiRef.current = api;
   const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<ReportState>({ status: "loading" });
-  const path = "/application-profiles/" + encodeURIComponent(profileId) + "/middesk/runs/" + encodeURIComponent(runId) + "/report.pdf";
+  const path = "/application-profiles/" + encodeURIComponent(profileId) + "/middesk" + (production ? "/production" : "")
+    + "/runs/" + encodeURIComponent(runId) + "/report.pdf";
 
   useEffect(() => {
     const controller = new AbortController();

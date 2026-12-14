@@ -5,6 +5,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { MiddeskBlockReason, MiddeskMonitoring, MiddeskMonitoringCheck, MiddeskReviewOptions, MiddeskRun } from "../src/lib/middeskSandbox";
+import type { MiddeskProductionRead, MiddeskProductionRun } from "../src/lib/middeskProduction";
 import { pdfFontCompatibility } from "./fixtures/pdfFontCompatibility";
 
 // Real panel/styles/fetcher, isolated identities and fully intercepted requests.
@@ -14,6 +15,15 @@ const PROFILE = "synthetic-profile-a", OTHER_PROFILE = "synthetic-profile-b";
 const SECRET = "mk_test_synthetic_secret_must_never_render";
 const OLD_ADDRESS = { address_line1: "223 Grand St.", city: "New York", state: "NY", postal_code: "10013" };
 const NEW_ADDRESS = { address_line1: "423 Grand St.", city: "New York", state: "NY", postal_code: "10013" };
+const PRODUCTION_BUSINESS = { legal_name: "Synthetic Live Pilot Company", address: NEW_ADDRESS };
+const PRODUCTION_RUN = {
+  id: "ee7ae824-940a-4243-a873-7063d1af1752",
+  status: "pending",
+  findings: [],
+  report_available: false,
+  created_at: "2026-12-09T18:00:00Z",
+  updated_at: "2026-12-09T18:00:00Z",
+} satisfies MiddeskProductionRun;
 const REVIEW_OPTIONS: MiddeskReviewOptions = {
   business_names: ["Synthetic Corporation", "Synthetic Repair LLC"],
   addresses: [OLD_ADDRESS, NEW_ADDRESS],
@@ -36,14 +46,14 @@ test.beforeAll(async () => {
     export const useAuthedApi=()=>((path,opts={})=>api(path,{...opts,authToken:window.fixtureScope,retryDelaysMs:[]}));`;
   await esbuild.build({
     stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';
-      import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{MiddeskSandboxResearch}from'@/components/file/MiddeskSandboxResearch';
+      import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import{MiddeskSandboxResearch}from'@/components/file/MiddeskSandboxResearch';import{MiddeskResearch}from'@/components/file/MiddeskProductionResearch';
       const params=new URLSearchParams(location.search);window.fixtureScope='synthetic-staff-a';window.fixtureRole=params.get('role')||'super_admin';
       window.fixtureChangeAccount=scope=>{window.fixtureScope=scope;window.dispatchEvent(new Event('fixture-scope'))};
       const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
       window.fixtureQueryIdle=()=>client.getQueryCache().getAll().every(query=>query.state.fetchStatus==='idle');
-      function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');window.fixtureChangeProfile=setProfile;
+      function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');window.fixtureChangeProfile=setProfile;const Research=params.has('production')?MiddeskResearch:MiddeskSandboxResearch;
         return <div className='app' data-dark={params.has('dark')?'1':undefined} style={{display:'block',minHeight:'100vh',padding:16}}>
-          <MiddeskSandboxResearch profileId={profile} fallback={params.has('fallback')?(notice)=><aside>{notice}<button>Open Financials</button></aside>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
+          <Research profileId={profile} fallback={params.has('fallback')?(notice)=><aside>{notice}<button>Open Financials</button></aside>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -82,7 +92,7 @@ const monitoringState = (overrides: Partial<MiddeskMonitoring> = {}): MiddeskMon
 type Call = { method: string; path: string; actor: string; body: unknown };
 type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
   enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
-  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean };
+  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean; production?: { read?: MiddeskProductionRead; readStatus?: number; ambiguous?: boolean; rejectOnce?: boolean } };
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 async function fixture(page: Page, options: Options = {}) {
@@ -90,7 +100,8 @@ async function fixture(page: Page, options: Options = {}) {
   const state = { visible: options.visible === undefined ? true : options.visible, enabled: options.enabled ?? true, failRead: options.failRead ?? false, failRun: options.failRun ?? false,
     holdRun: options.holdRun ?? false, holdRead: options.holdRead ?? false, releaseRun: () => {}, releaseRead: () => {},
     settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun, invalidPdf: options.invalidPdf ?? false,
-    reviewOptions: options.omitReviewOptions ? undefined : REVIEW_OPTIONS, monitoring: options.monitoring, conflictCheck: options.conflictCheck ?? false };
+    reviewOptions: options.omitReviewOptions ? undefined : REVIEW_OPTIONS, monitoring: options.monitoring, conflictCheck: options.conflictCheck ?? false,
+    productionRun: options.production?.read?.run ?? null, rejectProductionOnce: options.production?.rejectOnce ?? false };
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -107,6 +118,39 @@ async function fixture(page: Page, options: Options = {}) {
       if (!asset) return json({ detail: "Unknown synthetic PDF.js asset" }, 404);
       const mime = relative.endsWith(".mjs") ? "text/javascript" : relative.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
       return route.fulfill({ contentType: mime, body: await readFile(asset) });
+    }
+    const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf))?)?$/);
+    if (live && options.production) {
+      const method = request.method();
+      const body = method === "POST" && !live[2] ? request.postDataJSON() : null;
+      calls.push({ method, path: url.pathname, actor: request.headers().authorization ?? "", body });
+      if (method === "GET" && !live[3]) {
+        if (options.production.readStatus) return json({ detail: SECRET }, options.production.readStatus);
+        if (live[1] === OTHER_PROFILE) return json({ enabled: false, block_reason: "pilot_file_required", business: null, run: null });
+        return json({
+          enabled: true, block_reason: null,
+          business: { ...PRODUCTION_BUSINESS, ein: SECRET, address: { ...NEW_ADDRESS, contact: SECRET } },
+          ...options.production.read,
+          run: state.productionRun,
+        });
+      }
+      if (method === "GET" && live[3] === "report.pdf" && live[2] === state.productionRun?.id && state.productionRun?.report_available) {
+        return route.fulfill({ contentType: "application/pdf", body: pdfFontCompatibility });
+      }
+      if (method === "POST" && live[3] === "refresh" && live[2] === state.productionRun?.id) {
+        state.productionRun = { ...PRODUCTION_RUN, status: "complete", report_available: true,
+          findings: [{ category: "registration", status: "match", label: "State registration" }] };
+        return json(state.productionRun);
+      }
+      if (method === "POST" && !live[3]) {
+        if (state.rejectProductionOnce) {
+          state.rejectProductionOnce = false;
+          return json({ detail: SECRET }, 503);
+        }
+        state.productionRun = options.production.ambiguous ? { ...PRODUCTION_RUN, status: "submission_unconfirmed" } : PRODUCTION_RUN;
+        return json(state.productionRun);
+      }
+      unexpected.push(method + " " + url.pathname); return json({}, 405);
     }
     const match = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf))?|\/(monitoring(?:\/check)?))?$/);
     if (!match) { unexpected.push(`${request.method()} ${url.pathname}`); return json({ detail: "Unexpected synthetic request" }, 404); }
@@ -170,7 +214,7 @@ async function fixture(page: Page, options: Options = {}) {
     }
     unexpected.push(`${method} ${url.pathname}`); return json({}, 405);
   });
-  const query = new URLSearchParams(); if (options.role) query.set("role", options.role); if (options.unlinked) query.set("unlinked", ""); if (options.dark) query.set("dark", ""); if (options.fallback) query.set("fallback", "");
+  const query = new URLSearchParams(); if (options.role) query.set("role", options.role); if (options.unlinked) query.set("unlinked", ""); if (options.dark) query.set("dark", ""); if (options.fallback) query.set("fallback", ""); if (options.production) query.set("production", "");
   await page.goto(`${ORIGIN}/?${query}`);
   return { calls, errors, unexpected, state };
 }
@@ -705,5 +749,132 @@ test("a configured schedule can be paused when the sandbox connection is unavail
   await expect(monitor.getByRole("button", { name: "Resume monthly monitoring" })).toBeDisabled();
   expect(monitoringCalls(f).map(call => call.body)).toEqual([{ enabled: false, run_id: "synthetic-run-a" }]);
   expect(posts(f)).toHaveLength(0);
+  clean(f);
+});
+
+const livePanel = (page: Page) => page.getByRole("region", { name: "Live Middesk verification", exact: true });
+const reviewLive = (page: Page) => page.getByRole("button", { name: "Review business verification" });
+const liveReview = (page: Page) => page.getByRole("dialog", { name: "Review business verification" });
+const confirmLive = (page: Page) => liveReview(page).getByRole("button", { name: "Confirm and run" });
+
+test("live Middesk disclosures and close actions do not order research", async ({ page }) => {
+  const f = await fixture(page, { production: {} });
+  await expect(reviewLive(page)).toBeEnabled();
+  await expect(page.getByText("Live · Middesk Verify")).toBeVisible();
+  expect(f.calls).toHaveLength(1);
+  await reviewLive(page).click();
+  await expect(liveReview(page)).toContainText(PRODUCTION_BUSINESS.legal_name);
+  await expect(liveReview(page)).toContainText(NEW_ADDRESS.address_line1);
+  await expect(liveReview(page)).toContainText("to Middesk");
+  await expect(liveReview(page)).not.toContainText(SECRET);
+  await liveReview(page).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(liveReview(page)).toHaveCount(0);
+  await reviewLive(page).click();
+  await liveReview(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(liveReview(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("live confirmation sends only the displayed name and address and reads the same run", async ({ page }) => {
+  const f = await fixture(page, { production: {} });
+  await reviewLive(page).click();
+  await confirmLive(page).click();
+  await expect(livePanel(page)).toContainText("Pending");
+  await expect(reviewLive(page)).toHaveCount(0);
+  const base = `/api/v1/application-profiles/${PROFILE}/middesk/production`;
+  expect(posts(f)).toEqual([{
+    method: "POST", path: base + "/runs", actor: "Bearer synthetic-staff-a",
+    body: { request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i), confirmed: true, business: PRODUCTION_BUSINESS },
+  }]);
+  await livePanel(page).getByRole("button", { name: "Refresh report status" }).click();
+  await expect(livePanel(page).getByRole("heading", { name: "Research findings" })).toBeVisible();
+  expect(posts(f)[1]).toMatchObject({ path: base + "/runs/" + PRODUCTION_RUN.id + "/refresh", body: null });
+  await livePanel(page).getByText("Read full Middesk report").click();
+  await expect(livePanel(page).getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
+  expect(f.calls.some(call => call.path === base + "/runs/" + PRODUCTION_RUN.id + "/report.pdf")).toBe(true);
+  clean(f);
+});
+
+test("an unconfirmed provider submission blocks a replacement order", async ({ page }) => {
+  const f = await fixture(page, { production: { ambiguous: true } });
+  await reviewLive(page).click();
+  await confirmLive(page).click();
+  await expect(livePanel(page)).toContainText("Submission unconfirmed");
+  await expect(reviewLive(page)).toHaveCount(0);
+  await expect(livePanel(page).getByRole("button", { name: "Refresh report status" })).toHaveCount(0);
+  expect(posts(f)).toHaveLength(1);
+  clean(f);
+});
+
+test("a lost response requires another confirmation and reuses its request ID", async ({ page }) => {
+  const f = await fixture(page, { production: { rejectOnce: true } });
+  await reviewLive(page).click();
+  await confirmLive(page).click();
+  await expect(livePanel(page).getByRole("alert")).toContainText("submission could not be confirmed");
+  expect(posts(f)).toHaveLength(1);
+  await reviewLive(page).click();
+  await confirmLive(page).click();
+  await expect(livePanel(page)).toContainText("Pending");
+  expect(posts(f)).toHaveLength(2);
+  expect(posts(f)[1].body).toEqual(posts(f)[0].body);
+  clean(f);
+});
+
+test("ordinary files and profiles without a complete identity cannot start a live order", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    enabled: false, block_reason: "business_identity_required", business: null, run: null,
+  } }, otherProfileVisible: false, fallback: true });
+  await expect(livePanel(page)).toContainText("Save the legal business name on the file");
+  await expect(reviewLive(page)).toHaveCount(0);
+  await page.evaluate(profile => (window as unknown as { fixtureChangeProfile: (profile: string) => void }).fixtureChangeProfile(profile), OTHER_PROFILE);
+  await expect(page.getByText("Extended Research is unavailable for this file.")).toBeVisible();
+  await expect(livePanel(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("a backend without the live endpoint still shows the existing sandbox pilot", async ({ page }) => {
+  const f = await fixture(page, { production: { readStatus: 404 } });
+  await expect(panel(page)).toBeVisible();
+  await expect(livePanel(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("a saved live report needs no business details to reopen", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    enabled: true, block_reason: null, business: null,
+    run: { ...PRODUCTION_RUN, status: "complete", findings: [{ category: "name", label: "Legal name", status: "match" }] },
+  } } });
+  await expect(livePanel(page).getByRole("heading", { name: "Research findings" })).toBeVisible();
+  await expect(livePanel(page)).not.toContainText("Save the legal business name");
+  await expect(reviewLive(page)).toHaveCount(0);
+  expect(f.calls).toHaveLength(1);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("a legacy file accepts a reviewed business address only after manual confirmation", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    enabled: true, block_reason: null, business: { legal_name: PRODUCTION_BUSINESS.legal_name, address: null }, run: null,
+  } } });
+  await reviewLive(page).click();
+  await expect(liveReview(page)).toContainText(PRODUCTION_BUSINESS.legal_name);
+  await expect(liveReview(page).getByRole("textbox", { name: /legal business name/i })).toHaveCount(0);
+  await expect(confirmLive(page)).toBeDisabled();
+  await liveReview(page).getByRole("textbox", { name: "Business street address" }).fill(NEW_ADDRESS.address_line1);
+  await liveReview(page).getByRole("textbox", { name: "City" }).fill(NEW_ADDRESS.city);
+  await liveReview(page).getByRole("textbox", { name: "State" }).fill("ny");
+  const zip = liveReview(page).getByRole("textbox", { name: "ZIP code" });
+  await zip.fill("NYC");
+  await expect(confirmLive(page)).toBeDisabled();
+  await zip.fill(NEW_ADDRESS.postal_code);
+  await expect(confirmLive(page)).toBeEnabled();
+  expect(posts(f)).toEqual([]);
+  await confirmLive(page).click();
+  await expect(livePanel(page)).toContainText("Pending");
+  expect(posts(f)).toHaveLength(1);
+  expect(posts(f)[0].body).toMatchObject({ confirmed: true, business: PRODUCTION_BUSINESS });
   clean(f);
 });
