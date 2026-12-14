@@ -21,6 +21,8 @@ import { PreparationProgress } from "@/components/design-system/PreparationProgr
 import { FileTeamStrip } from "@/components/file/FileTeamStrip";
 import { FileTimeline } from "@/components/file/FileTimeline";
 import { OperatorPartnerComments } from "@/components/file/OperatorPartnerComments";
+import { MerchantApplicationSummary } from "./MerchantApplicationSummary";
+import { merchantApplicationDetails } from "@/lib/merchantApplication";
 import { MerchantOfferStrip } from "@/components/admin/MerchantOfferStrip";
 import { DealerTermSheetDocumentActions } from "@/components/admin/DealerTermSheetDocumentActions";
 import { ApiError, api } from "@/lib/api";
@@ -958,6 +960,7 @@ export function LeadDetailPanel({
   const needsProgramReadiness = prototypeView === "financials" || prototypeView === "reviewer" || prototypeView === "production" || prototypeView === "communications";
   const needsSavedTerms = needsUnderwriting || contactPopup !== null;
   useEffect(() => { if (needsUnderwriting) setFinancialWorkspaceActivated(true); }, [needsUnderwriting]);
+  const merchantApplication = merchantApplicationDetails(detail?.intake.intake_state);
   const mcaReview = mcaRefinanceReviewState(detail);
   const mcaAutoReviewBlocked = Boolean(mcaReview && mcaReview.mode !== "automated_review");
   const result = detail ? preferredIntakeReviewResult(detail) : null;
@@ -1516,7 +1519,8 @@ export function LeadDetailPanel({
     if (initializedLeadIdRef.current === detail.intake.id) return;
     initializedLeadIdRef.current = detail.intake.id;
     const rows = detail.artifacts ?? [];
-    if (initialSubmissionStep) setSubmissionStep(initialSubmissionStep === 3 ? 1 : initialSubmissionStep);
+    if (merchantApplicationDetails(detail.intake.intake_state)) setSubmissionStep(initialSubmissionStep === 2 ? 2 : 1);
+    else if (initialSubmissionStep) setSubmissionStep(initialSubmissionStep === 3 ? 1 : initialSubmissionStep);
     else if (rows.some((item) => item.artifact_type === "lender_packet")) setSubmissionStep(4);
     else if (detail.latest_review?.status === "completed" || detail.intake.status === "reviewed") setSubmissionStep(4);
     else if (detail.files.some(isSourceEvidenceFile)) setSubmissionStep(2);
@@ -2043,7 +2047,10 @@ export function LeadDetailPanel({
   const reviewActive = !mcaAutoReviewBlocked && Boolean(detail && (rerunning || ["queued", "running"].includes(detail.latest_review?.status || "")));
   const sentCount = detail?.email_sends?.filter((send) => !send.ses_error).length ?? 0;
   const ownerCreditProgress = creditStepProgress(profileVerification, programReadiness);
-  const workflowSteps: Array<{ id: number; label: string; sub: string; status: "not-started" | "partial" | "complete" }> = [
+  const workflowSteps: Array<{ id: number; label: string; sub: string; status: "not-started" | "partial" | "complete" }> = merchantApplication ? [
+    { id: 1, label: "Merchant application", sub: "Contact, business and point of sale", status: merchantApplication.status === "submitted" ? "complete" : "partial" },
+    { id: 2, label: "Merchant reports", sub: merchantApplication.business_status === "new" ? "Reports not required for this new business" : "Annual or two monthly processing reports", status: merchantApplication.business_status === "new" || evidenceComplete ? "complete" : hasEvidence ? "partial" : "not-started" },
+  ] : [
     { id: 1, label: "Ownership & credit", sub: ownerCreditProgress.sub, status: ownerCreditProgress.status },
     { id: 2, label: "Evidence & banking", sub: "Files, forms, AI decisions and bank coverage", status: evidenceAndBankingComplete ? "complete" : hasEvidence || hasBankingActivity ? "partial" : "not-started" },
     { id: 4, label: mcaAutoReviewBlocked ? mcaReview?.mode === "manual_review" ? "Manual desk review" : "Confirm MCA details" : "AI review", sub: mcaAutoReviewBlocked ? "Accepted application; automatic underwriting disabled" : "Extracted facts, probability and DSCR", status: reviewComplete ? "complete" : reviewActive || hasEvidence ? "partial" : "not-started" },
@@ -2188,8 +2195,8 @@ export function LeadDetailPanel({
         </div>
         <span className="sp" />
         {detail && submissionStep !== 2 ? (
-          <Btn variant="pri" onClick={submissionStep === 4 ? onRerun : submissionStep === 5 ? () => void refreshFullPackage(true) : () => setPrototypeView("workspace")} disabled={busy !== "" || rerunning || (submissionStep === 4 && mcaAutoReviewBlocked)}>
-            {submissionStep === 4 ? (mcaAutoReviewBlocked ? "Desk review required" : rerunning ? "Reviewing..." : "Run AI review") : submissionStep === 5 ? (busy === "package-all" ? "Refreshing package..." : summary && packet ? "Refresh package" : "Generate package") : submissionStep === 3 ? "Open owner credit" : "Open ownership"}
+          <Btn variant="pri" onClick={merchantApplication ? () => { setPrototypeView("workspace"); setSubmissionStep(2); } : submissionStep === 4 ? onRerun : submissionStep === 5 ? () => void refreshFullPackage(true) : () => setPrototypeView("workspace")} disabled={busy !== "" || rerunning || (submissionStep === 4 && mcaAutoReviewBlocked)}>
+            {merchantApplication ? "Open merchant reports" : submissionStep === 4 ? (mcaAutoReviewBlocked ? "Desk review required" : rerunning ? "Reviewing..." : "Run AI review") : submissionStep === 5 ? (busy === "package-all" ? "Refreshing package..." : summary && packet ? "Refresh package" : "Generate package") : submissionStep === 3 ? "Open owner credit" : "Open ownership"}
           </Btn>
         ) : null}
         <input ref={headerUploadRef} type="file" hidden multiple accept=".pdf,.csv,.xlsx,.xls,.doc,.docx,.zip,.png,.jpg,.jpeg,.webp,.heic" onChange={(event) => void uploadFromHeader(Array.from(event.target.files ?? []))} />
@@ -2284,10 +2291,10 @@ export function LeadDetailPanel({
           <div className="intake-tabs" role="tablist" aria-label="File detail">
             {[
               ["workspace", "File workspace"],
-              ...(canUnderwrite ? [["underwriting", "Underwriting"] as const] : []),
-              ...(canUnderwrite ? [["financials", "Financials"] as const] : []),
-              ...(canViewPayments ? [["payments", "Payments"] as const] : []),
-              ...(canUnderwrite ? [["reviewer", "Reviewer controls"] as const] : []),
+              ...(canUnderwrite && !merchantApplication ? [["underwriting", "Underwriting"] as const] : []),
+              ...(canUnderwrite && !merchantApplication ? [["financials", "Financials"] as const] : []),
+              ...(canViewPayments && !merchantApplication ? [["payments", "Payments"] as const] : []),
+              ...(canUnderwrite && !merchantApplication ? [["reviewer", "Reviewer controls"] as const] : []),
               ...(canUnderwrite && isDealerFile ? [["production", "Production Package"] as const] : []),
               ["communications", "Communications"],
               ["audit", "Audit trail"],
@@ -2308,12 +2315,14 @@ export function LeadDetailPanel({
             ) : null}
 
             <main className="grid intake-file-primary">
-              {prototypeView === "workspace" && submissionStep === 1 ? <ApplicationVerificationWorkspace sourceKind="intake" sourceId={detail.intake.id} resolvedProfileId={detail.application_profile_id} mode="owners-credit" onReadyForStep2={() => setSubmissionStep(2)} onStateChange={setProfileVerification} programReadiness={programReadiness} programReadinessLoading={underwritingLoading} onProgramReadinessChange={setProgramReadiness} onRefreshProgramReadiness={refreshProgramReadiness} onOpenPrograms={requestSharedCoverage} /> : null}
+              {prototypeView === "workspace" && submissionStep === 1 && merchantApplication ? <MerchantApplicationSummary application={merchantApplication} contact={detail.intake} onOpenReports={() => setSubmissionStep(2)} /> : null}
+              {prototypeView === "workspace" && submissionStep === 1 && !merchantApplication ? <ApplicationVerificationWorkspace sourceKind="intake" sourceId={detail.intake.id} resolvedProfileId={detail.application_profile_id} mode="owners-credit" onReadyForStep2={() => setSubmissionStep(2)} onStateChange={setProfileVerification} programReadiness={programReadiness} programReadinessLoading={underwritingLoading} onProgramReadinessChange={setProgramReadiness} onRefreshProgramReadiness={refreshProgramReadiness} onOpenPrograms={requestSharedCoverage} /> : null}
               {prototypeView === "workspace" && submissionStep === 2 ? (
                 profileId ? <ApplicationEvidenceWorkspace
                   profileId={profileId}
                   intakeId={detail.intake.id}
                   initialTab={evidenceTab}
+                  documentsOnly={Boolean(merchantApplication)}
                   onUploadFiles={uploadFromHeader}
                   uploadBusy={headerUploading}
                   uploadStatus={uploadStatus}
@@ -2550,7 +2559,7 @@ export function LeadDetailPanel({
                   }
                 >
                   <Line label="Legal entity / LLC" value={detail.intake.business_name || "-"} />
-                  <FileEinControl profileId={profileId} canEdit={canUnderwrite} refreshKey={`${fileRevision}:${detail.intake.updated_at}:${detail.intake.business_name}:${detail.latest_review?.status}:${detail.files.map(file => `${file.id}:${file.status}`).join(",")}`} />
+                  {!merchantApplication && <FileEinControl profileId={profileId} canEdit={canUnderwrite} refreshKey={`${fileRevision}:${detail.intake.updated_at}:${detail.intake.business_name}:${detail.latest_review?.status}:${detail.files.map(file => `${file.id}:${file.status}`).join(",")}`} />}
                   {/* A real-estate file is about a property: it shows the property address, and business
                       details only where the file holds some. */}
                   {isRealEstate ? <PropertyAddressLine address={detail.intake.target_property_address} /> : null}
@@ -2558,6 +2567,7 @@ export function LeadDetailPanel({
                   <Line label="Principal" value={detail.intake.full_name} />
                   <EmailContact email={detail.intake.email} onCompose={canUnderwrite ? () => setContactPopup("email") : undefined} />
                   <PhoneContact phone={detail.intake.phone} firstName={(detail.intake.full_name || "").split(" ")[0]} onText={canUnderwrite ? () => setContactPopup("text") : undefined} />
+                  {!merchantApplication && <>
                   <FundingRequestControl profileId={profileId} role={currentUser?.role} fallbackAmount={detail.intake.requested_loan_amount} onSaved={async () => { await onFundingRequestSaved?.(); await refreshProgramReadiness(); }} />
                   <Line label="Approved" value={underwriting?.approved_amount == null ? "Not approved" : formatMoney(underwriting.approved_amount)} />
                   <Line label="Accepted" value={underwriting?.accepted_amount == null ? "Not recorded" : formatMoney(underwriting.accepted_amount)} />
@@ -2567,12 +2577,13 @@ export function LeadDetailPanel({
                   <FileClosingMilestone milestone={economicsRow?.closing_milestone} />
                   <Line label="Purpose" value={detail.intake.loan_purpose || "-"} />
                   <Line label="Credit" value={detail.intake.estimated_credit_score ? String(detail.intake.estimated_credit_score) : "-"} />
+                  </>}
                   <Line label="Source" value={detail.intake.referral_source || "Direct"} />
                   <Line label="Vertical" value={variantLabel(detail.intake.variant)} />
                 </Panel>
-                {canUnderwrite && detail.application_profile_id && <FileSsnPanel key={detail.application_profile_id} profileId={detail.application_profile_id} />}
+                {canUnderwrite && !merchantApplication && detail.application_profile_id && <FileSsnPanel key={detail.application_profile_id} profileId={detail.application_profile_id} />}
                 <FileTeamStrip profileId={profileId} canEdit={canUnderwrite} />
-                <ApplicationClassificationPanel sourceKind="intake" sourceId={detail.intake.id} />
+                {!merchantApplication && <ApplicationClassificationPanel sourceKind="intake" sourceId={detail.intake.id} />}
                 <Panel title="Missing and blockers"><CompactList rows={missing.map((row) => ({ title: String(row.title || "Missing item"), body: String(row.detail || "") }))} empty={detail.latest_review ? "No blockers listed in the latest review." : "AI review has not run yet."} /></Panel>
               </div> : null}
             </aside>
@@ -2922,6 +2933,7 @@ export function LeadDetailPanel({
 
           {activeTab === "workspace" && workspaceSub === "overview" ? (
             <>
+              {merchantApplication ? <MerchantApplicationSummary application={merchantApplication} contact={detail.intake} onOpenReports={() => setWorkspaceSub("documents")} /> : null}
               <InfoBlock title="Contact">
                 <Line label="Name" value={detail.intake.full_name} />
                 <Line label="Email" value={detail.intake.email} />

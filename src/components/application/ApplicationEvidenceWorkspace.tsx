@@ -143,10 +143,13 @@ export function ApplicationEvidenceWorkspace({
   onOpenFinancials,
   canAddRequirements = false,
   canViewTermsDocuments = false,
+  documentsOnly = false,
 }: {
   profileId: string;
   intakeId: string;
   initialTab?: WorkspaceTab;
+  /** Merchant services uses the existing file previews without lending or bank prompts. */
+  documentsOnly?: boolean;
   onUploadFiles: (files: File[], requestedDocumentId?: string) => Promise<void> | void;
   uploadBusy?: boolean;
   uploadStatus?: string;
@@ -177,7 +180,7 @@ export function ApplicationEvidenceWorkspace({
   const queryClient = useQueryClient();
   const uploadRef = useRef<HTMLInputElement>(null);
   const queryKey = useMemo(() => ["application-evidence-workspace", profileId] as const, [profileId]);
-  const [tab, setTab] = useState<WorkspaceTab>(initialTab);
+  const [tab, setTab] = useState<WorkspaceTab>(documentsOnly && initialTab === "banking" ? "requirements" : initialTab);
   const tabsId = useId();
   const [dragging, setDragging] = useState(false);
   const [formsOpen, setFormsOpen] = useState(false);
@@ -205,7 +208,7 @@ export function ApplicationEvidenceWorkspace({
   });
   const data = workspace.data;
 
-  useEffect(() => setTab(initialTab), [initialTab]);
+  useEffect(() => setTab(documentsOnly && initialTab === "banking" ? "requirements" : initialTab), [initialTab, documentsOnly]);
   useEffect(() => setOpenBucketId(null), [profileId, data?.primary_bucket_id]);
   useEffect(() => {
     if (focusRequirement?.requestId) setTab("requirements");
@@ -545,37 +548,37 @@ export function ApplicationEvidenceWorkspace({
   const actionCopy = action ? ACTION_COPY[action.kind] : null;
   const attaching = action?.kind === "reassign" && !assignments.length;
 
-  if (workspace.isLoading && !data) return <div className="empty">Loading evidence and banking...</div>;
+  if (workspace.isLoading && !data) return <div className="empty">Loading documents...</div>;
   if (!data) return <Callout tone="bad">{workspace.error instanceof Error ? workspace.error.message : "Evidence and banking are unavailable."}</Callout>;
 
-  return <section className={cx("application-evidence-workspace", styles.workspace)} aria-label="Evidence and banking workspace">
+  return <section className={cx("application-evidence-workspace", styles.workspace)} aria-label={documentsOnly ? "Merchant reports workspace" : "Evidence and banking workspace"}>
     <header className={styles.header}>
       <div className={styles.heading}>
         <span className={styles.eyebrow}>Step 2 · File evidence</span>
-        <h2>Evidence &amp; banking</h2>
-        <Sub>Review documents, verify banking and track what’s still needed.</Sub>
+        <h2>{documentsOnly ? "Merchant reports" : "Evidence & banking"}</h2>
+        <Sub>{documentsOnly ? "Review merchant reports and their declared coverage." : "Review documents, verify banking and track what’s still needed."}</Sub>
       </div>
       <div className={styles.actions} role="group" aria-label="Evidence workspace actions">
         {onAddFromDrive ? <ActionIcon icon="upload" label="Add files from Google Drive" onClick={onAddFromDrive} /> : null}
         {onAttachBucket ? <ActionIcon icon="link" label="Attach an existing bucket to this file" onClick={onAttachBucket} /> : null}
         {onRequestDocument ? <ActionIcon icon="send" label="Request a document from the client" onClick={onRequestDocument} /> : null}
         {data.primary_bucket_id ? <ActionIcon icon="vault" label="Open the file room" onClick={() => setOpenBucketId(data.primary_bucket_id)} /> : null}
-        <span title="Fill in, share or download the PDS, debt schedule, P&L and balance sheet">{fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms">Forms</FileWorkspaceLink> : <Btn size="sm" onClick={() => setFormsOpen(true)}><Icon name="file" size={14} />Forms</Btn>}</span>
+        {!documentsOnly && <span title="Fill in, share or download the PDS, debt schedule, P&L and balance sheet">{fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="forms">Forms</FileWorkspaceLink> : <Btn size="sm" onClick={() => setFormsOpen(true)}><Icon name="file" size={14} />Forms</Btn>}</span>}
       </div>
     </header>
 
     <div className={styles.tabs} role="tablist" aria-label="Evidence workspace sections" onKeyDown={event => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const values: WorkspaceTab[] = ["requirements", "banking", "files"];
-      const next = values[event.key === "Home" ? 0 : event.key === "End" ? 2 : (values.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + values.length) % values.length];
+      const values: WorkspaceTab[] = documentsOnly ? ["requirements", "files"] : ["requirements", "banking", "files"];
+      const next = values[event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : (values.indexOf(tab) + (event.key === "ArrowRight" ? 1 : -1) + values.length) % values.length];
       setTab(next); document.getElementById(`${tabsId}-tab-${next}`)?.focus();
     }}>
       {([
         ["requirements", "Documents", documentCounts.you, "file"],
         ["banking", "Banking", data.bank_evidence.statement_coverage_complete ? 0 : 1, "building"],
         ["files", `All files (${data.evidence.total_files})`, 0, "layers"],
-      ] as const).map(([id, label, attention, icon]) => <button key={id} type="button" role="tab" id={`${tabsId}-tab-${id}`} aria-controls={`${tabsId}-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}><Icon name={icon} size={15} aria-hidden="true" /><span>{label}</span>{attention ? <span className={styles.tabBadge} aria-label={id === "requirements" ? `${attention} need you` : "needs attention"}>{id === "requirements" ? attention : "!"}</span> : null}</button>)}
+      ] as const).filter(([id]) => !documentsOnly || id !== "banking").map(([id, label, attention, icon]) => <button key={id} type="button" role="tab" id={`${tabsId}-tab-${id}`} aria-controls={`${tabsId}-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}><Icon name={icon} size={15} aria-hidden="true" /><span>{label}</span>{attention ? <span className={styles.tabBadge} aria-label={id === "requirements" ? `${attention} need you` : "needs attention"}>{id === "requirements" ? attention : "!"}</span> : null}</button>)}
     </div>
 
     <input ref={uploadRef} type="file" hidden multiple accept={ACCEPTED_UPLOADS} aria-label="Upload evidence files" onChange={(event) => void upload(Array.from(event.target.files ?? []))} />
@@ -594,7 +597,7 @@ export function ApplicationEvidenceWorkspace({
       <span className={styles.browse}>{uploadBusy ? "Uploading" : "Browse files"}<Icon name="arrowR" size={14} aria-hidden="true" /></span>
     </button>
 
-    <EvidenceOverview
+    {!documentsOnly && <EvidenceOverview
       counts={documentCounts}
       aiFiles={data.processing.analyzing_files}
       bank={{
@@ -609,7 +612,7 @@ export function ApplicationEvidenceWorkspace({
         setTab("requirements");
         setGroupFocus({ group: target, requestId: Date.now() });
       }}
-    />
+    />}
 
     {error ? <Callout tone="bad">{error}</Callout> : null}
     {data.processing.has_processing ? <div className={styles.processing} role="status"><span className="spinner" />AI is processing {data.processing.analyzing_files} file{data.processing.analyzing_files === 1 ? "" : "s"}. <span>Updates automatically.</span></div> : null}
