@@ -16,7 +16,7 @@ import { MiddeskSearchReview } from "./MiddeskSearchReview";
 import styles from "./MiddeskSandboxResearch.module.css";
 
 type UnavailableView = (content: ReactNode) => ReactNode;
-type Props = { profileId: string | null; fallback?: UnavailableView; monitoringOnly?: boolean };
+type Props = { profileId: string | null; fallback?: UnavailableView; monitoringOnly?: boolean; unavailableMessage?: string };
 type MonitoringAction = "enable-monitoring" | "pause-monitoring" | "check-monitoring";
 type Action = "run" | "refresh" | "download" | MonitoringAction;
 type ReviewedRun = { fixture: MiddeskFixture; include_ein: boolean; reviewed_search: MiddeskReviewedSearch };
@@ -39,14 +39,14 @@ function Unavailable({ fallback, message, retry }: { fallback?: UnavailableView;
   return fallback ? fallback(content) : <div className={styles.workspace}>{content}</div>;
 }
 
-export function MiddeskSandboxResearch({ profileId, fallback, monitoringOnly = false }: Props) {
+export function MiddeskSandboxResearch({ profileId, fallback, monitoringOnly = false, unavailableMessage }: Props) {
   const viewer = useCurrentUser();
   const allowed = viewer.data?.role === Role.SUPER_ADMIN || viewer.data?.role === Role.LOAN_EXEC;
   if (!viewer.authReady || viewer.isPending) return null;
   if (viewer.isError) return <Unavailable fallback={fallback} message="Your Middesk research permissions could not be checked. Reload the file or ask an administrator to check your access." />;
   if (!viewer.authScope || !allowed) return <Unavailable fallback={fallback} message={permissionReason} />;
   if (!profileId) return <Unavailable fallback={fallback} message={monitoringOnly ? "This loan has no linked application profile for Middesk monitoring." : "This file does not have an application profile. Open the application workspace to link its profile before running Middesk research."} />;
-  return <ScopedResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId} authScope={viewer.authScope} fallback={fallback} monitoringOnly={monitoringOnly} />;
+  return <ScopedResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId} authScope={viewer.authScope} fallback={fallback} monitoringOnly={monitoringOnly} unavailableMessage={unavailableMessage} />;
 }
 
 function runTime(value: string): string {
@@ -64,7 +64,7 @@ function readFailureMessage(error: unknown): string {
   return "The Middesk sandbox status could not be loaded. Check your connection and try again.";
 }
 
-function ScopedResearch({ profileId, authScope, fallback, monitoringOnly }: { profileId: string; authScope: string; fallback?: UnavailableView; monitoringOnly: boolean }) {
+function ScopedResearch({ profileId, authScope, fallback, monitoringOnly, unavailableMessage }: { profileId: string; authScope: string; fallback?: UnavailableView; monitoringOnly: boolean; unavailableMessage?: string }) {
   const call = useAuthedApi();
   const client = useQueryClient();
   const queryKey = useMemo(() => ["middesk-sandbox", authScope, profileId], [authScope, profileId]);
@@ -255,7 +255,7 @@ function ScopedResearch({ profileId, authScope, fallback, monitoringOnly }: { pr
     const denied = query.error instanceof ApiError && (query.error.status === 401 || query.error.status === 403);
     return <Unavailable fallback={fallback} message={readFailureMessage(query.error)} retry={denied ? undefined : retry} />;
   }
-  if (!query.data.visible) return <Unavailable fallback={fallback} message={reasons.pilot_file_required} />;
+  if (!query.data.visible) return <Unavailable fallback={fallback} message={unavailableMessage ?? reasons.pilot_file_required} />;
 
   return <Panel title="Extended Research" sub={monitoringOnly ? "Middesk sandbox monitoring" : "Middesk sandbox research and monitoring"} className={styles.panel}
     actions={<CellChip tone="acc">Sandbox · Synthetic data</CellChip>}>
