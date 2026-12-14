@@ -65,6 +65,7 @@ jobs:
           src/lib/__tests__/scopedRoomRequest.test.ts
           src/lib/__tests__/dealEconomics.test.ts
           src/lib/__tests__/filesOverview.test.ts
+          src/lib/__tests__/merchantApplication.test.ts
           src/lib/__tests__/ultraflexStaff.test.ts
           src/lib/__tests__/fileStatusDrilldown.test.ts
           src/lib/__tests__/payments.test.ts
