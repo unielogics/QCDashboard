@@ -2321,7 +2321,7 @@ export function LeadDetailPanel({
                 profileId ? <ApplicationEvidenceWorkspace
                   profileId={profileId}
                   intakeId={detail.intake.id}
-                  initialTab={evidenceTab}
+                  initialTab={merchantApplication ? "files" : evidenceTab}
                   documentsOnly={Boolean(merchantApplication)}
                   onUploadFiles={uploadFromHeader}
                   uploadBusy={headerUploading}
