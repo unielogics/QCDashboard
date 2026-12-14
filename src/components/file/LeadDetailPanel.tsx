@@ -828,11 +828,12 @@ export function LeadDetailPanel({
   const [requestedFinancialStep, setRequestedFinancialStep] = useState<{ scope: string; profileId: string; step: FinancialDecisionStep; sequence: number } | null>(null);
   const financialWorkspaceRef = useRef<HTMLDivElement>(null);
   const [financialFocusRequest, setFinancialFocusRequest] = useState<{ scope: string; sequence: number } | null>(null);
-  const openFinancialOverview = () => {
-    setFinancialView({ scope: financialScope, tab: "overview" });
+  const openFinancialView = (tab: FinancialsTab) => {
+    setFinancialView({ scope: financialScope, tab });
     setPrototypeView("financials");
-    onFinancialNavigate?.("overview");
+    onFinancialNavigate?.(tab);
   };
+  const openFinancialOverview = () => openFinancialView("overview");
   const openFinancialDecision = (step: FinancialDecisionStep = "terms") => {
     setFinancialFocusRequest(previous => ({ scope: financialScope, sequence: (previous?.sequence ?? 0) + 1 }));
     setFinancialView({ scope: financialScope, tab: "decision" });
@@ -2126,7 +2127,7 @@ export function LeadDetailPanel({
             onCoveragePlan={requestSharedCoverage}
             onOpenFinancials={openFinancialOverview}
             coverageNotice={coverageNotice?.profileId === underwriting.profile_id ? coverageNotice : null}
-            onOpenEarningsPlan={openFinancialOverview}
+            onOpenEarningsPlan={() => openFinancialView("earnings")}
             termsActions={isDealerFile && termSheet?.current ? (
               <DealerTermSheetDocumentActions
                 profileId={underwriting.profile_id}
@@ -2407,7 +2408,7 @@ export function LeadDetailPanel({
                 {profileId ? <FinancialsWorkspace
                   key={financialScope}
                   value={financialTab}
-                  onChange={tab => tab === "decision" ? openFinancialDecision(requestedFinancialStep?.scope === financialScope ? requestedFinancialStep.step : initialDecisionStep) : openFinancialOverview()}
+                  onChange={tab => tab === "decision" ? openFinancialDecision(requestedFinancialStep?.scope === financialScope ? requestedFinancialStep.step : initialDecisionStep) : openFinancialView(tab)}
                   overview={<>
                   <FinancialCockpit
                     key={profileId}
@@ -2446,7 +2447,7 @@ export function LeadDetailPanel({
                     onCoverageNotice={setCoverageNotice}
                     onOpenClientDecision={() => openFinancialDecision()}
                   />
-                <div className="grid g12">
+                <div className="grid g12" style={financialTab === "overview" ? undefined : { display: "none" }}>
                   <FileSection
                     id="readiness"
                     title="Capital readiness"

@@ -28,7 +28,7 @@ import { FileCollateralSection } from "@/components/file/FileCollateralSection";
 // levers list says what would raise coverage, each with its resulting DSCR
 // and one click to apply.
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FinancialWorkspace } from "@/components/application/FinancialWorkspace";
 import type { DebtScheduleEditorTarget } from "@/components/application/DebtScheduleReviewPanel";
@@ -173,7 +173,12 @@ function Stat({ label, children }: { label: ReactNode; children: ReactNode }) {
   );
 }
 
-export function CoverageCard({ workspaceTool, cockpit, months, summary, accountLabel, accountKey, businessName, canEdit: requestedCanEdit, canReviewDebt = requestedCanEdit, canCorrectMetrics = false, profileId, canRecordTerms, onRecordTerms, onEconomicsSaved, termsKind = "client", onOpenEvidence, onRefresh, onPreviewSource, onRequestStatement, onWorkingPlanChange, programSelection, setupBudgetSaving = false, reviewRequest = 0, reviewTab: requestedReviewTab = "plan", showSummary = true, entry = false, entryActions, entryEmpty, termsRequest = 0, initialFinancialAction, onReviewClose, onMarketplaceSaveControlsChange }: { workspaceTool?: import("@/lib/fileWorkspace").FileWorkspaceTool; cockpit: Cockpit; months: CockpitMonth[]; summary: CockpitBankSummary; accountLabel: string; accountKey?: string; businessName?: string; canEdit: boolean; canReviewDebt?: boolean; canCorrectMetrics?: boolean; profileId: string; canRecordTerms: boolean; onRecordTerms: () => void; onEconomicsSaved?: () => void; termsKind?: "production" | "client"; onOpenEvidence?: () => void; onRefresh?: () => Promise<unknown> | void; onPreviewSource?: (fileId: string, page?: number) => void; onRequestStatement?: (kind: "profit_and_loss" | "balance_sheet") => void; onWorkingPlanChange?: (value: WorkingFinancing) => void; programSelection?: ReactNode; setupBudgetSaving?: boolean; reviewRequest?: number; /** Which tab a review request opens on. */ reviewTab?: FinancialReviewTab; /** False keeps the editors and drawers mounted without the summary card (the Financials grid draws its own). */ showSummary?: boolean; /** Draw the coverage plan card here: the loans with their payoff ticks and what the plan does (the Financials tab's first card). */ entry?: boolean; /** Actions beside the card's way into the full plan. */ entryActions?: ReactNode; /** What the desk can do while the file has no loans. */ entryEmpty?: ReactNode; termsRequest?: number; initialFinancialAction?: MarketplaceFinancialAction | null; onReviewClose?: () => void; onMarketplaceSaveControlsChange?: (controls: MarketplacePlanControls | null) => void }) {
+export type UnderwritingPlanActions = {
+  stage: (patch: Partial<FinancialPlanWrite>) => string | null;
+  packages: () => void;
+};
+
+export function CoverageCard({ planActionsRef, workspaceTool, cockpit, months, summary, accountLabel, accountKey, businessName, canEdit: requestedCanEdit, canReviewDebt = requestedCanEdit, canCorrectMetrics = false, profileId, canRecordTerms, onRecordTerms, onEconomicsSaved, termsKind = "client", onOpenEvidence, onRefresh, onPreviewSource, onRequestStatement, onWorkingPlanChange, programSelection, setupBudgetSaving = false, reviewRequest = 0, reviewTab: requestedReviewTab = "plan", showSummary = true, entry = false, entryActions, entryEmpty, termsRequest = 0, initialFinancialAction, onReviewClose, onMarketplaceSaveControlsChange }: { planActionsRef?: React.Ref<UnderwritingPlanActions>; workspaceTool?: import("@/lib/fileWorkspace").FileWorkspaceTool; cockpit: Cockpit; months: CockpitMonth[]; summary: CockpitBankSummary; accountLabel: string; accountKey?: string; businessName?: string; canEdit: boolean; canReviewDebt?: boolean; canCorrectMetrics?: boolean; profileId: string; canRecordTerms: boolean; onRecordTerms: () => void; onEconomicsSaved?: () => void; termsKind?: "production" | "client"; onOpenEvidence?: () => void; onRefresh?: () => Promise<unknown> | void; onPreviewSource?: (fileId: string, page?: number) => void; onRequestStatement?: (kind: "profit_and_loss" | "balance_sheet") => void; onWorkingPlanChange?: (value: WorkingFinancing) => void; programSelection?: ReactNode; setupBudgetSaving?: boolean; reviewRequest?: number; /** Which tab a review request opens on. */ reviewTab?: FinancialReviewTab; /** False keeps the editors and drawers mounted without the summary card (the Financials grid draws its own). */ showSummary?: boolean; /** Draw the coverage plan card here: the loans with their payoff ticks and what the plan does (the Financials tab's first card). */ entry?: boolean; /** Actions beside the card's way into the full plan. */ entryActions?: ReactNode; /** What the desk can do while the file has no loans. */ entryEmpty?: ReactNode; termsRequest?: number; initialFinancialAction?: MarketplaceFinancialAction | null; onReviewClose?: () => void; onMarketplaceSaveControlsChange?: (controls: MarketplacePlanControls | null) => void }) {
   const fileWorkspace = useFileWorkspace();
   const planTabsId = useId();
   const [planView, setPlanView] = useState("refinance");
@@ -583,6 +588,25 @@ export function CoverageCard({ workspaceTool, cockpit, months, summary, accountL
     setPlan(savedRecord); setPaymentText(numberValue(savedRecord.new_payment_monthly));
   };
   const pendingTermsEdits = Boolean(clientTermsDraft?.editedInEditor && JSON.stringify(clientTermsDraft.draft) !== clientTermsDraft.savedFingerprint);
+  useImperativeHandle(planActionsRef, () => ({
+    packages: () => setPackagesOpen(true),
+    stage: (patch) => {
+      if (!canEdit || pendingTermsEdits || dirty) {
+        setReviewTab("plan");
+        setReviewOpen(true);
+        return "Save or discard the existing underwriting draft before copying another loan.";
+      }
+      setPlan({ ...plan, ...patch, overrides: releaseAutomaticRefinance(plan) });
+      setClientTermsDraft(null);
+      setPaymentText("");
+      setSaved(null);
+      setLoanDraftTouched(true);
+      setPlanView("refinance");
+      setReviewTab("plan");
+      setReviewOpen(true);
+      return null;
+    },
+  }));
   useEffect(() => { if (!fileWorkspace?.pageMode) return; const warn = (event: BeforeUnloadEvent) => { if (pendingTermsEdits) { event.preventDefault(); event.returnValue = ""; } }; window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [fileWorkspace?.pageMode, pendingTermsEdits]);
   const marketplaceBlocker = !requestedCanEdit ? "You cannot save the shared coverage plan." : pendingTermsEdits ? "The full terms editor has unsaved changes. Open full terms and save or discard that draft before updating the listing." : dirty && unresolvedPayoffs ? "Review the unresolved payoff selections in the coverage plan before saving." : dirty && repaymentIssue ? repaymentIssue : null;
   const persistPlan = async (receipt?: MarketplaceBudgetReceipt, force = false): Promise<FinancialPlanRead | null> => {
