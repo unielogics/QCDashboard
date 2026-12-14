@@ -19,3 +19,34 @@
 .evidenceFields dt { font-size: 12px; color: var(--muted); }
 .evidenceFields dd { margin: 0; overflow-wrap: anywhere; }
 .uccBusiness { margin: 0 0 10px; overflow-wrap: anywhere; }
+.orderOptions { display: grid; gap: 14px; min-width: 0; container: middesk-orders / inline-size; }
+.orderOptions h3, .orderSummary h3 { font-size: 15px; line-height: 1.4; margin: 0; font-weight: 650; }
+.orderOptions header > div { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
+.orderOptions p { margin: 3px 0 0; }
+.orderOptions a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.choiceGroups { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; }
+.choiceGroups fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.choiceGroups legend { margin-bottom: 7px; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.choices { display: grid; grid-auto-rows: 1fr; gap: 8px; }
+.choiceGroups fieldset:last-child .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.option { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 12px; border-radius: 9px; border: 1px solid var(--line); cursor: pointer; line-height: 1.45; }
+.option > span { display: grid; min-width: 0; gap: 4px; justify-items: start; overflow-wrap: anywhere; }
+.option strong { font-size: 13px; font-weight: 650; }
+.option input { flex: none; margin: 1px 0 0; width: 17px; height: 17px; accent-color: var(--accent); cursor: inherit; }
+.option:has(input:disabled) { cursor: default; background: var(--sunken2); }
+.option:has(input:enabled):hover { border-color: var(--accent-400); }
+.option:has(input:checked) { background: var(--accent-100); border-color: var(--accent-400); }
+.option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.optionDescription { font-size: 12px; color: var(--muted); }
+.orderSummary { padding: 12px 14px; border: 1px solid var(--line); background: var(--sunken2); border-radius: 9px; margin-bottom: 12px; }
+.orderSummary ul { list-style: disc; margin: 6px 0 0; padding-left: 18px; }
+.orderSummary li + li { margin-top: 3px; }
+.orderSummary p { margin: 8px 0 0; }
+@container middesk-orders (max-width: 960px) {
+  .choiceGroups { grid-template-columns: minmax(0, 1fr); }
+  .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container middesk-orders (max-width: 575px) {
+  .choices, .choiceGroups fieldset:last-child .choices { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+  .option { padding: 10px; }
+}

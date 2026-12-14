@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Btn, CellChip } from "@/components/ds";
-import type { MiddeskProductionDetails, MiddeskProductionUcc } from "@/lib/middeskProduction";
+import type { MiddeskProduct, MiddeskProductionDetails, MiddeskProductionUcc } from "@/lib/middeskProduction";
 import styles from "./MiddeskProductionResearch.module.css";
 
 type Field = readonly [label: string, value: string | number | null | undefined];
@@ -103,8 +103,8 @@ const uccMessages: Partial<Record<MiddeskProductionUcc["status"], string>> = {
   unavailable: "Middesk has not provided an available UCC search for this verification. Check the report status for updates.",
 };
 
-export function MiddeskUccResults({ ucc, canRequest, busy, onReview }: {
-  ucc: MiddeskProductionUcc | null; canRequest: boolean; busy: boolean; onReview: () => void;
+export function MiddeskUccResults({ ucc, product, canRequest, busy, onReview }: {
+  ucc: MiddeskProductionUcc | null; product?: MiddeskProduct; canRequest: boolean; busy: boolean; onReview: () => void;
 }) {
   const heading = useId();
   const status = ucc?.status;
@@ -134,6 +134,12 @@ export function MiddeskUccResults({ ucc, canRequest, busy, onReview }: {
         ["Collateral type", filing.collateral_type], ["Collateral", filing.collateral],
         ["Documents reported by Middesk", filing.document_count || null]]} />
     </li>)}</ul> : null}
+    {product?.status === "complete" && product.records.length ? <EvidenceGroup title="UCC order details">
+      <ul className={styles.evidenceList}>{product.records.map((record, index) => <li key={index}>
+        <strong>{record.title}</strong>
+        <EvidenceFields fields={record.fields.map(field => [field.label, field.value])} />
+      </li>)}</ul>
+    </EvidenceGroup> : null}
     {canRequest ? <div><Btn variant="pri" disabled={busy} onClick={onReview}>Review UCC search</Btn></div> : null}
   </section>;
 }
