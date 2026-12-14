@@ -1,0 +1,183 @@
+.section {
+  gap: 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.milestones {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.milestones li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--sunken2, #f8fafc);
+}
+.milestones li > span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-100, #eef3fb);
+  border-radius: 50%;
+}
+.milestones small, .table small, .meta {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 0;
+}
+.tableWrap { min-width: 0; overflow-x: auto; }
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+}
+.table th, .table td {
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.table thead th {
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+}
+.table tbody th { min-width: 150px; max-width: 260px; }
+.table tbody td[data-label="Program fit"] { max-width: 180px; }
+.table tbody td[data-label="Next step"] { max-width: 160px; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.selected { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.name {
+  display: block;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  color: var(--accent);
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.name:hover { text-decoration: underline; }
+.details {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  scroll-margin-top: 28px;
+}
+.details:focus { outline: none; }
+.fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.field > *, .add > input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+}
+.field textarea { resize: vertical; min-height: 64px; }
+.add, .condition, .check, .condition label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.add > button { flex: none; white-space: nowrap; }
+.condition {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.check, .condition label { align-items: flex-start; }
+.section input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warn-tint, #fdf2e2);
+  color: var(--warn, #a15c07);
+  font-size: 13px;
+  margin: 0;
+}
+.footer { display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; align-items: center; }
+.footer .meta { overflow-wrap: anywhere; }
+
+@container financials-overview (max-width: 960px) {
+  .tableWrap { overflow: visible; }
+  .table, .table thead, .table tbody { display: block; }
+  .table thead tr { display: flex; align-items: center; }
+  .table thead th { display: none; }
+  .table thead th:first-child {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 0;
+    border: 0;
+  }
+  .table thead th:first-child::after { content: "Select all loans"; }
+  .table tbody { display: grid; gap: 10px; }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px 10px;
+    align-items: start;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .table tbody tr > * { padding: 0; border: 0; min-width: 0; max-width: none; }
+  .table tbody tr td:last-child { grid-column: 3; grid-row: 1; }
+  .table tbody tr td[data-label] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    max-width: none;
+    grid-column: 1 / -1;
+  }
+  .table tbody td[data-label]::before { content: attr(data-label); color: var(--muted); }
+  .table tbody td[data-label] small { flex-basis: 100%; text-align: right; }
+}

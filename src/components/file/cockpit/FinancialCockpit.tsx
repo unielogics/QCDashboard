@@ -70,7 +70,9 @@ import {
 } from "@/lib/financialCockpit";
 import { OfferPanel } from "./OfferPanel";
 import type { MarketplacePlanControls } from "@/lib/marketplacePreparation";
-import { CoverageCard } from "./CoverageCard";
+import { CoverageCard, type UnderwritingPlanActions } from "./CoverageCard";
+import { useFinancialsView } from "../FinancialsWorkspace";
+import { FinancingWorkspace } from "../financials/FinancingWorkspace";
 import { FinancialKpiCard } from "./FinancialKpiCard";
 import { FinancialMetricReviewWorkspace } from "./FinancialMetricReviewWorkspace";
 import { metricEntries, type FinancialKpiKey } from "@/lib/financialKpiReview";
@@ -407,6 +409,10 @@ function BalanceSheetCard({ cockpit, onRequest }: { cockpit: Cockpit; onRequest?
 
 export function FinancialCockpit(props: Props) {
   const fileWorkspace = useFileWorkspace();
+  const view = useFinancialsView();
+  const actions = useRef<UnderwritingPlanActions>(null);
+  const statements = !view || view.value === "statements";
+  const overview = !view || view.value === "overview";
   const { profileId, onRefreshProgramReadiness, onWorkingFinancingChange, onCoverageNotice } = props;
   const coverageNoticeChanged = useCallback((notice: CoverageNoticeValue | null) => { onCoverageNotice?.(notice ? { ...notice, profileId } : null); }, [onCoverageNotice, profileId]);
   const budgetDraftStore = useMemo(() => createUseOfFundsDraftStore(profileId), [profileId]);
@@ -587,7 +593,7 @@ export function FinancialCockpit(props: Props) {
   const openTerms = props.onOpenClientDecision ?? structureLoan;
   // On the tab itself the coverage view draws the coverage plan card (the first thing under the metrics) as well as
   // holding the drawers; in a workspace tab it is the whole plan.
-  const coverageView = (<CoverageCard workspaceTool={props.workspaceTool} key={props.profileId}
+  const coverageView = (<CoverageCard planActionsRef={actions} workspaceTool={props.workspaceTool} key={props.profileId}
           entry={!props.workspaceTool} entryActions={props.onOpenClientDecision ? <Btn size="sm" onClick={openTerms}>Client decision &amp; closing</Btn> : fileWorkspace && !fileWorkspace.pageMode ? <FileWorkspaceLink tool="terms">Review term sheet and closing</FileWorkspaceLink> : <Btn size="sm" onClick={openTerms}>Review term sheet and closing</Btn>}
           entryEmpty={cockpit.debt?.schedule ? <DebtScheduleControls cockpit={cockpit} profileId={profileId} canEdit={props.canUnderwrite} onOpenEvidence={props.onOpenEvidence} compact /> : undefined} businessName={props.businessName} cockpit={cockpit} months={selection.months} summary={selection.summary} accountLabel={selection.label} accountKey={resolvedAccountChoice} canEdit={props.canUnderwrite || props.canRecordTerms || props.canPublish} canReviewDebt={props.canUnderwrite} canCorrectMetrics={props.canUnderwrite} profileId={props.profileId} canRecordTerms={props.canRecordTerms} onRecordTerms={props.onRecordTerms} onEconomicsSaved={props.onEconomicsSaved} termsKind={props.termsKind} onOpenEvidence={props.onOpenEvidence} onRefresh={refreshFinancialFacts} onPreviewSource={openSourcePreview} onRequestStatement={props.canUnderwrite ? requestFinancialStatement : undefined} onWorkingPlanChange={workingPlanChanged} reviewRequest={planReviewRequest} reviewTab={reviewTabWanted} showSummary={false} termsRequest={termsOpenRequest}
           onMarketplaceSaveControlsChange={marketplaceControlsChanged}
@@ -620,6 +626,11 @@ export function FinancialCockpit(props: Props) {
   const packageStatus = !props.packageState.generated ? "Not generated yet" : props.packageState.inSync ? "Saved package is current" : "Saved package needs a refresh";
   return (
     <div className={cx("fin-cockpit", layoutStyles.layout)}>
+      {view && <FinancingWorkspace key={profileId} cockpit={cockpit} readiness={props.programReadiness} businessName={props.businessName}
+        onReview={openReview} onRefresh={refreshFinancialFacts} onRequest={requestFinancialStatement} canEdit={props.canUnderwrite}
+        onStage={patch => actions.current ? actions.current.stage(patch) : "Underwriting tools are still loading."}
+        onPackages={() => actions.current?.packages()} />}
+      {statements && <>
       <div className="fc-head" style={{ flexWrap: "nowrap" }}>
         <div style={{ flex: "1 1 auto", minWidth: 0 }}>
           <h3 className="sr-only">Financial cockpit</h3>
@@ -658,6 +669,8 @@ export function FinancialCockpit(props: Props) {
         </div>
       ) : null}
 
+      </>}
+      {!statements && query.error && <Callout tone="warn">Financial figures could not be refreshed. <Btn size="sm" onClick={() => void query.refetch()}>Retry financial figures</Btn></Callout>}
       <FinancialsOverview
         key={`overview:${profileId}`}
         cockpit={cockpit}
@@ -683,6 +696,7 @@ export function FinancialCockpit(props: Props) {
         onCoverageNotice={coverageNoticeChanged}
       />
 
+      {statements && <>
       <details className={cx(overviewStyles.fold, layoutStyles.sourceMetrics)}>
         <summary>Review financial source metrics<span>Source evidence, corrections and bank indicators</span></summary>
         <div className={metricStyles.metricSection}><KpiRow className={metricStyles.metricGrid}>
@@ -725,7 +739,8 @@ export function FinancialCockpit(props: Props) {
         </div>
       </details>
 
-      <details className={overviewStyles.fold} id="financials-package" ref={packageRef} open={packageOpen} onToggle={(event) => setPackageOpen(event.currentTarget.open)}>
+      </>}
+      <details className={overviewStyles.fold} style={!overview && view?.value !== "decision" ? { display: "none" } : undefined} id="financials-package" ref={packageRef} open={packageOpen} onToggle={(event) => setPackageOpen(event.currentTarget.open)}>
         <summary>Investor package<span>{packageStatus}</span></summary>
         <div className={overviewStyles.foldBody}>{props.renderFundingPackage && (packageShown > 0 || Boolean(fileWorkspace && packageOpen)) ? props.renderFundingPackage(fileWorkspace ? null : <OfferPanel cockpit={cockpit} props={{ ...props, onStructureLoan: structureLoan }} workingFinancing={workingPlan} planSaveControls={marketplacePlanControls} innerRef={marketplaceRef} />, cockpit) : <div className="row" style={{ justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}><p className="sub">Review the saved investor documents and package readiness in the file package workspace.</p><Btn size="sm" onClick={() => { showPackage(); props.onOpenPackage(); }}>Review investor package</Btn></div>}</div>
       </details>

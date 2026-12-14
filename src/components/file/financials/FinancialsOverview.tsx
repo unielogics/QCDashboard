@@ -36,9 +36,10 @@ import type { CoverageNoticeValue } from "./CoverageNotice";
 import { EarningsPlanCard, usePlanSummary } from "./EarningsPlanCard";
 import styles from "./FinancialsOverview.module.css";
 import { MonthlyStatementChart } from "./MonthlyStatementChart";
+import { useFinancialsView } from "../FinancialsWorkspace";
 
 /** The tabs of the advanced financial review a card can open. */
-export type OverviewReviewTab = "plan" | "statements" | "risk" | "movements";
+export type OverviewReviewTab = import("../cockpit/FinancialReviewDrawer").FinancialReviewTab;
 export type OverviewPackageState = { generated: boolean; inSync: boolean; summaryVersion: number | null; packetVersion: number | null };
 
 export type FinancialsOverviewProps = {
@@ -141,6 +142,9 @@ function programRows(readiness: ApplicationProgramReadiness) {
 }
 
 export function FinancialsOverview(props: FinancialsOverviewProps) {
+  const view = useFinancialsView();
+  const statements = !view || view.value === "statements";
+  const overview = !view || view.value === "overview";
   const { cockpit, months, summary, canUnderwrite } = props;
   const fileWorkspace = useFileWorkspace();
   const linked = Boolean(fileWorkspace && !fileWorkspace.pageMode);
@@ -176,8 +180,8 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
       : { label: "Needs refresh", tone: "warn" };
 
   return (
-    <div className={styles.overview}>
-      <section className={styles.strip} aria-label="Debt coverage and financial review">
+    <div className={styles.overview} style={view && !overview && !statements && view.value !== "coverage" ? { display: "contents" } : undefined}>
+      {(overview || statements) && <section className={styles.strip} aria-label="Debt coverage and financial review">
         {strip.map((cell) => {
           const review = REVIEWABLE[cell.key];
           const body = (
@@ -193,12 +197,16 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
             <div key={cell.key} className={styles.stripCell} data-metric={cell.key}>{body}</div>
           );
         })}
-      </section>
+      </section>}
 
-      {props.coveragePlan}
+      {view ? <details className={styles.fold} style={!overview && view.value !== "coverage" ? { display: "none" } : undefined}>
+        <summary>Underwriting terms and debt schedule<span>Current file terms, payoffs, fees and official packages</span></summary>
+        <div className={styles.foldBody}>{props.coveragePlan}</div>
+      </details> : props.coveragePlan}
 
-      <EarningsPlanCard cockpit={cockpit} summary={plan} profileId={props.profileId} businessName={props.businessName} canEdit={canUnderwrite} onRefresh={props.onRefresh} onRequested={props.onRequested} />
+      {!view && <EarningsPlanCard cockpit={cockpit} summary={plan} profileId={props.profileId} businessName={props.businessName} canEdit={canUnderwrite} onRefresh={props.onRefresh} onRequested={props.onRequested} />}
 
+      {statements && <>
       <div className={styles.three}>
         <Card title="Tax returns" tag={tax.tag}>
           {tax.table ? <DataTable table={tax.table} label="Tax return lines by year" /> : null}
@@ -267,7 +275,8 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
         </Card>
       </div>
 
-      <div className={styles.two}>
+      </>}
+      {overview && <div className={styles.two}>
         <Card
           title="Program criteria and use of funds"
           tag={programs.length ? { label: `${programs[0].program_name}${programs.length > 1 ? ` +${programs.length - 1}` : ""}`, tone: "outline" } : { label: "No program chosen", tone: "mut" }}
@@ -294,9 +303,9 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
             <Btn size="sm" onClick={props.onOpenPackage}>{packageState.generated ? "Review investor package" : "Prepare investor package"}</Btn>
           </div>
         </Card>
-      </div>
+      </div>}
 
-      <div className={styles.two}>
+      {statements && <div className={styles.two}>
         <Card title="Bank trends and cash flow" sub={null} actions={<span className={styles.note} style={{ margin: 0 }}>{bank.sub}</span>}>
           {bank.columns.length ? (
             <>
@@ -315,7 +324,7 @@ export function FinancialsOverview(props: FinancialsOverviewProps) {
             {payments.table ? <button type="button" className={styles.link} onClick={() => props.onOpenReview("statements")}>Statement payments</button> : null}
           </Foot>
         </Card>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -1,8 +1,8 @@
-export type FinancialsTab = "overview" | "decision";
+export type FinancialsTab = "overview" | "coverage" | "earnings" | "statements" | "decision";
 export type FinancialDecisionStep = "terms" | "close" | "offer";
 
 export function parseFinancialsTab(value: string | null | undefined): FinancialsTab {
-  return value === "decision" ? "decision" : "overview";
+  return value === "coverage" || value === "earnings" || value === "statements" || value === "decision" ? value : "overview";
 }
 
 export function parseFinancialDecisionStep(value: string | null | undefined): FinancialDecisionStep {
