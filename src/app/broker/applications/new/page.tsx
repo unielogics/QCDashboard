@@ -17,11 +17,11 @@ export default function PartnerApplicationPage() {
   if (!firm.eligible) return <p>Prepared client drafts require an authorized referral firm workspace. Existing originator applications remain available in Files.</p>;
   if (id && !/^[a-f0-9-]{36}$/i.test(id)) return <p>This application draft reference is not valid.</p>;
   return <PartnerApplicationWorkspace key={`${scope}:${id || "new"}`} initialId={id}
-    startAtBusiness={search.get("step") === "business"}
+    startAtBusiness={search.get("step") === "business"} startAtReview={search.get("step") === "review"}
     campaign={search.get("campaign") === "tax-season-2027" ? "tax-season-2027" : null}
     compactSubmittedFile={firm.data?.company.portal_type === "accountant"}
     carriedEin={staged?.ein} carriedFiles={staged?.files}
     onDraftCreated={(draftId, ein, files) => { handoff.current = { scope, id: draftId, ein, files }; }}
     onEinHandled={() => { if (handoff.current?.scope === scope && handoff.current.id === id) handoff.current.ein = ""; }}
-    onFilesHandled={() => { if (handoff.current?.scope === scope && handoff.current.id === id) handoff.current.files = []; }} />;
+    onStagedFilesChanged={files => { if (handoff.current?.scope === scope && handoff.current.id === id) handoff.current.files = files; }} />;
 }

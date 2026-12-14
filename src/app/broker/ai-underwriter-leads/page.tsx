@@ -549,7 +549,7 @@ function BrokerFilesWorkspace() {
         open={!!selectedId}
         onClose={closeLead}
         size="stage"
-        insetLeft={isReferralPartner(me?.role) ? 0 : sidebarWidth}
+        insetLeft={isReferralPartner(me?.role) || firm.data?.company.portal_type === "accountant" ? 0 : sidebarWidth}
         icon="layers"
         title={detail?.intake.business_name || detail?.intake.full_name || "Lead"}
         headerAccessory={

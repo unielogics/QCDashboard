@@ -2,14 +2,9 @@
 
 import { PageActionMenu, type PageActionMenuItem } from "@/components/ds/PageActionMenu";
 import { Role } from "@/lib/enums.generated";
-import { partnerPreviewHref } from "@/lib/partnerPreview";
+import { adminPartnerAccounts, adminPartnerWorkspaceHref } from "@/lib/adminPartnerWorkspace";
 import { isReferralPartner } from "@/lib/roleAccess";
 import type { ConsoleLink } from "@/lib/types";
-
-const partnerPreviews = [
-  { key: "cpa", label: "CPA / tax preparer" },
-  { key: "broker", label: "Broker agency" },
-] as const;
 
 export function ConsoleSwitcher({
   consoles = [],
@@ -48,10 +43,10 @@ export function ConsoleSwitcher({
       group: "Consoles",
       disabled: key === current,
     })),
-    ...partnerPreviews.map(({ key, label }) => ({
+    ...adminPartnerAccounts.map(({ account, label }) => ({
       label,
-      href: partnerPreviewHref(key),
-      group: "Account previews",
+      href: adminPartnerWorkspaceHref(account),
+      group: "Partner accounts",
     })),
   ];
   const active = consoles.find(({ key }) => key === current);

@@ -780,6 +780,13 @@ jobs:
       - name: Install synthetic browser test runtime
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Verify Super Admin partner cockpit with synthetic firm APIs
+        run: >-
+          pnpm exec playwright test
+          tests/admin-partner-workspace-navigation.spec.ts
+          tests/admin-partner-workspace-live.spec.ts
+          --project=compact-1280 --project=mobile-390
+
       - name: Verify file EIN controls with synthetic APIs
         run: pnpm test:file-ein
 

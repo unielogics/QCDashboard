@@ -61,6 +61,7 @@ export function PartnerDraftBusinessStep({
   draft,
   visible,
   initialEin,
+  continueLabel = "Continue to documents",
   disabled,
   onChanged,
   onContinue,
@@ -70,6 +71,7 @@ export function PartnerDraftBusinessStep({
   draft: PartnerApplicationDraft;
   visible: boolean;
   initialEin?: string;
+  continueLabel?: string;
   disabled: boolean;
   onChanged: (result: PartnerApplicationDraft) => Promise<void>;
   onContinue: () => void;
@@ -306,7 +308,7 @@ export function PartnerDraftBusinessStep({
             ))}
           </div>
         </fieldset>
-        <div className={styles.actions}><Btn type="submit" variant="pri" disabled={busy} aria-busy={operation === "save"}>{operation === "save" ? "Saving business details…" : "Continue to documents"}</Btn></div>
+        <div className={styles.actions}><Btn type="submit" variant="pri" disabled={busy} aria-busy={operation === "save"}>{operation === "save" ? "Saving business details…" : continueLabel}</Btn></div>
       </section>
     </form>
   );

@@ -7,6 +7,7 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { FileTableEin } from "@/components/file/FileTableEin";
 import { usePartnerRead } from "@/hooks/usePartnerRead";
+import { PARTNER_NEW_FILE_PATH } from "@/lib/partnerPortalRoutes";
 import { useReferralPrograms } from "@/hooks/useReferralPrograms";
 import { partnerDate, partnerListQuery, type PartnerLead, type PartnerMember, type PartnerPage, type PartnerProspect, type PartnerWorkspace } from "@/lib/partnerWorkspace";
 import { PartnerApplicationDraftList } from "./PartnerApplicationDraftList";
@@ -76,6 +77,7 @@ export function PartnerFileDirectory({
   compactSubmittedFiles = false,
   submittedLinkId,
   onCloseSubmittedLink,
+  cockpitDraftHref,
   onOpen,
   ...actions
 }: FileActions & {
@@ -83,6 +85,7 @@ export function PartnerFileDirectory({
   compactSubmittedFiles?: boolean;
   submittedLinkId?: string | null;
   onCloseSubmittedLink?: () => void;
+  cockpitDraftHref?: (id: string) => string;
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [query, setQuery] = useState("");
@@ -143,7 +146,7 @@ export function PartnerFileDirectory({
       id: `${row.kind}:${id}`,
       reference: row.reference,
       business: row.kind === "draft"
-        ? <Link className={portalStyles.fileLink} href={`/broker/applications/new?draft=${encodeURIComponent(id)}`}>{business}</Link>
+        ? <Link className={portalStyles.fileLink} href={cockpitDraftHref?.(id) ?? `/broker/applications/new?draft=${encodeURIComponent(id)}`}>{business}</Link>
         : <button id={partnerFileButtonId(id)} type="button" className={portalStyles.fileLink} onClick={() => openSubmitted(row)}>{business}</button>,
       onOpen: compactSubmittedFiles && row.kind === "file" ? () => openSubmitted(row) : undefined,
       ein: row.profile_id || row.kind === "draft"
@@ -159,14 +162,14 @@ export function PartnerFileDirectory({
   return (
     <section className={portalStyles.theme + " " + portalStyles.container + " " + portalStyles.content}>
       <PartnerFilesView
-        newFileHref="/broker/applications/new"
+        newFileHref={compactSubmittedFiles ? undefined : PARTNER_NEW_FILE_PATH}
         query={query}
         status={status}
         onQuery={value => { setQuery(value); setOffset(0); }}
         onStatus={value => { setStatus(value); setOffset(0); }}
         rows={rows}
         counts={files.data?.counts}
-        actions={<PageActionMenu label="File actions" items={[
+        actions={!cockpitDraftHref && <PageActionMenu label="File actions" items={[
           { label: "Manage files and prospects", group: "Workspace", onSelect: () => setManagementOpen(true) },
         ]} />}
         feedback={files.error ? (

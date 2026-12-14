@@ -44,3 +44,6 @@
 .staged button {
   flex: none;
 }
+
+.staged li { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.staged li span { overflow-wrap: anywhere; }

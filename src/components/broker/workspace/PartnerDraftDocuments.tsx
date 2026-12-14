@@ -21,7 +21,7 @@ const documentChecklist: ReadonlyArray<{ category: DraftDocumentCategory; title:
   { category: "other", title: "Other", guidance: "As relevant to this application" },
 ];
 
-function DocumentChecklist({ files }: { files: DraftFile[] }) {
+export function PartnerDocumentChecklist({ files, local = false }: { files: DraftFile[]; local?: boolean }) {
   const categories = new Map<DraftDocumentCategory, number>();
   for (const file of files) {
     if (file.document_category && file.analysis_status === "completed" && !file.excluded) {
@@ -32,7 +32,7 @@ function DocumentChecklist({ files }: { files: DraftFile[] }) {
   return (
     <section className={styles.panel} aria-label="Funding document checklist">
       <h2>Funding document checklist</h2>
-      <p className={styles.note}>Suggested categories help organize this packet. Review the documents in Source review.</p>
+      <p className={styles.note}>{local ? "Categories will fill in after authorized uploads are processed." : "Review the suggested categories and included files in Source review."}</p>
       <ul className={documentStyles.checklist}>
         {documentChecklist.map(({ category, title, guidance }) => {
           const count = categories.get(category) ?? 0;
@@ -62,13 +62,14 @@ function putFile(url: string, file: File, headers: Record<string, string>, signa
   });
 }
 
-export function PartnerDraftDocuments({ read, disabled, onChanged, onBusy, stagedFiles, onStagedFilesAccepted }: {
+export function PartnerDraftDocuments({ read, disabled, onChanged, onBusy, stagedFiles, onStagedFilesAccepted, onRemoveStagedFile }: {
   read: PartnerApplicationDraft;
   disabled: boolean;
   onChanged: (value: PartnerApplicationDraft) => void;
   onBusy?: (busy: boolean) => void;
   stagedFiles?: File[];
   onStagedFilesAccepted?: () => void;
+  onRemoveStagedFile?: (file: File) => void;
 }) {
   const { call, identity } = usePartnerApi(`application-draft:${read.id}`), [uploads, setUploads] = useState<Upload[]>([]), [error, setError] = useState(""), [working, setWorking] = useState(false), [dragging, setDragging] = useState(false), [preview, setPreview] = useState<DraftFile | null>(null);
   const [choices, setChoices] = useState<Record<string, "use" | "exclude">>({}), [confirmed, setConfirmed] = useState(false), [nonTax, setNonTax] = useState(false), [reason, setReason] = useState("");
@@ -128,7 +129,10 @@ export function PartnerDraftDocuments({ read, disabled, onChanged, onBusy, stage
         <div>
           <strong>Selected on your device</strong>
           <ul aria-label="Files selected on your device">
-            {stagedFiles.map((file, index) => <li key={index}>{file.name}</li>)}
+            {stagedFiles.map(file => <li key={`${file.name}:${file.size}:${file.lastModified}`}>
+              <span>{file.name}</span>
+              {onRemoveStagedFile ? <ActionIcon icon="x" label={`Remove selected ${file.name}`} disabled={working} onClick={() => onRemoveStagedFile(file)} /> : null}
+            </li>)}
           </ul>
         </div>
         <Btn variant="pri" disabled={!active || working} onClick={() => void uploadFiles(stagedFiles, onStagedFilesAccepted)}>Upload selected files</Btn>
@@ -136,7 +140,7 @@ export function PartnerDraftDocuments({ read, disabled, onChanged, onBusy, stage
       {uploads.map(row => <div className={styles.file} key={row.key}><div><strong>{row.file.name}</strong><small>{row.status === "error" ? row.error : row.status === "confirming" ? "Transfer finished · confirming receipt" : `Uploading · ${row.percent}%`}</small>{row.status !== "error" ? <progress aria-label={`Upload progress for ${row.file.name}`} value={row.percent} max={100} /> : null}</div>{row.status === "error" ? <ActionIcon icon="refresh" label={`Retry upload ${row.file.name}`} disabled={working || !active} onClick={() => void uploadFiles([row.file])} /> : null}</div>)}
       <div className={styles.status} role="status"><b>Application: {read.status === "draft" ? "not submitted" : read.status}</b><span>AI prefill: {read.prefill.status.replaceAll("_", " ")}</span></div>{["queued", "running"].includes(read.prefill.status) ? <p className={styles.note}>Processing continues in the background. You can review sources and enter application answers manually now.</p> : null}{error ? <Callout tone="bad">{error}</Callout> : null}
     </section>
-    <DocumentChecklist files={material} />
+    <PartnerDocumentChecklist files={material} />
     {read.prefill.warnings.map((warning, index) => <Callout tone="warn" key={index}>{warning.message}</Callout>)}
     {read.files.length ? <section className={styles.panel}><div className={styles.toolbar}><h2>Source review</h2><span className={styles.note}>{savedReview ? "Current document set reviewed" : "Review or exclude each received document"}</span></div><div className={styles.files}>{read.files.map(file => <div className={styles.file} key={file.id}><div><strong>{file.file_name}</strong><small>{file.upload_status} · {file.analysis_status.replaceAll("_", " ")}{file.parent_file_id ? " · extracted from ZIP" : ""}</small>
       {file.document_category && !file.excluded ? <small>Suggested type · {documentChecklist.find(item => item.category === file.document_category)?.title}</small> : null}</div><div className={styles.actions}>{file.preview_path ? <ActionIcon icon="eye" label={`Preview draft source ${file.file_name}`} onClick={() => setPreview(file)} /> : null}{file.upload_status === "uploading" ? <ActionIcon icon="x" label={`Abandon unfinished upload ${file.file_name}`} disabled={working || !active} onClick={() => void action("abandon", file)} /> : file.upload_status === "received" && file.analysis_status !== "archive" ? <select aria-label={`Source review for ${file.file_name}`} value={choiceFor(file)} disabled={!active || working} onChange={event => { const value = event.target.value; setChoices(old => { const next = { ...old }; if (value) next[file.id] = value as "use" | "exclude"; else delete next[file.id]; return next; }); setConfirmed(false); setNonTax(false); }}><option value="">Not reviewed</option><option value="use">Reviewed · use</option><option value="exclude">Exclude</option></select> : null}</div></div>)}</div>{material.length && active ? <><Field label="Document review note"><Textarea aria-label="Draft document review note" rows={2} maxLength={2000} value={reason} disabled={working} onChange={event => setReason(event.target.value)} /></Field><label className={styles.note}><input type="checkbox" checked={confirmed} disabled={working} onChange={event => setConfirmed(event.target.checked)} /> I reviewed the included sources for this intended client and borrowing entity, and excluded unrelated records.</label>{read.authority?.snapshot?.tax_information_included !== true ? <label className={styles.note}><input type="checkbox" checked={nonTax} disabled={working} onChange={event => setNonTax(event.target.checked)} /> I reviewed every included source and confirm that it contains no tax information requiring separate use / disclosure consent.</label> : null}<div className={styles.actions}><Btn disabled={working || !confirmed || read.authority?.snapshot?.tax_information_included !== true && !nonTax || reason.trim().length < 10 || material.some(file => !choiceFor(file))} onClick={() => void action("review")}>Save source review</Btn></div></> : null}</section> : null}

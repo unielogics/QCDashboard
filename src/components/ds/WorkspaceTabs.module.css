@@ -180,3 +180,18 @@
   background: var(--accent, #214ea1);
   border-color: var(--accent, #214ea1);
 }
+
+.intake { min-height: 62px; background: var(--surface, #fff); }
+.intake > button:disabled { opacity: 1; }
+.intake .step { border-color: transparent; background: var(--sunken, #eef1f6); }
+.intake > button:is([aria-selected="true"], [data-completed="true"]) .step { background: var(--accent, #214ea1); }
+@media (min-width: 851px) {
+  .intake { gap: 14px; }
+  .intake > button:not(:last-child)::after {
+    content: "";
+    width: clamp(20px, 4vw, 52px);
+    border-top: 2px solid var(--line2, #cbd5e1);
+    margin-inline-start: 8px;
+  }
+  .intake > button[data-completed="true"]::after { border-color: var(--accent, #214ea1); }
+}

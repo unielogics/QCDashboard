@@ -30,11 +30,11 @@ export function usePartnerFirmWorkspace(enabled = true) {
 }
 
 export function usePartnerRead<T>(path: string, enabled = true, fileId?: string) {
-  const { call, identity, enabled: actorAllowed, viewer } = usePartnerApi(fileId);
+  const { call, identity, enabled: actorAllowed, viewer, cockpit } = usePartnerApi(fileId);
   const firmPathRequested = path.startsWith("/partner-workspace");
   const broker = viewer.data?.role === "broker";
   const firm = usePartnerFirmWorkspace(firmPathRequested && broker);
-  const allowed = actorAllowed && (!firmPathRequested || isReferralPartner(viewer.data?.role) || (broker && firm.eligible));
+  const allowed = actorAllowed && (cockpit || !firmPathRequested || isReferralPartner(viewer.data?.role) || (broker && firm.eligible));
   const authorityRead = path.endsWith("/partner-authority");
   const filesRead = path.startsWith("/partner-workspace/files?");
   const submittedFileRead = /^\/partner-workspace\/files\/[^/?]+$/.test(path);
@@ -45,7 +45,7 @@ export function usePartnerRead<T>(path: string, enabled = true, fileId?: string)
     queryFn: ({ signal }) => call<T>(path, { signal }),
     enabled: allowed && enabled,
     staleTime: authorityRead || filesRead || submittedFileRead ? 0 : 15_000,
-    gcTime: authorityRead || submittedFileRead ? 0 : 300_000,
+    gcTime: cockpit || authorityRead || submittedFileRead ? 0 : 300_000,
     retry: false,
     refetchInterval: (authorityRead || submittedFileRead) && enabled ? 30_000 : false,
     refetchIntervalInBackground: false,

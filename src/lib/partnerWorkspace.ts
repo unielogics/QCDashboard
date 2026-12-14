@@ -12,6 +12,11 @@ export type PartnerAgreement = { id: string; company_id: string; program_key: st
 export type PartnerPayout = { status: "held" | "scheduled" | "due" | "paid"; due_on: string | null; verified_closing_on: string | null; hold_reasons: string[] };
 export type PartnerEarning = { compensation_source?: "firm_default" | "file_override" | "unconfigured"; compensation_terms_version?: number; earned_basis?: Record<string, unknown> | null; requires_amendment?: boolean; id: string | null; intake_id: string; business_name: string; program_key: string | null; agreement_id: string | null; agreement_status: "pending_agreement" | "approved" | "needs_review"; method: "fixed" | "percent" | "ratio" | null; share_numerator?: number | null; share_denominator?: number | null; campaign_key?: string | null; origination_basis_cents?: number | null; payout?: PartnerPayout; earned_origination_basis_cents?: number | null; value: number | null; basis: string | null; projected_cents: number | null; earned_cents: number; paid_cents: number; outstanding_cents: number; requires_review: boolean; expected_version: number; beneficiary_company_id: string; origin_user_id: string | null; ledger: { id: string; kind: string; amount_cents: number; occurred_on: string; reference?: string | null; reason: string }[] };
 export type PartnerEarnings = PartnerPage<PartnerEarning> & { summary: { projected_cents: number | null; known_projected_cents: number; unknown_count: number; earned_cents: number; paid_cents: number; outstanding_cents: number; currency: "USD" }; agreements: PartnerAgreement[] };
+export function partnerFirstName(user?: { name?: string; email?: string } | null): string | undefined {
+  const name = user?.name?.trim();
+  return name && name !== user?.email && !name.includes("@") ? name.split(/\s+/)[0] : undefined;
+}
+
 export function partnerMoney(value: number | null | undefined, cents = false) { return value == null || !Number.isFinite(value) ? "—" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(cents ? value / 100 : value); }
 export function partnerDate(value: string | null | undefined) {
   if (!value) return "—";

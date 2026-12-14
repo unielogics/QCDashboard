@@ -11,6 +11,7 @@ import GlobalSearch from "./GlobalSearch";
 import { useUI, readPersistedSidebar, readPersistedTheme } from "@/store/ui";
 import { isBareRoute as computeBareRoute } from "@/lib/shellRoutes";
 import { useCurrentUser, useContractStatus } from "@/hooks/useApi";
+import { usePartnerFirmWorkspace } from "@/hooks/usePartnerRead";
 import { useRecordPendingConsent } from "@/hooks/useRecordPendingConsent";
 import { useRecordPendingSignupAttribution } from "@/hooks/useRecordPendingSignupAttribution";
 import { useLiveInvalidation } from "@/lib/liveInvalidation";
@@ -26,7 +27,8 @@ import { ConsoleAccessNotice } from "@/components/shell/ConsoleAccessNotice";
 import { CapitalReadinessClaimGate } from "@/components/application/CapitalReadinessClaimGate";
 import { OPERATOR_CONSOLE_ROLES } from "@/lib/consoles";
 import { useConsoleAuth } from "@/lib/consoleAuth";
-import { PARTNER_PREVIEW_PATH } from "@/lib/partnerPreview";
+import { ADMIN_PARTNER_WORKSPACE_PATH, LEGACY_PARTNER_PREVIEW_PATH } from "@/lib/adminPartnerWorkspace";
+import { PARTNER_FILES_PATH, PARTNER_NEW_FILE_PATH } from "@/lib/partnerPortalRoutes";
 import { OWNER_REFERRAL_AGREEMENT_PATH, requiresFirmAgreementGate } from "@/lib/referralAgreement";
 
 export default function AppShell({
@@ -47,9 +49,8 @@ export default function AppShell({
   // Public token/session routes must not initialize authenticated console
   // queries or global keyboard handlers. Apart from avoiding needless 401s,
   // this isolates legal signing from failures in operator-shell behavior.
-  // The preview has its own administrator gate and sample data. Leave operator
-  // data hooks out of its shell.
-  if (isBareRoute || pathname === PARTNER_PREVIEW_PATH) {
+  // The partner workspace verifies Super Admin access before rendering its own tools.
+  if (isBareRoute || pathname === ADMIN_PARTNER_WORKSPACE_PATH || pathname === LEGACY_PARTNER_PREVIEW_PATH) {
     return <div className="bareshell">{children}</div>;
   }
 
@@ -149,17 +150,27 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
   // (before the isBareRoute/auth early returns below) per Rules of Hooks.
   const isDealerPartnerConfinedRoute =
     pathname.startsWith("/broker") || pathname.startsWith("/profile") || pathname.startsWith("/foreclosure-rescues") || isAccountRoute;
-  const isDealerPartnerOutOfBounds =
-    isReferralPartner(user?.role) && !isDealerPartnerConfinedRoute;
+  const referralPartner = isReferralPartner(user?.role);
+  const isDealerPartnerOutOfBounds = referralPartner && !isDealerPartnerConfinedRoute;
+  const partnerHome = pathname === "/";
+  const brokerPortal = pathname.startsWith("/broker/");
+  const firm = usePartnerFirmWorkspace(isDealerPartnerOutOfBounds || (user?.role === Role.BROKER && (partnerHome || brokerPortal)));
+  const accountant = firm.data?.company.portal_type === "accountant";
+  const firmAgreementRequired = !!(user && referralProtectionStatus && requiresFirmAgreementGate(user, referralProtectionStatus));
+  const platformAgreementRequired = referralPartner && platformAccessStatus?.required;
+  const partnerRedirect = !firm.checking && ((accountant && partnerHome) || isDealerPartnerOutOfBounds)
+    ? accountant ? PARTNER_NEW_FILE_PATH : PARTNER_FILES_PATH
+    : null;
   const isAuditOnlyClient = !!user
     && (user.role === Role.CLIENT || user.role === Role.DEALER)
     && user.can_access_audit
     && !user.can_access_funding;
   useEffect(() => {
-    if (isDealerPartnerOutOfBounds) {
-      router.replace("/broker/ai-underwriter-leads");
+    if (partnerRedirect && authLoaded && isSignedIn && user && user.account_status !== "suspended" &&
+      !user.needs_acknowledgment && (!user.needs_phone || phoneSkipped) && !platformAgreementRequired && !firmAgreementRequired) {
+      router.replace(partnerRedirect);
     }
-  }, [isDealerPartnerOutOfBounds, router]);
+  }, [partnerRedirect, authLoaded, isSignedIn, user, phoneSkipped, platformAgreementRequired, firmAgreementRequired, router]);
   useEffect(() => {
     if (isAuditOnlyClient) {
       window.location.replace("https://audit.qualifiedcommercial.com");
@@ -258,11 +269,11 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
   // Enforcement also lives server-side (_require_dealer_partner on every
   // broker endpoint checks both this AND the company's Referral Protection
   // Agreement) — this is the UX half of that guarantee, not the only one.
-  if (isReferralPartner(user?.role) && platformAccessStatus?.required) {
+  if (platformAgreementRequired) {
     return <PlatformAccessGate />;
   }
 
-  if (referralProtectionStatus && requiresFirmAgreementGate(user, referralProtectionStatus)) {
+  if (referralProtectionStatus && firmAgreementRequired) {
     const ownerRequired = referralProtectionStatus.owner_signing_required;
     return (
       <div className="bareshell" style={{ padding: "18vh 20px" }}>
@@ -282,11 +293,11 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
     );
   }
 
-  if (isDealerPartnerOutOfBounds) {
-    return <div className="bareshell" />;
+  if (isDealerPartnerOutOfBounds || (partnerHome && (firm.checking || accountant)) || (brokerPortal && firm.checking)) {
+    return <div className="bareshell" role="status">Opening your workspace…</div>;
   }
 
-  if (isReferralPartner(user.role) && pathname.startsWith("/broker/")) {
+  if ((referralPartner || accountant) && brokerPortal) {
     return <div className="bareshell"><MfaBanner />{children}</div>;
   }
 

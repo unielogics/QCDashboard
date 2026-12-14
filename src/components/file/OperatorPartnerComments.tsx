@@ -5,17 +5,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, Field, Panel, Textarea, WarnLine } from "@/components/ds";
 import { useAuthedApi } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
+import type { PartnerSubmittedFileNote } from "@/components/broker/workspace/PartnerSubmittedFileView";
 import { formatDateTime } from "./leadFile";
 import styles from "./OperatorPartnerComments.module.css";
 
-type PartnerComment = {
-  id: string;
-  author_name: string;
-  body: string;
-  created_at: string;
-};
-
-type CommentHistory = { company_id: string; company_name: string; items: PartnerComment[] };
+type CommentHistory = { company_id: string; company_name: string; items: PartnerSubmittedFileNote[] };
 type CommentDraft = { companyId: string; text: string; requestKey?: string };
 
 const MAX_COMMENT_LENGTH = 4000;
@@ -54,7 +48,7 @@ export function OperatorPartnerComments({ intakeId, authScope }: { intakeId: str
     setPosted(false);
     setPosting(true);
     try {
-      const comment = await api<PartnerComment>(path, {
+      const comment = await api<PartnerSubmittedFileNote>(path, {
         method: "POST",
         body: JSON.stringify({
           body: text.trim(),
@@ -84,7 +78,7 @@ export function OperatorPartnerComments({ intakeId, authScope }: { intakeId: str
   if (history.error instanceof ApiError && [403, 404].includes(history.error.status)) return null;
 
   return (
-    <Panel title="Partner comments">
+    <Panel title="Shared partner notes">
       <div className={styles.panel}>
         {history.isPending && <p role="status">Checking the partner audience…</p>}
         {history.isError && (
@@ -98,8 +92,9 @@ export function OperatorPartnerComments({ intakeId, authScope }: { intakeId: str
             <p id={recipientId}>
               Visible in <strong>{audience.company_name}</strong>’s portal to team members with access to this file.
             </p>
-            <Field label="Comment to partner firm">
+            <Field label={<label htmlFor={recipientId + "-comment"}>Comment to partner firm</label>}>
               <Textarea
+                id={recipientId + "-comment"}
                 rows={3}
                 maxLength={MAX_COMMENT_LENGTH}
                 aria-describedby={recipientId}
@@ -121,15 +116,18 @@ export function OperatorPartnerComments({ intakeId, authScope }: { intakeId: str
             </div>
           </form>
           {audience.items.length > 0 ? (
-            <ol className={styles.history} aria-label="Partner comment history">
+            <ol className={styles.history} aria-label="Partner channel note history">
               {audience.items.map(item => (
                 <li key={item.id}>
-                  <header><strong>{item.author_name}</strong><time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time></header>
+                  <header>
+                    <strong>{item.author_name || (item.author_kind === "partner" ? audience.company_name : "Qualified Commercial")}</strong>
+                    <span>{item.author_kind === "partner" ? "Partner firm" : "QC"} · <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time></span>
+                  </header>
                   <p>{item.body}</p>
                 </li>
               ))}
             </ol>
-          ) : <p className={styles.empty}>No comments have been posted to this firm.</p>}
+          ) : <p className={styles.empty}>No notes in the Partner channel yet.</p>}
         </>}
       </div>
     </Panel>

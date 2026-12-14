@@ -56,6 +56,42 @@
   padding-block: 4px;
 }
 
+.welcome,
+.previewUtility {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  min-width: 0;
+}
+
+.welcome strong {
+  color: var(--preview-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.previewUtility {
+  margin-inline-start: auto;
+  gap: 2px 14px;
+}
+
+.verifiedFirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #146444;
+  background: #d8f2e4;
+}
+
+.previewUtility:only-child {
+  width: 100%;
+  justify-content: space-between;
+}
+
 .previewBar a {
   color: var(--preview-accent);
 }
@@ -404,6 +440,12 @@
   justify-content: flex-end;
 }
 
+@media (max-width: 580px) {
+  .mastheadDetails {
+    justify-content: flex-start;
+  }
+}
+
 .workspaceMasthead {
   color: var(--preview-ink);
   background: var(--preview-surface);
@@ -453,3 +495,5 @@
 .openFileRow:hover {
   background: #f6f9fd;
 }
+
+.content.intakeContent { padding-block-start: 0; }

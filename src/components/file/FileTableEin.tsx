@@ -1,11 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { formatEin, type FileEin } from "@/lib/fileEin";
 import { partnerViewerKey } from "@/lib/partnerWorkspace";
+import { PartnerCockpitFirm, partnerCockpitPath } from "@/lib/partnerCockpit";
 import { useCopied } from "./ContactActions";
 import styles from "./FileTableEin.module.css";
 
@@ -14,15 +15,17 @@ type Props = { profileId: string | null; draftId?: string; fileName: string; com
 /** Read an EIN from its exact authorized file profile or application draft. */
 export function FileTableEin(props: Props) {
   const viewer = useCurrentUser();
+  const firmId = useContext(PartnerCockpitFirm);
   const { authScope, authReady } = viewer;
   const partnerScope = viewer.data?.account_status === "suspended" ? "" : partnerViewerKey(viewer);
-  const scope = props.compact ? partnerScope : authScope;
+  const compactScope = firmId && partnerScope ? JSON.stringify([partnerScope, firmId]) : partnerScope;
+  const scope = props.compact ? compactScope : authScope;
   return <ScopedFileTableEin key={JSON.stringify([scope, props.draftId ?? props.profileId])}
-    {...props} scope={scope} authReady={authReady} />;
+    {...props} scope={scope} authReady={authReady} firmId={firmId} />;
 }
 
-function ScopedFileTableEin({ profileId, draftId, fileName, compact = false, scope, authReady }: Props & {
-  scope: string | null; authReady: boolean;
+function ScopedFileTableEin({ profileId, draftId, fileName, compact = false, scope, authReady, firmId }: Props & {
+  scope: string | null; authReady: boolean; firmId: string | null;
 }) {
   const call = useAuthedApi();
   const available = Boolean((profileId || draftId) && scope && authReady);
@@ -33,7 +36,7 @@ function ScopedFileTableEin({ profileId, draftId, fileName, compact = false, sco
     queryKey: compact
       ? ["partner-workspace", "file-ein", scope, draftId ? "draft" : "profile", draftId ?? profileId]
       : ["file-ein", scope, profileId],
-    queryFn: ({ signal }) => call<Pick<FileEin, "ein"> & { conflict?: boolean }>(path, { signal }),
+    queryFn: ({ signal }) => call<Pick<FileEin, "ein"> & { conflict?: boolean }>(draftId && firmId ? partnerCockpitPath(path, firmId) : path, { signal }),
     enabled: available,
     retry: false,
     staleTime: compact ? 0 : 30_000,

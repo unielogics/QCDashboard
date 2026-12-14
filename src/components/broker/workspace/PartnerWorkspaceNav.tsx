@@ -5,10 +5,9 @@ import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { useCurrentUser } from "@/hooks/useApi";
 import { usePartnerFirmWorkspace } from "@/hooks/usePartnerRead";
 import { isReferralPartner } from "@/lib/roleAccess";
+import { partnerFirstName } from "@/lib/partnerWorkspace";
+import { PARTNER_FILES_PATH, PARTNER_NEW_FILE_PATH, PARTNER_PAYMENTS_PATH } from "@/lib/partnerPortalRoutes";
 import { PartnerPortalMasthead } from "./PartnerPortalMasthead";
-
-const filesHref = "/broker/ai-underwriter-leads";
-const paymentsHref = "/broker/earnings";
 
 export function PartnerWorkspaceNav() {
   const pathname = usePathname();
@@ -20,17 +19,21 @@ export function PartnerWorkspaceNav() {
   const referralPartner = isReferralPartner(role);
   const portalType = workspace.data.company.portal_type ?? (role === "broker" ? "broker" : "partner");
   const portal = { accountant: "Accountant portal", broker: "Broker portal", partner: "Partner portal" }[portalType];
-  const current = pathname === filesHref ? "files" : pathname === paymentsHref ? "payments" : null;
+  const accountant = portalType === "accountant";
+  const current = pathname === PARTNER_FILES_PATH ? "files" : pathname === PARTNER_PAYMENTS_PATH ? "payments" : null;
 
   return (
     <PartnerPortalMasthead
       workspace
       firm={workspace.data.company.name}
       portal={portal}
-      filesHref={filesHref}
-      paymentsHref={paymentsHref}
+      filesHref={PARTNER_FILES_PATH}
+      paymentsHref={PARTNER_PAYMENTS_PATH}
+      homeHref={accountant ? PARTNER_NEW_FILE_PATH : undefined}
+      newFileHref={accountant ? PARTNER_NEW_FILE_PATH : undefined}
+      welcome={accountant ? { firstName: partnerFirstName(viewer.data), verified: true } : undefined}
       current={current}
-      showFiles={pathname !== "/broker/applications/new"}
+      showFiles={accountant || pathname !== PARTNER_NEW_FILE_PATH}
       actions={<PageActionMenu label="Workspace actions" items={[
         { label: "Clients", group: "Workspace", href: "/broker/clients" },
         { label: "Active programs", group: "Workspace", href: "/broker/programs" },

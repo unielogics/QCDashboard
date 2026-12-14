@@ -147,8 +147,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (isVendor) router.replace("/vendor/buckets");
-    if (isDealerPartner) router.replace("/broker/ai-underwriter-leads");
-  }, [isVendor, isDealerPartner, router]);
+  }, [isVendor, router]);
 
   const datelineDate = today.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
   const datelineTime = today.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
