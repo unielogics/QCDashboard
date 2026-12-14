@@ -1,17 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useContext, useEffect, useRef } from "react";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { canUseReferralIntake } from "@/lib/roleAccess";
 import { partnerViewerKey } from "@/lib/partnerWorkspace";
 import type { ApiOptions } from "@/lib/api";
+import { Role } from "@/lib/enums.generated";
+import { PartnerCockpitFirm, partnerCockpitPath } from "@/lib/partnerCockpit";
 
 /** Every read/write belongs to one authenticated actor and one file generation. */
 export function usePartnerApi(fileId = "workspace") {
   const viewer = useCurrentUser(), api = useAuthedApi();
   const actorKey = partnerViewerKey(viewer);
-  const enabled = Boolean(actorKey) && canUseReferralIntake(viewer.data?.role);
-  const identity = enabled ? JSON.stringify([actorKey, fileId]) : "";
+  const firmId = useContext(PartnerCockpitFirm);
+  const cockpit = Boolean(firmId) && viewer.data?.role === Role.SUPER_ADMIN
+    && viewer.data.account_status === "active" && !viewer.data.needs_acknowledgment;
+  const enabled = Boolean(actorKey) && (firmId ? cockpit : canUseReferralIntake(viewer.data?.role));
+  const identity = enabled ? JSON.stringify(firmId ? [actorKey, fileId, firmId] : [actorKey, fileId]) : "";
   const active = useRef({ identity, controller: new AbortController() });
   if (active.current.identity !== identity) {
     active.current.controller.abort();
@@ -32,15 +37,16 @@ export function usePartnerApi(fileId = "workspace") {
     options.signal?.addEventListener("abort", abort, { once: true });
     if (options.signal?.aborted) controller.abort();
     try {
-      const result = await apiRef.current<T>(path, { ...options, signal: controller.signal });
+      const url = firmId ? partnerCockpitPath(path, firmId) : path;
+      const result = await apiRef.current<T>(url, { ...options, signal: controller.signal });
       if (active.current !== generation || controller.signal.aborted) throw new DOMException("The active partner file changed.", "AbortError");
       return result;
     } finally {
       generation.controller.signal.removeEventListener("abort", abort);
       options.signal?.removeEventListener("abort", abort);
     }
-  }, [identity]);
-  return { call, identity, enabled, viewer };
+  }, [firmId, identity]);
+  return { call, identity, enabled, viewer, cockpit };
 }
 export const partnerError = (error: unknown) => error instanceof Error ? error.message : "This action could not be completed.";
 export const isPartnerAbort = (error: unknown) => error instanceof DOMException && error.name === "AbortError";

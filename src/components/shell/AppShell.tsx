@@ -27,7 +27,7 @@ import { ConsoleAccessNotice } from "@/components/shell/ConsoleAccessNotice";
 import { CapitalReadinessClaimGate } from "@/components/application/CapitalReadinessClaimGate";
 import { OPERATOR_CONSOLE_ROLES } from "@/lib/consoles";
 import { useConsoleAuth } from "@/lib/consoleAuth";
-import { PARTNER_PREVIEW_PATH } from "@/lib/partnerPreview";
+import { ADMIN_PARTNER_WORKSPACE_PATH, LEGACY_PARTNER_PREVIEW_PATH } from "@/lib/adminPartnerWorkspace";
 import { PARTNER_FILES_PATH, PARTNER_NEW_FILE_PATH } from "@/lib/partnerPortalRoutes";
 import { OWNER_REFERRAL_AGREEMENT_PATH, requiresFirmAgreementGate } from "@/lib/referralAgreement";
 
@@ -49,9 +49,8 @@ export default function AppShell({
   // Public token/session routes must not initialize authenticated console
   // queries or global keyboard handlers. Apart from avoiding needless 401s,
   // this isolates legal signing from failures in operator-shell behavior.
-  // The preview has its own administrator gate and sample data. Leave operator
-  // data hooks out of its shell.
-  if (isBareRoute || pathname === PARTNER_PREVIEW_PATH) {
+  // The partner workspace verifies Super Admin access before rendering its own tools.
+  if (isBareRoute || pathname === ADMIN_PARTNER_WORKSPACE_PATH || pathname === LEGACY_PARTNER_PREVIEW_PATH) {
     return <div className="bareshell">{children}</div>;
   }
 

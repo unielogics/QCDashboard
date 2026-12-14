@@ -77,6 +77,7 @@ export function PartnerFileDirectory({
   compactSubmittedFiles = false,
   submittedLinkId,
   onCloseSubmittedLink,
+  cockpitDraftHref,
   onOpen,
   ...actions
 }: FileActions & {
@@ -84,6 +85,7 @@ export function PartnerFileDirectory({
   compactSubmittedFiles?: boolean;
   submittedLinkId?: string | null;
   onCloseSubmittedLink?: () => void;
+  cockpitDraftHref?: (id: string) => string;
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [query, setQuery] = useState("");
@@ -144,7 +146,7 @@ export function PartnerFileDirectory({
       id: `${row.kind}:${id}`,
       reference: row.reference,
       business: row.kind === "draft"
-        ? <Link className={portalStyles.fileLink} href={`/broker/applications/new?draft=${encodeURIComponent(id)}`}>{business}</Link>
+        ? <Link className={portalStyles.fileLink} href={cockpitDraftHref?.(id) ?? `/broker/applications/new?draft=${encodeURIComponent(id)}`}>{business}</Link>
         : <button id={partnerFileButtonId(id)} type="button" className={portalStyles.fileLink} onClick={() => openSubmitted(row)}>{business}</button>,
       onOpen: compactSubmittedFiles && row.kind === "file" ? () => openSubmitted(row) : undefined,
       ein: row.profile_id || row.kind === "draft"
@@ -167,7 +169,7 @@ export function PartnerFileDirectory({
         onStatus={value => { setStatus(value); setOffset(0); }}
         rows={rows}
         counts={files.data?.counts}
-        actions={<PageActionMenu label="File actions" items={[
+        actions={!cockpitDraftHref && <PageActionMenu label="File actions" items={[
           { label: "Manage files and prospects", group: "Workspace", onSelect: () => setManagementOpen(true) },
         ]} />}
         feedback={files.error ? (

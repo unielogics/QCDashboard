@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useContext, useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import { useQueryClient } from "@tanstack/react-query";
 import { Btn, Callout, Field, Textarea } from "@/components/ds";
@@ -9,6 +9,7 @@ import { Icon } from "@/components/design-system/Icon";
 import { usePartnerApi, isPartnerAbort } from "@/hooks/usePartnerApi";
 import { usePartnerRead } from "@/hooks/usePartnerRead";
 import { ApiError } from "@/lib/api";
+import { PartnerCockpitFirm } from "@/lib/partnerCockpit";
 import { uploadErrorMessage, uploadFile, type UploadStage } from "@/lib/fileUpload";
 import { PartnerSubmittedFileFrame, PartnerSubmittedFileView, type PartnerSubmittedDocument, type PartnerSubmittedFile, type PartnerSubmittedFileNote } from "./PartnerSubmittedFileView";
 import portal from "./PartnerPortal.module.css";
@@ -131,6 +132,7 @@ function SubmittedFileNoteComposer({ id, path, onPosted, onAccessChanged }: {
   onAccessChanged: () => void;
 }) {
   const { call } = usePartnerApi(id);
+  const firmId = useContext(PartnerCockpitFirm);
   const audienceId = useId();
   const operation = useRef<AbortController | null>(null);
   const retryKey = useRef<{ body: string; key: string } | null>(null);
@@ -151,10 +153,10 @@ function SubmittedFileNoteComposer({ id, path, onPosted, onAccessChanged }: {
     setPosting(true);
     setFeedback(undefined);
     try {
-      const note = await call<PartnerSubmittedFileNote>(path + "/notes", {
+      const note = await call<PartnerSubmittedFileNote>(path + (firmId ? "/qc-comments" : "/notes"), {
         method: "POST",
         signal: controller.signal,
-        body: JSON.stringify({ body, idempotency_key: key }),
+        body: JSON.stringify({ body, idempotency_key: key, ...(firmId ? { expected_company_id: firmId } : {}) }),
       });
       if (controller.signal.aborted) return;
       onPosted(note);
@@ -178,7 +180,7 @@ function SubmittedFileNoteComposer({ id, path, onPosted, onAccessChanged }: {
   return (
     <form className={styles.noteForm} onSubmit={submit}>
       <p className={styles.empty} id={audienceId}>Shared with the Qualified Commercial team and firm members who can access this file.</p>
-      <Field label={<label htmlFor={audienceId + "-note"}>Note to Qualified Commercial</label>}>
+      <Field label={<label htmlFor={audienceId + "-note"}>{firmId ? "Note to the firm" : "Note to Qualified Commercial"}</label>}>
         <Textarea id={audienceId + "-note"} aria-describedby={audienceId} maxLength={4000} rows={3} disabled={posting} value={text}
           onChange={event => { setText(event.target.value); setFeedback(undefined); }} />
       </Field>

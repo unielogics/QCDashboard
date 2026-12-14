@@ -1,0 +1,74 @@
+.shell {
+  min-height: 100vh;
+}
+
+.chooser {
+  width: min(100%, 530px);
+  padding: clamp(18px, 5vw, 32px);
+  border: 1px solid var(--preview-line);
+  border-radius: 12px;
+  background: var(--preview-surface);
+  box-shadow: var(--preview-shadow);
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+}
+
+.chooser h1 {
+  margin: 0;
+  font: 600 32px/1.15 var(--preview-heading);
+}
+
+.chooser p {
+  margin: 0;
+  color: var(--preview-muted);
+}
+
+.accountTypes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 14px;
+}
+
+.accountTypes a {
+  color: var(--preview-accent);
+  text-underline-offset: 3px;
+}
+
+.accountTypes a[aria-current="page"] {
+  color: var(--preview-ink);
+  font-weight: 600;
+}
+
+.selectFirm {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  justify-items: start;
+}
+
+.selectFirm label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.selectFirm select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--preview-line-strong);
+  border-radius: 8px;
+  background: var(--preview-surface);
+  color: var(--preview-ink);
+  font: inherit;
+}
+
+.selectFirm button {
+  margin-top: 8px;
+}
+
+.selectFirm button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

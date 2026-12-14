@@ -12,11 +12,10 @@ export const partnerPacketFileTypes = ".pdf,.png,.jpg,.jpeg,.webp,.csv,.tsv,.xls
 
 function fileKey(file: File) { return `${file.name}:${file.size}:${file.lastModified}`; }
 
-export function PartnerPacketPicker({ files, onFiles, onAccepted, onSample, label = "Browse files", title = "Drop the client’s documents here" }: {
+export function PartnerPacketPicker({ files, onFiles, onAccepted, label = "Browse files", title = "Drop the client’s documents here" }: {
   files: File[];
   onFiles: (files: File[]) => void;
   onAccepted?: () => void;
-  onSample?: () => void;
   label?: string;
   title?: string;
 }) {
@@ -52,7 +51,6 @@ export function PartnerPacketPicker({ files, onFiles, onAccepted, onSample, labe
           }} />
           <span>{label}</span>
         </label>
-        {onSample ? <Btn type="button" onClick={onSample}>Try with sample files</Btn> : null}
       </div>
     </div>
     {files.length ? <ul className={styles.localPacket} aria-label="Selected files">
@@ -64,13 +62,12 @@ export function PartnerPacketPicker({ files, onFiles, onAccepted, onSample, labe
   </>;
 }
 
-export function PartnerIntakeStart({ ein, files, onEin, onFiles, onContinue, onSample, advanceOnEntry = false }: {
+export function PartnerIntakeStart({ ein, files, onEin, onFiles, onContinue, advanceOnEntry = false }: {
   ein: string;
   files: File[];
   onEin: (value: string) => void;
   onFiles: (files: File[]) => void;
   onContinue: (enteredEin: string) => void;
-  onSample?: () => void;
   advanceOnEntry?: boolean;
 }) {
   const normalized = normalizeEin(ein);
@@ -89,7 +86,7 @@ export function PartnerIntakeStart({ ein, files, onEin, onFiles, onContinue, onS
           <h1>Start a funding file</h1>
           <p>Drop the client’s documents or enter their business EIN. Both start the same funding file.</p>
         </div>
-        <PartnerPacketPicker files={files} onFiles={onFiles} onSample={onSample}
+        <PartnerPacketPicker files={files} onFiles={onFiles}
           onAccepted={advanceOnEntry ? () => onContinue(normalized ? formatEin(normalized) : "") : undefined} />
         <div className={styles.startDivider}><span>or enter the EIN / TIN</span></div>
         <div className={styles.einStart}>

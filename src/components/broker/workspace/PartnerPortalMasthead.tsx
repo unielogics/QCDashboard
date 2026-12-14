@@ -17,20 +17,29 @@ export function PartnerPortalMasthead({
   utility,
   workspace = false,
   showFiles = true,
+  showFirmInNavigation = true,
 }: {
-  firm: string;
+  firm?: string;
   portal: string;
-  filesHref: string;
+  filesHref?: string;
   homeHref?: string;
   newFileHref?: string;
-  paymentsHref: string;
+  paymentsHref?: string;
   current: "files" | "payments" | null;
   actions?: ReactNode;
   welcome?: { firstName?: string; verified?: boolean };
   utility?: ReactNode;
   workspace?: boolean;
   showFiles?: boolean;
+  showFirmInNavigation?: boolean;
 }) {
+  const brand = <>
+    <span className={styles.brandIdentity}>
+      <span aria-hidden="true"><QCMark size={34} /></span>
+      Qualified Commercial
+    </span>
+    <span className={styles.tag + " " + styles.neutral}>{portal}</span>
+  </>;
   return (
     <header className={[styles.masthead, workspace && styles.workspaceMasthead, workspace && styles.theme].filter(Boolean).join(" ")}>
       {(welcome || utility) && (
@@ -38,35 +47,31 @@ export function PartnerPortalMasthead({
           <div className={styles.container + " " + styles.previewBar}>
             {welcome && <div className={styles.welcome}>
               <span>Welcome back{welcome.firstName ? ", " + welcome.firstName : ""}</span>
-              <span aria-hidden="true">·</span>
-              <strong>{firm}</strong>
-              {welcome.verified && <span className={styles.verifiedFirm} role="img" aria-label="Verified firm" title="Verified firm">
-                <Icon name="check" size={12} aria-hidden="true" />
-              </span>}
+              {firm && <>
+                <span aria-hidden="true">·</span>
+                <strong>{firm}</strong>
+                {welcome.verified && <span className={styles.verifiedFirm} role="img" aria-label="Verified firm" title="Verified firm">
+                  <Icon name="check" size={12} aria-hidden="true" />
+                </span>}
+              </>}
             </div>}
             {utility && <div className={styles.previewUtility}>{utility}</div>}
           </div>
         </div>
       )}
       <div className={styles.container + " " + styles.navigation}>
-        <Link className={styles.brand} href={homeHref}>
-          <span className={styles.brandIdentity}>
-            <span aria-hidden="true"><QCMark size={34} /></span>
-            Qualified Commercial
-          </span>
-          <span className={styles.tag + " " + styles.neutral}>{portal}</span>
-        </Link>
-        <nav className={styles.links} aria-label="Partner workspace">
-          {showFiles ? <Link href={filesHref} aria-current={current === "files" ? "page" : undefined}>My files</Link> : null}
-          <Link href={paymentsHref} aria-current={current === "payments" ? "page" : undefined}>My payments</Link>
-        </nav>
-        <div className={styles.mastheadDetails}>
+        {homeHref ? <Link className={styles.brand} href={homeHref}>{brand}</Link> : <span className={styles.brand}>{brand}</span>}
+        {(showFiles && filesHref || paymentsHref) && <nav className={styles.links} aria-label="Partner workspace">
+          {showFiles && filesHref && <Link href={filesHref} aria-current={current === "files" ? "page" : undefined}>My files</Link>}
+          {paymentsHref && <Link href={paymentsHref} aria-current={current === "payments" ? "page" : undefined}>My payments</Link>}
+        </nav>}
+        {(newFileHref || showFirmInNavigation && firm || actions) && <div className={styles.mastheadDetails}>
           {newFileHref ? <Link className={styles.primary} href={newFileHref}>
             <Icon name="plus" size={16} aria-hidden="true" />
             New file
-          </Link> : <span className={styles.firm}>{firm}</span>}
+          </Link> : showFirmInNavigation && firm && <span className={styles.firm}>{firm}</span>}
           {actions}
-        </div>
+        </div>}
       </div>
     </header>
   );
