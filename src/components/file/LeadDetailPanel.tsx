@@ -942,6 +942,7 @@ export function LeadDetailPanel({
   // same conversation and email workspace the Communications tab shows, in a popup.
   const [contactPopup, setContactPopup] = useState<"text" | "email" | null>(null);
   const [contactSaving, setContactSaving] = useState(false);
+  const contactOriginal = useRef<LeadDetail["intake"] | null>(null);
   const [contactDraft, setContactDraft] = useState({
     ...businessContactDraft({}),
     full_name: "",
@@ -1542,20 +1543,8 @@ export function LeadDetailPanel({
     setProductionTermSheetOpen(false);
     setCommunicationChannel(initialCommunicationChannel);
     setContextRailOpen(false);
-    setContactDraft({
-      ...businessContactDraft(detail.intake),
-      full_name: detail.intake.full_name || "",
-      business_name: detail.intake.business_name || "",
-      email: detail.intake.email || "",
-      phone: detail.intake.phone || "",
-      loan_purpose: detail.intake.loan_purpose || "",
-      estimated_credit_score: detail.intake.estimated_credit_score == null ? "" : String(detail.intake.estimated_credit_score),
-      referral_source: detail.intake.referral_source || "",
-      years_in_business: detail.intake.years_in_business == null ? "" : String(detail.intake.years_in_business),
-      business_website: businessWebsiteDraft(detail.intake),
-      business_description: detail.intake.business_description || "",
-      target_property_address: detail.intake.target_property_address || "",
-    });
+    contactOriginal.current = null;
+    setContactEditOpen(false);
   }, [detail, initialCommunicationChannel, initialEvidenceTab, initialSubmissionStep, initialView, canUnderwrite, canViewPayments]);
 
   const appliedNavigation = useRef<string | null>(null);
@@ -1593,25 +1582,47 @@ export function LeadDetailPanel({
     }
   }, [initialFinancialAction, initialNavigationKey, profileId, detail, canUnderwrite, isDealerFile]);
 
+  function openContactEditor() {
+    if (!detail) return;
+    const intake = detail.intake;
+    contactOriginal.current = intake;
+    setContactDraft({
+      ...businessContactDraft(intake),
+      full_name: intake.full_name || "",
+      business_name: intake.business_name || "",
+      email: intake.email || "",
+      phone: intake.phone || "",
+      loan_purpose: intake.loan_purpose || "",
+      estimated_credit_score: intake.estimated_credit_score == null ? "" : String(intake.estimated_credit_score),
+      referral_source: intake.referral_source || "",
+      years_in_business: intake.years_in_business == null ? "" : String(intake.years_in_business),
+      business_website: businessWebsiteDraft(intake),
+      business_description: intake.business_description || "",
+      target_property_address: intake.target_property_address || "",
+    });
+    setContactEditOpen(true);
+  }
+
   async function saveContact() {
+    const original = contactOriginal.current;
+    if (!original || original.id !== detail?.intake.id) return;
     if (!contactDraft.full_name.trim() || !contactDraft.email.trim()) {
       toast.show("Principal name and email are required.");
       return;
     }
-    const businessChanges = businessContactChanges(contactDraft, detail?.intake || {});
+    const businessChanges = businessContactChanges(contactDraft, original);
     if (businessChanges.problem) {
       toast.show(businessChanges.problem);
       return;
     }
     // Only a real-estate file has a property address, and it is sent only when it changed.
     const property = cleanPropertyAddress(contactDraft.target_property_address);
-    const propertyChange = isRealEstate && property !== cleanPropertyAddress(detail?.intake.target_property_address) ? { target_property_address: property || null } : {};
+    const propertyChange = isRealEstate && property !== cleanPropertyAddress(original.target_property_address) ? { target_property_address: property || null } : {};
     setContactSaving(true);
     try {
       await onUpdateContact({
         ...propertyChange,
         full_name: contactDraft.full_name.trim(),
-        business_name: contactDraft.business_name.trim() || null,
         email: contactDraft.email.trim(),
         phone: contactDraft.phone.trim() || null,
         loan_purpose: contactDraft.loan_purpose.trim() || null,
@@ -1861,7 +1872,7 @@ export function LeadDetailPanel({
       return;
     }
     if (destination.kind === "profile") {
-      setContactEditOpen(true);
+      openContactEditor();
       return;
     }
     setPrototypeView("workspace");
@@ -2281,7 +2292,7 @@ export function LeadDetailPanel({
       {canUnderwrite && quidityProfileId && quidityOpenScope === quidityScope ? <QuiditySubmissionDrawer key={quidityScope} profileId={quidityProfileId} onClose={() => setQuidityOpenScope(null)} onSubmitted={() => void onRefresh()} intakeId={detail?.intake.id} canEditInternalContact={canGovern} onEditInternal={target => {
         if (!canUnderwrite || !detail || quidityOpenScope !== quidityScope || target === "contact" && !canGovern) return;
         setQuidityOpenScope(null); setPrototypeView("workspace");
-        if (target === "contact") setContactEditOpen(true);
+        if (target === "contact") openContactEditor();
         else if (target === "owners") setSubmissionStep(1);
         else { setContextRailOpen(true); window.requestAnimationFrame(() => { quidityFileDetails.current?.scrollIntoView({ block: "nearest" }); quidityFileDetails.current?.focus({ preventScroll: true }); }); }
       }} /> : null}
@@ -2452,7 +2463,7 @@ export function LeadDetailPanel({
               ) : null}
               {prototypeView === "underwriting" && canUnderwrite ? (
                 <div className="grid g12">
-                  <MiddeskResearch profileId={profileId} fallback={notice => <Panel title="Extended Research" sub="Business research for underwriting.">
+                  <MiddeskResearch profileId={profileId} onBusinessDetailsSaved={() => void onRefresh()} fallback={notice => <Panel title="Extended Research" sub="Business research for underwriting.">
                     {notice}
                     <Btn onClick={() => setPrototypeView("financials")}>Open Financials</Btn>
                   </Panel>} />
@@ -2553,7 +2564,7 @@ export function LeadDetailPanel({
                 <Panel
                   title="Contact"
                   actions={
-                    <IconBtn onClick={() => setContactEditOpen(true)} aria-label="Edit contact details" title="Edit contact details">
+                    <IconBtn onClick={openContactEditor} aria-label="Edit contact details" title="Edit contact details">
                       <Icon name="pencil" size={14} />
                     </IconBtn>
                   }

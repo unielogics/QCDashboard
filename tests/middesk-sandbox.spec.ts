@@ -51,9 +51,9 @@ test.beforeAll(async () => {
       window.fixtureChangeAccount=scope=>{window.fixtureScope=scope;window.dispatchEvent(new Event('fixture-scope'))};
       const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
       window.fixtureQueryIdle=()=>client.getQueryCache().getAll().every(query=>query.state.fetchStatus==='idle');
-      function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');window.fixtureChangeProfile=setProfile;const Research=params.has('production')?MiddeskResearch:MiddeskSandboxResearch;
+      function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');const[addressRefreshes,setAddressRefreshes]=useState(0);window.fixtureChangeProfile=setProfile;const Research=params.has('production')?MiddeskResearch:MiddeskSandboxResearch;
         return <div className='app' data-dark={params.has('dark')?'1':undefined} style={{display:'block',minHeight:'100vh',padding:16}}>
-          <Research profileId={profile} fallback={params.has('fallback')?(notice)=><aside>{notice}<button>Open Financials</button></aside>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div></div>}
+          <Research profileId={profile} onBusinessDetailsSaved={()=>setAddressRefreshes(count=>count+1)} fallback={params.has('fallback')?(notice)=><aside>{notice}<button>Open Financials</button></aside>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div><output data-testid='fixture-contact-refreshes' hidden>{addressRefreshes}</output></div>}
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -92,7 +92,7 @@ const monitoringState = (overrides: Partial<MiddeskMonitoring> = {}): MiddeskMon
 type Call = { method: string; path: string; actor: string; body: unknown };
 type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
   enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
-  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean; production?: { read?: MiddeskProductionRead; readStatus?: number; ambiguous?: boolean; rejectOnce?: boolean } };
+  conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean; production?: { read?: MiddeskProductionRead; readStatus?: number; ambiguous?: boolean; rejectOnce?: boolean; savesAddress?: boolean; savesName?: boolean } };
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 async function fixture(page: Page, options: Options = {}) {
@@ -148,7 +148,11 @@ async function fixture(page: Page, options: Options = {}) {
           return json({ detail: SECRET }, 503);
         }
         state.productionRun = options.production.ambiguous ? { ...PRODUCTION_RUN, status: "submission_unconfirmed" } : PRODUCTION_RUN;
-        return json(state.productionRun);
+        return json({
+          ...state.productionRun,
+          ...(options.production.savesAddress ? { business_address_saved: true } : {}),
+          ...(options.production.savesName ? { business_name_saved: true } : {}),
+        });
       }
       unexpected.push(method + " " + url.pathname); return json({}, 405);
     }
@@ -876,5 +880,74 @@ test("a legacy file accepts a reviewed business address only after manual confir
   await expect(livePanel(page)).toContainText("Pending");
   expect(posts(f)).toHaveLength(1);
   expect(posts(f)[0].body).toMatchObject({ confirmed: true, business: PRODUCTION_BUSINESS });
+  clean(f);
+});
+
+
+test("live confirmation fills only missing business address fields and refreshes the file after save", async ({ page }) => {
+  const revision = "a".repeat(64);
+  const f = await fixture(page, { production: { savesAddress: true, read: {
+    enabled: true,
+    block_reason: null,
+    identity_revision: revision,
+    business: { legal_name: PRODUCTION_BUSINESS.legal_name, address: null, address_defaults: { city: NEW_ADDRESS.city, state: NEW_ADDRESS.state } },
+    run: null,
+  } } });
+  await reviewLive(page).click();
+  const dialog = liveReview(page);
+  await expect(dialog).toContainText("saves the completed business details on this file");
+  const city = dialog.getByRole("textbox", { name: "City" });
+  await expect(city).toHaveValue(NEW_ADDRESS.city);
+  await expect(city).not.toBeEditable();
+  const state = dialog.getByRole("textbox", { name: "State" });
+  await expect(state).toHaveValue(NEW_ADDRESS.state);
+  await expect(state).not.toBeEditable();
+  await expect(confirmLive(page)).toBeDisabled();
+  await dialog.getByRole("textbox", { name: "Business street address" }).fill(NEW_ADDRESS.address_line1);
+  await dialog.getByRole("textbox", { name: "ZIP code" }).fill(NEW_ADDRESS.postal_code);
+  await expect(page.getByTestId("fixture-contact-refreshes")).toHaveText("0");
+  expect(posts(f)).toEqual([]);
+  await confirmLive(page).click();
+  await expect(livePanel(page)).toContainText("Business details saved on this file.");
+  await expect(page.getByTestId("fixture-contact-refreshes")).toHaveText("1");
+  expect(posts(f)).toHaveLength(1);
+  expect(posts(f)[0].body).toMatchObject({ confirmed: true, business: PRODUCTION_BUSINESS, identity_revision: revision });
+  clean(f);
+});
+
+
+test("a Super Admin can save a missing legal name while retaining the existing address for live verification", async ({ page }) => {
+  const f = await fixture(page, { production: { savesName: true, read: {
+    enabled: true,
+    block_reason: null,
+    business: { legal_name: null, address: NEW_ADDRESS },
+    run: null,
+  } } });
+  await reviewLive(page).click();
+  const dialog = liveReview(page);
+  await expect(dialog).toContainText(NEW_ADDRESS.address_line1);
+  await expect(dialog.getByRole("textbox", { name: "Business street address" })).toHaveCount(0);
+  const name = dialog.getByRole("textbox", { name: "Legal business name" });
+  await expect(confirmLive(page)).toBeDisabled();
+  await name.fill("   ");
+  await expect(confirmLive(page)).toBeDisabled();
+  await name.fill(PRODUCTION_BUSINESS.legal_name);
+  await expect(page.getByTestId("fixture-contact-refreshes")).toHaveText("0");
+  expect(posts(f)).toEqual([]);
+  await confirmLive(page).click();
+  await expect(livePanel(page)).toContainText("Business details saved on this file.");
+  await expect(page.getByTestId("fixture-contact-refreshes")).toHaveText("1");
+  expect(posts(f)).toHaveLength(1);
+  expect(posts(f)[0].body).toMatchObject({ confirmed: true, business: PRODUCTION_BUSINESS });
+  clean(f);
+});
+
+test("a loan executive cannot supply the missing legal name for live verification", async ({ page }) => {
+  const f = await fixture(page, { role: "loan_exec", production: { read: {
+    enabled: false, block_reason: "business_identity_required", business: null, run: null,
+  } } });
+  await expect(livePanel(page)).toContainText("Ask a Super Admin to save the legal business name");
+  await expect(reviewLive(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
   clean(f);
 });

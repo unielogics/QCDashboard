@@ -70,6 +70,8 @@ describe("contact business-field changes", () => {
   it("does not assert missing or invalid historical business answers during an unrelated contact edit", () => {
     const original = { business_website: "old unverified address", business_description: "old", business_state: "fl", industry: "legacy_sector" };
     expect(businessContactChanges(draft(original), original)).toEqual({ changes: {}, problem: null });
+    const untouched = { ...draft({}), business_name: "" };
+    expect(businessContactChanges(untouched, {})).toEqual({ changes: {}, problem: null });
     const empty = draft({});
     expect(businessContactChanges({ ...empty, business_city: "Miami" }, {})).toEqual({ changes: { business_city: "Miami" }, problem: null });
   });
@@ -92,6 +94,8 @@ describe("contact business-field changes", () => {
 
   it("supports deliberate clearing and explicit N/A without requiring other legacy fields", () => {
     expect(businessContactChanges({ ...draft(), business_street: "", industry: "" }, values)).toEqual({ changes: { business_street: "", industry: "" }, problem: null });
+    expect(businessContactChanges({ ...draft(), business_name: "" }, { ...values, business_name: "Existing LLC" }))
+      .toEqual({ changes: { business_name: null }, problem: null });
     const original = { business_description: "old" };
     expect(businessContactChanges({ ...draft(original), business_website: "N/A" }, original)).toEqual({ changes: { business_website: "N/A" }, problem: null });
     const none = { business_website_none: true };

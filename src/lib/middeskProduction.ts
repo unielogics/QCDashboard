@@ -13,6 +13,7 @@ export type MiddeskProductionBusiness = {
 type ProductionBusinessRead = {
   legal_name: string | null;
   address: { [Field in keyof BusinessAddress]: string | null } | null;
+  address_defaults?: Partial<Record<keyof BusinessAddress, string | null>> | null;
 };
 
 const runStates = ["submitting", "pending", "complete", "needs_review", "failed", "submission_unconfirmed"] as const;
@@ -35,12 +36,15 @@ export type MiddeskProductionRun = {
   report_available: boolean;
   created_at: string;
   updated_at: string;
+  business_address_saved?: boolean | null;
+  business_name_saved?: boolean | null;
 };
 
 export type MiddeskProductionRead = {
   enabled: boolean;
   block_reason: BlockReason | null;
   business: ProductionBusinessRead | null;
+  identity_revision?: string | null;
   run: MiddeskProductionRun | null;
 };
 
@@ -51,17 +55,20 @@ const member = <T extends string>(values: readonly T[], value: unknown): value i
 
 function isBusinessRead(value: unknown): value is ProductionBusinessRead {
   if (!record(value) || !nullableText(value.legal_name)) return false;
-  const { address } = value;
-  return address === null || (record(address) && addressFields.every(field => nullableText(address[field])));
+  const { address, address_defaults: defaults } = value;
+  return (address === null || (record(address) && addressFields.every(field => nullableText(address[field]))))
+    && (defaults == null || (record(defaults) && addressFields.every(field =>
+      defaults[field] === undefined || nullableText(defaults[field]))));
 }
 
-export function isCompleteProductionBusiness(value: ProductionBusinessRead | null): value is MiddeskProductionBusiness {
-  const address = value?.address;
-  return Boolean(value && address && nonEmpty(value.legal_name) && addressFields.every(field => nonEmpty(address[field])));
+export function isCompleteProductionAddress(address: ProductionBusinessRead["address"] | undefined): address is BusinessAddress {
+  return Boolean(address && addressFields.every(field => nonEmpty(address[field])));
 }
 
 export function isMiddeskProductionRun(value: unknown): value is MiddeskProductionRun {
   return record(value) && nonEmpty(value.id) && member(runStates, value.status) && typeof value.report_available === "boolean"
+    && (value.business_address_saved == null || typeof value.business_address_saved === "boolean")
+    && (value.business_name_saved == null || typeof value.business_name_saved === "boolean")
     && nonEmpty(value.created_at) && Number.isFinite(Date.parse(value.created_at))
     && nonEmpty(value.updated_at) && Number.isFinite(Date.parse(value.updated_at))
     && Array.isArray(value.findings) && value.findings.every(finding => record(finding) && nonEmpty(finding.label)
@@ -72,5 +79,6 @@ export function isMiddeskProductionRead(value: unknown): value is MiddeskProduct
   return record(value) && typeof value.enabled === "boolean"
     && (value.block_reason === null || member(blockReasons, value.block_reason))
     && (value.business === null || isBusinessRead(value.business))
+    && (value.identity_revision == null || nonEmpty(value.identity_revision))
     && (value.run === null || isMiddeskProductionRun(value.run));
 }

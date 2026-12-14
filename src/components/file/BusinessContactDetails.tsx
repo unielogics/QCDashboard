@@ -7,6 +7,7 @@ import { validPhone } from "@/lib/formCoerce";
 import { MAIN_STREET_INDUSTRIES } from "@/lib/intakeIndustries";
 
 export type BusinessContactValues = {
+  business_name?: string | null;
   business_phone?: string | null;
   employee_count?: number | null;
   business_street?: string | null;
@@ -42,9 +43,9 @@ export function businessContactDraft(values: BusinessContactValues): BusinessCon
 }
 
 export function businessContactChanges(
-  draft: BusinessContactDraft & { business_website: string; business_description: string },
+  draft: BusinessContactDraft & { business_name?: string; business_website: string; business_description: string },
   original: BusinessContactValues,
-): { changes: Partial<Record<keyof typeof draft, string>>; problem: string | null } {
+): { changes: Partial<Record<keyof typeof draft, string | null>>; problem: string | null } {
   const initial = {
     ...businessContactDraft(original),
     business_website: original.business_website || (original.business_website_none ? "N/A" : ""),
@@ -54,7 +55,9 @@ export function businessContactChanges(
     business_street: "street", business_city: "city", business_state: "state", business_zip: "zip",
     industry: "industry", business_website: "website", business_description: "description",
   } as const;
-  const changes: Partial<Record<keyof typeof draft, string>> = {};
+  const changes: Partial<Record<keyof typeof draft, string | null>> = {};
+  const name = draft.business_name?.trim();
+  if (name !== undefined && name !== clean(original.business_name)) changes.business_name = name || null;
   // A name or a note in the phone slot is what the desk is here to correct;
   // only a real number (or clearing it) goes back.
   const phone = draft.business_phone.trim();
