@@ -29,7 +29,7 @@ import { OPERATOR_CONSOLE_ROLES } from "@/lib/consoles";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { ADMIN_PARTNER_WORKSPACE_PATH, LEGACY_PARTNER_PREVIEW_PATH } from "@/lib/adminPartnerWorkspace";
 import { PARTNER_FILES_PATH, PARTNER_NEW_FILE_PATH } from "@/lib/partnerPortalRoutes";
-import { OWNER_REFERRAL_AGREEMENT_PATH, requiresFirmAgreementGate } from "@/lib/referralAgreement";
+import { OWNER_REFERRAL_AGREEMENT_PATH, PARTNER_ONBOARDING_PATH, requiresFirmAgreementGate } from "@/lib/referralAgreement";
 
 export default function AppShell({
   children,
@@ -154,23 +154,39 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
   const isDealerPartnerOutOfBounds = referralPartner && !isDealerPartnerConfinedRoute;
   const partnerHome = pathname === "/";
   const brokerPortal = pathname.startsWith("/broker/");
-  const firm = usePartnerFirmWorkspace(isDealerPartnerOutOfBounds || (user?.role === Role.BROKER && (partnerHome || brokerPortal)));
+  const classifiedFirm = user?.partner_portal_type === "accountant" || user?.partner_portal_type === "broker";
+  const firmAgreementRequired = Boolean(referralProtectionStatus && user && (
+    classifiedFirm ? referralProtectionStatus.required : requiresFirmAgreementGate(user, referralProtectionStatus)
+  ));
+  const platformAgreementRequired = (referralPartner || classifiedFirm) && platformAccessStatus?.required;
+  const agreementsLoaded = Boolean(platformAccessStatus && referralProtectionStatus);
+  const pendingFirmSetup = classifiedFirm && Boolean(platformAgreementRequired || firmAgreementRequired);
+  const canCheckFirm = !classifiedFirm || (agreementsLoaded && !pendingFirmSetup);
+  const firm = usePartnerFirmWorkspace(
+    canCheckFirm && (isDealerPartnerOutOfBounds || (user?.role === Role.BROKER && (partnerHome || brokerPortal))),
+  );
   const accountant = firm.data?.company.portal_type === "accountant";
-  const firmAgreementRequired = !!(user && referralProtectionStatus && requiresFirmAgreementGate(user, referralProtectionStatus));
-  const platformAgreementRequired = referralPartner && platformAccessStatus?.required;
   const partnerRedirect = !firm.checking && ((accountant && partnerHome) || isDealerPartnerOutOfBounds)
     ? accountant ? PARTNER_NEW_FILE_PATH : PARTNER_FILES_PATH
     : null;
+  useEffect(() => {
+    if (pendingFirmSetup && !isAccountRoute && authLoaded && isSignedIn && user?.account_status === "active" &&
+      !user.needs_acknowledgment && (!user.needs_phone || phoneSkipped)) {
+      router.replace(PARTNER_ONBOARDING_PATH);
+    }
+  }, [pendingFirmSetup, isAccountRoute, authLoaded, isSignedIn, user, phoneSkipped, router]);
+
   const isAuditOnlyClient = !!user
     && (user.role === Role.CLIENT || user.role === Role.DEALER)
     && user.can_access_audit
     && !user.can_access_funding;
   useEffect(() => {
     if (partnerRedirect && authLoaded && isSignedIn && user && user.account_status !== "suspended" &&
-      !user.needs_acknowledgment && (!user.needs_phone || phoneSkipped) && !platformAgreementRequired && !firmAgreementRequired) {
+      !user.needs_acknowledgment && (!user.needs_phone || phoneSkipped) && !platformAgreementRequired && !firmAgreementRequired
+      && canCheckFirm) {
       router.replace(partnerRedirect);
     }
-  }, [partnerRedirect, authLoaded, isSignedIn, user, phoneSkipped, platformAgreementRequired, firmAgreementRequired, router]);
+  }, [partnerRedirect, authLoaded, isSignedIn, user, phoneSkipped, platformAgreementRequired, firmAgreementRequired, canCheckFirm, router]);
   useEffect(() => {
     if (isAuditOnlyClient) {
       window.location.replace("https://audit.qualifiedcommercial.com");
@@ -269,11 +285,22 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
   // Enforcement also lives server-side (_require_dealer_partner on every
   // broker endpoint checks both this AND the company's Referral Protection
   // Agreement) — this is the UX half of that guarantee, not the only one.
-  if (platformAgreementRequired) {
+  if (pendingFirmSetup && !isAccountRoute) {
+    return <div className="bareshell" role="status">Opening your agreement setup…</div>;
+  }
+  if (classifiedFirm && !isAccountRoute && !agreementsLoaded) {
+    return <div className="bareshell" style={{ padding: "18vh 20px" }}>
+      <div className="card" style={{ maxWidth: 620, margin: "0 auto" }}>
+        <h1>Check your firm agreements</h1>
+        <a className="btn pri" href={PARTNER_ONBOARDING_PATH}>Open agreement setup</a>
+      </div>
+    </div>;
+  }
+  if (!isAccountRoute && platformAgreementRequired) {
     return <PlatformAccessGate />;
   }
 
-  if (referralProtectionStatus && firmAgreementRequired) {
+  if (!isAccountRoute && referralProtectionStatus && firmAgreementRequired) {
     const ownerRequired = referralProtectionStatus.owner_signing_required;
     return (
       <div className="bareshell" style={{ padding: "18vh 20px" }}>

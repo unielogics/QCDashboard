@@ -14,6 +14,7 @@ export interface User {
   role: Role;
   referral_partner_company_id?: string | null;
   referral_partner_company_admin?: boolean;
+  partner_portal_type?: "accountant" | "broker" | null;
   account_types: Array<ProductAccountType | "field_desk">;
   account_status: "active" | "suspended";
   can_access_funding: boolean;
@@ -1577,6 +1578,19 @@ export interface SignatureUploadInitResponse {
 // ── Users (Team) ───────────────────────────────────────────────────────────
 export type OperatorAccountAccessType = "funding" | "field_desk" | "audit" | "capital";
 
+export type PartnerFirmPortalType = "accountant" | "broker";
+export type PartnerFirmType = "cpa_firm" | "tax_preparer" | "enrolled_agent" | "bookkeeping_accounting" | "mortgage_brokerage" | "real_estate_brokerage";
+export type TeamPartnerOnboarding =
+  | { portal_type: PartnerFirmPortalType; seat: "owner"; firm_type: PartnerFirmType; approve_owner: true }
+  | { portal_type: PartnerFirmPortalType; seat: "staff" };
+
+export type TeamPartnerStaffAttachment = {
+  portal_type: PartnerFirmPortalType;
+  seat: "staff";
+  confirm_match: true;
+  expected_email: string;
+};
+
 export interface UserRow {
   id: string;
   email: string;
@@ -1586,6 +1600,8 @@ export interface UserRow {
   referral_partner_company_name: string | null;
   /** "referral_partner" or "house"; null when there is no link. */
   company_kind?: string | null;
+  partner_portal_type?: PartnerFirmPortalType | "partner" | null;
+  partner_seat?: "owner" | "staff" | null;
   company_agreement_signed: boolean | null;
   /** The mobile on file; printed as the relationship manager's phone on production agreements. */
   phone?: string | null;
@@ -1643,6 +1659,8 @@ export interface ReferralCompany {
   name: string;
   kind: "referral_partner" | "house" | string;
   signed: boolean;
+  portal_type?: PartnerFirmPortalType | "partner" | null;
+  can_enroll_owner?: boolean;
 }
 
 export interface SignedReferralCompany {

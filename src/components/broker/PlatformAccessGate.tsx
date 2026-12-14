@@ -19,8 +19,8 @@ import { SignaturePad, type SignaturePadHandle } from "@/components/design-syste
 import { useContractStatus, useSignPlatformAccess } from "@/hooks/useApi";
 import { ContractType } from "@/lib/enums.generated";
 
-export function PlatformAccessGate() {
-  const { data: status } = useContractStatus(ContractType.PLATFORM_ACCESS);
+export function PlatformAccessGate({ onSigned, onBack }: { onSigned?: () => void; onBack?: () => void } = {}) {
+  const { data: status, isError, refetch } = useContractStatus(ContractType.PLATFORM_ACCESS);
   const sign = useSignPlatformAccess();
   const sigPadRef = useRef<SignaturePadHandle | null>(null);
   const [typedName, setTypedName] = useState("");
@@ -37,7 +37,7 @@ export function PlatformAccessGate() {
       typed_name: typedName.trim(),
       esign_consent: true,
       signature_data_url: sigPad.getDataUrl(),
-    });
+    }, { onSuccess: onSigned });
   }
 
   const doc = status?.document;
@@ -49,6 +49,7 @@ export function PlatformAccessGate() {
     <div className="bareshell" style={{ display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 20px" }}>
       <div className="grid" style={{ width: "min(760px, 100%)" }}>
         <div>
+          {onBack && <Btn type="button" onClick={onBack} disabled={sign.isPending}>Back to agreement setup</Btn>}
           <PageHeader title="Platform Access Agreement" />
           <Sub>
             Before you can access leads, chat, or any other part of the platform, please read and sign the
@@ -58,7 +59,10 @@ export function PlatformAccessGate() {
 
         {!doc ? (
           <Panel>
-            <Sub>Loading agreement…</Sub>
+            {isError ? <>
+              <StatusLine tone="bad">The agreement could not be loaded.</StatusLine>
+              <Btn type="button" onClick={() => void refetch()}>Try again</Btn>
+            </> : <Sub>Loading agreement…</Sub>}
           </Panel>
         ) : (
           <Panel title={doc.title}>

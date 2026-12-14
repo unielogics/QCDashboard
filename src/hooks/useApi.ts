@@ -1814,12 +1814,16 @@ export function useInviteUser() {
   const qc = useQueryClient();
   return useMutation({
     // invalidates: ["users"]
-    mutationFn: (body: { email: string; name: string; role: Role; company_name?: string; referral_partner_company_id?: string; phone?: string; account_types?: import("@/lib/types").OperatorAccountAccessType[] }) =>
+    mutationFn: (body: { email: string; name: string; role: Role; company_name?: string; referral_partner_company_id?: string; phone?: string; account_types?: import("@/lib/types").OperatorAccountAccessType[]; partner_onboarding?: import("@/lib/types").TeamPartnerOnboarding }) =>
       apiCall<UserRow>("/users", {
         method: "POST",
         body: JSON.stringify(body),
       }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["users"] }); qc.invalidateQueries({ queryKey: ["referral-companies"] }); },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["users"] });
+      void qc.invalidateQueries({ queryKey: ["referral-companies"] });
+      void qc.invalidateQueries({ queryKey: ["admin-partner-workspace"] });
+    },
   });
 }
 
@@ -1828,7 +1832,7 @@ export function useUpdateUserRole() {
   const qc = useQueryClient();
   return useMutation({
     // invalidates: ["users"]
-    mutationFn: ({ userId, ...patch }: { userId: string; role?: Role; name?: string; phone?: string | null; company_name?: string; referral_partner_company_id?: string | null; account_types?: import("@/lib/types").OperatorAccountAccessType[] }) =>
+    mutationFn: ({ userId, ...patch }: { userId: string; role?: Role; name?: string; phone?: string | null; company_name?: string; referral_partner_company_id?: string | null; account_types?: import("@/lib/types").OperatorAccountAccessType[]; partner_onboarding?: import("@/lib/types").TeamPartnerStaffAttachment }) =>
       apiCall<UserRow>(`/users/${userId}`, {
         method: "PATCH",
         body: JSON.stringify(patch),
@@ -1836,6 +1840,8 @@ export function useUpdateUserRole() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["users"] });
       void qc.invalidateQueries({ queryKey: ["dealer-prospect-user-access"] });
+      void qc.invalidateQueries({ queryKey: ["referral-companies"] });
+      void qc.invalidateQueries({ queryKey: ["admin-partner-workspace"] });
     },
   });
 }

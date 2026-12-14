@@ -108,7 +108,10 @@ export function AdminPartnerWorkspaceFrame({
                 <button className={portalStyles.primary} type="button" onClick={() => void companies.refetch()}>Try again</button>
               </>
             ) : companies.isPending ? <p role="status">Loading firms…</p>
-              : firms.length === 0 ? <p>No firms are available for this account type.</p>
+              : firms.length === 0 ? <div className={styles.selectFirm}>
+                <p>No firms are available for this account type.</p>
+                <Link className={portalStyles.primary} href="/settings?section=team">Set up a firm in Teams</Link>
+              </div>
               : (
                 <form className={styles.selectFirm} onSubmit={event => {
                   event.preventDefault();

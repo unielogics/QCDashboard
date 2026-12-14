@@ -71,7 +71,8 @@ import type {
 } from "@/lib/types";
 import { useAuthedApi, useInitSignatureUpload } from "@/hooks/useApi";
 import { TeamMemberDrawer } from "@/components/settings/TeamMemberDrawer";
-import { roleAccessProfile } from "@/lib/roleAccess";
+import { isReferralPartner, roleAccessProfile } from "@/lib/roleAccess";
+import { teamPartnerWorkspace } from "@/lib/teamPartnerAccess";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { DealAnalyzerSection } from "./DealAnalyzerSection";
@@ -1650,6 +1651,7 @@ function TeamSection({ canEdit }: { canEdit: boolean }) {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const selectedUser = users?.find((user) => user.id === selectedUserId) ?? null;
+  const companyById = useMemo(() => new Map(companies.map(company => [company.id, company])), [companies]);
   const teamMembers = useMemo(() => users ?? [], [users]);
   const { rows: orderedTeamMembers, isPinned, togglePin } = usePinnedRows({
     rows: teamMembers,
@@ -1699,6 +1701,8 @@ function TeamSection({ canEdit }: { canEdit: boolean }) {
             {orderedTeamMembers.map((u) => {
               const isSelf = me?.id === u.id;
               const access = roleAccessProfile(u.role);
+              const company = u.referral_partner_company_id ? companyById.get(u.referral_partner_company_id) : undefined;
+              const firmWorkspace = teamPartnerWorkspace(u.role, u.partner_portal_type ?? company?.portal_type);
               const loginTone = u.account_status === "suspended"
                 ? "bad"
                 : u.login_state === "active" ? "ok" : u.login_state === "invite_failed" ? "bad" : "warn";
@@ -1714,7 +1718,11 @@ function TeamSection({ canEdit }: { canEdit: boolean }) {
                     <div className="grid g2"><span>{u.email}</span><span className="sub">{u.phone || "No phone on file"}</span></div>
                   </Td>
                   <Td>
-                    <div className="grid g2"><b>{access.label}</b><span className="sub">{access.workspace}</span></div>
+                    <div className="grid g2">
+                      <b>{firmWorkspace?.label ?? access.label}</b>
+                      <span className="sub">{firmWorkspace?.workspace ?? access.workspace}</span>
+                      {u.partner_seat ? <span className="sub">{u.partner_seat === "owner" ? "Firm owner" : "Firm staff"}</span> : null}
+                    </div>
                   </Td>
                   <Td>
                     <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -1737,7 +1745,7 @@ function TeamSection({ canEdit }: { canEdit: boolean }) {
                     <div className="grid g2">
                       <span className="sub">Joined {fmtDate(u.created_at) || "unknown"}</span>
                       <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                      {u.role === Role.DEALER_PARTNER ? (
+                      {isReferralPartner(u.role) || firmWorkspace ? (
                         u.platform_access_signed_at
                           ? <CellChip tone="ok">PAA signed {fmtDate(u.platform_access_signed_at)}</CellChip>
                           : <CellChip tone="warn" title="Signed at first sign-in through the Platform Access gate">PAA missing</CellChip>

@@ -788,6 +788,14 @@ jobs:
           tests/admin-partner-workspace-live.spec.ts
           --project=compact-1280 --project=mobile-390
 
+      - name: Verify Teams invitations and Agreement Portal
+        run: >-
+          pnpm exec playwright test
+          tests/team-partner-enrollment.spec.ts
+          tests/partner-onboarding.spec.ts
+          tests/partner-portal-home.spec.ts
+          --project=compact-1280 --project=mobile-390
+
       - name: Verify file EIN controls with synthetic APIs
         run: pnpm test:file-ein
 
