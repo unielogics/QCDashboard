@@ -9,7 +9,7 @@ import { saveBlobAs } from "@/lib/bucketFileSelection";
 import { Role } from "@/lib/enums.generated";
 import { MIDDESK_FIXTURES, MIDDESK_RUN_LABELS, isMiddeskMonitoring, isMiddeskReviewedSearchAllowed, isMiddeskRun, isMiddeskRunInProgress, isMiddeskSandboxRead, middeskFixtureLabel,
   type MiddeskBlockReason, type MiddeskFixture, type MiddeskReviewedSearch, type MiddeskRun, type MiddeskSandboxRead, type MiddeskSearchDraft } from "@/lib/middeskSandbox";
-import { MiddeskFindings } from "./MiddeskFindings";
+import { MiddeskReportCockpit } from "./MiddeskReportCockpit";
 import { MiddeskMonitoring } from "./MiddeskMonitoring";
 import { MiddeskReportPreview } from "./MiddeskReportPreview";
 import { MiddeskSearchReview } from "./MiddeskSearchReview";
@@ -332,8 +332,10 @@ function ScopedResearch({ profileId, authScope, fallback, monitoringOnly, unavai
           ? "Waiting for Middesk. This result updates automatically."
           : "Middesk has not confirmed this request. Refresh its result before starting another run."}</p> : null}
         {selectedRun.status === "failed" ? <p role="alert" className={styles.error}>This synthetic research run failed. Refresh the result or start another sandbox run.</p> : null}
-        {selectedRun.report_available ? <MiddeskReportPreview profileId={profileId} runId={selectedRun.id} /> : null}
-        {selectedRun.findings.length ? <MiddeskFindings key={selectedRun.id} findings={selectedRun.findings} /> : null}
+        {selectedRun.findings.length || selectedRun.report_available ?
+          <MiddeskReportCockpit key={selectedRun.id} synthetic findings={selectedRun.findings}
+            preview={selectedRun.report_available ? <MiddeskReportPreview profileId={profileId} runId={selectedRun.id} /> : null}
+          /> : null}
       </section> : enabled && !query.isPending ? <p className="sub">No sandbox research has been run for this file.</p> : null}
     </section>
   </Panel>;

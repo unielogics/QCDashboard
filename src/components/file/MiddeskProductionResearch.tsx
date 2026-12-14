@@ -13,9 +13,9 @@ import {
   isMiddeskProductionUcc, isMiddeskProductList, isMiddeskProductSelection, middeskProductKeys,
   type MiddeskProductKey, type MiddeskProductionBusiness, type MiddeskProductionRead, type MiddeskProductionRun,
 } from "@/lib/middeskProduction";
-import { MiddeskFindings } from "./MiddeskFindings";
+import { MiddeskReportCockpit } from "./MiddeskReportCockpit";
 import { MiddeskOrderOptions, MiddeskOrderSummary, MiddeskProductResults } from "./MiddeskOrderOptions";
-import { MiddeskProductionEvidence, MiddeskUccResults } from "./MiddeskProductionEvidence";
+import { hasProviderEvidence, MiddeskProductionEvidence, MiddeskUccResults } from "./MiddeskProductionEvidence";
 import { MiddeskReportPreview } from "./MiddeskReportPreview";
 import { MiddeskSandboxResearch } from "./MiddeskSandboxResearch";
 import styles from "./MiddeskProductionResearch.module.css";
@@ -340,14 +340,27 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
   const showProducts = productMode && (canReview || (canRefresh && hasResult && products.length > 0));
   const showUcc = (!productMode && hasResult) || (ucc && ucc.status !== "not_ordered");
 
-  return <Panel title="Extended Research" sub="Business verification for underwriting."
+  const searchResults = products.filter(item => item.status !== "not_ordered" && (item.product !== "ucc_liens" || !showUcc));
+  const options = showProducts ? <MiddeskOrderOptions existing={Boolean(run)} businessName={evidence?.name}
+    products={products} available={available} selected={selected} disabled={busy || needsRefresh}
+    onChange={products => setChoices({ runId: run?.id, products })} /> : null;
+  const orderControls = run && options ? <div className={styles.workspace}>
+    {options}
+    <div className={styles.actions}>
+      {available.length ? <Btn variant="pri" disabled={busy || !canOrder || !selected.length}
+        onClick={() => {
+          setError(null);
+          setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: false, products: selected });
+        }}>Review additional searches</Btn> : null}
+    </div>
+  </div> : null;
+
+  return <Panel title="Extended Research" sub="Business verification for underwriting." className={styles.reportPanel}
     actions={<CellChip tone="acc">Live · Middesk Verify</CellChip>}>
     <section className={styles.workspace} aria-label="Live Middesk verification" aria-busy={busy}>
       {capability.isError ? <p role="status" className="sub">Research status is temporarily unavailable. The last saved result is shown below.</p> : null}
       {!capability.isError && (!capability.data.enabled || (!run && !canReview)) ? <p role="status" className="sub">{unavailable}</p> : null}
-      {showProducts ? <MiddeskOrderOptions existing={Boolean(run)} businessName={evidence?.name}
-        products={products} available={available} selected={selected} disabled={busy || needsRefresh}
-        onChange={products => setChoices({ runId: run?.id, products })} /> : null}
+      {!run && options}
       {productMode && hasResult && !products.length && canRefresh ?
         <p className="sub">Refresh the report status to check available searches on this Middesk record.</p> : null}
       {!run && canReview && !productMode ? <p className="sub">No live Middesk verification is linked to this file.</p> : null}
@@ -355,11 +368,6 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
         {canReview ? <Btn variant="pri" disabled={busy} onClick={openReview}>
           Review business verification
         </Btn> : null}
-        {showProducts && run && available.length ? <Btn variant="pri" disabled={busy || !canOrder || !selected.length}
-          onClick={() => {
-            setError(null);
-            setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: false, products: selected });
-          }}>Review additional searches</Btn> : null}
         {canRefresh ? <Btn disabled={busy} onClick={() => { void refreshRun(); }}>Refresh report status</Btn> : null}
         {middeskUrl ? <BtnLink href={middeskUrl} target="_blank" rel="noopener noreferrer">Open in Middesk</BtnLink> : null}
         {capability.isError || (!run && error) || run?.status === "submitting" ? <Btn disabled={busy} onClick={() => { void capability.refetch(); }}>Check saved status</Btn> : null}
@@ -384,19 +392,24 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
             <MiddeskOrderSummary selected={suggestions} />
           </> : null}
         {run.status === "failed" ? <p role="status" className="sub">Middesk could not complete the verification. Contact an administrator to review this run.</p> : null}
-        <MiddeskProductResults products={products.filter(item => item.product !== "ucc_liens" || !showUcc)} />
-        {showUcc ? <MiddeskUccResults ucc={ucc} product={products.find(item => item.product === "ucc_liens")}
-          canRequest={canRequestUcc} busy={busy}
-          onReview={() => {
-            setError(null);
-            setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: true, products: ["ucc_liens"] });
-          }} /> : null}
-        {hasResult || checks.length ? <MiddeskFindings findings={checks.map(finding => ({
-          key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail || finding.sub_label,
-        }))} /> : null}
-        {evidence ? <MiddeskProductionEvidence details={evidence} /> : hasResult ?
-          <p className="sub">Refresh the report status to retrieve available details for this saved verification.</p> : null}
-        {hasResult && run.report_available ? <MiddeskReportPreview profileId={profileId} runId={run.id} production /> : null}
+        {hasResult || checks.length || searchResults.length || showUcc || (evidence && hasProviderEvidence(evidence)) ?
+          <MiddeskReportCockpit key={run.id}
+            details={evidence} products={products} ucc={ucc}
+            findings={checks.map(finding => ({
+              key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail || finding.sub_label,
+            }))}
+            searches={searchResults.length ? <MiddeskProductResults products={searchResults} /> : null}
+            filings={showUcc ? <MiddeskUccResults ucc={ucc} product={products.find(item => item.product === "ucc_liens")}
+              canRequest={canRequestUcc} busy={busy}
+              onReview={() => {
+                setError(null);
+                setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: true, products: ["ucc_liens"] });
+              }} /> : null}
+            evidence={evidence && hasProviderEvidence(evidence) ? <MiddeskProductionEvidence details={evidence} /> : hasResult ?
+              <p className="sub">Refresh the report status to retrieve available details for this saved verification.</p> : null}
+            orders={orderControls}
+            preview={hasResult && run.report_available ? <MiddeskReportPreview profileId={profileId} runId={run.id} production /> : null}
+          /> : null}
       </div> : null}
     </section>
     {review ? <Drawer open width="md" onClose={() => setReview(null)} title="Review business verification"

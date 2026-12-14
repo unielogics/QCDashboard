@@ -1,6 +1,9 @@
 import { useId } from "react";
+import { Icon } from "@/components/design-system/Icon";
 import { Btn, CellChip } from "@/components/ds";
 import { middeskProductKeys, type MiddeskProduct, type MiddeskProductKey } from "@/lib/middeskProduction";
+import { MiddeskEvidenceGroup, MiddeskProductRecords } from "./MiddeskProductionEvidence";
+import views from "./MiddeskEvidenceViews.module.css";
 import styles from "./MiddeskProductionResearch.module.css";
 
 const labels: Record<MiddeskProductKey, string> = {
@@ -31,6 +34,9 @@ const statuses: Record<MiddeskProduct["status"], string> = {
 
 function SearchStatus({ result }: { result: MiddeskProduct }) {
   const { status, count } = result;
+  if (status === "complete" && count != null && count < result.records.length) {
+    return <CellChip tone="warn">Check count</CellChip>;
+  }
   const tone = status === "complete" ? (count === 0 ? "ok" : "acc")
     : status === "failed" || status === "submission_unconfirmed" ? "warn" : "mut";
   return <CellChip tone={tone}>{statuses[status]}{status === "complete" && count != null ? ` · ${count}` : ""}</CellChip>;
@@ -106,23 +112,32 @@ export function MiddeskOrderSummary({ selected, existing }: { selected: MiddeskP
   </section>;
 }
 
+const productIcons: Record<MiddeskProductKey, string> = {
+  web_analysis: "link", industry_classification: "layers", tax_liens: "dollar",
+  ucc_liens: "doc", litigations: "hammer", bankruptcies: "vault",
+};
+
 function SearchOutcome({ result }: { result: MiddeskProduct }) {
   const { count, status, records } = result;
   if (status === "submission_unconfirmed" || status === "failed") {
-    return <p className="sub">Check this order with Middesk before requesting any further action.</p>;
+    return <p className={views.note} data-tone="warn">
+      <Icon name="alert" size={15} aria-hidden="true" />
+      Check this order with Middesk before requesting any further action.
+    </p>;
   }
-  if (status !== "complete") return <p className="sub">Refresh the report status to check for updates.</p>;
-  return <>
-    {!records.length ? <p className="sub">{count === 0 ? "No records returned."
+  if (status !== "complete") return <p className={views.note}>
+    <Icon name="refresh" size={15} aria-hidden="true" />
+    Refresh the report status to check for updates.
+  </p>;
+  if (!records.length) return <p className={views.note} data-tone={count === 0 ? "ok" : undefined}>
+    <Icon name={count === 0 ? "check" : "doc"} size={15} aria-hidden="true" />
+    {count === 0 ? "No records returned."
       : count == null ? "Middesk marked this search complete but has not provided a result."
-        : "Middesk provided a count without record details."}</p> : <>
-      {count != null && records.length < count ? <p className="sub">Showing {records.length} of {count} records.</p> : null}
-      <ul className={styles.evidenceList}>{records.map((row, index) => <li key={index}>
-        <strong>{row.title}</strong>
-        <dl className={styles.evidenceFields}>{row.fields.map((field, fieldIndex) =>
-          <div key={fieldIndex}><dt>{field.label}</dt><dd>{field.value}</dd></div>)}</dl>
-      </li>)}</ul>
-    </>}
+        : "Middesk provided a count without record details."}
+  </p>;
+  return <>
+    {count != null && records.length < count ? <p className="sub">Showing {records.length} of {count} records.</p> : null}
+    <MiddeskProductRecords product={result.product} records={records} />
   </>;
 }
 
@@ -130,12 +145,11 @@ export function MiddeskProductResults({ products }: { products: MiddeskProduct[]
   const id = useId();
   const orders = products.filter(item => item.status !== "not_ordered");
   if (!orders.length) return null;
-  return <section className={styles.researchSection} aria-labelledby={id}>
+  return <section className={views.section} aria-labelledby={id}>
     <h3 id={id}>Search results</h3>
-    {orders.map(item => <details key={item.product} className={styles.evidenceGroup}
-      open={item.status === "failed" || item.status === "submission_unconfirmed"}>
-      <summary>{labels[item.product]}{" "}<SearchStatus result={item} /></summary>
-      <div className={styles.evidenceContent}><SearchOutcome result={item} /></div>
-    </details>)}
+    {orders.map(item => <MiddeskEvidenceGroup key={item.product} section={item.product}
+      icon={productIcons[item.product]} title={labels[item.product]} status={<SearchStatus result={item} />}>
+      <SearchOutcome result={item} />
+    </MiddeskEvidenceGroup>)}
   </section>;
 }
