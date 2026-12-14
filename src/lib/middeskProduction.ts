@@ -17,17 +17,49 @@ type ProductionBusinessRead = {
 };
 
 const runStates = ["submitting", "pending", "complete", "needs_review", "failed", "submission_unconfirmed"] as const;
-const findingCategories = ["name", "address", "registration"] as const;
-const findingStatuses = ["match", "review", "no_match"] as const;
+const findingStatuses = ["match", "review", "no_match", "pending", "unavailable"] as const;
+const uccStates = ["not_ordered", "submitting", "pending", "complete", "failed", "submission_unconfirmed", "unavailable"] as const;
 const blockReasons = ["pilot_file_required", "production_disabled", "credential_required", "business_identity_required"] as const;
 const addressFields = ["address_line1", "city", "state", "postal_code"] as const;
 
 type RunState = typeof runStates[number];
-type FindingCategory = typeof findingCategories[number];
 type FindingStatus = typeof findingStatuses[number];
 type BlockReason = typeof blockReasons[number];
 
-type ProductionFinding = { category: FindingCategory; status: FindingStatus; label: string };
+type DetailText = string | null;
+export type ProductionFinding = { category: string; status: FindingStatus; label: string; sub_label?: DetailText; detail?: DetailText };
+type LienEvidence = { lien_source_count?: number | null; lien_source_states?: string[] | null };
+
+export type MiddeskProductionDetails = {
+  name?: DetailText;
+  website?: DetailText;
+  formation?: { entity_type?: DetailText; date?: DetailText; state?: DetailText; status?: DetailText } | null;
+  names?: (LienEvidence & { name: string; type?: DetailText; submitted?: boolean | null; source_types: string[] })[] | null;
+  addresses?: (LienEvidence & {
+    line1?: DetailText; line2?: DetailText; city?: DetailText; state?: DetailText; postal_code?: DetailText;
+    full_address?: DetailText; property_type?: DetailText; deliverable?: boolean | null; source_types?: string[] | null;
+    risk_rating?: DetailText; location_count?: number | null;
+  })[] | null;
+  registrations?: {
+    name?: DetailText; state?: DetailText; jurisdiction?: DetailText; status?: DetailText; sub_status?: DetailText;
+    entity_type?: DetailText; file_number?: DetailText; filing_date?: DetailText;
+  }[] | null;
+  people?: { name: string; titles: string[]; source_types: string[] }[] | null;
+  connections?: { name: string; confidence?: number | null; people: string[]; addresses: string[]; businesses: string[] }[] | null;
+  connections_count?: number | null;
+  checks?: ProductionFinding[] | null;
+  watchlist_hit_count?: number | null;
+};
+
+export type MiddeskProductionUcc = {
+  status: typeof uccStates[number];
+  can_request: boolean;
+  filing_count: number | null;
+  filings: {
+    filing_number?: DetailText; status?: DetailText; state?: DetailText; filing_date?: DetailText; lapse_date?: DetailText;
+    secured_parties: string[]; collateral_type?: DetailText; collateral?: DetailText; document_count?: number | null;
+  }[];
+};
 
 export type MiddeskProductionRun = {
   id: string;
@@ -38,6 +70,9 @@ export type MiddeskProductionRun = {
   updated_at: string;
   business_address_saved?: boolean | null;
   business_name_saved?: boolean | null;
+  provider_business_id?: string | null;
+  details?: MiddeskProductionDetails | null;
+  ucc?: MiddeskProductionUcc | null;
 };
 
 export type MiddeskProductionRead = {
@@ -52,6 +87,51 @@ const record = (value: unknown): value is Record<string, unknown> => Boolean(val
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && Boolean(value.trim());
 const nullableText = (value: unknown): boolean => value === null || typeof value === "string";
 const member = <T extends string>(values: readonly T[], value: unknown): value is T => values.includes(value as T);
+const optionalText = (value: Record<string, unknown>, fields: string[]): boolean =>
+  fields.every(field => value[field] === undefined || nullableText(value[field]));
+const textList = (value: unknown): value is string[] => Array.isArray(value) && value.every(nonEmpty);
+const optionalList = (value: unknown, validate: (item: unknown) => boolean): boolean =>
+  value == null || (Array.isArray(value) && value.every(validate));
+const count = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+function isFinding(value: unknown): value is ProductionFinding {
+  return record(value) && nonEmpty(value.category) && nonEmpty(value.label) && member(findingStatuses, value.status)
+    && optionalText(value, ["sub_label", "detail"]);
+}
+
+function hasValidLienEvidence(value: Record<string, unknown>): boolean {
+  return (value.lien_source_count == null || count(value.lien_source_count))
+    && (value.lien_source_states == null || textList(value.lien_source_states));
+}
+
+export function isMiddeskProductionDetails(value: unknown): value is MiddeskProductionDetails {
+  return record(value) && optionalText(value, ["name", "website"])
+    && (value.formation == null || (record(value.formation) && optionalText(value.formation, ["entity_type", "date", "state", "status"])))
+    && optionalList(value.names, name => record(name) && nonEmpty(name.name) && optionalText(name, ["type"])
+      && (name.submitted == null || typeof name.submitted === "boolean") && textList(name.source_types) && hasValidLienEvidence(name))
+    && optionalList(value.addresses, address => record(address) && optionalText(address,
+      ["line1", "line2", "city", "state", "postal_code", "full_address", "property_type", "risk_rating"])
+      && (address.deliverable == null || typeof address.deliverable === "boolean")
+      && (address.source_types == null || textList(address.source_types))
+      && (address.location_count == null || count(address.location_count)) && hasValidLienEvidence(address))
+    && optionalList(value.registrations, registration => record(registration) && optionalText(registration,
+      ["name", "state", "jurisdiction", "status", "sub_status", "entity_type", "file_number", "filing_date"]))
+    && optionalList(value.people, person => record(person) && nonEmpty(person.name) && textList(person.titles) && textList(person.source_types))
+    && optionalList(value.connections, connection => record(connection) && nonEmpty(connection.name)
+      && (connection.confidence == null || (typeof connection.confidence === "number" && Number.isFinite(connection.confidence)))
+      && textList(connection.people) && textList(connection.addresses) && textList(connection.businesses))
+    && (value.connections_count == null || count(value.connections_count))
+    && (value.watchlist_hit_count == null || count(value.watchlist_hit_count))
+    && optionalList(value.checks, isFinding);
+}
+
+export function isMiddeskProductionUcc(value: unknown): value is MiddeskProductionUcc {
+  return record(value) && member(uccStates, value.status) && typeof value.can_request === "boolean"
+    && (value.filing_count === null || count(value.filing_count))
+    && Array.isArray(value.filings) && value.filings.every(filing => record(filing)
+      && optionalText(filing, ["filing_number", "status", "state", "filing_date", "lapse_date", "collateral_type", "collateral"])
+      && textList(filing.secured_parties) && (filing.document_count == null || count(filing.document_count)));
+}
 
 function isBusinessRead(value: unknown): value is ProductionBusinessRead {
   if (!record(value) || !nullableText(value.legal_name)) return false;
@@ -71,8 +151,7 @@ export function isMiddeskProductionRun(value: unknown): value is MiddeskProducti
     && (value.business_name_saved == null || typeof value.business_name_saved === "boolean")
     && nonEmpty(value.created_at) && Number.isFinite(Date.parse(value.created_at))
     && nonEmpty(value.updated_at) && Number.isFinite(Date.parse(value.updated_at))
-    && Array.isArray(value.findings) && value.findings.every(finding => record(finding) && nonEmpty(finding.label)
-      && member(findingCategories, finding.category) && member(findingStatuses, finding.status));
+    && Array.isArray(value.findings) && value.findings.every(isFinding);
 }
 
 export function isMiddeskProductionRead(value: unknown): value is MiddeskProductionRead {

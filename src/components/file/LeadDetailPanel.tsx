@@ -97,7 +97,9 @@ const ProductionPackageTab = dynamic(() => import("@/components/admin/Production
 const ApplicationMissingItemCommunications = dynamic(() => import("@/components/application/ApplicationMissingItemCommunications").then(m => m.ApplicationMissingItemCommunications), { loading: sectionLoading });
 const ApplicationClientTermsPanel = dynamic(() => import("@/components/application/ApplicationClientTermsPanel").then(m => m.ApplicationClientTermsPanel), { loading: sectionLoading });
 const UnderwritingFlow = dynamic(() => import("@/components/file/UnderwritingFlow").then(m => m.UnderwritingFlow), { loading: sectionLoading });
-const MiddeskResearch = dynamic(() => import("@/components/file/MiddeskProductionResearch").then(m => m.MiddeskResearch), { loading: () => null });
+const MiddeskResearch = dynamic(() => import("@/components/file/MiddeskProductionResearch").then(m => m.MiddeskResearch), {
+  loading: () => <Panel title="Extended Research"><p className="sub" role="status">Opening Middesk research…</p></Panel>,
+});
 const UnifiedThreadConversation = dynamic(() => import("@/components/communications/UnifiedThreadConversation").then(m => m.UnifiedThreadConversation), { loading: sectionLoading });
 const AIIntakeClientConversation = dynamic(() => import("@/components/communications/AIIntakeClientCommunications").then(m => m.AIIntakeClientConversation), { loading: sectionLoading });
 const AIIntakeEmailWorkspace = dynamic(() => import("@/components/communications/AIIntakeClientCommunications").then(m => m.AIIntakeEmailWorkspace), { loading: sectionLoading });

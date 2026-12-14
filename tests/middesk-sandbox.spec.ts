@@ -24,6 +24,38 @@ const PRODUCTION_RUN = {
   created_at: "2026-12-09T18:00:00Z",
   updated_at: "2026-12-09T18:00:00Z",
 } satisfies MiddeskProductionRun;
+const COMPLETED_VERIFY = {
+  ...PRODUCTION_RUN,
+  status: "complete",
+  report_available: true,
+  provider_business_id: "2c40d432-8143-41cc-a625-020185effdad",
+  findings: [{ category: "registration", status: "match", label: "Business registration" }],
+  details: {
+    name: "Synthetic Cabinetry LLC",
+    website: "https://synthetic-cabinetry.example.test",
+    addresses: [{ line1: NEW_ADDRESS.address_line1, city: NEW_ADDRESS.city, state: NEW_ADDRESS.state,
+      postal_code: NEW_ADDRESS.postal_code, deliverable: true, source_types: ["registration", "lien"],
+      lien_source_count: 1, lien_source_states: ["NY"], risk_rating: "Low", location_count: 1 }],
+    formation: { entity_type: "llc", date: "2019-07-01", state: "NY", status: "active" },
+    registrations: [{ name: "Synthetic Cabinetry LLC", state: "NY", jurisdiction: "New York", status: "active",
+      sub_status: "Good standing", file_number: "SYNTH-REG-294" }],
+    names: [{ name: "Synthetic Cabinetry Studio", type: "dba", source_types: ["registration"] }],
+    people: [{ name: "Sam Sample", titles: ["Manager"], source_types: ["registration"] }],
+    connections: [{ name: "Synthetic Cabinets Supply", confidence: 0.82, people: ["Sam Sample"], addresses: [], businesses: [] }],
+    connections_count: 1,
+    watchlist_hit_count: 0,
+    checks: [{ category: "address", label: "Office address verified", sub_label: "Postal records match", status: "match" }],
+  },
+} satisfies MiddeskProductionRun;
+const NOT_ORDERED_UCC = { status: "not_ordered", can_request: true, filing_count: null, filings: [] } satisfies NonNullable<MiddeskProductionRun["ucc"]>;
+const PENDING_UCC = { status: "pending", can_request: false, filing_count: null, filings: [] } satisfies NonNullable<MiddeskProductionRun["ucc"]>;
+const COMPLETE_UCC = {
+  status: "complete", can_request: false, filing_count: 1,
+  filings: [{
+    filing_number: "SYNTH-UCC-569", status: "active", state: "NY", filing_date: "2023-02-01", lapse_date: "2028-02-01",
+    secured_parties: ["Synthetic Equipment Finance"], collateral_type: "Equipment", document_count: 1,
+  }],
+} satisfies NonNullable<MiddeskProductionRun["ucc"]>;
 const REVIEW_OPTIONS: MiddeskReviewOptions = {
   business_names: ["Synthetic Corporation", "Synthetic Repair LLC"],
   addresses: [OLD_ADDRESS, NEW_ADDRESS],
@@ -119,10 +151,10 @@ async function fixture(page: Page, options: Options = {}) {
       const mime = relative.endsWith(".mjs") ? "text/javascript" : relative.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
       return route.fulfill({ contentType: mime, body: await readFile(asset) });
     }
-    const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf))?)?$/);
+    const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf|ucc))?)?$/);
     if (live && options.production) {
       const method = request.method();
-      const body = method === "POST" && !live[2] ? request.postDataJSON() : null;
+      const body = method === "POST" && (!live[2] || live[3] === "ucc") ? request.postDataJSON() : null;
       calls.push({ method, path: url.pathname, actor: request.headers().authorization ?? "", body });
       if (method === "GET" && !live[3]) {
         if (options.production.readStatus) return json({ detail: SECRET }, options.production.readStatus);
@@ -137,9 +169,19 @@ async function fixture(page: Page, options: Options = {}) {
       if (method === "GET" && live[3] === "report.pdf" && live[2] === state.productionRun?.id && state.productionRun?.report_available) {
         return route.fulfill({ contentType: "application/pdf", body: pdfFontCompatibility });
       }
-      if (method === "POST" && live[3] === "refresh" && live[2] === state.productionRun?.id) {
-        state.productionRun = { ...PRODUCTION_RUN, status: "complete", report_available: true,
-          findings: [{ category: "registration", status: "match", label: "State registration" }] };
+      const currentRun = state.productionRun;
+      if (method === "POST" && live[3] === "ucc" && currentRun && live[2] === currentRun.id) {
+        if (currentRun.ucc?.status !== "not_ordered" || !currentRun.ucc.can_request || body?.confirmed !== true) {
+          return json({ detail: "The synthetic UCC request requires confirmation and one saved run." }, 409);
+        }
+        state.productionRun = { ...currentRun, ucc: PENDING_UCC };
+        return json(state.productionRun);
+      }
+      if (method === "POST" && live[3] === "refresh" && currentRun && live[2] === currentRun.id) {
+        state.productionRun = { ...currentRun, status: "complete", report_available: true,
+          findings: currentRun.findings.length ? currentRun.findings : [{ category: "registration", status: "match", label: "State registration" }],
+          ...(currentRun.ucc?.status === "pending" ? { ucc: COMPLETE_UCC } : {}),
+        };
         return json(state.productionRun);
       }
       if (method === "POST" && !live[3]) {
@@ -797,6 +839,105 @@ test("live confirmation sends only the displayed name and address and reads the 
   await livePanel(page).getByText("Read full Middesk report").click();
   await expect(livePanel(page).getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
   expect(f.calls.some(call => call.path === base + "/runs/" + PRODUCTION_RUN.id + "/report.pdf")).toBe(true);
+  clean(f);
+});
+
+test("saved Verify evidence and its PDF are visible while UCC is not ordered", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    enabled: true, block_reason: null, business: null,
+    run: { ...COMPLETED_VERIFY, ucc: NOT_ORDERED_UCC },
+  } } });
+  const verification = livePanel(page);
+  await expect(verification.getByRole("heading", { name: "UCC filings" })).toBeVisible();
+  const evidence = verification.getByRole("region", { name: "Provider evidence", exact: true });
+  await expect(verification.getByRole("region", { name: "UCC filings", exact: true })).toContainText("Not requested");
+  await expect(verification).toContainText("Office address verified");
+  const checks = verification.getByRole("region", { name: "Research findings", exact: true });
+  await checks.getByText("Addresses", { exact: true }).click();
+  await expect(checks.getByText("Postal records match", { exact: true })).toBeVisible();
+  const providerLink = verification.getByRole("link", { name: "Open in Middesk", exact: true });
+  await expect(providerLink).toHaveAttribute("href", `https://app.middesk.com/businesses/${COMPLETED_VERIFY.provider_business_id}`);
+  await expect(providerLink).toHaveAttribute("target", "_blank");
+  await expect(providerLink).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(evidence.getByText("Watchlist hits reported", { exact: true }).locator("..").locator("dd")).toHaveText("0");
+  await evidence.getByText("State registrations (1)", { exact: true }).click();
+  await expect(evidence.getByText("SYNTH-REG-294", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("Good standing", { exact: true })).toBeVisible();
+  await evidence.getByText("Addresses (1)", { exact: true }).click();
+  await expect(evidence.getByText("registration, lien", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("Linked lien sources", { exact: true }).locator("..").locator("dd")).toHaveText("1");
+  await expect(evidence.getByText("Lien source states", { exact: true }).locator("..").locator("dd")).toHaveText("NY");
+  await expect(evidence.getByText(NEW_ADDRESS.address_line1, { exact: false })).toBeVisible();
+  await evidence.getByText("Possible business connections (1)", { exact: true }).click();
+  await expect(evidence.getByText("Synthetic Cabinets Supply", { exact: true })).toBeVisible();
+  await verification.getByText("Read full Middesk report").click();
+  await expect(verification.getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
+  expect(f.calls.filter(call => call.path.endsWith("/report.pdf"))).toHaveLength(1);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("UCC requires separate confirmation and refreshes the existing Middesk run", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    enabled: true, block_reason: null, business: null,
+    run: { ...COMPLETED_VERIFY, ucc: NOT_ORDERED_UCC },
+  } } });
+  const verification = livePanel(page);
+  const startUcc = verification.getByRole("button", { name: "Review UCC search", exact: true });
+  const reviewUcc = page.getByRole("dialog", { name: "Review UCC search", exact: true });
+  const base = `/api/v1/application-profiles/${PROFILE}/middesk/production/runs/${PRODUCTION_RUN.id}`;
+  await startUcc.click();
+  await expect(reviewUcc).toContainText(/Middesk/i);
+  await expect(reviewUcc).toContainText("Synthetic Cabinetry LLC");
+  await expect(reviewUcc).toContainText(/may incur a fee/i);
+  await reviewUcc.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(reviewUcc).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
+  await startUcc.click();
+  await reviewUcc.getByRole("button", { name: "Confirm and search", exact: true }).click();
+  await expect(reviewUcc).toHaveCount(0);
+  await expect(startUcc).toHaveCount(0);
+  await expect(verification.getByRole("region", { name: "UCC filings", exact: true })).toContainText("Search pending");
+  expect(posts(f)).toEqual([{ path: base + "/ucc", method: "POST", actor: "Bearer synthetic-staff-a", body: { confirmed: true } }]);
+  await verification.getByRole("button", { name: "Refresh report status" }).click();
+  await expect(verification).toContainText("SYNTH-UCC-569");
+  await expect(verification).toContainText("Synthetic Equipment Finance");
+  await expect(verification).toContainText("Equipment");
+  await expect(verification).toContainText("SYNTH-REG-294");
+  await expect(startUcc).toHaveCount(0);
+  expect(posts(f).map(call => call.path)).toEqual([base + "/ucc", base + "/refresh"]);
+  await page.reload();
+  await expect(verification).toContainText("SYNTH-UCC-569");
+  expect(posts(f)).toHaveLength(2);
+  clean(f);
+});
+
+test("a completed UCC search can confirm zero returned filings", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    enabled: true, block_reason: null, business: null,
+    run: { ...COMPLETED_VERIFY, ucc: { status: "complete", can_request: false, filing_count: 0, filings: [] } },
+  } } });
+  const verification = livePanel(page);
+  await expect(verification.getByRole("heading", { name: "UCC filings" })).toBeVisible();
+  await expect(verification).toContainText(/no UCC filings|no filings (found|returned)|0 filings/i);
+  await expect(verification).not.toContainText(/not ordered/i);
+  await expect(verification.getByRole("button", { name: "Review UCC search", exact: true })).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("legacy saved reports do not convert missing UCC coverage to zero filings", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    enabled: true, block_reason: null, business: null,
+    run: { ...PRODUCTION_RUN, status: "complete", report_available: true, provider_business_id: "https://synthetic.invalid/business" },
+  } } });
+  const verification = livePanel(page);
+  await expect(verification.getByRole("heading", { name: "UCC filings" })).toBeVisible();
+  await expect(verification.getByRole("link", { name: "Open in Middesk", exact: true })).toHaveCount(0);
+  await expect(verification.getByRole("region", { name: "UCC filings", exact: true })).toContainText("Status unavailable");
+  await expect(verification).not.toContainText(/0 filings|no filings (found|returned)/i);
+  await expect(verification.getByRole("button", { name: "Review UCC search", exact: true })).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
   clean(f);
 });
 
