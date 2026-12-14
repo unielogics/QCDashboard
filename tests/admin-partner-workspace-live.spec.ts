@@ -260,7 +260,7 @@ test("the live cockpit renders the selected firm's files and previews a permitte
   await page.getByRole("textbox", { name: "Note to the firm" }).fill(note);
   expect(calls.some(call => call.method !== "GET")).toBe(false);
   await page.getByRole("button", { name: "Post note", exact: true }).click();
-  await expect(page.getByText(note, { exact: true })).toBeVisible();
+  await expect(page.getByRole("paragraph").and(page.getByText(note, { exact: true }))).toBeVisible();
   expect(calls.filter(call => call.method !== "GET")).toEqual([{
     path: detailPath + "/qc-comments", method: "POST", company: sterling.id, cockpit: null,
     body: { body: note, expected_company_id: sterling.id, idempotency_key: expect.any(String) },
