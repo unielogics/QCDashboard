@@ -1,3 +1,4 @@
+.reportPanel:global(.panel) { overflow: clip; }
 .workspace { display: grid; gap: 16px; min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .receipt { display: grid; gap: 14px; min-width: 0; border-top: 1px solid var(--line); padding-top: 16px; }
@@ -5,19 +6,8 @@
 .fields > div, .fields > label { display: grid; gap: 3px; }
 .fields dd { margin: 0; overflow-wrap: anywhere; }
 .error { color: var(--danger); }
-.researchSection { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-.researchSection h3, .researchSection p { margin: 0; }
-.researchSection h3 { font-size: 15px; font-weight: 650; line-height: 1.35; }
 .researchHeading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .researchHeading time { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.evidenceGroup { border: 1px solid var(--line); border-radius: 8px; }
-.evidenceGroup summary { padding: 9px 11px; font-weight: 650; cursor: pointer; }
-.evidenceContent { display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 10px; }
-.evidenceList { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
-.evidenceList > li { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 7px; padding: 10px; overflow-wrap: anywhere; }
-.evidenceFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); gap: 7px 12px; margin: 0; }
-.evidenceFields dt { font-size: 12px; color: var(--muted); }
-.evidenceFields dd { margin: 0; overflow-wrap: anywhere; }
 .uccBusiness { margin: 0 0 10px; overflow-wrap: anywhere; }
 .orderOptions { display: grid; gap: 14px; min-width: 0; container: middesk-orders / inline-size; }
 .orderOptions h3, .orderSummary h3 { font-size: 15px; line-height: 1.4; margin: 0; font-weight: 650; }

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
@@ -299,6 +299,19 @@ const result = (page: Page) => page.getByRole("region", { name: "Synthetic resea
 const start = (page: Page) => panel(page).getByRole("button", { name: "Review search", exact: true });
 const review = (page: Page) => page.getByRole("dialog", { name: "Review Middesk sandbox search", exact: true });
 const confirmRun = (page: Page) => review(page).getByRole("button", { name: "Confirm and run", exact: true });
+const reportNavigation = (report: Locator) => report.getByRole("navigation", { name: "Report sections", exact: true });
+const reportSection = (report: Locator, key: string) => report.locator(`[data-cockpit-section="${key}"]`);
+async function jumpToSection(report: Locator, label: string, key: string) {
+  const nav = reportNavigation(report);
+  const action = nav.getByRole("button", { name: label, exact: true });
+  if (key === "findings") await action.press("Enter");
+  else await action.click();
+  await expect(action).toHaveAttribute("aria-current", "location");
+  await expect(nav.locator('[aria-current="location"]')).toHaveCount(1);
+  await expect(reportSection(report, key)).toBeFocused();
+  await expect(reportSection(report, key)).toBeInViewport();
+  await expect(action).toBeInViewport();
+}
 const posts = (f: Awaited<ReturnType<typeof fixture>>) => f.calls.filter(call => call.method === "POST");
 const clean = (f: Awaited<ReturnType<typeof fixture>>) => { expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]); };
 async function ready(page: Page) { await expect(start(page)).toBeEnabled(); }
@@ -522,9 +535,14 @@ test("findings surface flagged checks first and keep separate evidence and neutr
   ];
   const f = await fixture(page, { runs: [{ ...run(), status: "needs_review", findings }] }); await ready(page);
   const research = panel(page).getByRole("region", { name: "Research findings" });
-  const counts = research.locator('dl[aria-label="Finding result counts"] dd');
-  await expect(research).toContainText("2 checks need review.");
+  const counts = reportSection(result(page), "overview").locator('dl[aria-label="Finding result counts"] dd');
+  const nav = reportNavigation(result(page));
+  await expect(nav.getByRole("button", { name: /^(Search results|UCC filings|Business details|Additional searches|Full report)/i })).toHaveCount(0);
+  await jumpToSection(result(page), "Findings", "findings");
+  await jumpToSection(result(page), "Overview", "overview");
+  await expect(result(page)).toContainText("2 checks need review.");
   await expect.poll(() => counts.allTextContents()).toEqual(["1", "1", "2", "1"]);
+  await expect(research.locator("details[open]")).toHaveCount(4);
   const summaries = research.locator("details > summary");
   await expect(summaries.first()).toContainText("EIN & tax ID");
   const ein = research.getByRole("list", { name: "EIN & tax ID findings" });
@@ -534,16 +552,18 @@ test("findings surface flagged checks first and keep separate evidence and neutr
   const other = research.getByRole("list", { name: "Other checks findings" });
   await expect(other).toContainText("Not assessed");
   const identity = summaries.filter({ hasText: "Business identity" });
-  await expect(research.getByRole("list", { name: "Business identity findings" })).toBeHidden();
+  const passed = research.getByRole("list", { name: "Business identity findings" }).getByRole("listitem");
+  await expect(passed).toBeVisible();
   await identity.focus();
   await page.keyboard.press("Enter");
-  const passed = research.getByRole("list", { name: "Business identity findings" }).getByRole("listitem");
+  await expect(passed).toBeHidden();
+  await page.keyboard.press("Enter");
   await expect(passed).toBeVisible();
   const flagged = ein.getByRole("listitem").first();
   expect(await flagged.evaluate(node => getComputedStyle(node).borderLeftColor)).not.toBe(
     await passed.evaluate(node => getComputedStyle(node).borderLeftColor),
   );
-  expect(posts(f)).toEqual([]);
+  expect(f.calls.map(call => call.method)).toEqual(["GET"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await research.screenshot({ path: info.outputPath("middesk-research-findings.png"), animations: "disabled" });
   clean(f);
@@ -951,7 +971,7 @@ test("linked Middesk orders require fee confirmation and never repeat a pending 
   expect(posts(f)).toEqual([{ path: base + "/orders", method: "POST", actor: "Bearer synthetic-staff-a", body: { confirmed: true, products: selected } }]);
   await livePanel(page).getByRole("button", { name: "Refresh report status" }).click();
   await expect(livePanel(page)).toContainText("SYNTH-UCC-569");
-  await livePanel(page).getByText("UCC order details", { exact: true }).click();
+  await expect(livePanel(page).locator("details[open] > summary").filter({ hasText: "UCC order details" })).toBeVisible();
   await expect(livePanel(page).getByText("$72,500.00", { exact: true })).toBeVisible();
   await page.reload();
   for (const key of selected) await expect(productChoice(page, key)).toBeDisabled();
@@ -960,7 +980,9 @@ test("linked Middesk orders require fee confirmation and never repeat a pending 
   await expect(details("litigations")).toContainText("No records returned");
   await expect(details("web_analysis")).toContainText("has not provided a result");
   await expect(details("web_analysis")).not.toContainText("No records returned");
-  await details("industry_classification").locator("summary").click();
+  for (const key of ["industry_classification", "web_analysis", "litigations"] as const) {
+    await expect(details(key)).toHaveJSProperty("open", true);
+  }
   await expect(details("industry_classification").getByText("337110", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(posts(f).map(call => call.path)).toEqual([base + "/orders", base + "/refresh"]);
@@ -1036,6 +1058,103 @@ test("an interrupted additional search is never retried automatically", async ({
   clean(f);
 });
 
+test("the saved report navigation moves between expanded sections without ordering or fetching the PDF", async ({ page }, info) => {
+  const f = await fixture(page, { production: { read: {
+    ...linkedBusiness, run: {
+      ...linkedBusiness.run, status: "needs_review", ucc: COMPLETE_UCC,
+      details: { ...COMPLETED_VERIFY.details, checks: [
+        ...COMPLETED_VERIFY.details.checks,
+        { category: "tin", label: "Tax ID match", status: "no_match", detail: "Synthetic mismatch" },
+        { category: "registration", label: "Registration status", status: "review", detail: "Check filing date" },
+        { category: "watchlist", label: "Watchlist screening", status: "pending" },
+      ] },
+      products: productStates({
+        ucc_liens: { status: "complete", can_request: false, count: 1 },
+        industry_classification: { status: "complete", can_request: false, count: 1,
+          records: [{ title: "Cabinet making", fields: [{ label: "NAICS", value: "337110" }] }] },
+        litigations: { status: "complete", can_request: false, count: 0 },
+        tax_liens: { status: "pending", can_request: false },
+      }),
+    },
+  } } });
+  const report = livePanel(page);
+  const nav = reportNavigation(report);
+  const overview = reportSection(report, "overview");
+  await expect(nav).toBeVisible();
+  await expect(overview.locator('dl[aria-label="Finding result counts"] dd')).toHaveText(["1", "1", "1", "1"]);
+  await expect(reportSection(report, "findings").locator("details[open]")).toHaveCount(4);
+  await expect(reportSection(report, "searches").getByText("337110", { exact: true })).toBeVisible();
+  await expect(reportSection(report, "ucc").getByText(/SYNTH-UCC-569/)).toBeVisible();
+  await expect(reportSection(report, "evidence").getByText("SYNTH-REG-294", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await jumpToSection(report, "Overview", "overview");
+  await page.screenshot({ path: info.outputPath("middesk-report-overview.png"), animations: "disabled" });
+  await jumpToSection(report, "Findings", "findings");
+  const finding = reportSection(report, "findings").getByRole("listitem").filter({ hasText: "Synthetic mismatch" });
+  await reportSection(report, "findings").locator("summary").filter({ hasText: "EIN & tax ID" }).click();
+  await expect(finding).toBeHidden();
+  await overview.getByRole("button", { name: "Tax ID match" }).click();
+  await expect(finding).toBeFocused();
+  await expect(finding).toBeInViewport();
+  await expect(overview.getByRole("button", { name: /UCC filings/ })).toHaveAttribute("data-state", "found");
+  await expect(overview.getByRole("button", { name: /Litigation/ })).toHaveAttribute("data-state", "none");
+  const pending = overview.getByRole("button", { name: /Tax liens/ });
+  await expect(pending).toHaveAttribute("data-state", "unknown");
+  await expect(pending).toContainText("Pending");
+  const liens = reportSection(report, "searches").locator('details[data-report-section="tax_liens"]');
+  await liens.locator("summary").click();
+  await expect(liens).toHaveJSProperty("open", false);
+  await pending.click();
+  await expect(liens).toHaveJSProperty("open", true);
+  await expect(liens).toBeFocused();
+  await expect(liens).toBeInViewport();
+  await jumpToSection(report, "Search results", "searches");
+  await jumpToSection(report, "UCC filings", "ucc");
+  await jumpToSection(report, "Business details", "evidence");
+  const registrations = reportSection(report, "evidence").locator('[data-report-section="registrations"]');
+  await report.getByRole("combobox", { name: "Jump to detail" }).selectOption("registrations");
+  await expect(registrations).toBeFocused();
+  await expect(registrations).toBeInViewport();
+  await jumpToSection(report, "Additional searches", "orders");
+  await expect(reviewAdditional(page)).toBeDisabled();
+  await jumpToSection(report, "Overview", "overview");
+  const base = `/api/v1/application-profiles/${PROFILE}/middesk/production`;
+  expect(f.calls.map(call => call.path)).toEqual([base]);
+  await jumpToSection(report, "Full report", "report");
+  await expect(report.getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  expect(f.calls.map(call => call.path)).toEqual([base, base + "/runs/" + COMPLETED_VERIFY.id + "/report.pdf"]);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("dark report distinguishes active liens from active businesses and charts only disclosed filings", async ({ page }, info) => {
+  const f = await fixture(page, { dark: true, production: { read: {
+    ...linkedBusiness, run: {
+      ...linkedBusiness.run, report_available: false,
+      details: { ...COMPLETED_VERIFY.details, addresses: [{ ...COMPLETED_VERIFY.details.addresses[0], risk_rating: "High" }] },
+      products: productStates({ ucc_liens: { status: "complete", can_request: false, count: 4 } }),
+      ucc: { ...COMPLETE_UCC, filing_count: 4, filings: [
+        ...COMPLETE_UCC.filings, { ...COMPLETE_UCC.filings[0], filing_number: "SYNTH-UCC-570", status: "terminated" },
+      ] },
+    },
+  } } });
+  const report = livePanel(page);
+  const ucc = reportSection(report, "ucc");
+  const evidence = reportSection(report, "evidence");
+  await expect(ucc).toContainText("4 UCC filings returned. 2 with available details.");
+  await expect(ucc.locator("figcaption")).toContainText("2 shown");
+  await expect(ucc.locator("figure li strong")).toHaveText(["1", "1"]);
+  await expect(ucc.locator('dd [data-tone="warn"]')).toHaveText("active");
+  await expect(evidence.locator('dd [data-tone="ok"]').getByText("active", { exact: true }).first()).toBeVisible();
+  await expect(evidence.locator('dd [data-tone="danger"]')).toHaveText("High");
+  await expect(reportNavigation(report).getByRole("button", { name: /^(Search results|Full report)/i })).toHaveCount(0);
+  await jumpToSection(report, "UCC filings", "ucc");
+  await page.screenshot({ path: info.outputPath("middesk-ucc-dark.png"), animations: "disabled" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(f.calls.map(call => call.method)).toEqual(["GET"]);
+  clean(f);
+});
+
 test("saved Verify evidence and its PDF are visible while UCC is not ordered", async ({ page }) => {
   const f = await fixture(page, { production: { read: {
     enabled: true, block_reason: null, business: null,
@@ -1047,23 +1166,24 @@ test("saved Verify evidence and its PDF are visible while UCC is not ordered", a
   await expect(verification.getByRole("region", { name: "UCC filings", exact: true })).toContainText("Not requested");
   await expect(verification).toContainText("Office address verified");
   const checks = verification.getByRole("region", { name: "Research findings", exact: true });
-  await checks.getByText("Addresses", { exact: true }).click();
+  await expect(checks.locator("details:not([open])")).toHaveCount(0);
   await expect(checks.getByText("Postal records match", { exact: true })).toBeVisible();
   const providerLink = verification.getByRole("link", { name: "Open in Middesk", exact: true });
   await expect(providerLink).toHaveAttribute("href", `https://app.middesk.com/businesses/${COMPLETED_VERIFY.provider_business_id}`);
   await expect(providerLink).toHaveAttribute("target", "_blank");
   await expect(providerLink).toHaveAttribute("rel", "noopener noreferrer");
   await expect(evidence.getByText("Watchlist hits reported", { exact: true }).locator("..").locator("dd")).toHaveText("0");
-  await evidence.getByText("State registrations (1)", { exact: true }).click();
+  await expect(evidence.locator("details[open]")).toHaveCount(5);
+  await expect(evidence.getByText("Synthetic Cabinetry Studio", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("Manager", { exact: true })).toBeVisible();
   await expect(evidence.getByText("SYNTH-REG-294", { exact: true })).toBeVisible();
   await expect(evidence.getByText("Good standing", { exact: true })).toBeVisible();
-  await evidence.getByText("Addresses (1)", { exact: true }).click();
   await expect(evidence.getByText("registration, lien", { exact: true })).toBeVisible();
   await expect(evidence.getByText("Linked lien sources", { exact: true }).locator("..").locator("dd")).toHaveText("1");
   await expect(evidence.getByText("Lien source states", { exact: true }).locator("..").locator("dd")).toHaveText("NY");
   await expect(evidence.getByText(NEW_ADDRESS.address_line1, { exact: false })).toBeVisible();
-  await evidence.getByText("Possible business connections (1)", { exact: true }).click();
   await expect(evidence.getByText("Synthetic Cabinets Supply", { exact: true })).toBeVisible();
+  expect(f.calls.filter(call => call.path.endsWith("/report.pdf"))).toHaveLength(0);
   await verification.getByText("Read full Middesk report").click();
   await expect(verification.getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
   expect(f.calls.filter(call => call.path.endsWith("/report.pdf"))).toHaveLength(1);
