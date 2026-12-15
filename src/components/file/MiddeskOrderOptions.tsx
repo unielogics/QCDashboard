@@ -117,7 +117,7 @@ const productIcons: Record<MiddeskProductKey, string> = {
   ucc_liens: "doc", litigations: "hammer", bankruptcies: "vault",
 };
 
-function SearchOutcome({ result }: { result: MiddeskProduct }) {
+function SearchOutcome({ result, automatic }: { result: MiddeskProduct; automatic: boolean }) {
   const { count, status, records } = result;
   if (status === "submission_unconfirmed" || status === "failed") {
     return <p className={views.note} data-tone="warn">
@@ -127,7 +127,7 @@ function SearchOutcome({ result }: { result: MiddeskProduct }) {
   }
   if (status !== "complete") return <p className={views.note}>
     <Icon name="refresh" size={15} aria-hidden="true" />
-    Refresh the report status to check for updates.
+    {automatic ? "Results will appear here automatically." : "Refresh the report status to check for updates."}
   </p>;
   if (!records.length) return <p className={views.note} data-tone={count === 0 ? "ok" : undefined}>
     <Icon name={count === 0 ? "check" : "doc"} size={15} aria-hidden="true" />
@@ -141,7 +141,7 @@ function SearchOutcome({ result }: { result: MiddeskProduct }) {
   </>;
 }
 
-export function MiddeskProductResults({ products }: { products: MiddeskProduct[] }) {
+export function MiddeskProductResults({ products, automatic }: { products: MiddeskProduct[]; automatic: boolean }) {
   const id = useId();
   const orders = products.filter(item => item.status !== "not_ordered");
   if (!orders.length) return null;
@@ -149,7 +149,7 @@ export function MiddeskProductResults({ products }: { products: MiddeskProduct[]
     <h3 id={id}>Search results</h3>
     {orders.map(item => <MiddeskEvidenceGroup key={item.product} section={item.product}
       icon={productIcons[item.product]} title={labels[item.product]} status={<SearchStatus result={item} />}>
-      <SearchOutcome result={item} />
+      <SearchOutcome result={item} automatic={automatic} />
     </MiddeskEvidenceGroup>)}
   </section>;
 }

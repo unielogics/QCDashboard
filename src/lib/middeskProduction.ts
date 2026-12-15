@@ -71,7 +71,15 @@ export type MiddeskProductionUcc = {
   }[];
 };
 
+const syncStates = ["pending", "retrying", "complete", "attention"] as const;
+export type MiddeskSync = {
+  state: typeof syncStates[number];
+  last_synced_at: string | null;
+  next_sync_at: string | null;
+};
+
 export type MiddeskProductionRun = {
+  sync?: MiddeskSync | null;
   id: string;
   status: RunState;
   findings: ProductionFinding[];
@@ -117,6 +125,13 @@ const textList = (value: unknown): value is string[] => Array.isArray(value) && 
 const optionalList = (value: unknown, validate: (item: unknown) => boolean): boolean =>
   value == null || (Array.isArray(value) && value.every(validate));
 const count = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+// Older servers can omit sync metadata. Ignore unusable scheduling data without losing a saved report.
+export function isMiddeskSync(value: unknown): value is MiddeskSync {
+  const timestamp = (at: unknown) => at === null || (nonEmpty(at) && Number.isFinite(Date.parse(at)));
+  return record(value) && member(syncStates, value.state)
+    && timestamp(value.last_synced_at) && timestamp(value.next_sync_at);
+}
 
 function isFinding(value: unknown): value is ProductionFinding {
   return record(value) && nonEmpty(value.category) && nonEmpty(value.label) && member(findingStatuses, value.status)

@@ -13,6 +13,7 @@ import {
   isMiddeskProductionUcc, isMiddeskProductList, isMiddeskProductSelection, middeskProductKeys,
   type MiddeskProductKey, type MiddeskProductionBusiness, type MiddeskProductionRead, type MiddeskProductionRun,
 } from "@/lib/middeskProduction";
+import { MiddeskSyncStatus, hasActiveSync } from "./MiddeskSyncStatus";
 import { MiddeskReadiness, type SaveBusiness } from "./MiddeskReadiness";
 import { MiddeskReportCockpit } from "./MiddeskReportCockpit";
 import { MiddeskOrderOptions, MiddeskOrderSummary, MiddeskProductResults } from "./MiddeskOrderOptions";
@@ -40,6 +41,8 @@ type Review = {
 type SearchReview = {
   runId: string;
   businessId?: string | null;
+  businessName?: string | null;
+  savedWebsite?: string;
   legacy: boolean;
   products: MiddeskProductKey[];
   website?: string;
@@ -118,10 +121,20 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
   const client = useQueryClient();
   const path = `/application-profiles/${encodeURIComponent(profileId)}/middesk/production`;
   const queryKey = ["middesk-production", authScope, profileId];
-  const capability = useQuery({
+  const [busy, setBusy] = useState(false);
+  // The server owns provider calls. Re-read only the saved report on this file.
+  function watchReport({ state: { data, error } }: { state: { data?: MiddeskProductionRead; error: unknown } }) {
+    return !busy && data?.enabled && !data.block_reason && !data.activation
+      && (!data.intake_id || data.intake_id === intakeId)
+      && !(error instanceof ApiError && [401, 403, 404].includes(error.status))
+      && hasActiveSync(data.run?.sync);
+  }
+  const capability = useQuery<MiddeskProductionRead>({
     queryKey,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchInterval: query => watchReport(query) ? (query.state.error ? 60_000 : 20_000) : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: query => watchReport(query) ? "always" : false,
     queryFn: async ({ signal }) => {
       const result = await api<unknown>(path, { signal });
       if (!isMiddeskProductionRead(result)) throw new Error("Invalid Middesk production response");
@@ -134,7 +147,6 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
   const [searchReview, setSearchReview] = useState<SearchReview | null>(null);
   const websiteHint = useId();
   const [needsRefresh, setNeedsRefresh] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [detailsSaved, setDetailsSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -169,6 +181,7 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
   const reviewPayload = reviewedBusiness(review);
   const hasResult = run && (run.status === "complete" || run.status === "needs_review");
   const canRefresh = capability.data?.enabled === true && !capability.isError && (run?.status === "pending" || Boolean(hasResult));
+  const automatic = hasActiveSync(run?.sync);
   const productMode = capability.data?.products_enabled === true;
   const products = isMiddeskProductList(run?.products) ? run.products : [];
   const suggestions = isMiddeskProductSelection(run?.suggested_products) ? run.suggested_products : [];
@@ -184,7 +197,9 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
   const addingWebsite = webAnalysis && !savedWebsite;
   const website = addingWebsite ? reviewedWebsite(searchReview?.website ?? "") : null;
   const canSubmitSearches = searchReview && searchReview.runId === run?.id
-    && searchReview.businessId === providerBusinessId && (searchReview.legacy ? canRequestUcc
+    && searchReview.businessId === providerBusinessId && searchReview.businessName === evidence?.name
+    && (!webAnalysis || searchReview.savedWebsite === savedWebsite)
+    && (searchReview.legacy ? canRequestUcc
       : canOrder && searchReview.products.length > 0 && searchReview.products.every(key => available.includes(key)));
 
   function updateRun(newRun: MiddeskProductionRun) {
@@ -403,7 +418,8 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
       {available.length ? <Btn variant="pri" disabled={busy || !canOrder || !selected.length}
         onClick={() => {
           setError(null);
-          setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: false, products: selected });
+          setSearchReview({ runId: run.id, businessId: providerBusinessId, businessName: evidence?.name,
+            savedWebsite, legacy: false, products: selected });
         }}>Review additional searches</Btn> : null}
     </div>
   </div> : null;
@@ -443,12 +459,13 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
           <span className="sub">Requested <time dateTime={run.created_at}>{researchDate.format(new Date(run.created_at))}</time>
             {" · Last updated "}<time dateTime={run.updated_at}>{researchDate.format(new Date(run.updated_at))}</time> ET</span>
         </div>
+        <MiddeskSyncStatus sync={run.sync} products={products} ucc={ucc} stale={capability.isError} />
         {run.status === "submission_unconfirmed" ? <p role="status" className="sub">
           Middesk did not confirm receipt of the order. Contact an administrator to reconcile it before any new submission.
         </p> : null}
         {run.status === "pending" || run.status === "submitting" ?
           <>
-            <p role="status" className="sub">The verification is in progress. Check the report status when it is ready.</p>
+            <p role="status" className="sub">The verification is in progress.{!automatic && " Check the report status when it is ready."}</p>
             <MiddeskOrderSummary selected={suggestions} />
           </> : null}
         {run.status === "failed" ? <p role="status" className="sub">Middesk could not complete the verification. Contact an administrator to review this run.</p> : null}
@@ -458,12 +475,13 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
             findings={checks.map(finding => ({
               key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail, subLabel: finding.sub_label,
             }))}
-            searches={searchResults.length ? <MiddeskProductResults products={searchResults} /> : null}
-            filings={showUcc ? <MiddeskUccResults ucc={ucc} product={products.find(item => item.product === "ucc_liens")}
+            searches={searchResults.length ? <MiddeskProductResults products={searchResults} automatic={automatic} /> : null}
+            filings={showUcc ? <MiddeskUccResults automatic={automatic} ucc={ucc} product={products.find(item => item.product === "ucc_liens")}
               canRequest={canRequestUcc} busy={busy}
               onReview={() => {
                 setError(null);
-                setSearchReview({ runId: run.id, businessId: providerBusinessId, legacy: true, products: ["ucc_liens"] });
+                setSearchReview({ runId: run.id, businessId: providerBusinessId, businessName: evidence?.name,
+                  legacy: true, products: ["ucc_liens"] });
               }} /> : null}
             evidence={evidence && hasProviderEvidence(evidence) ? <MiddeskProductionEvidence details={evidence} /> : hasResult ?
               <p className="sub">Refresh the report status to retrieve available details for this saved verification.</p> : null}
