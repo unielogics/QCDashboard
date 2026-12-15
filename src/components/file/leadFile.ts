@@ -299,9 +299,10 @@ export type DriveIngestResult = {
   items: { drive_file_id: string; file_name?: string | null; status: string; reason?: string | null }[];
 };
 
+// The contact PATCH preserves omitted fields, including the applicant's name and email.
 export type LeadContactUpdate = {
-  full_name: string;
-  email: string;
+  full_name?: string;
+  email?: string;
   phone?: string | null;
   business_name?: string | null;
   loan_purpose?: string | null;

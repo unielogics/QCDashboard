@@ -103,8 +103,21 @@ test.beforeAll(async () => {
       const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
       window.fixtureQueryIdle=()=>client.getQueryCache().getAll().every(query=>query.state.fetchStatus==='idle');
       function App(){const[profile,setProfile]=useState(params.has('unlinked')?null:'${PROFILE}');const[addressRefreshes,setAddressRefreshes]=useState(0);window.fixtureChangeProfile=setProfile;const Research=params.has('production')?MiddeskResearch:MiddeskSandboxResearch;
+        const research=<Research profileId={profile} intakeId={params.get('intakeId')??undefined}
+          onSaveBusiness={params.has('editBusiness')?window.fixtureSaveBusiness:undefined}
+          onBusinessDetailsSaved={()=>setAddressRefreshes(count=>count+1)} fallback={params.has('fallback')?(notice)=><aside>{notice}<button>Open Financials</button></aside>:undefined}/>;
+        // The real shell owns the scrollport. A height on .intake-file-body would hide the sticky-nav regression.
+        if(params.has("filePage")) return <div className="app" style={{display:"block",paddingTop:56}}>
+          <main className="content content--wide" style={{height:"calc(100dvh - 56px)",overflowY:"auto",overflowX:"hidden"}}>
+            <div className="file-page"><div className="intake-file">
+              <div className="intake-file-body context-collapsed">
+                <main className="grid intake-file-primary"><div className="grid g12">{research}</div></main>
+              </div>
+            </div></div>
+          </main>
+        </div>;
         return <div className='app' data-dark={params.has('dark')?'1':undefined} style={{display:'block',minHeight:'100vh',padding:16}}>
-          <Research profileId={profile} onBusinessDetailsSaved={()=>setAddressRefreshes(count=>count+1)} fallback={params.has('fallback')?(notice)=><aside>{notice}<button>Open Financials</button></aside>:undefined}/><div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div><output data-testid='fixture-contact-refreshes' hidden>{addressRefreshes}</output></div>}
+          {research}<div data-testid='fixture-host' hidden>Synthetic underwriting host ready</div><output data-testid='fixture-contact-refreshes' hidden>{addressRefreshes}</output></div>}
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic",
     nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -141,12 +154,13 @@ const monitoringState = (overrides: Partial<MiddeskMonitoring> = {}): MiddeskMon
 });
 
 type Call = { method: string; path: string; actor: string; body: unknown };
-type Options = { role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
+type Options = { filePage?: boolean; role?: string; unlinked?: boolean; visible?: boolean | null | string; omitVisible?: boolean; otherProfileVisible?: boolean;
   enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
   conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean;
   production?: {
     read?: MiddeskProductionRead; readStatus?: number; ambiguous?: boolean; rejectOnce?: boolean; savesAddress?: boolean;
     savesName?: boolean; orderResult?: MiddeskProductionRun; refreshResult?: MiddeskProductionRun;
+    intakeId?: string; savedBusiness?: MiddeskProductionRead["business"]; accessError?: number;
   } };
 const html = `<!doctype html><html data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
@@ -156,7 +170,13 @@ async function fixture(page: Page, options: Options = {}) {
     holdRun: options.holdRun ?? false, holdRead: options.holdRead ?? false, releaseRun: () => {}, releaseRead: () => {},
     settledReads: 0, settledRuns: 0, runs: options.runs ?? [], conflictRun: options.conflictRun, invalidPdf: options.invalidPdf ?? false,
     reviewOptions: options.omitReviewOptions ? undefined : REVIEW_OPTIONS, monitoring: options.monitoring, conflictCheck: options.conflictCheck ?? false,
-    productionRun: options.production?.read?.run ?? null, rejectProductionOnce: options.production?.rejectOnce ?? false };
+    productionRun: options.production?.read?.run ?? null, rejectProductionOnce: options.production?.rejectOnce ?? false,
+    accessGranted: false, businessSaves: [] as Record<string, string>[] };
+  if (options.production?.savedBusiness) {
+    await page.exposeFunction("fixtureSaveBusiness", (changes: Record<string, string>) => {
+      state.businessSaves.push(changes);
+    });
+  }
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -174,20 +194,28 @@ async function fixture(page: Page, options: Options = {}) {
       const mime = relative.endsWith(".mjs") ? "text/javascript" : relative.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
       return route.fulfill({ contentType: mime, body: await readFile(asset) });
     }
-    const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf|ucc|orders))?)?$/);
+    const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf|ucc|orders))?|\/(access))?$/);
     if (live && options.production) {
       const method = request.method();
       const body = method === "POST" && live[3] !== "refresh" ? request.postDataJSON() : null;
       calls.push({ method, path: url.pathname, actor: request.headers().authorization ?? "", body });
-      if (method === "GET" && !live[3]) {
+      const currentRead = () => ({
+        enabled: true, block_reason: null,
+        business: { ...PRODUCTION_BUSINESS, ein: SECRET, address: { ...NEW_ADDRESS, contact: SECRET } },
+        ...options.production?.read,
+        ...(state.accessGranted ? { enabled: true, block_reason: null, activation: undefined, intake_id: options.production?.intakeId } : {}),
+        ...(state.businessSaves.length ? { business: options.production?.savedBusiness } : {}),
+        run: state.productionRun,
+      });
+      if (method === "POST" && live[4] === "access") {
+        if (options.production.accessError) return json({ detail: SECRET }, options.production.accessError);
+        state.accessGranted = true;
+        return json(currentRead());
+      }
+      if (method === "GET" && !live[3] && !live[4]) {
         if (options.production.readStatus) return json({ detail: SECRET }, options.production.readStatus);
         if (live[1] === OTHER_PROFILE) return json({ enabled: false, block_reason: "pilot_file_required", business: null, run: null });
-        return json({
-          enabled: true, block_reason: null,
-          business: { ...PRODUCTION_BUSINESS, ein: SECRET, address: { ...NEW_ADDRESS, contact: SECRET } },
-          ...options.production.read,
-          run: state.productionRun,
-        });
+        return json(currentRead());
       }
       if (method === "GET" && live[3] === "report.pdf" && live[2] === state.productionRun?.id && state.productionRun?.report_available) {
         return route.fulfill({ contentType: "application/pdf", body: pdfFontCompatibility });
@@ -290,6 +318,9 @@ async function fixture(page: Page, options: Options = {}) {
     unexpected.push(`${method} ${url.pathname}`); return json({}, 405);
   });
   const query = new URLSearchParams(); if (options.role) query.set("role", options.role); if (options.unlinked) query.set("unlinked", ""); if (options.dark) query.set("dark", ""); if (options.fallback) query.set("fallback", ""); if (options.production) query.set("production", "");
+  if (options.filePage) query.set("filePage", "");
+  if (options.production?.intakeId) query.set("intakeId", options.production.intakeId);
+  if (options.production?.savedBusiness) query.set("editBusiness", "");
   await page.goto(`${ORIGIN}/?${query}`);
   return { calls, errors, unexpected, state };
 }
@@ -540,29 +571,29 @@ test("findings surface flagged checks first and keep separate evidence and neutr
   await expect(nav.getByRole("button", { name: /^(Search results|UCC filings|Business details|Additional searches|Full report)/i })).toHaveCount(0);
   await jumpToSection(result(page), "Findings", "findings");
   await jumpToSection(result(page), "Overview", "overview");
-  await expect(result(page)).toContainText("2 checks need review.");
+  await expect(result(page)).toContainText("2 checks need attention.");
+  const alerts = reportSection(result(page), "overview").getByRole("button", { name: /TIN Match/ });
+  await expect(alerts).toHaveText(["TIN Match · Flagged", "TIN Match · Needs review"]);
   await expect.poll(() => counts.allTextContents()).toEqual(["1", "1", "2", "1"]);
   await expect(research.locator("details[open]")).toHaveCount(4);
   const summaries = research.locator("details > summary");
-  await expect(summaries.first()).toContainText("EIN & tax ID");
-  const ein = research.getByRole("list", { name: "EIN & tax ID findings" });
-  await expect(ein.getByRole("listitem").first()).toContainText("Provider returned a name mismatch.");
-  await expect(ein.getByRole("listitem").nth(1)).toContainText("Provider service unavailable.");
-  await expect(ein.getByText(/Evidence \d of 2/)).toHaveCount(2);
-  const other = research.getByRole("list", { name: "Other checks findings" });
-  await expect(other).toContainText("Not assessed");
-  const identity = summaries.filter({ hasText: "Business identity" });
-  const passed = research.getByRole("list", { name: "Business identity findings" }).getByRole("listitem");
+  await expect(summaries.first()).toContainText("Flagged");
+  const flagged = research.locator('li[data-report-result="flagged"]');
+  await expect(flagged).toContainText("Provider returned a name mismatch.");
+  await expect(research.locator('li[data-report-result="review"]')).toContainText("Provider service unavailable.");
+  await expect(research.locator('details[data-report-section="checks-unassessed"] summary')).toContainText("Not assessed");
+  await expect(research.locator('li[data-report-result="unassessed"]')).toContainText("No final result supplied.");
+  const passedGroup = research.locator('details[data-report-section="checks-passed"]');
+  const passed = passedGroup.locator('li[data-finding-index="0"]');
+  await expect(passed).toContainText("Exact legal-name match.");
   await expect(passed).toBeVisible();
-  await identity.focus();
+  await passedGroup.locator("summary").focus();
   await page.keyboard.press("Enter");
   await expect(passed).toBeHidden();
   await page.keyboard.press("Enter");
   await expect(passed).toBeVisible();
-  const flagged = ein.getByRole("listitem").first();
-  expect(await flagged.evaluate(node => getComputedStyle(node).borderLeftColor)).not.toBe(
-    await passed.evaluate(node => getComputedStyle(node).borderLeftColor),
-  );
+  await expect(flagged).toHaveAttribute("data-finding-index", "3");
+  await expect(research.locator('li[data-report-result="passed"]')).toHaveCount(2);
   expect(f.calls.map(call => call.method)).toEqual(["GET"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await research.screenshot({ path: info.outputPath("middesk-research-findings.png"), animations: "disabled" });
@@ -857,6 +888,178 @@ const productChoice = (page: Page, key: MiddeskProductKey) => livePanel(page).ge
 const confirmAdditional = (page: Page) => additionalReview(page).getByRole("button", { name: "Confirm and search", exact: true });
 const verifyRunsPath = `/api/v1/application-profiles/${PROFILE}/middesk/production/runs`;
 
+const readinessIntake = "acdbda30-3ec8-4513-ac94-829ee870de87";
+const readinessPath = "/api/v1/application-profiles/" + PROFILE + "/middesk/production";
+const readinessRead = {
+  ...newBusiness, enabled: false, block_reason: "pilot_file_required", intake_id: readinessIntake,
+  activation: { state: "can_enable", intake_id: readinessIntake },
+  business: { legal_name: PRODUCTION_BUSINESS.legal_name, address: null },
+} satisfies MiddeskProductionRead;
+const enableFile = (page: Page) => page.getByRole("button", { name: "Enable for this file", exact: true });
+const editBusiness = (page: Page) => page.getByRole("button", { name: "Edit business details", exact: true });
+const editField = (page: Page, name: string) => page.getByRole("dialog").getByLabel(name, { exact: true });
+const expectedActivation = {
+  method: "POST", path: readinessPath + "/access", actor: "Bearer synthetic-staff-a",
+  body: { confirmed: true, intake_id: readinessIntake },
+};
+
+test("readiness lets an admin complete the file and enable access without ordering research", async ({ page }, info) => {
+  const f = await fixture(page, { fallback: true, production: {
+    read: readinessRead, intakeId: readinessIntake, savedBusiness: PRODUCTION_BUSINESS,
+  } });
+  const check = page.getByRole("button", { name: "Check again", exact: true });
+  await expect(editBusiness(page)).toBeEnabled();
+  for (const text of ["1 of 3 ready", "File access", "Legal business name", "U.S. business address", "Add street, city, state, ZIP", "No EIN required"]) {
+    await expect(page.getByText(text, { exact: false }).first()).toBeVisible();
+  }
+  await expect(check).toBeEnabled();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(reviewLive(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await livePanel(page).locator("..").locator("..").screenshot({ path: info.outputPath("middesk-readiness.png"), animations: "disabled" });
+  await check.click();
+  await expect.poll(() => f.calls.length).toBeGreaterThan(1);
+  await queryIdle(page);
+  await editBusiness(page).click();
+  await expect(editField(page, "Legal business name")).toHaveValue(PRODUCTION_BUSINESS.legal_name);
+  await editField(page, "Street address").fill("Discarded example");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(f.state.businessSaves).toEqual([]);
+  await editBusiness(page).click();
+  await expect(editField(page, "Street address")).toHaveValue("");
+  await editField(page, "Street address").fill(NEW_ADDRESS.address_line1);
+  await editField(page, "City").fill(NEW_ADDRESS.city);
+  await editField(page, "State").fill("ny");
+  await expect(editField(page, "State")).toHaveValue(NEW_ADDRESS.state);
+  await editField(page, "ZIP code").fill("100");
+  await expect(page.getByRole("button", { name: "Save details", exact: true })).toBeDisabled();
+  await editField(page, "ZIP code").fill(NEW_ADDRESS.postal_code);
+  const beforeSave = f.calls.length;
+  await page.getByRole("button", { name: "Save details", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => f.calls.length).toBeGreaterThan(beforeSave);
+  await queryIdle(page);
+  expect(f.state.businessSaves).toEqual([{
+    business_street: NEW_ADDRESS.address_line1, business_city: NEW_ADDRESS.city,
+    business_state: NEW_ADDRESS.state, business_zip: NEW_ADDRESS.postal_code,
+  }]);
+  await expect(page.getByText("2 of 3 ready")).toBeVisible();
+  await expect(page.getByText("Add street, city, state, ZIP")).toHaveCount(0);
+  await expect(reviewLive(page)).toHaveCount(0);
+  expect(f.calls.every(call => call.method === "GET" && call.path === readinessPath)).toBe(true);
+  await enableFile(page).click();
+  await expect(reviewLive(page)).toBeEnabled();
+  await expect(page.getByText("3 of 3 ready")).toBeVisible();
+  await expect(enableFile(page)).toHaveCount(0);
+  await reviewLive(page).click();
+  await expect(liveReview(page)).toContainText(NEW_ADDRESS.address_line1);
+  await expect(liveReview(page)).toContainText(PRODUCTION_BUSINESS.legal_name);
+  await liveReview(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(posts(f)).toEqual([expectedActivation]);
+  expect(f.calls.filter(call => call.path !== readinessPath)).toEqual([expectedActivation]);
+  expect(f.state.productionRun).toBeNull();
+  clean(f);
+});
+
+test("readiness on an enabled file preserves saved fields and refreshes edits before review", async ({ page }) => {
+  const f = await fixture(page, { production: {
+    intakeId: readinessIntake, savedBusiness: PRODUCTION_BUSINESS, read: {
+      ...newBusiness, intake_id: readinessIntake,
+      business: { legal_name: null, address: null, address_defaults: { city: NEW_ADDRESS.city, state: NEW_ADDRESS.state } },
+    },
+  } });
+  await editBusiness(page).click();
+  await expect(editField(page, "City")).toHaveValue(NEW_ADDRESS.city);
+  await expect(editField(page, "State")).toHaveValue(NEW_ADDRESS.state);
+  await editField(page, "Legal business name").fill(PRODUCTION_BUSINESS.legal_name);
+  await editField(page, "Street address").fill(NEW_ADDRESS.address_line1);
+  await editField(page, "ZIP code").fill(NEW_ADDRESS.postal_code);
+  await page.getByRole("button", { name: "Save details", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => f.calls.length).toBeGreaterThan(1);
+  await queryIdle(page);
+  expect(f.state.businessSaves).toEqual([{
+    business_name: PRODUCTION_BUSINESS.legal_name, business_street: NEW_ADDRESS.address_line1, business_zip: NEW_ADDRESS.postal_code,
+  }]);
+  await reviewLive(page).click();
+  await expect(liveReview(page)).toContainText(PRODUCTION_BUSINESS.legal_name);
+  await expect(liveReview(page)).toContainText(NEW_ADDRESS.address_line1);
+  await expect(confirmLive(page)).toBeEnabled();
+  expect(f.calls.every(call => call.method === "GET" && call.path === readinessPath)).toBe(true);
+  clean(f);
+});
+
+for (const [state, role, intakeId, message] of [
+  ["admin_required", "loan_exec", readinessIntake, "Ask a Super Admin"],
+  ["can_enable", "super_admin", "a326a696-0e71-482b-a495-2ad684ff4205", "File link changed"],
+  ["intake_required", "super_admin", undefined, "Link this profile to an active application"],
+  ["restricted", "super_admin", undefined, "Research is restricted for this file"],
+] as const) {
+  test("readiness prevents edits and activation for " + (state === "can_enable" ? "a mismatched file" : state), async ({ page }) => {
+    const link = intakeId ? readinessIntake : null;
+    const f = await fixture(page, { role, production: {
+      intakeId, savedBusiness: PRODUCTION_BUSINESS, read: {
+        ...readinessRead, intake_id: link, activation: { state, intake_id: link },
+      },
+    } });
+    await expect(page.getByText(message).first()).toBeVisible();
+    await expect(enableFile(page)).toHaveCount(0);
+    await expect(editBusiness(page)).toHaveCount(0);
+    await expect(reviewLive(page)).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    expect(posts(f)).toEqual([]);
+    expect(f.state.businessSaves).toEqual([]);
+    clean(f);
+  });
+}
+
+test("readiness distinguishes a missing name from an access restriction for a loan executive", async ({ page }) => {
+  const f = await fixture(page, { role: "loan_exec", production: {
+    intakeId: readinessIntake,
+    read: {
+      enabled: false, block_reason: "business_identity_required", intake_id: readinessIntake,
+      business: { legal_name: null, address: NEW_ADDRESS }, run: null,
+    },
+  } });
+  await expect(livePanel(page)).toContainText("Ask a Super Admin to save the legal business name");
+  await expect(livePanel(page)).toContainText("2 of 3 ready");
+  await expect(livePanel(page)).not.toContainText("Admin access required");
+  await expect(enableFile(page)).toHaveCount(0);
+  await expect(reviewLive(page)).toHaveCount(0);
+  await expect(livePanel(page).getByRole("button", { name: "Check again" })).toBeEnabled();
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("readiness explains why a sandbox file cannot be activated for production", async ({ page }) => {
+  const f = await fixture(page, { production: {
+    read: {
+      enabled: false, block_reason: "pilot_file_required", business: null, run: null,
+      activation: { state: "restricted", intake_id: null, reason: "sandbox_history" },
+    },
+  } });
+  await expect(livePanel(page)).toContainText("sandbox research history");
+  await expect(enableFile(page)).toHaveCount(0);
+  await expect(editBusiness(page)).toHaveCount(0);
+  await expect(reviewLive(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("readiness keeps research blocked after an access error and hides response details", async ({ page }) => {
+  const f = await fixture(page, { production: {
+    read: { ...readinessRead, business: PRODUCTION_BUSINESS }, intakeId: readinessIntake, accessError: 409,
+  } });
+  await enableFile(page).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(SECRET);
+  await expect(reviewLive(page)).toHaveCount(0);
+  expect(posts(f)).toEqual([expectedActivation]);
+  expect(f.state.productionRun).toBeNull();
+  clean(f);
+});
+
 test("live Middesk disclosures and close actions do not order research", async ({ page }) => {
   const f = await fixture(page, { production: {} });
   await expect(reviewLive(page)).toBeEnabled();
@@ -1058,6 +1261,192 @@ test("an interrupted additional search is never retried automatically", async ({
   clean(f);
 });
 
+test("the report shows Middesk location frequency ranges without turning missing values into zero", async ({ page }) => {
+  const addresses = [1, 2, 20, 21, 100, 101, 1000, 1001, 10000, 10001, null].map((location_count, i) => ({
+    line1: `${i + 1} Example St`, location_count,
+  }));
+  const f = await fixture(page, { production: { read: {
+    ...linkedBusiness, run: { ...linkedBusiness.run, details: { ...COMPLETED_VERIFY.details, addresses } },
+  } } });
+  const group = livePanel(page).locator('details[data-report-section="addresses"]');
+  await expect(group.locator("dt").filter({ hasText: "Businesses at this location" }).locator("..").locator("dd"))
+    .toHaveText(["1", "2–20", "2–20", "21–100", "21–100", "101–1,000", "101–1,000", "1,001–10,000", "1,001–10,000", "10,000+"]);
+  await expect(group.getByText("11 Example St", { exact: true })).toBeVisible();
+  expect(f.calls.map(call => call.method)).toEqual(["GET"]);
+  clean(f);
+});
+
+test("a summary-only verification explains how to sync without ordering anything", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    ...linkedBusiness, run: { ...COMPLETED_VERIFY, details: null },
+  } } });
+  await expect(livePanel(page)).toContainText("sync the existing Middesk record without ordering a new search");
+  expect(f.calls.map(call => call.method)).toEqual(["GET"]);
+  clean(f);
+});
+
+test("file page keeps report navigation pinned while the outer workspace scrolls", async ({ page }) => {
+  const f = await fixture(page, { filePage: true, production: { read: linkedBusiness } });
+  const report = livePanel(page);
+  const nav = reportNavigation(report);
+  const outer = page.locator("main.content");
+  const viewport = page.viewportSize()!;
+  // A 1080px Chrome window at 110% zoom leaves about 982 CSS pixels.
+  const widths = viewport.width > 1000 ? [982, viewport.width] : [viewport.width];
+  for (const width of widths) {
+    await page.setViewportSize({ ...viewport, width });
+    const top = await outer.evaluate(element => element.getBoundingClientRect().top);
+    await nav.getByRole("button", { name: "Findings", exact: true }).click();
+    await expect(reportSection(report, "findings")).toBeFocused();
+    expect(await outer.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    expect(await nav.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(top - 1);
+    await expect(nav).toBeInViewport();
+
+    // Scroll directly to another section without clicking its navigation button.
+    await reportSection(report, "evidence").evaluate(element => element.scrollIntoView({ block: "start" }));
+    await expect(nav.getByRole("button", { name: "Business details" })).toHaveAttribute("aria-current", "location");
+    await expect(nav).toBeInViewport();
+    await jumpToSection(report, "Overview", "overview");
+  }
+  expect(f.calls.map(call => call.method)).toEqual(["GET"]);
+  clean(f);
+});
+
+test("outcome groups explain separate office and filing checks and jump to saved evidence", async ({ page }, info) => {
+  const f = await fixture(page, { production: { read: {
+    ...linkedBusiness, run: {
+      ...linkedBusiness.run, status: "needs_review",
+      details: {
+        ...COMPLETED_VERIFY.details,
+        addresses: [{ ...COMPLETED_VERIFY.details.addresses[0], risk_rating: "Moderate", location_count: 21, property_type: "commercial" }],
+        registrations: [{ ...COMPLETED_VERIFY.details.registrations[0], sub_status: null }],
+        // Short provider labels repeat and arrive in mixed order. Only the individual status determines the group.
+        checks: [
+          { category: "address", label: "Office Address", sub_label: "Verified", status: "match" },
+          { category: "address", label: "Address Risk", sub_label: "Moderate", status: "review" },
+          { category: "address", label: "Office Address", sub_label: "Deliverable", status: "match" },
+          { category: "address", label: "Office Address", sub_label: "Moderate frequency", status: "review" },
+          { category: "address", label: "Office Address", sub_label: "Commercial", status: "match" },
+          { category: "sos", label: "SOS Filings", sub_label: "Submitted Active", status: "match" },
+          { category: "sos", label: "SOS Domestic Sub-status", sub_label: "Not Provided by State", status: "review" },
+          { category: "sos", label: "SOS Filings", sub_label: "Active", status: "match" },
+          { category: "sos", label: "SOS Filings", sub_label: "Domestic Active", status: "match" },
+          { category: "business_connections", label: "Connections", sub_label: "Found", status: "review" },
+          { category: "watchlist", label: "Watchlist", sub_label: "No Hits", status: "match" },
+          { category: "name", label: "Business Name", sub_label: "Verified", status: "match" },
+        ],
+      },
+    },
+  } } });
+  const report = livePanel(page);
+  const overview = reportSection(report, "overview");
+  const research = report.getByRole("region", { name: "Research findings", exact: true });
+  const issues = research.locator('details[data-report-section="checks-review"]');
+  const passed = research.locator('details[data-report-section="checks-passed"]');
+  await expect(overview.locator('dl[aria-label="Finding result counts"] dd')).toHaveText(["0", "4", "8", "0"]);
+  await expect(research.locator("details[open]")).toHaveCount(2);
+  await expect(research.locator("details > summary")).toHaveText([/Needs review/i, /Passed/i]);
+  await expect(issues.locator('li[data-report-result="review"]')).toHaveCount(4);
+  await expect(passed.locator('li[data-report-result="passed"]')).toHaveCount(8);
+  await expect(issues.locator('[data-finding-index="3"]')).toContainText("21–100");
+  const titles = await research.locator("li[data-finding-index] h4").allTextContents();
+  expect(new Set(titles.map(title => title.trim().toLowerCase())).size).toBe(12);
+  await expect(issues.locator("[data-next-step]")).toHaveText([/\S/, /\S/, /\S/, /\S/]);
+  await expect(passed.locator("[data-next-step]")).toHaveCount(0);
+  await expect(passed.locator('[data-finding-index="0"] h4')).toHaveText("Office address match");
+  await expect(passed.locator('[data-finding-index="2"] h4')).toHaveText("Mail delivery");
+  await expect(passed.locator('[data-finding-index="4"] h4')).toHaveText("Property type");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await jumpToSection(report, "Overview", "overview");
+  await page.screenshot({ path: info.outputPath("middesk-outcomes-overview.png"), animations: "disabled" });
+  const viewport = page.viewportSize()!;
+  if (viewport.width < 600) {
+    await jumpToSection(report, "Findings", "findings");
+    const menu = reportNavigation(report);
+    await expect(issues.locator("summary")).toBeInViewport();
+    expect((await issues.locator("summary").boundingBox())!.y).toBeGreaterThanOrEqual(
+      await menu.evaluate(node => node.getBoundingClientRect().bottom - 1),
+    );
+    await page.screenshot({ path: info.outputPath("middesk-outcomes-phone.png"), animations: "disabled" });
+    // Capture the whole stack without Playwright centering a tall element mid-scroll.
+    const height = Math.ceil((await research.boundingBox())!.height) + 200;
+    await page.setViewportSize({ ...viewport, height });
+    await jumpToSection(report, "Findings", "findings");
+    for (const group of [issues, passed]) {
+      const offset = await group.evaluate(node => node.querySelector("summary")!.getBoundingClientRect().top - node.getBoundingClientRect().top);
+      expect(Math.abs(offset)).toBeLessThan(3);
+    }
+  }
+  await research.screenshot({ path: info.outputPath("middesk-outcomes-findings.png"), animations: "disabled" });
+  if (viewport.width < 600) await page.setViewportSize(viewport);
+
+  const original = research.getByRole("button", { name: "Middesk labels" });
+  await expect(original).toHaveAttribute("aria-pressed", "false");
+  await original.click();
+  await expect(original).toHaveAttribute("aria-pressed", "true");
+  await expect(research.locator("[data-original-label]")).toHaveCount(12);
+  await expect(issues.locator('[data-finding-index="3"] [data-original-label]')).toHaveText("Office Address · Moderate frequency");
+  await expect(passed.locator('[data-finding-index="2"] [data-original-label]')).toHaveText("Office Address · Deliverable");
+  await expect(issues.locator('[data-finding-index="9"]')).toContainText("1 possible business connection.");
+  await original.click();
+  await expect(research.locator("[data-original-label]")).toHaveCount(0);
+  await overview.getByRole("button", { name: "Business connections", exact: true }).click();
+  const connection = issues.locator('[data-finding-index="9"]');
+  await expect(connection).toBeFocused();
+  await expect(issues.locator("summary")).toBeInViewport();
+  expect((await connection.boundingBox())!.y).toBeGreaterThanOrEqual(
+    await issues.locator("summary").evaluate(node => node.getBoundingClientRect().bottom - 1),
+  );
+  await issues.locator("summary").click();
+  await report.getByRole("combobox", { name: "Jump to detail" }).selectOption("topic-addresses");
+  await expect(issues.locator('[data-finding-index="1"]')).toBeFocused();
+  await expect(issues).toHaveJSProperty("open", true);
+  const addresses = reportSection(report, "evidence").locator('details[data-report-section="addresses"]');
+  await addresses.locator("summary").click();
+  await expect(addresses).toHaveJSProperty("open", false);
+  await issues.locator('[data-finding-index="3"] button[data-evidence-target="addresses"]').click();
+  await expect(addresses).toHaveJSProperty("open", true);
+  await expect(addresses).toBeFocused();
+  await expect(addresses).toBeInViewport();
+  await passed.locator("summary").click();
+  await expect(passed).toHaveJSProperty("open", false);
+  await overview.getByRole("button", { name: "Jump to passed checks" }).click();
+  await expect(passed).toHaveJSProperty("open", true);
+  await expect(passed).toBeFocused();
+  await expect(passed).toBeInViewport();
+  await expect(reviewAdditional(page)).toBeDisabled();
+  expect(f.calls.map(call => call.method)).toEqual(["GET"]);
+  clean(f);
+});
+
+test("unknown and incomplete checks keep their own wording, status and evidence", async ({ page }) => {
+  const f = await fixture(page, { dark: true, production: { read: {
+    ...linkedBusiness, run: {
+      ...linkedBusiness.run, details: { checks: [
+        { category: "address", label: "Office Address", sub_label: "Verified", status: "pending" },
+        { category: "address", label: "Office Address", sub_label: "Unusual property", detail: "See application.", status: "review" },
+        { category: "business_connections", label: "Connections", sub_label: "Found", status: "review" },
+        { category: "tin", label: "TIN Match", sub_label: "Mismatch", status: "no_match" },
+        { category: "sos", label: "SOS Filings", sub_label: "Domestic Active", status: "match" },
+      ] },
+    },
+  } } });
+  const findings = reportSection(livePanel(page), "findings");
+  await expect(findings.locator("details[open]")).toHaveCount(4);
+  await expect(findings.locator('[data-report-result="flagged"]')).toContainText("different business name");
+  await expect(findings.locator('[data-report-result="passed"]')).toContainText("state of formation");
+  await expect(findings.locator('[data-report-result="unassessed"]')).toContainText("no final result");
+  await expect(findings.locator('[data-report-result="unassessed"]')).toContainText("Provider label · Verified");
+  await expect(findings.locator('[data-finding-index="1"]')).toContainText("Unusual property");
+  await expect(findings.locator('[data-finding-index="1"]')).toContainText("See application.");
+  await expect(findings.locator('[data-finding-index="2"]')).toContainText("possible links");
+  await expect(findings).not.toContainText("0 possible");
+  await expect(findings).not.toContainText("The submitted address matched");
+  await expect(findings.locator("[data-evidence-target]")).toHaveCount(0);
+  expect(f.calls.map(call => call.method)).toEqual(["GET"]);
+  clean(f);
+});
+
 test("the saved report navigation moves between expanded sections without ordering or fetching the PDF", async ({ page }, info) => {
   const f = await fixture(page, { production: { read: {
     ...linkedBusiness, run: {
@@ -1091,7 +1480,7 @@ test("the saved report navigation moves between expanded sections without orderi
   await page.screenshot({ path: info.outputPath("middesk-report-overview.png"), animations: "disabled" });
   await jumpToSection(report, "Findings", "findings");
   const finding = reportSection(report, "findings").getByRole("listitem").filter({ hasText: "Synthetic mismatch" });
-  await reportSection(report, "findings").locator("summary").filter({ hasText: "EIN & tax ID" }).click();
+  await reportSection(report, "findings").locator('details[data-report-section="checks-flagged"] summary').click();
   await expect(finding).toBeHidden();
   await overview.getByRole("button", { name: "Tax ID match" }).click();
   await expect(finding).toBeFocused();

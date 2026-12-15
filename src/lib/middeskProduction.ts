@@ -87,7 +87,18 @@ export type MiddeskProductionRun = {
   suggested_products?: MiddeskProductKey[] | null;
 };
 
+const restrictionReasons = ["configuration", "dealer", "sandbox_history", "relinked", "archived"] as const;
+const activationStates = ["can_enable", "admin_required", "intake_required", "restricted"] as const;
+const intakeId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const validIntake = (id: unknown) => typeof id === "string" && intakeId.test(id);
+
 export type MiddeskProductionRead = {
+  intake_id?: string | null;
+  activation?: {
+    state: typeof activationStates[number];
+    reason?: typeof restrictionReasons[number] | null;
+    intake_id: string | null;
+  } | null;
   enabled: boolean;
   products_enabled?: boolean;
   block_reason: BlockReason | null;
@@ -184,6 +195,12 @@ export function isMiddeskProductionRun(value: unknown): value is MiddeskProducti
 export function isMiddeskProductionRead(value: unknown): value is MiddeskProductionRead {
   return record(value) && typeof value.enabled === "boolean"
     && (value.block_reason === null || member(blockReasons, value.block_reason))
+    && (value.intake_id == null || validIntake(value.intake_id))
+    && (value.activation == null || (record(value.activation) && !value.enabled
+      && member(activationStates, value.activation.state)
+      && (value.activation.reason == null || (value.activation.state === "restricted"
+        && member(restrictionReasons, value.activation.reason)))
+      && (value.activation.intake_id === null || validIntake(value.activation.intake_id))))
     && (value.business === null || isBusinessRead(value.business))
     && (value.identity_revision == null || nonEmpty(value.identity_revision))
     && (value.run === null || isMiddeskProductionRun(value.run));
