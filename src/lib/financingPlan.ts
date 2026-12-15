@@ -49,6 +49,7 @@ export type LoanDecision = {
 };
 
 export type FinancingRecord = {
+  new_loan_ucc_by_program?: Record<string, boolean>;
   payoffs?: Record<string, {
     lender: string;
     monthly: number | null;

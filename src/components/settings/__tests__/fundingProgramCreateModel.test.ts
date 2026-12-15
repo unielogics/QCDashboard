@@ -14,6 +14,7 @@ function draft(patch: Partial<FundingProgramDraftInput> = {}): FundingProgramDra
     public_slug: "ten-year-term",
     short_description: "A long-dated term loan.",
     display_order: 110,
+    new_loan_ucc: null,
     verticals: ["main_street"],
     reason: "Onboarding the lender's published sheet",
     ...patch,

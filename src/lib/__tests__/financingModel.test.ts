@@ -1,8 +1,9 @@
+import { initialDecision } from "../loanApprovals";
 import { describe, expect, it } from "vitest";
 import type { ProposedTerms } from "../financialCockpit";
 import {
   checkProgram, financingInputs, fundingDate, importFilePlan, loanName, newFinancingLoan,
-  publishedFinancingPrograms, removeFinancingLoan, underwritingDraft, updateFinancingLoan,
+  newLoanUcc, newLoanUccLabel, plannedUccCount, publishedFinancingPrograms, removeFinancingLoan, underwritingDraft, updateFinancingLoan,
 } from "../financingModel";
 import type { FinancingPlan } from "../financingPlan";
 import { projectFinancing } from "../financingProjection";
@@ -15,6 +16,33 @@ const proposal: ProposedTerms = {
   amount: 80_000, rate_pct: 0, term_months: 24, interest_only: false, interest_only_months: 6,
   structure: "simple_interest", payments_per_year: 51.96, monthly_payment: null,
 };
+
+describe("new loan UCC planning", () => {
+  const settings = { equipment: true, bridge: false };
+  it("counts one new filing per included loan and keeps undecided programs distinct", () => {
+    const loan = { ...newFinancingLoan(50000), included: true, program_key: "equipment" };
+    expect(plannedUccCount([
+      loan,
+      { ...loan, id: "second" },
+      { ...loan, id: "alternative", included: false },
+      { ...loan, id: "no-filing", program_key: "bridge" },
+      { ...loan, id: "private", program_key: null },
+      { ...loan, id: "retired", program_key: "retired" },
+      { ...loan, id: "declined" },
+      { ...loan, id: "lost" },
+    ], settings, {
+      declined: { ...initialDecision, desk: "declined" },
+      lost: { ...initialDecision, closing: "lost" },
+    })).toEqual({ planned: 2, unset: 2, active: 5 });
+    expect(plannedUccCount([loan], undefined, {})).toEqual({ planned: 0, unset: 1, active: 1 });
+    expect(plannedUccCount([loan], { equipment: false }, {})).toEqual({ planned: 0, unset: 0, active: 1 });
+  });
+  it("shows separate labels for explicit yes, no and absent settings", () => {
+    expect(newLoanUccLabel(newLoanUcc(settings, "equipment"))).toBe("New UCC planned");
+    expect(newLoanUccLabel(newLoanUcc(settings, "bridge"))).toBe("No new UCC planned");
+    expect(newLoanUccLabel(newLoanUcc(settings, "unknown"))).toBe("UCC filing not set");
+  });
+});
 
 describe("financing plan imports", () => {
   it("opens a partial legacy file without fabricating a new proposal or debt baseline", () => {

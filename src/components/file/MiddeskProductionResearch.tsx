@@ -18,6 +18,7 @@ import { MiddeskReadiness, type SaveBusiness } from "./MiddeskReadiness";
 import { MiddeskReportCockpit } from "./MiddeskReportCockpit";
 import { MiddeskOrderOptions, MiddeskOrderSummary, MiddeskProductResults } from "./MiddeskOrderOptions";
 import { hasProviderEvidence, MiddeskProductionEvidence, MiddeskUccResults } from "./MiddeskProductionEvidence";
+import { useUccTracking } from "./UccTracking";
 import { MiddeskReportPreview } from "./MiddeskReportPreview";
 import { MiddeskSandboxResearch } from "./MiddeskSandboxResearch";
 import styles from "./MiddeskProductionResearch.module.css";
@@ -172,6 +173,8 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
   const linkedIntake = capability.data?.intake_id;
   const mismatched = Boolean((linkedIntake && linkedIntake !== intakeId)
     || (activation?.intake_id && activation.intake_id !== intakeId));
+  const tracking = useUccTracking(profileId, "report:" + run?.updated_at,
+    !mismatched && !capability.isError && !!capability.data?.enabled && ucc?.status === "complete", run?.id);
   const setupAvailable = !run && !mismatched && !capability.isError && Boolean(business);
   const canEnable = setupAvailable && canEnterLegalName && activation?.state === "can_enable"
     && !!intakeId && activation.intake_id === intakeId && capability.data?.block_reason === "pilot_file_required"
@@ -476,13 +479,14 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
               key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail, subLabel: finding.sub_label,
             }))}
             searches={searchResults.length ? <MiddeskProductResults products={searchResults} automatic={automatic} /> : null}
-            filings={showUcc ? <MiddeskUccResults automatic={automatic} ucc={ucc} product={products.find(item => item.product === "ucc_liens")}
+            filings={showUcc ? <>{tracking.overview}
+              <MiddeskUccResults renderTracking={tracking.renderFiling} automatic={automatic} ucc={ucc} product={products.find(item => item.product === "ucc_liens")}
               canRequest={canRequestUcc} busy={busy}
               onReview={() => {
                 setError(null);
                 setSearchReview({ runId: run.id, businessId: providerBusinessId, businessName: evidence?.name,
                   legacy: true, products: ["ucc_liens"] });
-              }} /> : null}
+              }} /></> : null}
             evidence={evidence && hasProviderEvidence(evidence) ? <MiddeskProductionEvidence details={evidence} /> : hasResult ?
               <p className="sub">Refresh the report status to retrieve available details for this saved verification.</p> : null}
             orders={orderControls}
@@ -490,6 +494,7 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
           /> : null}
       </div> : null}
     </section>
+    {tracking.editor}
     {review ? <Drawer open width="md" onClose={() => setReview(null)} title="Review business verification"
       sub={review.manualName || review.manualAddress ? "Complete the business details for this file." : "Confirm the saved business details to send to Middesk."}
       footer={<>

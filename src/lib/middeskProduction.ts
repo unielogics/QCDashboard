@@ -67,6 +67,7 @@ export type MiddeskProductionUcc = {
   filing_count: number | null;
   filings: {
     filing_number?: DetailText; status?: DetailText; state?: DetailText; filing_date?: DetailText; lapse_date?: DetailText;
+    loan_principal_amount_cents?: number | null; liability_cents?: number | null;
     secured_parties: string[]; collateral_type?: DetailText; collateral?: DetailText; document_count?: number | null;
   }[];
 };
@@ -164,11 +165,14 @@ export function isMiddeskProductionDetails(value: unknown): value is MiddeskProd
     && optionalList(value.checks, isFinding);
 }
 
+const optionalCents = (value: unknown) => value == null || (count(value) && Number.isSafeInteger(value));
+
 export function isMiddeskProductionUcc(value: unknown): value is MiddeskProductionUcc {
   return record(value) && member(searchStates, value.status) && typeof value.can_request === "boolean"
     && (value.filing_count === null || count(value.filing_count))
     && Array.isArray(value.filings) && value.filings.every(filing => record(filing)
       && optionalText(filing, ["filing_number", "status", "state", "filing_date", "lapse_date", "collateral_type", "collateral"])
+      && optionalCents(filing.loan_principal_amount_cents) && optionalCents(filing.liability_cents)
       && textList(filing.secured_parties) && (filing.document_count == null || count(filing.document_count)));
 }
 

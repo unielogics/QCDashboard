@@ -14,6 +14,7 @@ export type FundingProgramDraftInput = {
   public_slug: string;
   short_description: string;
   display_order: number;
+  new_loan_ucc: boolean | null;
   verticals: FundingProgramVertical[];
   reason: string;
 };
