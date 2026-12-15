@@ -219,7 +219,8 @@ function FilingBreakdown({ filings }: Pick<MiddeskProductionUcc, "filings">) {
   </figure>;
 }
 
-export function MiddeskUccResults({ ucc, product, canRequest, busy, onReview }: {
+export function MiddeskUccResults({ ucc, product, canRequest, busy, onReview, automatic }: {
+  automatic: boolean;
   ucc: MiddeskProductionUcc | null; product?: MiddeskProduct; canRequest: boolean; busy: boolean; onReview: () => void;
 }) {
   const heading = useId();
@@ -235,7 +236,8 @@ export function MiddeskUccResults({ ucc, product, canRequest, busy, onReview }: 
       <CellChip tone={tone}>{status ? uccLabels[status] : "Status unavailable"}</CellChip>
     </div>
     {!status ? <p className="sub">Refresh the report status to check whether Middesk has UCC information for this verification.</p> : null}
-    {status && status !== "complete" ? <p className="sub">{uccMessages[status]}</p> : null}
+    {status && status !== "complete" ? <p className="sub">{status === "pending" && automatic
+      ? "Middesk is processing the UCC search. Results will appear here automatically." : uccMessages[status]}</p> : null}
     {status === "not_ordered" && ucc?.can_request === false ?
       <p className="sub">UCC ordering is unavailable for this verification. Refresh the report status or contact an administrator.</p> : null}
     {status === "complete" && filingCount === 0 && !filings.length ? <p className="sub">Middesk returned no UCC filings for this search.</p> : null}

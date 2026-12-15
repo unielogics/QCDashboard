@@ -890,6 +890,175 @@ const verifyRunsPath = `/api/v1/application-profiles/${PROFILE}/middesk/producti
 
 const readinessIntake = "acdbda30-3ec8-4513-ac94-829ee870de87";
 const readinessPath = "/api/v1/application-profiles/" + PROFILE + "/middesk/production";
+const pendingSearch = { status: "pending", can_request: false } as const;
+const completedSearch = { status: "complete", can_request: false } as const;
+const syncPending = {
+  ...COMPLETED_VERIFY, ucc: PENDING_UCC,
+  products: productStates({ ucc_liens: pendingSearch, litigations: pendingSearch }),
+  sync: { state: "pending", last_synced_at: "2026-12-09T18:02:00Z", next_sync_at: "2026-12-09T18:03:00Z" },
+} satisfies MiddeskProductionRun;
+const syncDone = {
+  ...COMPLETED_VERIFY, ucc: COMPLETE_UCC,
+  products: productStates({ ucc_liens: { ...completedSearch, count: 1 }, litigations: { status: "complete", count: 0, can_request: false } }),
+  sync: { state: "complete", last_synced_at: "2026-12-09T18:03:00Z", next_sync_at: null },
+} satisfies MiddeskProductionRun;
+
+async function setVisible(page: Page, visible: boolean) {
+  await page.evaluate(value => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  }, visible ? "visible" : "hidden");
+}
+
+test("automatic sync reads saved results only, preserves choices and stops at completion", async ({ page }, testInfo) => {
+  await page.clock.install();
+  const f = await fixture(page, { production: { read: { ...linkedBusiness, run: syncPending } } });
+  const report = livePanel(page);
+  const announcement = report.locator('[role="status"][aria-live="polite"]');
+  await expect(announcement).toContainText("Automatic updates on · 2 pending");
+  await expect(report).toContainText("Last synced Dec 9, 2026, 1:02 PM ET");
+  await expect(report).toContainText("Next check Dec 9, 2026, 1:03 PM ET");
+  await expect(reportSection(report, "ucc")).toContainText("automatically");
+  await expect(reportSection(report, "searches")).toContainText("automatically");
+  await productChoice(page, "web_analysis").check();
+  await setVisible(page, false);
+  await page.clock.fastForward(90_000);
+  expect(f.calls).toHaveLength(1);
+  f.state.productionRun = {
+    ...syncPending, ucc: COMPLETE_UCC, products: productStates({ ucc_liens: { ...completedSearch, count: 1 }, litigations: pendingSearch }),
+    sync: { ...syncPending.sync, state: "retrying", next_sync_at: "2026-12-09T18:05:00Z" },
+  };
+  await setVisible(page, true);
+  await expect(announcement).toContainText("Retrying automatically · 1 pending");
+  await expect(announcement).toContainText("Completed · UCC liens");
+  await expect(report).toContainText("Next retry Dec 9, 2026, 1:05 PM ET");
+  await expect(reportSection(report, "ucc")).toContainText("SYNTH-UCC-569");
+  await expect(productChoice(page, "web_analysis")).toBeChecked();
+  const strip = announcement.locator("..");
+  expect(await strip.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await strip.screenshot({ path: testInfo.outputPath("sync-retry.png") });
+  f.state.productionRun = syncDone;
+  await page.clock.fastForward(21_000);
+  await expect(announcement).toContainText("Sync complete");
+  await expect(announcement).toContainText("Completed · UCC liens, Litigation");
+  await expect(report).toContainText("Last synced Dec 9, 2026, 1:03 PM ET");
+  await expect(reportSection(report, "searches")).toContainText("No records returned");
+  await expect(productChoice(page, "web_analysis")).toBeChecked();
+  await page.clock.fastForward(120_000);
+  await setVisible(page, false);
+  await setVisible(page, true);
+  expect(f.calls).toEqual(Array(3).fill({ method: "GET", path: readinessPath, actor: "Bearer synthetic-staff-a", body: null }));
+  clean(f);
+});
+
+test("automatic sync distinguishes missing product and legacy filing counts from confirmed zeroes", async ({ page }) => {
+  await page.clock.install();
+  const run = {
+    ...syncPending,
+    products: productStates({ tax_liens: completedSearch, litigations: { ...completedSearch, count: 0 } }),
+    ucc: { ...PENDING_UCC, status: "complete" as const },
+  };
+  const f = await fixture(page, { production: { read: { ...linkedBusiness, run } } });
+  const announcement = livePanel(page).locator('[role="status"][aria-live="polite"]');
+  await expect(announcement).toContainText("Awaiting results · Tax liens, UCC liens");
+  await expect(announcement.getByText("Completed · Litigation", { exact: true })).toBeVisible();
+  f.state.productionRun = { ...run, sync: { ...syncPending.sync, state: "attention", next_sync_at: null } };
+  await page.clock.fastForward(21_000);
+  await expect(announcement).toContainText("Results unavailable · Tax liens, UCC liens");
+  await expect(announcement.getByText("Completed · Litigation", { exact: true })).toBeVisible();
+  f.state.productionRun = { ...run, ucc: { ...run.ucc, filing_count: 0 }, sync: syncDone.sync,
+    products: productStates({ tax_liens: { ...completedSearch, count: 0 }, litigations: { ...completedSearch, count: 0 } }) };
+  await page.reload();
+  await expect(announcement).toContainText("Completed · Tax liens, UCC liens, Litigation");
+  await expect(announcement).not.toContainText(/Awaiting results|Results unavailable/);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("automatic sync starts after a confirmed order and never repeats it", async ({ page }) => {
+  await page.clock.install();
+  const f = await fixture(page, { production: { read: linkedBusiness, orderResult: syncPending } });
+  await productChoice(page, "ucc_liens").check();
+  await productChoice(page, "litigations").check();
+  await reviewAdditional(page).click();
+  expect(posts(f)).toHaveLength(0);
+  await confirmAdditional(page).click();
+  await expect(livePanel(page)).toContainText("Automatic updates on");
+  await expect(productChoice(page, "ucc_liens")).toBeDisabled();
+  f.state.productionRun = syncDone;
+  await page.clock.fastForward(21_000);
+  await expect(livePanel(page)).toContainText("Sync complete");
+  await expect(livePanel(page)).toContainText("SYNTH-UCC-569");
+  await expect(productChoice(page, "ucc_liens")).toBeDisabled();
+  await expect(productChoice(page, "litigations")).toBeDisabled();
+  expect(f.calls.map(call => [call.method, call.path])).toEqual([
+    ["GET", readinessPath], ["POST", verifyRunsPath + "/" + syncPending.id + "/orders"], ["GET", readinessPath],
+  ]);
+  clean(f);
+});
+
+test("automatic sync keeps open review, blocks stale orders and never reloads an open PDF", async ({ page }) => {
+  await page.clock.install();
+  const f = await fixture(page, { production: { read: { ...linkedBusiness, run: syncPending } } });
+  const report = livePanel(page);
+  await report.getByText("Read full Middesk report", { exact: true }).click();
+  await expect(report).toContainText("Page 1 of 3");
+  await productChoice(page, "tax_liens").check();
+  await reviewAdditional(page).click();
+  await expect(confirmAdditional(page)).toBeEnabled();
+  f.state.productionRun = { ...syncPending, products: productStates({ ucc_liens: pendingSearch, litigations: pendingSearch, tax_liens: pendingSearch }) };
+  await page.clock.fastForward(21_000);
+  await expect(additionalReview(page)).toContainText("Order availability changed");
+  await expect(confirmAdditional(page)).toBeDisabled();
+  await additionalReview(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(productChoice(page, "tax_liens")).toBeDisabled();
+  await expect(productChoice(page, "tax_liens")).not.toBeChecked();
+  await expect(report).toContainText("Page 1 of 3");
+  expect(f.calls.map(call => call.path)).toEqual([readinessPath, verifyRunsPath + "/" + syncPending.id + "/report.pdf", readinessPath]);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("automatic sync backs off after read errors, retains evidence and stops on attention", async ({ page }) => {
+  await page.clock.install();
+  const production: NonNullable<Options["production"]> = { read: { ...linkedBusiness, run: syncPending } };
+  const f = await fixture(page, { production });
+  const report = livePanel(page);
+  await expect(report).toContainText("Automatic updates on");
+  production.readStatus = 503;
+  await page.clock.fastForward(21_000);
+  await expect(report).toContainText("Reconnecting to the dashboard automatically");
+  await expect(report).toContainText("SYNTH-REG-294");
+  await expect(report).not.toContainText(SECRET);
+  await page.clock.fastForward(40_000);
+  expect(f.calls).toHaveLength(2);
+  production.readStatus = undefined;
+  f.state.productionRun = { ...syncPending, sync: { state: "attention", last_synced_at: null, next_sync_at: null } };
+  await page.clock.fastForward(21_000);
+  await expect(report).toContainText("Sync needs attention");
+  await expect(report).toContainText("No sync recorded yet");
+  await expect(report).toContainText("Do not reorder");
+  await page.clock.fastForward(120_000);
+  expect(f.calls).toHaveLength(3);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+for (const [reason, sync] of [
+  ["legacy", undefined], ["invalid", { ...syncPending.sync, last_synced_at: SECRET }],
+] as const) test(`automatic sync skips ${reason} metadata without hiding the manual fallback`, async ({ page }) => {
+  await page.clock.install();
+  const f = await fixture(page, { production: { read: { ...linkedBusiness, run: { ...syncPending, sync } } } });
+  await expect(livePanel(page).getByRole("button", { name: "Refresh report status", exact: true })).toBeEnabled();
+  await expect(reportSection(livePanel(page), "ucc")).toContainText("Refresh the report status");
+  await expect(livePanel(page)).not.toContainText(SECRET);
+  await page.clock.fastForward(90_000);
+  await setVisible(page, false);
+  await setVisible(page, true);
+  expect(f.calls).toHaveLength(1);
+  clean(f);
+});
+
 const readinessRead = {
   ...newBusiness, enabled: false, block_reason: "pilot_file_required", intake_id: readinessIntake,
   activation: { state: "can_enable", intake_id: readinessIntake },
