@@ -709,10 +709,10 @@ export function releasedView(baseline: PlanBaseline, result: PlanResult, basis: 
 }
 
 // ---------------------------------------------------------------------------
-// Step 4: review
+// Review decisions and report handoff
 // ---------------------------------------------------------------------------
 
-export type ReviewRow = { id: string; label: string; status: Tag; effect: string; reviewable: boolean; why: string | null };
+export type ReviewRow = { id: string; label: string; status: Tag; effect: string; reviewable: boolean; stale: boolean; why: string | null };
 
 /** Every change with its state. One that is switched off, or has no explanation yet, cannot be approved. */
 export function reviewRows(body: EarningsPlanBody, result: PlanResult, staleReviews: readonly string[]): ReviewRow[] {
@@ -726,7 +726,7 @@ export function reviewRows(body: EarningsPlanBody, result: PlanResult, staleRevi
       status: item.status === "approved" ? { label: "Approved", tone: "ok" } : item.status === "rejected" ? { label: "Rejected", tone: "bad" }
         : stale.has(item.id) ? { label: "Review again", tone: "warn" } : { label: "Proposed", tone: "mut" },
       effect: signedUsd(result.effects[item.id]?.ebitda ?? 0),
-      reviewable: !off,
+      reviewable: !off, stale: stale.has(item.id),
       why: off ? "Switched off" : !String(row?.note ?? "").trim() ? "No explanation yet" : null,
     };
   });

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ApplicationProgramReadiness } from "../applicationProfile";
 import type { ProposedTerms } from "../financialCockpit";
 import {
   checkProgram, financingInputs, fundingDate, importFilePlan, loanName, newFinancingLoan,
-  programsForFile, removeFinancingLoan, underwritingDraft, updateFinancingLoan,
+  publishedFinancingPrograms, removeFinancingLoan, underwritingDraft, updateFinancingLoan,
 } from "../financingModel";
 import type { FinancingPlan } from "../financingPlan";
 import { projectFinancing } from "../financingProjection";
@@ -112,6 +111,7 @@ describe("financing coverage inputs", () => {
     const cockpit = harborCockpit();
     const evaluation = harborPlanSummary().evaluation!;
     const p: FinancingPlan = { ...blank(), basis: "working", income_override: 0, override_note: "Break even" };
+    expect(financingInputs(cockpit, evaluation, p).sourceEbitda).toBe(-22_377);
     expect(financingInputs(cockpit, evaluation, p).earnings).toEqual({ documented: 0, working: 205_273.64, reviewed: 0 });
     evaluation.totals.proposed.complete = false;
     expect(financingInputs(cockpit, evaluation, p).annual).toBeNull();
@@ -178,19 +178,32 @@ const published: FundingProgramCommercialTerms = {
 const catalogItem = (key: string, terms: FundingProgramCommercialTerms): PublicFundingProgram => ({
   program_key: key, public_slug: key, name: key, short_description: null, display_order: 0,
   verticals: ["main_street"], commercial_terms: terms,
+  blueprint_readiness: {
+    status: "ready", criteria_version: 1, terms_version: terms.version, issues: [],
+    capabilities: { screening: true, payment: true, capacity: true, future_planning: true },
+  },
 });
 
 describe("financing program choices and per-loan edits", () => {
-  it("merges file and public programs by key and only uses published pricing", () => {
-    const readiness = {
-      selections: [{ program_key: "term", program_name: "Old name" }, { program_key: "old", program_name: "Old", program_retired: true }],
-      candidates: [{ program_key: "other", program_name: "Candidate" }],
-    } as ApplicationProgramReadiness;
-    const options = programsForFile(readiness, [
-      catalogItem("term", published), catalogItem("private", { ...published, status: "draft" }),
+  it("offers only ready programs with active published criteria and matching live terms", () => {
+    const term = catalogItem("term", published);
+    const live = term.blueprint_readiness!;
+    const rejected: PublicFundingProgram[] = [
+      catalogItem("draft", { ...published, status: "draft" }),
+      catalogItem("retired", { ...published, status: "retired" }),
+      catalogItem("unpriced", { ...published, pricing_basis: "file_specific" }),
+      { ...term, commercial_terms: null },
+      { ...term, blueprint_readiness: null },
+      { ...term, blueprint_readiness: { ...live, criteria_version: null } },
+      { ...term, blueprint_readiness: { ...live, terms_version: 1 } },
+      { ...term, blueprint_readiness: { ...live, capabilities: { ...live.capabilities, payment: false } } },
+      ...(["blocked", "partial", "not_applicable"] as const).map(status => ({ ...term, blueprint_readiness: { ...live, status } })),
+    ];
+    expect(publishedFinancingPrograms(rejected)).toEqual([]);
+    const options = publishedFinancingPrograms([
+      term, ...rejected, term,
     ]);
-    expect(options.map(option => option.key).sort()).toEqual(["other", "private", "term"]);
-    expect(options.find(o => o.key === "private")?.terms).toBeNull();
+    expect(options.map(option => option.key)).toEqual(["term"]);
     expect(newFinancingLoan(90_000, options.find(o => o.key === "term"))).toMatchObject({
       amount: 90_000, term_months: 24, rate_pct: 9.5, program_key: "term", included: false,
     });
@@ -198,6 +211,18 @@ describe("financing program choices and per-loan edits", () => {
     expect(newFinancingLoan(90_000, factor).rate_pct).not.toBe(1.3);
     const level = { ...published, analysis_config: { amortization: "level_payment" as const } };
     expect(newFinancingLoan(90_000, { key: "level", name: "Level", terms: level }).structure).toBe("amortizing");
+  });
+
+  it("uses the published index plus margins both for the draft and the program check", () => {
+    const indexed = catalogItem("indexed", { ...published, minimum_pricing: null, maximum_pricing: null,
+      analysis_config: { pricing_mode: "indexed", index_rate_pct: 5.65, minimum_margin_pct: 2.1, maximum_margin_pct: 4.35 } });
+    const [option] = publishedFinancingPrograms([indexed]);
+    const loan = newFinancingLoan(75_000, option);
+    expect(loan.rate_pct).toBe(7.75);
+    const projection = projectFinancing({ ...blank(), loans: [loan] }, [], 1000, 75_000, 75_000);
+    expect(checkProgram({ ...loan, rate_pct: 10.01 }, projection, option).checks.at(-1)).toEqual({
+      label: "Rate · min 7.75%, max 10%", met: false,
+    });
   });
 
   it("checks coverage at the selected loan's start, leaving outside-plan coverage unresolved", () => {

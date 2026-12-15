@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Btn, CellChip } from "@/components/ds";
 import { money, multiple, type Obligation } from "@/lib/financialCockpit";
 import { letter, loanName } from "@/lib/financingModel";
 import type { FinancingLoan, FinancingPlan, FinancingRecord } from "@/lib/financingPlan";
-import type { FinancingProjection } from "@/lib/financingProjection";
+import { payoffSelection, type FinancingProjection } from "@/lib/financingProjection";
 import { initialDecision, nextDecisionLabel } from "@/lib/loanApprovals";
 import { STRUCTURE_LABELS } from "@/lib/loanSchedule";
 import { servicingHref } from "@/lib/loanServicing";
@@ -22,7 +22,7 @@ export function LoanTable({ plan, record, projection, selectedId, onSelect, onIn
   onDecision: (id: string) => void; fit: Record<string, string>; overview: boolean; dirty: boolean;
 }) {
   const rows = plan.loans;
-  if (!rows.length) return <div className={s.empty}>Add a loan to compare private terms or a funding program. You can keep several alternatives here.</div>;
+  if (!rows.length) return <div className={s.empty}>Tick debts on the coverage plan to build a loan from payoffs, or use Add loan to start with a published program.</div>;
   const loanButton = (loan: FinancingLoan) => <button type="button" className={s.link} onClick={() => onSelect(loan.id)}>{loanName(plan, loan)}</button>;
   return <>
     {overview && <h4>Terms</h4>}
@@ -80,8 +80,30 @@ export function ServicingTable({ record }: { record: FinancingRecord }) {
   </section> : null;
 }
 
-export function AssignmentTable({ plan, record, selected, debts, profileId, onChange, onSchedule, onPrint, onRefresh }: {
+function PayoffBuilder({ staged, createLoan, baseline, usd, alternative }: {
+  staged: Obligation[]; createLoan: ReactNode; baseline: number | null; usd: boolean; alternative: boolean;
+}) {
+  const { total, review, monthly } = payoffSelection(staged);
+  const share = monthly != null && baseline != null && baseline > 0 && monthly <= baseline ? monthly / baseline * 100 : null;
+  return <div className={s.builder} role="group" aria-label="New loan from selected debts">
+    <div className={s.selection} aria-live="polite" aria-atomic="true">
+      <div><span>New loan</span><strong>{staged.length} {staged.length === 1 ? "debt" : "debts"} selected</strong>
+        <small>{alternative ? "Starts as an alternative" : "Starts in this plan"}</small></div>
+      <div><span>Payoff total</span><strong>{money(usd ? total : null, 2)}</strong>
+        {review ? <small className={s.bad}>{review} {review === 1 ? "payoff needs" : "payoffs need"} review</small> : <small>Before funds and fees</small>}</div>
+      <div><span>Payments to replace</span><strong>{money(usd ? monthly : null, 2)} / month</strong>
+        {share != null ? <small className={s.share}><i aria-hidden="true"><b style={{ width: share + "%" }} /></i>{Math.round(share)}% of debt service</small>
+          : <small>{!usd ? "Confirm the USD debt schedule" : monthly == null ? "Confirm monthly payments" : "Before the new payment"}</small>}</div>
+    </div>
+    {createLoan}
+  </div>;
+}
+
+const NEW_LOAN = "new";
+export function AssignmentTable({ plan, record, selected, debts, profileId, onChange, onSchedule, onPrint, onRefresh,
+  staged, onStage, createLoan, baseline, usd }: {
   plan: FinancingPlan; record: FinancingRecord; selected?: FinancingLoan; debts: Obligation[]; profileId: string;
+  staged: Obligation[]; onStage: (ids: string[]) => void; createLoan: ReactNode; baseline: number | null; usd: boolean;
   onChange: (plan: FinancingPlan) => void; onSchedule: () => void; onPrint: () => void; onRefresh: () => void;
 }) {
   const [balance, setBalance] = useState<Obligation | null>(null);
@@ -89,33 +111,61 @@ export function AssignmentTable({ plan, record, selected, debts, profileId, onCh
   const [dates, setDates] = useState(false);
   const included = plan.loans.filter(loan => loan.included);
   const editableLoans = included.filter(loan => record.decisions[loan.id]?.closing !== "funded");
-  const target = editableLoans.find(loan => loan.id === selected?.id) ?? editableLoans[0];
+  const [destination, setDestination] = useState<string>();
+  const target = staged.length || destination === NEW_LOAN ? undefined :
+    editableLoans.find(loan => loan.id === destination) ?? editableLoans.find(loan => loan.id === selected?.id) ?? editableLoans[0];
   const owner = (id: string) => included.find(loan => loan.debt_ids.includes(id));
+  const pending = staged.map(row => row.id);
+  const available = debts.filter(row => !owner(row.id) && !pending.includes(row.id)).map(row => row.id);
   function assign(ids: string[], next?: string) {
+    if (next === NEW_LOAN) {
+      onStage([...pending, ...ids]);
+      return;
+    }
+    if (!next && ids.every(id => pending.includes(id))) {
+      onStage(pending.filter(id => !ids.includes(id)));
+      return;
+    }
     onChange({ ...plan, loans: plan.loans.map(loan => !editableLoans.includes(loan) ? loan : {
       ...loan, debt_ids: [...loan.debt_ids.filter(id => !ids.includes(id)), ...(loan.id === next ? ids : [])],
     }) });
   }
-  return <section className={s.card} aria-label="Debts on the schedule">
+  return <section id="financing-debts" className={s.card} aria-label="Debts on the schedule">
     <div className={s.heading}>
-      <div><h3>Debts on the schedule</h3><p>{target ? "New ticks go to " + loanName(plan, target) + ". Change the paying loan in the last column." : "Include a loan to assign payoffs."} Edit a balance or payoff to update the file’s debt schedule.</p></div>
+      <div><h3>Debts on the schedule</h3><p>{target ? "Tick debts to assign payoffs, or choose New loan to start another." : "Tick one or more debts to start a new loan."} Edit a balance or payoff to update the file’s debt schedule.</p></div>
       <div className={s.row}>
-        <Btn size="sm" disabled={!target || !debts.some(row => !owner(row.id))} onClick={() => assign(debts.filter(row => !owner(row.id)).map(row => row.id), target?.id)}>Tick all</Btn>
-        <Btn size="sm" disabled={!editableLoans.some(row => row.debt_ids.length)} onClick={() => assign(debts.map(row => row.id))}>Untick all</Btn>
+        <Btn size="sm" disabled={!available.length} onClick={() => assign(available, target?.id ?? NEW_LOAN)}>Tick all</Btn>
+        <Btn size="sm" disabled={target ? !editableLoans.some(row => row.debt_ids.length) : !pending.length}
+          onClick={() => target ? assign(debts.map(row => row.id)) : onStage([])}>Untick all</Btn>
         <Btn size="sm" onClick={onSchedule}>Edit debt schedule</Btn>
         {debts.some(row => row.kind === "row") && <Btn size="sm" onClick={() => setDates(true)}>Balance dates</Btn>}
         {!!debts.length && <Btn size="sm" onClick={onPrint}>Print debt schedule</Btn>}
       </div>
     </div>
+    {!!editableLoans.length && !!debts.length && <label className={s.destination}>Assign new ticks to
+      <select value={target?.id ?? NEW_LOAN} onChange={e => {
+        const choice = e.target.value;
+        if (pending.length && choice !== NEW_LOAN) assign(pending, choice);
+        setDestination(choice);
+      }}>
+        <option value={NEW_LOAN}>New loan</option>
+        {editableLoans.map(loan => <option key={loan.id} value={loan.id}>{loanName(plan, loan)}</option>)}
+      </select>
+      {!!pending.length && <small>Choosing an existing loan assigns the selected debts to it.</small>}
+    </label>}
+    {!!staged.length && <PayoffBuilder staged={staged} baseline={baseline} usd={usd} alternative={!!included.length} createLoan={createLoan} />}
     {debts.length ? <div className={s.scroll}><table className={s.table + " " + s.debts} aria-label="Debt schedule">
       <thead><tr><th>Pay off</th><th>Lender</th><th>Origination</th><th>Per month</th><th>Balance</th><th>Payoff</th><th>Paid down</th><th>In debt service</th><th>Paid off by</th></tr></thead>
       <tbody>{debts.map(debt => {
         const assigned = owner(debt.id);
         const fixed = assigned && !editableLoans.includes(assigned);
         const editable = debt.kind === "row";
-        return <tr key={debt.id}>
-          <td><input type="checkbox" checked={!!assigned} aria-label={"Pay off " + debt.lender} disabled={!target || fixed} onChange={e => assign([debt.id], e.target.checked ? target?.id : undefined)} /></td>
-          <th scope="row">{debt.lender}<small>{debt.is_mca ? "Advance" : debt.category?.replaceAll("_", " ")} {debt.cadence}</small></th>
+        const building = pending.includes(debt.id);
+        const inputId = "financing-payoff-" + debt.id;
+        return <tr key={debt.id} data-selected={building}>
+          <td><input id={inputId} type="checkbox" checked={!!assigned || building} aria-label={"Pay off " + debt.lender} disabled={fixed}
+            onChange={e => assign([debt.id], e.target.checked ? target?.id ?? NEW_LOAN : undefined)} /></td>
+          <th scope="row"><label htmlFor={inputId}>{debt.lender}<small>{debt.is_mca ? "Advance" : debt.category?.replaceAll("_", " ")} {debt.cadence}</small></label></th>
           <td>{dayLabel(debt.originated_on) || "—"}</td><td>{money(debt.monthly)}</td>
           <td>{editable ? <button type="button" className={s.link} onClick={() => setBalance(debt)}>{money(debt.balance)}</button> : money(debt.balance)}
             <small>{dayLabel(debt.balance_as_of)}</small></td>
@@ -123,8 +173,9 @@ export function AssignmentTable({ plan, record, selected, debts, profileId, onCh
             {debt.payoff_requires_review && <small className={s.bad}>Review payoff</small>}</td>
           <td>{debt.paid_down_pct === undefined ? formatLoanPaidDown(debt.original_amount,debt.balance) : formatLoanPaidDownPct(debt.paid_down_pct)}</td>
           <td>{debt.in_debt_service ? "Yes" : "No"}</td>
-          <td><select aria-label={"Paid off by for " + debt.lender} disabled={!target || fixed} value={assigned?.id ?? ""} onChange={e => assign([debt.id], e.target.value)}>
+          <td><select aria-label={"Paid off by for " + debt.lender} disabled={fixed} value={building ? NEW_LOAN : assigned?.id ?? ""} onChange={e => assign([debt.id], e.target.value)}>
             <option value="">Stays</option>
+            {!assigned && <option value={NEW_LOAN}>New loan</option>}
             {included.map(item => <option disabled={!editableLoans.includes(item)} key={item.id} value={item.id}>{loanName(plan,item)} · month {item.start_month}</option>)}
           </select></td>
         </tr>;

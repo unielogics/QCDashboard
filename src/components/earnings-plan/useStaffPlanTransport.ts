@@ -1,5 +1,6 @@
 "use client";
 
+import { Role } from "@/lib/enums.generated";
 import { canUseReferralIntake } from "@/lib/roleAccess";
 import { useMemo, useRef } from "react";
 import { useAuthedApi, useCurrentUser, useDevUser } from "@/hooks/useApi";
@@ -36,7 +37,9 @@ export function useStaffPlanTransport(profileId: string): PlanTransport | null {
         return { blob: await response.blob(), filename: /filename="?([^";]+)"?/i.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? null };
       },
     });
-    if (!canUseReferralIntake(actor.data?.role)) return transport;
+    const role = actor.data?.role;
+    if (role === Role.SUPER_ADMIN || role === Role.LOAN_EXEC) return transport;
+    if (!canUseReferralIntake(role)) return { ...transport, review: undefined };
     return { ...transport, scope: `partner:${String(authScope)}:${profileId}`, viewer: "partner", review: undefined, setGoal: undefined };
   }, [authScope, profileId, actor.data?.role]);
 }

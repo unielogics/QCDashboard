@@ -77,10 +77,10 @@ export function planNotices(input: {
   }
   const waiting = body.carried_over.filter(row => !row.resolved).length;
   if (waiting) {
-    notices.push({ code: "re_enter", tone: "warn", step: 2, message: `${waiting} ${waiting === 1 ? "item" : "items"} from the earlier plan could not be carried over as ${waiting === 1 ? "it was" : "they were"} written. ${waiting === 1 ? "It is" : "They are"} listed under Plan changes to re-enter; ${waiting === 1 ? "it is" : "they are"} not counted until then.` });
+    notices.push({ code: "re_enter", tone: "warn", step: 2, message: `${waiting} ${waiting === 1 ? "item" : "items"} from the earlier plan could not be carried over as ${waiting === 1 ? "it was" : "they were"} written. ${waiting === 1 ? "It is" : "They are"} listed in step 3 for re-entry and ${waiting === 1 ? "it is" : "they are"} not counted until then.` });
   }
   if (staleReviews.length) {
-    notices.push({ code: "stale_reviews", tone: "warn", step: 3, message: `${staleReviews.length} reviewed ${staleReviews.length === 1 ? "change needs" : "changes need"} another review: the source figures or the plan's model changed after ${staleReviews.length === 1 ? "it was" : "they were"} approved.` });
+    notices.push({ code: "stale_reviews", tone: "warn", step: 2, message: `${staleReviews.length} reviewed ${staleReviews.length === 1 ? "change needs" : "changes need"} another review: the source figures or the plan's model changed after ${staleReviews.length === 1 ? "it was" : "they were"} approved.` });
   }
   if (result.released.over_allocated && result.released.available_monthly > 0) {
     notices.push({ code: "over_allocated", tone: "warn", step: 2, message: `Released cash is over-assigned by ${usd(result.released.allocated_monthly - result.released.available_monthly)} a month. Lower an allocation; this does not hold the version back.` });

@@ -2322,6 +2322,7 @@ export function LeadDetailPanel({
             // The submission sequence belongs to the file workspace. Every other tab drops
             // it and takes the freed 260px, so its own components get the room.
             prototypeView === "workspace" && "with-sequence",
+            prototypeView === "financials" && financialTab === "earnings" && "with-earnings-plan",
             !contextRailOpen && "context-collapsed",
           )}>
             {prototypeView === "workspace" ? (

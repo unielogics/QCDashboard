@@ -1,17 +1,17 @@
 "use client";
 
 import { ActionIcon } from "@/components/ds/ActionIcon";
-
-
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   addActivity, addAllocation, addChange, addGrowth, patchAllocation, patchItem, removeAllocation, removeItem, resolveCarriedOver, restoreItem, setGrowthStream,
   setPlanStart, type ItemPatch, type RemovedItem,
 } from "@/lib/earningsPlan/edit";
 import { planMonth, planStartOptions, signedUsd } from "@/lib/earningsPlan/format";
 import { startMonth } from "@/lib/earningsPlan/math";
-import { changeSections, releasedView, type ChangeRow, type DebtBasis } from "@/lib/earningsPlan/view";
+import { changeSections, releasedView, reviewRows, type ChangeRow, type DebtBasis } from "@/lib/earningsPlan/view";
 import type { PlanActivity, PlanAllocation, PlanChange, PlanGrowth, PlanResult } from "@/lib/earningsPlan/types";
+import { ChangeReview, RecordedReview, type RecordReview, type ReviewTools } from "./ChangeReview";
+import type { PlanBusy } from "./useEarningsPlan";
 import type { StepCommon } from "./StepSource";
 import { Card, NumberField, Seg, TagChip, cx } from "./parts";
 import styles from "./EarningsPlan.module.css";
@@ -23,12 +23,28 @@ const PURPOSES: Array<{ value: PlanAllocation["purpose"]; label: string }> = [
 ];
 
 /** Step 3: what the business proposes to change, each with its own effect, and where released cash goes. */
-export function StepChanges({ body, facts, disabled, edit, result, basis, open, onOpen }: StepCommon & {
+export function StepChanges({ body, facts, staff, disabled, edit, result, basis, open, onOpen, onReview, busy = "" }: StepCommon & {
   result: PlanResult; basis: DebtBasis;
+  onReview?: RecordReview; busy?: PlanBusy;
   /** The change whose details are open; the to-finish list opens one from outside. */
   open: string | null; onOpen: (id: string | null) => void;
 }) {
   const [removed, setRemoved] = useState<RemovedItem | null>(null);
+  const changes = useRef<HTMLDivElement>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const tools: ReviewTools | undefined = staff && facts.canEdit && onReview ? {
+    rows: reviewRows(body, result, facts.staleReviews), busy, baselineAvailable: facts.baseline.available !== false, record: onReview,
+  } : undefined;
+  const available = tools?.rows.filter(row => row.reviewable);
+  const showReview = (id: string | null, jump = false) => {
+    setReviewId(id);
+    onOpen(id);
+    if (jump && id) requestAnimationFrame(() => {
+      const target = changes.current?.querySelector<HTMLElement>(`[data-review="${CSS.escape(id)}"]`);
+      target?.scrollIntoView({ block: "start" });
+      target?.querySelector<HTMLButtonElement>("[data-review-toggle]")?.focus({ preventScroll: true });
+    });
+  };
   const sections = changeSections(body, facts.baseline, result, facts.templates, basis);
   const released = releasedView(facts.baseline, result, basis);
   const months = Array.from({ length: 12 }, (_unused, index) => ({ value: index + 1, label: planMonth(body.plan_start, index) }));
@@ -53,24 +69,31 @@ export function StepChanges({ body, facts, disabled, edit, result, basis, open, 
   };
 
   return (
-    <div className={styles.stack}>
+    <div className={styles.stack} ref={changes}>
       <Card className={styles.tight} label="Plan start">
-        <div className={styles.row} style={{ gap: "10px 20px" }}>
+        <div className={styles.planTools}>
           <label className={styles.inline} style={{ fontSize: 13 }}>Plan starts
             <select className={styles.input} aria-label="Plan start" value={body.plan_start ?? ""} disabled={disabled} onChange={event => edit(current => setPlanStart(current, event.target.value))}>
               {!body.plan_start ? <option value="">Choose a month</option> : null}
               {planStartOptions(body.plan_start).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </label>
-          <p className={styles.fine} style={{ margin: 0, flex: "1 1 320px" }}>
-            Increase or decrease any line by an amount or a percent. Run-rate results assume every included change is in effect. First-year results follow each start month and one-time setup costs.
-          </p>
+          {available?.length ? (
+            <select className={styles.input} aria-label="Review a change" value="" disabled={disabled} onChange={event => showReview(event.target.value, true)}>
+              <option value="" disabled>Review a change…</option>
+              {available.map(row => <option key={row.id} value={row.id}>{row.label} · {row.why || row.status.label} · {row.effect} / yr</option>)}
+            </select>
+          ) : null}
           {removed ? (
             <span className={styles.inline} style={{ fontSize: 13 }} role="status">Planned change removed.
               <button type="button" className={styles.ghost} disabled={disabled} onClick={() => { edit(current => restoreItem(current, removed)); setRemoved(null); }}>Undo</button>
             </span>
           ) : null}
         </div>
+        <p className={styles.fine}>
+          Run-rate results include every active change. First-year results reflect start months and setup costs.
+          {tools ? " Only approved changes enter reviewed results. Editing an approved figure returns it to proposed." : null}
+        </p>
       </Card>
 
       {sections.map(section => (
@@ -84,7 +107,9 @@ export function StepChanges({ body, facts, disabled, edit, result, basis, open, 
           {section.rows.map(row => (
             <ChangeLine key={row.rowKey} row={row} disabled={disabled} months={months} streams={streams} open={row.itemId !== null && open === row.itemId}
               onAdd={() => addAt(row)} onPatch={change => row.itemId && patch(row.itemId, change)} onRemove={() => row.itemId && remove(row.itemId)}
-              onToggle={() => onOpen(open === row.itemId ? null : row.itemId)}
+              tools={tools} reviewing={reviewId === row.itemId && open === row.itemId}
+              onReview={() => showReview(reviewId === row.itemId && open === row.itemId ? null : row.itemId)}
+              onToggle={() => { setReviewId(null); onOpen(open === row.itemId ? null : row.itemId); }}
               onStream={streamId => row.itemId && edit(current => setGrowthStream(current, row.itemId!, streamId))} />
           ))}
           {section.empty ? <p className={styles.sectionEmpty}>{section.empty}</p> : null}
@@ -146,14 +171,16 @@ export function StepChanges({ body, facts, disabled, edit, result, basis, open, 
   );
 }
 
-function ChangeLine({ row, disabled, months, streams, open, onAdd, onPatch, onRemove, onToggle, onStream }: {
+function ChangeLine({ row, disabled, months, streams, open, tools, reviewing, onReview, onAdd, onPatch, onRemove, onToggle, onStream }: {
   row: ChangeRow; disabled: boolean; months: Array<{ value: number; label: string }>; streams: Array<{ value: string; label: string }>; open: boolean;
+  tools?: ReviewTools; reviewing: boolean; onReview: () => void;
   onAdd: () => void; onPatch: (change: ItemPatch) => void; onRemove: () => void; onToggle: () => void; onStream: (streamId: string) => void;
 }) {
   const { item, effect } = row;
+  const review = tools?.rows.find(entry => entry.id === row.itemId);
   const tone = row.planTone === "bad" ? styles.neg : row.planTone === "ok" ? styles.pos : undefined;
   return (
-    <div className={cx(styles.changeRow, effect?.needsNote && styles.needs, effect?.dimmed && styles.dim)} data-row={row.rowKey} data-item={row.itemId ?? undefined}>
+    <div className={cx(styles.changeRow, effect?.needsNote && styles.needs, effect?.dimmed && styles.dim)} data-row={row.rowKey} data-item={row.itemId ?? undefined} data-review={review?.id}>
       <div className={styles.changeTop}>
         <div className={styles.changeName}>
           {item && row.kind !== "command"
@@ -215,37 +242,48 @@ function ChangeLine({ row, disabled, months, streams, open, onAdd, onPatch, onRe
                 {months.map(month => <option key={month.value} value={month.value}>{month.label}</option>)}
               </select>
             </label>
-            <span className={styles.rowEnd}>
-              <button type="button" className={styles.ghost} aria-expanded={open} onClick={onToggle}>{open ? "Close details" : effect.needsNote ? "Explain change" : "Details"}</button>
-              <ActionIcon icon={"trash"} label="Remove" type="button" className={styles.ghost} disabled={disabled} onClick={onRemove} />
-            </span>
           </div>
           <div className={cx(styles.changeMeta, styles.num)}>
             {effect.dscr ? <span>{effect.dscr}</span> : null}
             <span>{effect.firstYear}</span>
-            <span>{effect.moves}</span>
-            <TagChip tag={effect.status} num={false} />
+            <span className={styles.changeMoves}>{effect.moves}</span>
+            <TagChip tag={review?.stale ? review.status : effect.status} num={false} />
+            <span className={styles.rowEnd}>
+              {!reviewing || !review?.reviewable ? (
+                <button type="button" className={styles.ghost} aria-expanded={open} onClick={onToggle}>{open ? "Close details" : effect.needsNote ? "Explain change" : "Details"}</button>
+              ) : null}
+              {review?.reviewable ? (
+                <button type="button" className={styles.btn} data-review-toggle aria-expanded={reviewing} disabled={disabled} onClick={onReview}>
+                  {reviewing ? "Close review" : "Review"}
+                </button>
+              ) : null}
+              <ActionIcon icon="trash" label="Remove" type="button" className={styles.ghost} disabled={disabled} onClick={onRemove} />
+            </span>
           </div>
-          {open ? (
-            <div className={styles.sunkenGrid}>
-              <div className={styles.label}>Setup or implementation cost
-                <span className={styles.inline}>
-                  <NumberField label={`${row.label}: setup cost`} className={styles.w110} value={item.setup_cost} disabled={disabled} onChange={value => onPatch({ setup_cost: value })} />
-                  <Seg label={`${row.label}: setup cost timing`} value={item.setup_cadence} options={CADENCES} disabled={disabled} onChange={cadence => onPatch({ setup_cadence: cadence })} />
-                </span>
-              </div>
-              <label className={styles.label}>Owner
-                <input className={styles.input} value={item.owner} maxLength={180} disabled={disabled} placeholder="Who carries this out" onChange={event => onPatch({ owner: event.target.value })} />
-              </label>
-              <label className={cx(styles.label, styles.wide)}>Why this will work
-                <textarea className={cx(styles.input, effect.needsNote && styles.needs)} value={item.note} maxLength={4000} disabled={disabled} placeholder="Operational reason, timing and what supports it"
-                  onChange={event => onPatch({ note: event.target.value })} />
-              </label>
-              <label className={cx(styles.label, styles.wide)}>Evidence and notes (optional)
-                <input className={styles.input} value={item.evidence_note} maxLength={4000} disabled={disabled} placeholder="Quote, contract, statement or other support" onChange={event => onPatch({ evidence_note: event.target.value })} />
-              </label>
-            </div>
-          ) : null}
+          <div className={styles.sunkenGrid} hidden={!open}>
+            {open ? (
+              <>
+                <div className={styles.label}>Setup or implementation cost
+                  <span className={styles.inline}>
+                    <NumberField label={`${row.label}: setup cost`} className={styles.w110} value={item.setup_cost} disabled={disabled} onChange={value => onPatch({ setup_cost: value })} />
+                    <Seg label={`${row.label}: setup cost timing`} value={item.setup_cadence} options={CADENCES} disabled={disabled} onChange={cadence => onPatch({ setup_cadence: cadence })} />
+                  </span>
+                </div>
+                <label className={styles.label}>Owner
+                  <input className={styles.input} value={item.owner} maxLength={180} disabled={disabled} placeholder="Who carries this out" onChange={event => onPatch({ owner: event.target.value })} />
+                </label>
+                <label className={cx(styles.label, styles.wide)}>Why this will work
+                  <textarea className={cx(styles.input, effect.needsNote && styles.needs)} value={item.note} maxLength={4000} disabled={disabled} placeholder="Operational reason, timing and what supports it"
+                    onChange={event => onPatch({ note: event.target.value })} />
+                </label>
+                <label className={cx(styles.label, styles.wide)}>Evidence and notes (optional)
+                  <input className={styles.input} value={item.evidence_note} maxLength={4000} disabled={disabled} placeholder="Quote, contract, statement or other support" onChange={event => onPatch({ evidence_note: event.target.value })} />
+                </label>
+                {tools ? <RecordedReview item={item} /> : null}
+              </>
+            ) : null}
+            {tools && review?.reviewable ? <ChangeReview key={item.id} item={item} tools={tools} active={open && reviewing} disabled={disabled} /> : null}
+          </div>
         </>
       ) : null}
     </div>

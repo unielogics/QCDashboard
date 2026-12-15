@@ -626,7 +626,7 @@ export function FinancialCockpit(props: Props) {
   const packageStatus = !props.packageState.generated ? "Not generated yet" : props.packageState.inSync ? "Saved package is current" : "Saved package needs a refresh";
   return (
     <div className={cx("fin-cockpit", layoutStyles.layout)}>
-      {view && <FinancingWorkspace key={profileId} cockpit={cockpit} readiness={props.programReadiness} businessName={props.businessName}
+      {view && <FinancingWorkspace key={profileId} cockpit={cockpit} businessName={props.businessName}
         onReview={openReview} onRefresh={refreshFinancialFacts} onRequest={requestFinancialStatement} canEdit={props.canUnderwrite}
         onStage={patch => actions.current ? actions.current.stage(patch) : "Underwriting tools are still loading."}
         onPackages={() => actions.current?.packages()} />}
