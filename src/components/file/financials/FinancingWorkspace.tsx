@@ -7,7 +7,7 @@ import { StaffEarningsPlan } from "@/components/earnings-plan/StaffEarningsPlan"
 import { useBackgroundSaves } from "@/components/shell/BackgroundSaveProvider";
 import { useFinancingPlan } from "@/hooks/useFinancingPlan";
 import { money, type FinancialCockpit, type FinancialPlanWrite } from "@/lib/financialCockpit";
-import { checkProgram, financingInputs, importFilePlan, loanName, newFinancingLoan, publishedFinancingPrograms, removeFinancingLoan, underwritingDraft, updateFinancingLoan, type ProgramOption } from "@/lib/financingModel";
+import { checkProgram, financingInputs, importFilePlan, loanName, newFinancingLoan, newLoanUcc, newLoanUccLabel, publishedFinancingPrograms, removeFinancingLoan, underwritingDraft, updateFinancingLoan, type ProgramOption } from "@/lib/financingModel";
 import type { FinancingLoan, FinancingPlan } from "@/lib/financingPlan";
 import { financingNeedsRefresh, projectFinancing, setLoanIncluded } from "@/lib/financingProjection";
 import type { FinancialStatementRequestKind } from "@/lib/financialStatementRequests";
@@ -142,6 +142,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
       <p role="status">Reading financing options…</p>}
     {earningsEditor}
   </>;
+  const filingSettings = store.query.data?.new_loan_ucc_by_program;
   const programMenu = (label: "Add loan" | "Create loan") => {
     const reason = plan.loans.length >= 24 ? "This file has reached the 24-loan limit."
       : staged.length > 200 ? "Select up to 200 debts per loan."
@@ -157,7 +158,8 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
     </div> : <PageActionMenu label={label} showLabel disabled={locked}
       triggerLabel={building && label === "Add loan" ? "Add loan with " + staged.length + (staged.length === 1 ? " payoff" : " payoffs") : label}
       items={programs.map(program => ({
-        label: program.name + (program.terms?.maximum_amount ? " · up to " + money(program.terms.maximum_amount) : ""),
+        label: program.name + (program.terms?.maximum_amount ? " · up to " + money(program.terms.maximum_amount) : "") +
+          " · " + newLoanUccLabel(newLoanUcc(filingSettings, program.key)),
         onSelect: () => add(program),
       }))} />;
   };
@@ -179,6 +181,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
     setMessage(reason ?? "Copied to the underwriting draft for review. Save there to update official terms.");
   } : undefined;
   const terms = selected && <FinancingTerms key={selected.id} loan={selected} plan={plan} projection={projection} programs={programs} debts={debts}
+    newUcc={newLoanUcc(filingSettings, selected.program_key)}
     version={record.versions[selected.id]} details={section === "details"} locked={locked || record.decisions[selectedId]?.closing === "funded"}
     onReviewChanges={changed ? () => scrollToId("financing-header") : undefined}
     onEdit={editSelected} onSelect={select} onInclude={value => include(selectedId,value)}
@@ -189,7 +192,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
     }} onStage={stage} onDetails={details => open(details ? "details" : "refinance", selected.id)} />;
   return <div className={s.workspace}>
     {(tab !== "earnings" || changed) && <fieldset className={s.stack} disabled={locked}>
-      {tab !== "earnings" && <FinancingSummary {...shared} earnings={earnings} />}
+      {tab !== "earnings" && <FinancingSummary {...shared} earnings={earnings} filingSettings={filingSettings} decisions={record.decisions} />}
       {tab !== "coverage" && changed && <div className={s.row}><CellChip tone="warn">{dirty ? "Unsaved changes" : debtChanged ? "Payoffs changed" : "From file terms"}</CellChip>
         <Btn size="sm" onClick={() => open("refinance")}>Review coverage plan</Btn></div>}
       {tab === "overview" && <>

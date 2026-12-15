@@ -69,6 +69,7 @@ export function useFinancingPlan(cockpit: FinancialCockpit, selectingPayoffs = f
       }), profileId);
       await cache.cancelQueries({ queryKey: key });
       cache.setQueryData(key, result);
+      void cache.invalidateQueries({ queryKey: ["ucc-tracking", authScope, profileId] });
       setDraft(null);
       void cache.invalidateQueries({ queryKey: ["application-profile-audit", profileId] });
     } catch (exception) {

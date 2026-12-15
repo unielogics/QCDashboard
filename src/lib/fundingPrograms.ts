@@ -121,6 +121,7 @@ export type FundingProgramCatalogItem = {
   short_description: string | null;
   aliases: string[];
   display_order: number;
+  new_loan_ucc?: boolean | null;
   status: "active" | "retired";
   scopes: FundingProgramScope[];
   published_version: FundingProgramVersion | null;

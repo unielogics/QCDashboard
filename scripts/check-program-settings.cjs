@@ -57,6 +57,16 @@ const status = { checks: [], errors: [], live_mutations: 0 };
         if (url.pathname.endsWith('/blueprint-health')) return send(health);
         if (method === 'GET') return send([]);
         const body = request.postDataJSON(); calls.push({ path: url.pathname, body });
+        if (url.pathname === '/api/v1/admin/funding-programs/synthetic_bank' && method === 'PATCH') {
+          assert.deepEqual(Object.keys(body).sort(), ['confirmed', 'new_loan_ucc', 'reason'], 'UCC updates leave routing and eligibility unchanged');
+          rows = rows.map(row => row.program_key === 'synthetic_bank' ? { ...row, new_loan_ucc: body.new_loan_ucc } : row);
+          return send(rows);
+        }
+        if (url.pathname === '/api/v1/admin/funding-programs' && method === 'POST') {
+          assert.equal(body.program_key, 'synthetic_ucc');
+          rows = [...rows, { ...item, ...body, id: 'program-3', published_version: null, published_commercial_terms: null, draft_commercial_terms: [] }];
+          return send(rows);
+        }
         if (url.pathname.endsWith('/synthetic_other/retire')) {
           rows = JSON.parse(JSON.stringify(rows.map(row => row.program_key === 'synthetic_other' ? { ...row, status: 'retired' } : row)));
           return send(rows);
@@ -138,6 +148,27 @@ const status = { checks: [], errors: [], live_mutations: 0 };
       await expect(tabs.getByRole('tab', { name: 'Review & publish' })).toBeFocused();
       await page.keyboard.press('Home');
       await expect(tabs.getByRole('tab', { name: 'Overview' })).toBeFocused();
+      const filing = page.getByLabel('UCC filing for new loans', { exact: true });
+      await expect(filing).toHaveValue('');
+      for (const [option, expected] of [['yes', true], ['no', false], ['', null]]) {
+        await filing.selectOption(option);
+        await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+        await expect.poll(() => rows[0].new_loan_ucc).toBe(expected);
+        await page.reload();
+        await expect(filing).toHaveValue(option);
+      }
+      await page.getByRole('button', { name: 'New program', exact: true }).click();
+      const drawer = page.getByRole('dialog', { name: 'New funding program' });
+      await drawer.getByPlaceholder('10-Year Term Loan', { exact: true }).fill('Synthetic UCC');
+      await drawer.getByRole('checkbox', { name: 'Main Street businesses' }).check();
+      await drawer.getByPlaceholder('Onboarding the lender', { exact: false }).fill('Testing a planned UCC filing');
+      const preference = drawer.getByLabel('UCC filing for new loans', { exact: true });
+      await expect(preference).toHaveValue('');
+      await preference.selectOption('yes');
+      await drawer.getByRole('button', { name: 'Create program' }).click();
+      await expect(drawer).toBeHidden();
+      assert.equal(calls.at(-1).body.new_loan_ucc, true);
+      await expect(filing).toHaveValue('yes');
       await page.locator('summary').filter({hasText: 'Blueprint configuration'}).click();
       await expect(page.getByText('Configure the Turnstile keys.')).toBeVisible();
       await expect(page.getByText('Storage is configured.')).toBeVisible();
@@ -153,7 +184,7 @@ const status = { checks: [], errors: [], live_mutations: 0 };
       health = { ...health, overall: 'ok', checks: [] };
       await activation.getByRole('button', {name: 'Refresh checks'}).click();
       await expect(activation.locator('summary')).toContainText('Check unavailable');
-      status.checks.push({ width, tabs: 'passed', public_activation_readiness: true, preserved_edits: true, unrelated_catalog_refresh_preserves_edits: true, bank_only: true, tooltips: true, selected_checks_payload: true, save_vs_publish: true, validation_tab_jump: true, keyboard: true, overflow: false, backend_requests: 'synthetic only' });
+      status.checks.push({ width, ucc_create_edit_clear: true, tabs: 'passed', public_activation_readiness: true, preserved_edits: true, unrelated_catalog_refresh_preserves_edits: true, bank_only: true, tooltips: true, selected_checks_payload: true, save_vs_publish: true, validation_tab_jump: true, keyboard: true, overflow: false, backend_requests: 'synthetic only' });
       await context.close();
     }
     assert.equal(status.errors.length, 0, status.errors.join('\n'));

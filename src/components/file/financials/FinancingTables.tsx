@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Btn, CellChip } from "@/components/ds";
+import { useUccTracking } from "../UccTracking";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { money, multiple, type Obligation } from "@/lib/financialCockpit";
 import { letter, loanName } from "@/lib/financingModel";
@@ -112,6 +113,7 @@ export function AssignmentTable({ plan, record, debts, profileId, onChange, onSc
   staged: Obligation[]; onStage: (ids: string[]) => void; createLoan: ReactNode; baseline: number | null; usd: boolean;
   onChange: (plan: FinancingPlan) => void; onSchedule: () => void; onPrint: () => void; onRefresh: () => void;
 }) {
+  const tracking = useUccTracking(profileId, "plan:" + record.revision, debts.length > 0);
   const [balance, setBalance] = useState<Obligation | null>(null);
   const [payoff, setPayoff] = useState<Obligation | null>(null);
   const [dates, setDates] = useState(false);
@@ -202,6 +204,7 @@ export function AssignmentTable({ plan, record, debts, profileId, onChange, onSc
               <small>{debt.is_mca ? "Advance" : debt.category?.replaceAll("_", " ")} {debt.cadence}</small>
               <small>Orig. {dayLabel(debt.originated_on) || "—"}</small>
             </label>
+            {tracking.debtButton(debt.id)}
             </th>
             <td>{money(debt.monthly)}<small>{debt.in_debt_service ? "In debt service" : "Excluded from debt service"}</small></td>
             <td>{editable ? <button type="button" className={s.link} onClick={() => setBalance(debt)}>{money(debt.balance)}</button> : money(debt.balance)}
@@ -233,6 +236,7 @@ export function AssignmentTable({ plan, record, debts, profileId, onChange, onSc
           createLoan={createLoan} onClear={() => onStage([])} />
       </div>}
     </div>
+    {tracking.editor}
     {dates && <BalanceDatesDrawer open profileId={profileId} onClose={() => setDates(false)} onSaved={onRefresh} />}
     {balance && <BalanceEditDrawer open profileId={profileId} obligation={balance} onClose={() => setBalance(null)} onSaved={onRefresh} onOpenSchedule={onSchedule} />}
     {payoff && <ClosingPayoffDrawer open profileId={profileId} obligation={payoff} onClose={() => setPayoff(null)} onSaved={onRefresh} onOpenSchedule={onSchedule} />}

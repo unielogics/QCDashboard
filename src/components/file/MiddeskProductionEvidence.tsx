@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { Btn, CellChip } from "@/components/ds";
 import type {
@@ -55,18 +55,26 @@ function confidenceWidth(label: string, value: Field[1]) {
   return null;
 }
 
-function EvidenceFields({ fields, product }: { fields: Field[]; product?: MiddeskProductKey }) {
-  const populated = fields.filter(([, value]) => typeof value === "number" || Boolean(value?.trim()));
-  if (!populated.length) return null;
-  return <dl className={styles.fields}>{populated.map(([label, value], index) => {
-    const tone = signal(label, value, product);
+function hasValue([, value]: Field) {
+  return typeof value === "number" || Boolean(value?.trim());
+}
+
+function EvidenceFields({ fields, product, labels }: { fields: Field[]; product?: MiddeskProductKey; labels?: string[] }) {
+  const visible = labels ? alignFields(fields, labels) : fields.filter(hasValue);
+  if (!visible.length) return null;
+  const columns = labels && labels.length <= 7 ? labels.map(columnWidth).join(" ") : undefined;
+  return <dl className={styles.fields} data-aligned={labels ? true : undefined}
+    style={{ "--record-columns": columns } as CSSProperties}>{visible.map(([label, value], index) => {
+    const missing = !hasValue([label, value]);
+    const tone = missing ? undefined : signal(label, value, product);
     const percent = confidenceWidth(label, value);
     const amount = ["Loan principal", "Judgment amounts", "Liability"].includes(label);
     const reference = ["Case number", "File number", "Filing number", "NAICS", "SIC", "MCC"].includes(label);
-    return <div key={label + index} className={String(value).length > 36 ? styles.wide : undefined}>
+    const wide = labels ? ["Secured parties", "Collateral"].includes(label) : String(value).length > 36;
+    return <div key={label + index} className={wide ? styles.wide : undefined}>
       <dt>{label}</dt>
-      <dd className={amount ? styles.amount : reference ? styles.reference : undefined}>
-        {tone ? <span className={styles.signal} data-tone={tone}>
+      <dd className={missing ? styles.missing : amount ? styles.amount : reference ? styles.reference : undefined}>
+        {missing ? "Not reported" : tone ? <span className={styles.signal} data-tone={tone}>
           <Icon name={signalIcons[tone]} size={13} stroke={2.3} aria-hidden="true" />
           <span>{value}</span>
         </span> : value}
@@ -92,11 +100,61 @@ export function MiddeskEvidenceGroup({ section, icon, title, status, children }:
   </details>;
 }
 
+type EvidenceRow = {
+  title: string;
+  fields: Field[];
+  extra?: Field[];
+  tracking?: ReactNode;
+};
+
+function columnWidth(label: string) {
+  switch (label) {
+    case "State": return "0.6fr";
+    case "Collateral":
+    case "Secured parties": return "2fr";
+    case "Filing number":
+    case "Case number":
+    case "Jurisdiction":
+    case "Loan principal":
+    case "Liability": return "1.4fr";
+    default: return "1fr";
+  }
+}
+
+// Middesk omits unavailable fields. Use the same set of labels, in the same
+// order, for every row. A long creditor name must never change the columns.
+function sharedLabels(fields: Field[]) {
+  const populated = new Set(fields.filter(hasValue).map(([label]) => label));
+  return Array.from(new Set(fields.map(([label]) => label))).filter(label => populated.has(label));
+}
+
+function alignFields(fields: Field[], labels: string[]): Field[] {
+  const values = new Map<string, Field[1]>();
+  for (const [name, value] of fields.filter(hasValue)) {
+    values.set(name, values.has(name) ? values.get(name) + " · " + value : value);
+  }
+  return labels.map(name => [name, values.get(name)]);
+}
+
+function EvidenceRows({ product, rows, label }: { product?: MiddeskProductKey; rows: EvidenceRow[]; label?: string }) {
+  const labels = sharedLabels(rows.flatMap(row => row.fields));
+  const extraLabels = sharedLabels(rows.flatMap(row => row.extra ?? []));
+  return <ul className={styles.records} aria-label={label}>
+    {rows.map(({ title, fields, extra, tracking }, index) => <li key={title + index}>
+      <strong>{title}</strong>
+      <div className={styles.facts}>
+        <EvidenceFields labels={labels} product={product} fields={fields} />
+        {extraLabels.length ? <EvidenceFields labels={extraLabels} product={product} fields={extra ?? []} /> : null}
+      </div>
+      {tracking ? <div className={styles.tracking}>{tracking}</div> : null}
+    </li>)}
+  </ul>;
+}
+
 export function MiddeskProductRecords({ product, records }: Pick<MiddeskProduct, "product" | "records">) {
-  return <ul className={styles.records}>{records.map((record, index) => <li key={index}>
-    <strong>{record.title}</strong>
-    <EvidenceFields product={product} fields={record.fields.map(field => [field.label, field.value])} />
-  </li>)}</ul>;
+  return <EvidenceRows product={product} rows={records.map(record => ({
+    title: record.title, fields: record.fields.map(field => [field.label, field.value]),
+  }))} />;
 }
 
 function sources(types?: string[] | null): string {
@@ -134,47 +192,47 @@ export function MiddeskProductionEvidence({ details }: { details: MiddeskProduct
       ["Business status", formation?.status], ["Website", details.website], ["Watchlist hits reported", details.watchlist_hit_count],
     ]} />
     {names?.length ? <MiddeskEvidenceGroup section="names" icon="building" title={`Business names (${names.length})`}>
-      <ul className={styles.records}>{names.map((name, index) => <li key={`${name.name}:${index}`}>
-        <strong>{name.name}</strong>
-        <EvidenceFields fields={[["Name type", name.type], ["Source types", sources(name.source_types)],
+      <EvidenceRows rows={names.map((name): EvidenceRow => ({
+        title: name.name,
+        fields: [["Name type", name.type], ["Source types", sources(name.source_types)],
           ["Submitted name", name.submitted == null ? null : name.submitted ? "Yes" : "No"],
-          ["Linked lien sources", name.lien_source_count], ["Lien source states", name.lien_source_states?.join(", ")]]} />
-      </li>)}</ul>
+          ["Linked lien sources", name.lien_source_count], ["Lien source states", name.lien_source_states?.join(", ")]],
+      }))} />
     </MiddeskEvidenceGroup> : null}
     {addresses?.length ? <MiddeskEvidenceGroup section="addresses" icon="pin" title={`Addresses (${addresses.length})`}>
-      <ul className={styles.records}>{addresses.map((address, index) => {
+      <EvidenceRows rows={addresses.map((address): EvidenceRow => {
         const formatted = address.full_address || [address.line1, address.line2, address.city, address.state, address.postal_code].filter(Boolean).join(", ");
-        return <li key={`${formatted}:${index}`}>
-          <strong>{formatted || "Address record"}</strong>
-          <EvidenceFields fields={[["Property type", address.property_type], ["Address risk", address.risk_rating],
+        return {
+          title: formatted || "Address record",
+          fields: [["Property type", address.property_type], ["Address risk", address.risk_rating],
             ["Businesses at this location", businessFrequency(address.location_count)], ["Source types", sources(address.source_types)],
             ["Deliverable", address.deliverable == null ? null : address.deliverable ? "Yes" : "No"],
-            ["Linked lien sources", address.lien_source_count], ["Lien source states", address.lien_source_states?.join(", ")]]} />
-        </li>;
-      })}</ul>
+            ["Linked lien sources", address.lien_source_count], ["Lien source states", address.lien_source_states?.join(", ")]],
+        };
+      })} />
     </MiddeskEvidenceGroup> : null}
     {registrations?.length ? <MiddeskEvidenceGroup section="registrations" icon="map" title={`State registrations (${registrations.length})`}>
-      <ul className={styles.records}>{registrations.map((registration, index) => <li key={`${registration.file_number}:${index}`}>
-        <strong>{registration.name || registration.state || "State registration"}</strong>
-        <EvidenceFields fields={[["State", registration.state], ["Jurisdiction", registration.jurisdiction],
+      <EvidenceRows rows={registrations.map((registration): EvidenceRow => ({
+        title: registration.name || registration.state || "State registration",
+        fields: [["State", registration.state], ["Jurisdiction", registration.jurisdiction],
           ["Status", registration.status], ["Standing", registration.sub_status],
-          ["Entity type", registration.entity_type], ["File number", registration.file_number], ["Filed", registration.filing_date]]} />
-      </li>)}</ul>
+          ["Entity type", registration.entity_type], ["File number", registration.file_number], ["Filed", registration.filing_date]],
+      }))} />
     </MiddeskEvidenceGroup> : null}
     {people?.length ? <MiddeskEvidenceGroup section="people" icon="clients" title={`People (${people.length})`}>
-      <ul className={styles.records}>{people.map((person, index) => <li key={`${person.name}:${index}`}>
-        <strong>{person.name}</strong>
-        <EvidenceFields fields={[["Titles", person.titles.join(", ")], ["Source types", sources(person.source_types)]]} />
-      </li>)}</ul>
+      <EvidenceRows rows={people.map((person): EvidenceRow => ({
+        title: person.name,
+        fields: [["Titles", person.titles.join(", ")], ["Source types", sources(person.source_types)]],
+      }))} />
     </MiddeskEvidenceGroup> : null}
     {connections?.length ? <MiddeskEvidenceGroup section="connections" icon="link" title={`Possible business connections (${connectionsCount ?? connections.length})`}>
       {connectionsCount != null && connectionsCount > connections.length ?
         <p className="sub">Showing {connections.length} of {connectionsCount} returned connections.</p> : null}
-      <ul className={styles.records}>{connections.map((connection, index) => <li key={`${connection.name}:${index}`}>
-        <strong>{connection.name}</strong>
-        <EvidenceFields fields={[["Confidence score", connection.confidence], ["People", connection.people.join(", ")],
-          ["Addresses", connection.addresses.join(", ")], ["Businesses", connection.businesses.join(", ")]]} />
-      </li>)}</ul>
+      <EvidenceRows rows={connections.map((connection): EvidenceRow => ({
+        title: connection.name,
+        fields: [["Confidence score", connection.confidence], ["People", connection.people.join(", ")],
+          ["Addresses", connection.addresses.join(", ")], ["Businesses", connection.businesses.join(", ")]],
+      }))} />
     </MiddeskEvidenceGroup> : connectionsCount != null ? <EvidenceFields fields={[["Possible business connections", connectionsCount]]} /> : null}
   </section>;
 }
@@ -219,7 +277,72 @@ function FilingBreakdown({ filings }: Pick<MiddeskProductionUcc, "filings">) {
   </figure>;
 }
 
-export function MiddeskUccResults({ ucc, product, canRequest, busy, onReview, automatic }: {
+type Filing = MiddeskProductionUcc["filings"][number];
+
+function filingKey(state?: string | null, number?: string | null) {
+  return state?.trim() && number?.trim() ? JSON.stringify([state.trim().toUpperCase(), number.trim()]) : null;
+}
+
+// Before cents were saved on filings, the amount could be present in the
+// separate order details. Never infer a match from position or party name.
+function orderAmounts(product: MiddeskProduct | undefined, filings: Filing[]) {
+  const matches = new Map<string, MiddeskProduct["records"][number] | null>();
+  if (product?.product !== "ucc_liens" || product.status !== "complete") return matches;
+  for (const record of product.records) {
+    const key = filingKey(orderValue(record, "State"), orderValue(record, "Filing number"));
+    if (key) matches.set(key, matches.has(key) ? null : record);
+  }
+  const seen = new Set<string>();
+  for (const filing of filings) {
+    const key = filingKey(filing.state, filing.filing_number);
+    if (!key) continue;
+    if (seen.has(key)) matches.delete(key);
+    seen.add(key);
+  }
+  return matches;
+}
+
+function orderValue(record: MiddeskProduct["records"][number] | null | undefined, label: string) {
+  const matches = record?.fields.filter(field => field.label === label);
+  return matches?.length === 1 ? matches[0].value : null;
+}
+
+function reportedAmount(cents?: number | null) {
+  if (cents == null) return null;
+  return "$" + Math.trunc(cents / 100).toLocaleString("en-US") + "." + String(cents % 100).padStart(2, "0");
+}
+
+function UccRows({ filings, product, renderTracking }: {
+  filings: Filing[]; product?: MiddeskProduct; renderTracking?: (filing: Filing) => ReactNode;
+}) {
+  const legacy = orderAmounts(product, filings);
+  let hasAmounts = false;
+  const rows = filings.map((filing): EvidenceRow => {
+    const key = filingKey(filing.state, filing.filing_number);
+    const order = key ? legacy.get(key) : null;
+    const principal = reportedAmount(filing.loan_principal_amount_cents) ?? orderValue(order, "Loan principal");
+    const liability = reportedAmount(filing.liability_cents) ?? orderValue(order, "Liability");
+    if (principal || liability) hasAmounts = true;
+    return {
+      title: filing.filing_number ? `Filing ${filing.filing_number}` : "UCC filing",
+      fields: [["Status", filing.status], ["State", filing.state], ["Filed", filing.filing_date],
+        ["Lapse date", filing.lapse_date], ["Secured parties", filing.secured_parties.join(", ")],
+        ["Loan principal", principal], ["Liability", liability]],
+      extra: [["Collateral type", filing.collateral_type], ["Documents reported by Middesk", filing.document_count || null],
+        ["Collateral", filing.collateral]],
+      tracking: renderTracking?.(filing),
+    };
+  });
+  return <>
+    <p className="sub">{hasAmounts
+      ? "Middesk reports filing amounts in USD. Check the debt schedule for current balances."
+      : "No principal or liability was reported for these filings. Check the debt schedule for current balances."}</p>
+    <EvidenceRows product="ucc_liens" label="Returned UCC filings" rows={rows} />
+  </>;
+}
+
+export function MiddeskUccResults({ ucc, product, canRequest, busy, onReview, automatic, renderTracking }: {
+  renderTracking?: (filing: Filing) => ReactNode;
   automatic: boolean;
   ucc: MiddeskProductionUcc | null; product?: MiddeskProduct; canRequest: boolean; busy: boolean; onReview: () => void;
 }) {
@@ -248,13 +371,7 @@ export function MiddeskUccResults({ ucc, product, canRequest, busy, onReview, au
     {status === "complete" && filingCount != null && filingCount < filings.length ?
       <p className="sub">The reported count differs from the filing details. Review the records below.</p> : null}
     <FilingBreakdown filings={filings} />
-    {filings.length ? <ul className={styles.records} aria-label="Returned UCC filings">{filings.map((filing, index) => <li key={`${filing.filing_number}:${index}`}>
-      <strong>{filing.filing_number ? `Filing ${filing.filing_number}` : "UCC filing"}</strong>
-      <EvidenceFields product="ucc_liens" fields={[["Status", filing.status], ["State", filing.state], ["Filed", filing.filing_date],
-        ["Lapse date", filing.lapse_date], ["Secured parties", filing.secured_parties.join(", ")],
-        ["Collateral type", filing.collateral_type], ["Collateral", filing.collateral],
-        ["Documents reported by Middesk", filing.document_count || null]]} />
-    </li>)}</ul> : null}
+    {filings.length ? <UccRows filings={filings} product={product} renderTracking={renderTracking} /> : null}
     {product?.status === "complete" && product.records.length ? <MiddeskEvidenceGroup
       section="ucc_liens" icon="layers" title="UCC order details">
       <MiddeskProductRecords product={product.product} records={product.records} />

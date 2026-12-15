@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Btn } from "@/components/ds";
 import { money, multiple, type Obligation } from "@/lib/financialCockpit";
-import { loanName, updateFinancingLoan } from "@/lib/financingModel";
-import type { FinancingPlan } from "@/lib/financingPlan";
+import { loanName, plannedUccCount, updateFinancingLoan } from "@/lib/financingModel";
+import type { FinancingPlan, FinancingRecord } from "@/lib/financingPlan";
 import { projectFinancing, type FinancingProjection } from "@/lib/financingProjection";
 import { NumberField } from "./FinancingTerms";
 import s from "./Financing.module.css";
@@ -15,10 +15,13 @@ type Props = {
   onChange: (plan: FinancingPlan) => void;
 };
 
-export function FinancingSummary({ plan, projection, debts, annual, onChange, earnings }: Props & {
+export function FinancingSummary({ plan, projection, debts, annual, onChange, earnings, filingSettings, decisions }: Props & {
+  decisions: FinancingRecord["decisions"];
+  filingSettings: FinancingRecord["new_loan_ucc_by_program"];
   earnings: Record<FinancingPlan["basis"], number | null>;
 }) {
   const included = plan.loans.filter(loan => loan.included);
+  const { planned, unset, active } = plannedUccCount(plan.loans, filingSettings, decisions);
   const count = new Set(included.flatMap(loan => loan.debt_ids)).size;
   const last = projection.phases.at(-1) ?? projection.today;
   const reference = [projection.today, ...projection.phases.slice(0,-1)];
@@ -32,6 +35,11 @@ export function FinancingSummary({ plan, projection, debts, annual, onChange, ea
     <div className={s.cells}>
       <div><span>Loans in the coverage plan</span>
         <strong>{included.map(item => loanName(plan,item)).join(" + ") || "No loans selected"}</strong>
+        {active > 0 && <span>
+          {unset === active ? "New UCC filings not set" : <>
+            {planned} new UCC {planned === 1 ? "filing" : "filings"} planned{unset > 0 && " · " + unset + (unset === 1 ? " loan" : " loans") + " to review"}
+          </>}
+        </span>}
         <span>{count} of {debts.length} debts paid off · {projection.firstYear.freed == null ? "First-year cash flow pending" :
           money(Math.abs(projection.firstYear.freed)) + (projection.firstYear.freed < 0 ? " more paid in the first year" : " freed in the first year")}</span>
       </div>

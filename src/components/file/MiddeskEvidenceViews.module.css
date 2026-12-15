@@ -71,6 +71,11 @@
 }
 .fields dt { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
 .fields dd { margin: 3px 0 0; color: var(--ink); font-size: 13px; font-weight: 550; line-height: 1.45; }
+.facts { display: grid; align-content: start; min-width: 0; gap: 12px; }
+.tracking { grid-column: 1 / -1; min-width: 0; }
+.tracking:empty { display: none; }
+.fields > div { min-width: 0; }
+.fields .missing { color: var(--muted); font-size: 12px; font-weight: 400; }
 .fields .reference { font-weight: 650; }
 .fields .amount { font-size: 15px; font-weight: 700; }
 .signal {
@@ -95,6 +100,12 @@
 
 @container middesk-evidence (min-width: 520px) {
   .wide { grid-column: span 2; }
+}
+@container middesk-evidence (min-width: 1050px) {
+  .fields[data-aligned] {
+    grid-template-columns: var(--record-columns, repeat(auto-fit, minmax(140px, 1fr)));
+  }
+  .fields[data-aligned] .wide { grid-column: auto; }
 }
 @container middesk-evidence (max-width: 720px) {
   .records > li { grid-template-columns: minmax(0, 1fr); }

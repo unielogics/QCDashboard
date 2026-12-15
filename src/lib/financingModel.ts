@@ -2,7 +2,7 @@ import { coverageCurrencyComparable } from "./coverageReview";
 import { isExcludedDscrAddBack } from "./cockpitSimulation";
 import { currentMetrics } from "./financialsOverview";
 import { money, multiple, type FinancialCockpit, type FinancialPlanWrite } from "./financialCockpit";
-import type { FinancingLoan, FinancingPlan } from "./financingPlan";
+import type { FinancingLoan, FinancingPlan, FinancingRecord } from "./financingPlan";
 import type { FinancingProjection } from "./financingProjection";
 import type { PublicFundingProgram, FundingProgramCommercialTerms } from "./fundingPrograms";
 import { addLoanMonths } from "./loanDates";
@@ -13,6 +13,31 @@ export type ProgramOption = { key: string; name: string; terms?: FundingProgramC
 export const letter = (index: number) => String.fromCharCode(65 + index);
 export function loanName(plan: FinancingPlan, loan: FinancingLoan) {
   return letter(plan.loans.findIndex(item => item.id === loan.id)) + " · " + (loan.name.trim() || "Untitled loan");
+}
+
+type FilingSettings = FinancingRecord["new_loan_ucc_by_program"];
+
+export function newLoanUcc(settings: FilingSettings, key: string | null): boolean | null {
+  const value = key ? settings?.[key] : null;
+  return typeof value === "boolean" ? value : null;
+}
+
+export function newLoanUccLabel(value: boolean | null) {
+  return value === null ? "UCC filing not set" : value ? "New UCC planned" : "No new UCC planned";
+}
+
+export function plannedUccCount(loans: FinancingLoan[], settings: FilingSettings, decisions: FinancingRecord["decisions"]) {
+  let planned = 0, unset = 0, active = 0;
+  for (const loan of loans) {
+    const decision = decisions[loan.id];
+    if (!loan.included || decision?.closing === "lost" ||
+        (decision && [decision.desk, decision.lender, decision.client].includes("declined"))) continue;
+    active++;
+    const value = newLoanUcc(settings, loan.program_key);
+    if (value === null) unset++;
+    else if (value) planned++;
+  }
+  return { planned, unset, active };
 }
 
 // The active catalog carries Settings' readiness for the published versions.

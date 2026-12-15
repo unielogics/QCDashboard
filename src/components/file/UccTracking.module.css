@@ -1,0 +1,78 @@
+.summary, .review, .stack {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.summary {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.summary h4 { font: 650 15px/1.4 var(--fh); margin: 0 auto 0 0; }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr));
+  border: 1px solid var(--line);
+  background: var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  gap: 1px;
+}
+.stats > div { background: var(--sunken2); padding: 10px 12px; }
+.stats strong { display: block; font-size: 20px; line-height: 1.35; }
+.stats .attention { background: var(--warn-tint); }
+.attention { color: var(--warn); }
+.review { gap: 6px; font-size: 13px; }
+.note { display: block; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.bar .action { margin-left: auto; }
+.link {
+  display: block;
+  text-align: left;
+  padding: 4px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  border: none;
+  color: var(--accent);
+  background: transparent;
+  cursor: pointer;
+}
+.link:hover { text-decoration: underline; }
+fieldset.stack { margin: 0; border: 0; padding: 0; gap: 6px; }
+.stack legend { padding: 0 0 6px; font-weight: 600; }
+.stack [role="alert"] { color: var(--danger); }
+.choice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--surface);
+  cursor: pointer;
+  font: inherit;
+  min-width: 0;
+}
+.choice > span:first-of-type { flex: 1; min-width: 0; }
+.choice:hover, .choice:has(:checked) { border-color: var(--accent); background: var(--accent-100); }
+.choice input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--accent); }
+.field { display: grid; gap: 6px; font-weight: 600; }
+.field select, .field textarea {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-weight: 400;
+  padding: 9px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}

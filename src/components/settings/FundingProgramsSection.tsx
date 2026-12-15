@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@clerk/nextjs";
 import { Icon } from "@/components/design-system/Icon";
 import { useConfirmAction } from "@/components/design-system/ConfirmationProvider";
@@ -13,6 +14,7 @@ import { FundingProgramCriteriaEditor } from "./FundingProgramCriteriaEditor";
 import { FundingProgramScopeEditor } from "./FundingProgramScopeEditor";
 import { FundingProgramEffectSummary } from "./FundingProgramEffectSummary";
 import { FundingProgramLogicWarnings } from "./FundingProgramLogicWarnings";
+import { FundingProgramUccField } from "./FundingProgramUccField";
 import { FundingProgramCreateDrawer } from "./FundingProgramCreateDrawer";
 import { BlueprintConfigurationHealth, FundingProgramBlueprintSettings } from "./FundingProgramBlueprintSettings";
 import { FundingProgramImportDrawer } from "./FundingProgramImportDrawer";
@@ -52,12 +54,12 @@ function pricingLabel(value: FundingProgramCatalogItem["published_commercial_ter
   if (value.maximum_pricing != null) return `Up to ${value.maximum_pricing}% ${basis}`;
   return `${basis} not published`;
 }
-type CatalogDraft = { name: string; description: string; order: string; scopes: FundingProgramScope[] };
+type CatalogDraft = { name: string; description: string; order: string; newLoanUcc: boolean | null; scopes: FundingProgramScope[] };
 type VersionDraft = { rules: string; requirements: string };
 function message(error: unknown): string { return error instanceof ApiError || error instanceof Error ? error.message : "Funding program settings could not be updated."; }
 function copyScope(scope: FundingProgramScope): FundingProgramScope { return { ...scope, scope_key: scope.scope_key || "default", intake_variants: [...(scope.intake_variants ?? [])], intent_keys: [...(scope.intent_keys ?? [])], naics_prefixes: [...(scope.naics_prefixes ?? [])], excluded_naics_prefixes: [...(scope.excluded_naics_prefixes ?? [])], industry_keys: [...(scope.industry_keys ?? [])], required_fact_keys: [...(scope.required_fact_keys ?? [])] }; }
 function catalogDraft(program: FundingProgramCatalogItem): CatalogDraft {
-  return { name: program.name, description: program.short_description || "", order: String(program.display_order), scopes: program.scopes.filter((scope) => scope.is_active !== false).map(copyScope) };
+  return { name: program.name, description: program.short_description || "", order: String(program.display_order), newLoanUcc: program.new_loan_ucc ?? null, scopes: program.scopes.filter((scope) => scope.is_active !== false).map(copyScope) };
 }
 function versionDraft(version?: FundingProgramVersion | null): VersionDraft {
   return { rules: JSON.stringify(version?.rules || {}, null, 2), requirements: JSON.stringify(version?.requirements || [], null, 2) };
@@ -71,11 +73,12 @@ function comparableCatalog(draft: CatalogDraft) {
     industry_keys: references(scope.industry_keys), required_fact_keys: references(scope.required_fact_keys),
     naics_prefixes: codes(scope.naics_prefixes), excluded_naics_prefixes: codes(scope.excluded_naics_prefixes ?? []),
   })).sort((a, b) => `${a.vertical}:${a.scope_key}`.localeCompare(`${b.vertical}:${b.scope_key}`));
-  return { name: draft.name.trim(), description: draft.description.trim(), order: Number(draft.order), scopes };
+  return { name: draft.name.trim(), description: draft.description.trim(), order: Number(draft.order), newLoanUcc: draft.newLoanUcc, scopes };
 }
 
 export function FundingProgramsSection() {
   const { getToken } = useAuth();
+  const cache = useQueryClient();
   const confirmAction = useConfirmAction();
   const [rows, setRows] = useState<FundingProgramCatalogItem[]>([]);
   const [selectedKey, setSelectedKey] = useState("");
@@ -247,12 +250,17 @@ export function FundingProgramsSection() {
       setSuccess("Suggested baseline loaded as unsaved edits. Review the source notes, adjust the checks, then save and publish when ready.");
     } catch (cause) { setError(message(cause)); } finally { setBusy(""); }
   }
+  function refreshFilingSettings() {
+    void cache.invalidateQueries({ queryKey: ["financing-plan"] });
+    void cache.invalidateQueries({ queryKey: ["ucc-tracking"] });
+  }
   async function reconcileSavedState(enable: boolean) {
     if (!selected || !catalog) throw new Error("Select a program before verifying its saved state.");
     const next = await call<FundingProgramCatalogItem[]>("/admin/funding-programs");
     const updated = next.find((item) => item.program_key === selected.program_key);
     if (!updated) throw new Error("The program was not found. Contact an administrator before retrying.");
     setRows(next);
+    if (updated.new_loan_ucc !== selected.new_loan_ucc || updated.status !== selected.status) refreshFilingSettings();
     const catalogMatches = jsonEquivalent(JSON.stringify(comparableCatalog(catalog)), JSON.stringify(comparableCatalog(catalogDraft(updated))));
     if (catalogMatches) setCatalog(catalogDraft(updated));
     const candidates = [updated.published_version, ...[...updated.draft_versions].sort((a, b) => b.version - a.version)];
@@ -288,9 +296,28 @@ export function FundingProgramsSection() {
       setBusy(enable ? "enable" : "save"); setError(null); setSuccess("");
       const path = `/admin/funding-programs/${selected.program_key}`;
       if (catalogDirty) {
-        const next = await call<FundingProgramCatalogItem[]>(path, { method: "PATCH", body: JSON.stringify({ name: catalog.name.trim(), short_description: catalog.description.trim() || null, display_order: Number(catalog.order), scopes: catalog.scopes.map(({ id: _id, is_active: _active, ...scope }) => scope), reason: reason.trim(), confirmed: true }) });
+        const before = catalogDraft(selected);
+        const after = catalog;
+        const filingChanged = before.newLoanUcc !== after.newLoanUcc;
+        const next = await call<FundingProgramCatalogItem[]>(path, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: before.name !== after.name ? after.name.trim() : undefined,
+            short_description: before.description !== after.description ? after.description.trim() || null : undefined,
+            display_order: before.order !== after.order ? Number(after.order) : undefined,
+            new_loan_ucc: filingChanged ? after.newLoanUcc : undefined,
+            scopes: jsonEquivalent(JSON.stringify(before.scopes), JSON.stringify(after.scopes))
+              ? undefined : catalog.scopes.map(({ id: _id, is_active: _active, ...scope }) => scope),
+            reason: reason.trim(),
+            confirmed: true,
+          }),
+        });
         setRows(next); const updated = next.find((item) => item.program_key === selected.program_key);
         if (!updated) throw new Error("The server did not return the updated program. Refresh to check its saved state.");
+        if (filingChanged) {
+          if (updated.new_loan_ucc !== after.newLoanUcc) throw new Error("The UCC filing setting could not be verified. Refresh to check the saved value.");
+          refreshFilingSettings();
+        }
         setCatalog(catalogDraft(updated)); completed = "Program details and availability were saved. ";
       }
       let candidate = savedVersion;
@@ -313,6 +340,7 @@ export function FundingProgramsSection() {
       if (enable && selected.status === "retired") {
         step = "restore the program to the catalog";
         setRows(await call<FundingProgramCatalogItem[]>(`${path}/retire`, { method: "POST", body: JSON.stringify({ retired: false, reason: reason.trim(), confirmed: true }) }));
+        refreshFilingSettings();
       }
       setValidationAction(null); setSuggestedBaseline(null);
       setSuccess(enable ? `Program enabled. Criteria v${candidate.version} are live for new selections.` : candidate.status === "draft" ? `All changes saved. Draft v${candidate.version} is ready for review. Choose Save & enable when you want these criteria live.` : `All changes saved. Published criteria v${candidate.version} remain live.`);
@@ -346,7 +374,7 @@ export function FundingProgramsSection() {
     if (busy) return;
     if (!await confirmAction({ title: `${retired ? "Retire" : "Restore"} ${item.name}?`, body: retired ? "The program will be unavailable for new selections. Existing files keep their program history and are flagged so your team can swap or remove it." : "The program returns to the catalog. Published eligibility checks are needed for fit recommendations.", confirmLabel: retired ? "Retire program" : "Restore program", tone: retired ? "danger" : "default", reversible: true })) return;
     setBusy("retire"); setError(null); setSuccess("");
-    try { setRows(await call<FundingProgramCatalogItem[]>(`/admin/funding-programs/${item.program_key}/retire`, { method: "POST", body: JSON.stringify({ retired, reason: reason.trim(), confirmed: true }) })); setSuccess(retired ? `${item.name} retired.` : `${item.name} restored.`); }
+    try { setRows(await call<FundingProgramCatalogItem[]>(`/admin/funding-programs/${item.program_key}/retire`, { method: "POST", body: JSON.stringify({ retired, reason: reason.trim(), confirmed: true }) })); refreshFilingSettings(); setSuccess(retired ? `${item.name} retired.` : `${item.name} restored.`); }
     catch (cause) { setError(message(cause)); } finally { setBusy(""); }
   }
   async function openImported(key: string) {
@@ -373,12 +401,14 @@ export function FundingProgramsSection() {
           short_description: draft.short_description.trim() || null,
           aliases: [],
           display_order: draft.display_order,
+          new_loan_ucc: draft.new_loan_ucc,
           scopes: draft.verticals.map((vertical) => ({ vertical, scope_key: "default", intake_variants: [], intent_keys: [], naics_prefixes: [], excluded_naics_prefixes: [], industry_keys: [], required_fact_keys: [] })),
           reason: draft.reason.trim(),
           confirmed: true,
         }),
       });
       setRows(next);
+      if (draft.new_loan_ucc != null) refreshFilingSettings();
       setCreateOpen(false);
       setSuccess(`${draft.name.trim()} added to the catalog. Review its eligibility checks and documents, then choose Save & enable.`);
       await chooseProgram(draft.program_key);
@@ -422,6 +452,7 @@ export function FundingProgramsSection() {
         <section className={cx(styles.stack, sectionClass("details"))}><div className="funding-program-section-head"><div><span className="lbl">1 · Program details</span><h3>{selected.name}</h3><SectionAttention section="details" onSelect={focusIssue} /></div><CellChip tone={selected.status === "active" ? "ok" : "mut"}>{selected.status === "active" ? "Catalog active" : "Retired"}</CellChip></div>
           <div className={styles.status}><Icon name="spark" size={18} /><div><strong>{selected.status === "retired" ? "Retired from new selections" : publishedHasFit ? `Published v${selected.published_version?.version} · eligibility checks in use` : "Criteria are not live yet"}</strong><p>{selected.status === "retired" ? "Existing selections remain available in file history. Save & enable restores this program with the criteria shown." : publishedHasFit ? "Program matching applies the published eligibility checks. Document instructions guide AI review. Existing files retain their selected version." : "Review eligibility checks and each document’s instructions below, then choose Save & enable. Saving alone keeps a draft; it does not make new criteria live."}</p></div></div>
           <div className="fldgrid two"><Field label="Program name"><Input aria-label="Program name" value={catalog.name} maxLength={160} onChange={(event) => setCatalog({ ...catalog, name: event.target.value })} /></Field><Field label="Display order"><Input aria-label="Display order" type="number" min={0} max={10000} value={catalog.order} onChange={(event) => setCatalog({ ...catalog, order: event.target.value })} /></Field></div><Field label="Short description"><Textarea aria-label="Short description" rows={2} maxLength={1000} value={catalog.description} onChange={(event) => setCatalog({ ...catalog, description: event.target.value })} placeholder="Describe the program in plain language. Eligibility is configured below." /></Field>
+          <FundingProgramUccField value={catalog.newLoanUcc} onChange={newLoanUcc => setCatalog({ ...catalog, newLoanUcc })} />
           {selected.published_commercial_terms ? <div className={styles.commercialTerms} aria-label="Published commercial terms">
             <div><span className="lbl">Published amount</span><strong>{money(selected.published_commercial_terms.minimum_amount)}–{money(selected.published_commercial_terms.maximum_amount)}</strong></div>
             <div><span className="lbl">Published term</span><strong>{termRange(selected.published_commercial_terms.minimum_term_months, selected.published_commercial_terms.maximum_term_months)}</strong></div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Btn, Callout, Field, Input, Textarea } from "@/components/ds";
+import { FundingProgramUccField } from "./FundingProgramUccField";
 import { Drawer } from "@/components/ds/Drawer";
 import type { FundingProgramVertical } from "@/lib/fundingPrograms";
 import { draftIssues, programKeyFrom, publicSlugFrom, type FundingProgramDraftInput } from "./fundingProgramCreateModel";
@@ -49,13 +50,14 @@ export function FundingProgramCreateDrawer({
   const [programKey, setProgramKey] = useState("");
   const [publicSlug, setPublicSlug] = useState("");
   const [description, setDescription] = useState("");
+  const [newLoanUcc, setNewLoanUcc] = useState<boolean | null>(null);
   const [verticals, setVerticals] = useState<FundingProgramVertical[]>([]);
   const [reason, setReason] = useState("");
   const [showIssues, setShowIssues] = useState(false);
 
   useEffect(() => {
     if (open) return;
-    setName(""); setProgramKey(""); setPublicSlug(""); setDescription("");
+    setName(""); setProgramKey(""); setPublicSlug(""); setDescription(""); setNewLoanUcc(null);
     setVerticals([]); setReason(""); setKeyEdited(false); setSlugEdited(false); setShowIssues(false);
   }, [open]);
 
@@ -65,9 +67,10 @@ export function FundingProgramCreateDrawer({
     public_slug: slugEdited ? publicSlugFrom(publicSlug) : publicSlugFrom(name),
     short_description: description,
     display_order: nextDisplayOrder,
+    new_loan_ucc: newLoanUcc,
     verticals,
     reason,
-  }), [name, keyEdited, programKey, slugEdited, publicSlug, description, nextDisplayOrder, verticals, reason]);
+  }), [name, keyEdited, programKey, slugEdited, publicSlug, description, nextDisplayOrder, newLoanUcc, verticals, reason]);
 
   const issues = draftIssues(draft, takenKeys, takenSlugs);
 
@@ -116,6 +119,8 @@ export function FundingProgramCreateDrawer({
       <Field label="Short description" hint="One or two sentences. Shown to the client and given to the underwriting AI.">
         <Textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={3} />
       </Field>
+
+      <FundingProgramUccField value={newLoanUcc} onChange={setNewLoanUcc} />
 
       <Field label="Workspaces" req hint="Where this program can be offered. A program with no workspace can never match a file.">
         <div className="funding-program-verticals">

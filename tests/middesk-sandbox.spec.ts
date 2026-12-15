@@ -1,3 +1,4 @@
+import { syntheticLinks } from "./fixtures/uccTracking";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -6,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import type { MiddeskBlockReason, MiddeskMonitoring, MiddeskMonitoringCheck, MiddeskReviewOptions, MiddeskRun } from "../src/lib/middeskSandbox";
 import type { MiddeskProduct, MiddeskProductKey, MiddeskProductionRead, MiddeskProductionRun } from "../src/lib/middeskProduction";
+import { isMiddeskProductionUcc } from "../src/lib/middeskProduction";
 import { pdfFontCompatibility } from "./fixtures/pdfFontCompatibility";
 
 // Real panel/styles/fetcher, isolated identities and fully intercepted requests.
@@ -158,6 +160,7 @@ type Options = { filePage?: boolean; role?: string; unlinked?: boolean; visible?
   enabled?: boolean; runs?: MiddeskRun[]; failRead?: boolean; readStatus?: number; failRun?: boolean; holdRun?: boolean; holdRead?: boolean; dark?: boolean; malformedRun?: boolean;
   conflictRun?: MiddeskRun; invalidPdf?: boolean; fallback?: boolean; blockReason?: MiddeskBlockReason; omitReviewOptions?: boolean; monitoring?: MiddeskMonitoring | null; conflictCheck?: boolean;
   production?: {
+    tracking?: (method: string, path: string, body: unknown) => { body: unknown; status?: number };
     read?: MiddeskProductionRead; readStatus?: number; ambiguous?: boolean; rejectOnce?: boolean; savesAddress?: boolean;
     savesName?: boolean; orderResult?: MiddeskProductionRun; refreshResult?: MiddeskProductionRun;
     intakeId?: string; savedBusiness?: MiddeskProductionRead["business"]; accessError?: number;
@@ -193,6 +196,11 @@ async function fixture(page: Page, options: Options = {}) {
       if (!asset) return json({ detail: "Unknown synthetic PDF.js asset" }, 404);
       const mime = relative.endsWith(".mjs") ? "text/javascript" : relative.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
       return route.fulfill({ contentType: mime, body: await readFile(asset) });
+    }
+    if (url.pathname.startsWith("/api/v1/application-profiles/synthetic-profile-a/middesk/production/ucc-tracking")) {
+      const result = options.production?.tracking?.(request.method(), url.pathname, request.postDataJSON());
+      if (result) return json(result.body, result.status);
+      if (request.method() === "GET") return json({ run_id: null, debts: [], filings: [], planned_loans: [] });
     }
     const live = url.pathname.match(/^\/api\/v1\/application-profiles\/(synthetic-profile-[ab])\/middesk\/production(?:\/runs(?:\/([^/]+)\/(refresh|report\.pdf|ucc|orders))?|\/(access))?$/);
     if (live && options.production) {
@@ -1439,7 +1447,7 @@ test("the report shows Middesk location frequency ranges without turning missing
   } } });
   const group = livePanel(page).locator('details[data-report-section="addresses"]');
   await expect(group.locator("dt").filter({ hasText: "Businesses at this location" }).locator("..").locator("dd"))
-    .toHaveText(["1", "2–20", "2–20", "21–100", "21–100", "101–1,000", "101–1,000", "1,001–10,000", "1,001–10,000", "10,000+"]);
+    .toHaveText(["1", "2–20", "2–20", "21–100", "21–100", "101–1,000", "101–1,000", "1,001–10,000", "1,001–10,000", "10,000+", "Not reported"]);
   await expect(group.getByText("11 Example St", { exact: true })).toBeVisible();
   expect(f.calls.map(call => call.method)).toEqual(["GET"]);
   clean(f);
@@ -1701,6 +1709,7 @@ test("dark report distinguishes active liens from active businesses and charts o
   const evidence = reportSection(report, "evidence");
   await expect(ucc).toContainText("4 UCC filings returned. 2 with available details.");
   await expect(ucc.locator("figcaption")).toContainText("2 shown");
+  await expect(ucc).toContainText("No principal or liability");
   await expect(ucc.locator("figure li strong")).toHaveText(["1", "1"]);
   await expect(ucc.locator('dd [data-tone="warn"]')).toHaveText("active");
   await expect(evidence.locator('dd [data-tone="ok"]').getByText("active", { exact: true }).first()).toBeVisible();
@@ -1746,6 +1755,87 @@ test("saved Verify evidence and its PDF are visible while UCC is not ordered", a
   await expect(verification.getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
   expect(f.calls.filter(call => call.path.endsWith("/report.pdf"))).toHaveLength(1);
   expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("UCC amounts accept optional whole, nonnegative, safe cents only", () => {
+  for (const key of ["loan_principal_amount_cents", "liability_cents"]) {
+    const valid = (amount: unknown) => isMiddeskProductionUcc({
+      ...COMPLETE_UCC, filings: [{ ...COMPLETE_UCC.filings[0], [key]: amount }],
+    });
+    for (const amount of [undefined, null, 0, 12345]) expect(valid(amount)).toBe(true);
+    for (const amount of [-1, 1.25, "100", Number.MAX_SAFE_INTEGER + 1]) expect(valid(amount)).toBe(false);
+  }
+});
+
+test("sparse lien and case rows keep their columns and distinguish UCC amounts from missing data", async ({ page }, info) => {
+  const base = COMPLETE_UCC.filings[0];
+  const longParty = "Synthetic National Equipment Finance Corporation as representative for " + "Capital".repeat(9);
+  const record = (title: string, data: Record<string, string>) => ({
+    title, fields: Object.entries(data).map(([label, value]) => ({ label, value })),
+  });
+  const lien = { "Filing number": "SYNTH-01", State: "FL", Status: "open", Filed: "2026-04-30", "Secured parties": "Example agency" };
+  const order = (number: string, state: string, amount: string) =>
+    record("UCC filing", { "Filing number": number, State: state, "Loan principal": amount });
+  const f = await fixture(page, { production: { read: {
+    ...linkedBusiness, run: {
+      ...linkedBusiness.run, report_available: false,
+      products: productStates({
+        tax_liens: { ...completedSearch, count: 2, records: [
+          record("Federal tax lien", lien),
+          record("State tax lien", { Liability: "$16,264.95", ...lien, "Filing number": "SYNTH-02", "Secured parties": longParty }),
+        ] },
+        litigations: { ...completedSearch, count: 2, records: [
+          record("Synthetic case A", { "Case number": "A", Status: "open", Filed: "2026-03-01" }),
+          record("Synthetic case B", { Filed: "2026-05-05", "Case number": "B", Jurisdiction: longParty }),
+        ] },
+        ucc_liens: { ...completedSearch, count: 4, records: [
+          order("B", "NY", "$22.00"), order("C", "NY", "$33.00"), order("A", "FL", "$44.00"),
+          order("D", "NY", "$55.00"), order("D", "NY", "$66.00"),
+        ] },
+      }),
+      ucc: { ...COMPLETE_UCC, filing_count: 4, filings: [
+        { ...base, filing_number: "A", loan_principal_amount_cents: null, lapse_date: null },
+        { ...base, filing_number: "B", loan_principal_amount_cents: 7250001, liability_cents: 0, secured_parties: [longParty] },
+        { ...base, filing_number: "C", liability_cents: 709, collateral: longParty },
+        { ...base, filing_number: "D", filing_date: null, secured_parties: [] },
+      ] },
+    },
+  } } });
+  const report = livePanel(page);
+  const searches = reportSection(report, "searches");
+  const liens = searches.locator('[data-report-section="tax_liens"] li');
+  const cases = searches.locator('[data-report-section="litigations"] li');
+  const ucc = reportSection(report, "ucc").getByRole("list", { name: "Returned UCC filings" });
+  const filings = ucc.locator(":scope > li");
+  await expect(liens.first()).toContainText("Not reported");
+  await expect(liens.last()).toContainText("$16,264.95");
+  await expect(filings.nth(0)).not.toContainText("$");
+  await expect(filings.nth(1)).toContainText("$72,500.01");
+  await expect(filings.nth(1)).toContainText("$0.00");
+  await expect(filings.nth(1)).not.toContainText("$22.00");
+  await expect(filings.nth(2)).toContainText("$33.00");
+  await expect(filings.nth(2)).toContainText("$7.09");
+  await expect(filings.nth(3)).not.toContainText("$");
+  const viewport = page.viewportSize()!;
+  for (const width of viewport.width > 1000 ? [980, 1440, 1920] : [320, viewport.width]) {
+    await page.setViewportSize({ ...viewport, width });
+    for (const rows of [liens, cases, filings]) {
+      const geometry = await rows.evaluateAll(items => items.map(item =>
+        Array.from(item.querySelectorAll("dl[data-aligned] dt"), label => {
+          const box = label.getBoundingClientRect();
+          return { name: label.textContent, x: Math.round(box.x), width: Math.round(box.width) };
+        })));
+      expect(geometry[0].length).toBeGreaterThan(2);
+      for (const row of geometry.slice(1)) expect(row).toEqual(geometry[0]);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await report.locator("dl[data-aligned] dd").evaluateAll(cells =>
+      cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1))).toBe(true);
+  }
+  await searches.screenshot({ path: info.outputPath("aligned-searches.png"), animations: "disabled" });
+  await ucc.screenshot({ path: info.outputPath("aligned-ucc.png"), animations: "disabled" });
+  expect(f.calls.every(call => call.method === "GET")).toBe(true);
   clean(f);
 });
 
@@ -1962,5 +2052,74 @@ test("a loan executive cannot supply the missing legal name for live verificatio
   await expect(livePanel(page)).toContainText("Ask a Super Admin to save the legal business name");
   await expect(reviewLive(page)).toHaveCount(0);
   expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("UCC tracking links debts, separates balances, records evidence and protects stale edits", async ({ page }, info) => {
+  const links = syntheticLinks(syncDone.id, "row:101", "Northline Advance");
+  const f = await fixture(page, { production: { read: { ...linkedBusiness, run: syncDone }, tracking: links.tracking } });
+  const summary = page.getByRole("region", { name: "UCC release plan" });
+  const manage = page.getByRole("button", { name: "Manage UCC NY SYNTH-UCC-569" });
+  const drawer = page.getByRole("dialog", { name: "Review UCC filing" });
+  const save = drawer.getByRole("button", { name: "Save UCC review" });
+  await expect(summary).toContainText("Equipment loan · New UCC planned");
+  await expect(page.getByText("Possible MCA", { exact: true })).toBeVisible();
+  await manage.click();
+  await drawer.getByRole("checkbox", { name: /Northline Advance/ }).check();
+  await drawer.getByLabel("Merchant cash advance").selectOption("yes");
+  await drawer.getByLabel("Release tracking").selectOption("planned");
+  await save.click();
+  await expect(drawer).toHaveCount(0);
+  expect(links.writes).toEqual([{ run_id: syncDone.id, revision: 0, debt_ids: ["row:101"],
+    release_status: "planned", release_evidence: null, mca_override: "yes" }]);
+  await page.reload();
+  await expect(page.getByText("Confirmed MCA", { exact: true })).toBeVisible();
+  await expect(page.getByText("Schedule balance $8,250.00")).toBeVisible();
+  await expect(page.getByText("Payoff $8,000.00")).toBeVisible();
+  await expect(summary).toContainText("1Release planned");
+  await expect(summary).toContainText("1Linked to debt");
+  await expect(summary).toContainText("0Payoffs to review");
+  await expect(summary).toContainText("1New UCCs planned");
+  await summary.scrollIntoViewIfNeeded();
+  await summary.locator("..").screenshot({ path: info.outputPath("ucc-review.png") });
+  await manage.click();
+  await drawer.getByLabel("Release tracking").selectOption("confirmed");
+  await expect(save).toBeDisabled();
+  await drawer.getByLabel(/Release evidence/).fill("Test termination #1002");
+  await save.click();
+  await expect(page.getByText("Release evidence · Test termination #1002")).toBeVisible();
+  await expect(summary).toContainText("1Confirmed");
+  await expect(page.getByText(/Middesk still shows this filing as active/)).toBeVisible();
+  await manage.click();
+  links.record.filings[0].revision++;
+  await drawer.getByRole("checkbox").uncheck();
+  await save.click();
+  await expect(drawer.getByRole("alert")).toContainText("changed");
+  await drawer.getByRole("button", { name: "Reload links" }).click();
+  await expect(drawer).toHaveCount(0);
+  await manage.click();
+  await expect(drawer.getByRole("checkbox")).toBeChecked();
+  await drawer.getByRole("checkbox").uncheck();
+  await save.click();
+  await expect(summary).toContainText("0Linked to debt");
+  expect(links.writes).toHaveLength(3);
+  expect(links.writes[2].debt_ids).toEqual([]);
+  expect(f.calls.filter(c => c.method !== "GET")).toEqual([]);
+  clean(f);
+});
+
+test("UCC tracking leaves ambiguous filings read-only and keeps former links out of totals", async ({ page }) => {
+  const links = syntheticLinks(syncDone.id, "row:101", "Northline Advance");
+  const filing = links.record.filings[0];
+  links.record.filings = [{ ...filing, filing_key: null },
+    { ...filing, current: false, debt_ids: ["row:101"], release_status: "planned" }];
+  const f = await fixture(page, { production: { read: { ...linkedBusiness, run: syncDone }, tracking: links.tracking } });
+  const summary = page.getByRole("region", { name: "UCC release plan" });
+  await expect(summary).toContainText("Missing from the current report");
+  await expect(summary).toContainText("Northline Advance");
+  await expect(summary).toContainText("0Release planned");
+  await expect(page.getByText("A unique filing number and state are required to link debt.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Manage UCC/ })).toHaveCount(0);
+  expect(links.writes).toHaveLength(0);
   clean(f);
 });

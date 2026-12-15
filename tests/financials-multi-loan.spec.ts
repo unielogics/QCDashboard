@@ -1,3 +1,4 @@
+import { syntheticLinks } from "./fixtures/uccTracking";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import type { FinancingDecisionWrite, FinancingLoan, FinancingPlan, FinancingRecord } from "../src/lib/financingPlan";
 import type { PublicFundingProgram } from "../src/lib/fundingPrograms";
@@ -840,5 +841,53 @@ test("each saved loan opens its own terms and decision history", async ({ page }
   await page.getByText("Terms and decision history · B · Equipment").click();
   await expect(table(page,"Loan history")).toContainText("Saved decision for Equipment");
   await expect(table(page,"Loan history")).not.toContainText("Saved decision for Bridge");
+  await assertRuntimeErrors(f.errors);
+});
+
+test("UCC tracking from a debt row preselects the debt without assigning a payoff", async ({ page }) => {
+  const api = emptyPlan(programCatalog());
+  const links = syntheticLinks(A, debts[0].id, debts[0].lender);
+  links.record.debts[0].planned_payoff = false;
+  const f = await fixture(page, { financialTab: "coverage", mock: (url, request) =>
+    url.includes("/middesk/production/ucc-tracking")
+      ? links.tracking(request.method(), url, request.postDataJSON()) : api.mock(url, request) });
+  const row = payoff(page, debts[0].lender);
+  await expect(row).not.toBeChecked();
+  await schedule(page).getByRole("button", { name: "Link UCC for Northline Advance" }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a UCC filing" });
+  await picker.getByRole("button", { name: /SYNTH-UCC-569/ }).click();
+  const editor = page.getByRole("dialog", { name: "Review UCC filing" });
+  await expect(editor.getByRole("checkbox", { name: /Northline Advance/ })).toBeChecked();
+  await editor.getByLabel("Release tracking").selectOption("requested");
+  await editor.getByRole("button", { name: "Save UCC review" }).click();
+  await expect(schedule(page).getByRole("button", { name: "1 UCC · Release requested for Northline Advance" })).toBeVisible();
+  await expect(row).not.toBeChecked();
+  expect(links.writes).toHaveLength(1);
+  expect(links.writes[0].debt_ids).toEqual([debts[0].id]);
+  expect(api.saves).toEqual([]);
+  expect(f.writes).toEqual([]);
+  await assertRuntimeErrors(f.errors);
+});
+
+test("program UCC settings follow the selected loan in the coverage plan", async ({ page }) => {
+  const api = emptyPlan(programCatalog());
+  api.state.new_loan_ucc_by_program = { term: true, indexed: false };
+  const f = await fixture(page, { financialTab: "coverage", mock: api.mock });
+  const menu = await openPrograms(page, "Add loan");
+  await expect(menu.getByRole("menuitem", { name: /Indexed working capital/ })).toContainText("No new UCC planned");
+  const add = menu.getByRole("menuitem", { name: /Demo term loan/ });
+  await expect(add).toContainText("New UCC planned");
+  await add.click();
+  await expect(planHeader(page)).toContainText("1 new UCC filing planned");
+  await expect(terms(page)).toContainText("New UCC planned");
+  await terms(page).getByRole("combobox", { name: "Program", exact: true }).selectOption("indexed");
+  await expect(planHeader(page)).toContainText("0 new UCC filings planned");
+  await expect(terms(page)).toContainText("No new UCC planned");
+  await terms(page).getByRole("button", { name: "Closing and schedule" }).click();
+  await terms(page).getByLabel("Blanket UCC lien").check();
+  await expect(terms(page)).toContainText("Confirm whether a new filing is needed");
+  await assertWidth(page);
+  expect(api.saves).toEqual([]);
+  expect(f.writes).toEqual([]);
   await assertRuntimeErrors(f.errors);
 });

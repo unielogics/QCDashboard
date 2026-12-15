@@ -135,8 +135,11 @@ function SearchOutcome({ result, automatic }: { result: MiddeskProduct; automati
       : count == null ? "Middesk marked this search complete but has not provided a result."
         : "Middesk provided a count without record details."}
   </p>;
+  const missingLiability = result.product === "tax_liens"
+    && records.every(record => !record.fields.some(field => field.label === "Liability"));
   return <>
     {count != null && records.length < count ? <p className="sub">Showing {records.length} of {count} records.</p> : null}
+    {missingLiability ? <p className="sub">Middesk did not report liability amounts for the tax liens shown.</p> : null}
     <MiddeskProductRecords product={result.product} records={records} />
   </>;
 }

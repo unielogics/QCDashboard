@@ -5,7 +5,7 @@ import { Btn, CellChip } from "@/components/ds";
 import { money, type Obligation } from "@/lib/financialCockpit";
 import type { FinancingLoan, FinancingPlan } from "@/lib/financingPlan";
 import type { FinancingProjection, ProjectedLoan } from "@/lib/financingProjection";
-import { checkProgram, fundingDate, loanName, type ProgramOption } from "@/lib/financingModel";
+import { checkProgram, fundingDate, loanName, newLoanUccLabel, type ProgramOption } from "@/lib/financingModel";
 import { addLoanBusinessDays, addLoanMonths } from "@/lib/loanDates";
 import { STRUCTURE_LABELS } from "@/lib/loanSchedule";
 import s from "./Financing.module.css";
@@ -15,6 +15,7 @@ type Props = {
   loan: FinancingLoan;
   projection: FinancingProjection;
   programs: ProgramOption[];
+  newUcc: boolean | null;
   debts: Obligation[];
   version?: number;
   details: boolean;
@@ -204,6 +205,12 @@ export function FinancingTerms(props: Props) {
           {!details && <><h4>Sources and uses</h4><Sources result={result} loan={loan} /></>}
           <h4>Scheduled payments</h4><Payments result={result} loan={loan} plan={plan} />
           <div className={s.heading}><h4>Against the program</h4><CellChip tone="mut">{fit.summary}</CellChip></div>
+          <div className={s.row}>
+            <CellChip tone={props.newUcc === null ? "mut" : "acc"}>{newLoanUccLabel(props.newUcc)}</CellChip>
+            <span>Program setting</span>
+          </div>
+          {props.newUcc === false && loan.collateral.includes("Blanket UCC lien") &&
+            <p className={s.warn}>The collateral includes a blanket UCC lien. Confirm whether a new filing is needed before closing.</p>}
           {fit.checks.map(row => <div key={row.label} className={s.row}><CellChip tone={row.met == null ? "mut" : row.met ? "ok" : "warn"}>{row.met == null ? "Review" : row.met ? "Met" : "Not met"}</CellChip>{row.label}</div>)}
           <p>{fit.checks.length ? "Illustrative terms check. Confirm pricing, eligibility and exceptions with the lender." : "Use the file’s program criteria to verify eligibility and any lender limits."}</p>
           {props.onStage && <><Btn size="sm" onClick={props.onStage}>Review in underwriting</Btn><p>Copy this loan’s principal, repayment terms and payoffs into the underwriting draft for review. Verify costs and collateral separately.</p></>}
