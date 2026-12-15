@@ -16,7 +16,7 @@ import type { FinancialReviewTab } from "../cockpit/FinancialReviewDrawer";
 import { usePlanSummary } from "./EarningsPlanCard";
 import { FinancingImpact, FinancingSnapshot, PlanComparison } from "./FinancingImpact";
 import { Adjustments, FinancingSummary, Phases } from "./FinancingSummary";
-import { AssignmentTable, LoanTable, ServicingTable } from "./FinancingTables";
+import { AssignmentTable, LoanTable, ServicingTable, showPayoffBuilder } from "./FinancingTables";
 import { FinancingTerms } from "./FinancingTerms";
 import { LoanApprovals } from "./LoanApprovals";
 import { printDebtSchedule } from "./printDebtSchedule";
@@ -274,7 +274,12 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
         <section className={s.card} aria-label="Financing in this plan">
           <div className={s.heading}><h3>Financing in this plan</h3>{addButton}</div>
           {!!plan.loans.length && <p>Tick one loan or several. Overlapping loans must be linked as stackable. Selecting an incompatible option moves the others to alternatives.</p>}
-          {table}
+          {building && <div className={s.previewRow}>
+            <CellChip tone="acc">New loan preview</CellChip>
+            <span>{staged.length} {staged.length === 1 ? "debt" : "debts"} selected</span>
+            <button className={s.link} type="button" onClick={showPayoffBuilder}>Preview and create loan ↓</button>
+          </div>}
+          {(!building || !!plan.loans.length) && table}
           <div className={s.heading}>{!!plan.loans.length && <p>Select a loan name to edit it. The highlighted row is open below.</p>}
             <label className={s.field}>Month 1 funding date<input type="date" value={plan.funding_date ?? ""} onChange={e => edit({ ...plan, funding_date: e.target.value || null })} /></label>
           </div>
@@ -282,7 +287,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
         {!!plan.loans.length && <section className={s.card}><h3>What the plan does</h3><Phases projection={projection} annual={annual} saved={record.plan ? previous : undefined} /></section>}
       </div>}
       {section === "refinance" && <>
-        <AssignmentTable plan={plan} record={record} selected={selected} debts={debts} profileId={profileId} onChange={edit}
+        <AssignmentTable plan={plan} record={record} annual={annual} debts={debts} profileId={profileId} onChange={edit}
           staged={staged} onStage={setPayoffIds} createLoan={programMenu("Create loan")} baseline={inputs.baseline} usd={inputs.usd}
           onSchedule={() => onReview("schedule")} onPrint={printDebts} onRefresh={onRefresh} />
         {snapshot}
