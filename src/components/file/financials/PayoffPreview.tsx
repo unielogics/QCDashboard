@@ -42,63 +42,60 @@ export function PayoffPreview({ staged, replaced, baseline, annual, needsReview 
   };
 
   return <section className={styles.preview} aria-label="What-if financing">
-    <div className={s.heading}>
-      <div className={s.row}><h3>What-if financing</h3><span className={styles.badge}>Preview only</span></div>
-      <button type="button" className={s.link} onClick={reset}>Reset example</button>
+    <div className={styles.heading}>
+      <h3>What-if financing</h3>
+      <span className={styles.badge}>Preview only</span>
+      <button type="button" className={s.link} aria-label="Reset example" onClick={reset}>Reset</button>
     </div>
-    <div className={styles.columns}>
-      <div>
-        <div className={styles.fields}>
-          <label className={s.field}>Loan amount, $
-            <input type="number" min="0.01" max="10000000000" step="0.01" inputMode="decimal" value={principal}
-              onFocus={event => event.target.select()} onChange={event => setAmount({ selection, text: event.target.value })} />
-          </label>
-          <label className={s.field}>Annual EBITDA, $
-            <input type="number" step="any" inputMode="decimal" value={income} placeholder="Optional"
-              onFocus={event => event.target.select()} onChange={event => setEarnings(event.target.value)} />
-          </label>
-          <label className={s.field}>Annual rate, %
-            <input type="number" min="0" max="100" step="any" inputMode="decimal" value={rate}
-              onFocus={event => event.target.select()} onChange={event => setRate(event.target.value)} />
-          </label>
-          <label className={s.field}>Term, months
-            <input type="number" min="1" max="480" step="1" inputMode="numeric" value={months}
-              onFocus={event => event.target.select()} onChange={event => setMonths(event.target.value)} />
-          </label>
-        </div>
-        <div className={styles.presets} role="group" aria-label="Try a term">
-          {[12, 24, 36, 60, 120].map(term => <button key={term} type="button" aria-pressed={months === String(term)}
-            onClick={() => setMonths(String(term))}>{term} mo</button>)}
-        </div>
-      </div>
-      <div className={styles.comparison}>
-        <strong>Monthly debt service</strong>
-        {[{ label: "Today", amount: baseline }, { label: "With loan", amount: after }].map(row =>
-          <div key={row.label} className={styles.bar}>
-            <span>{row.label}</span>
-            <span aria-hidden="true" className={styles.track}>
-              {row.amount != null && <i style={{ width: (100 * row.amount / scale) + "%" }} />}
-            </span>
-            <b>{money(row.amount, 2)}</b>
-          </div>)}
-        <div className={styles.outcomes} aria-live="polite" aria-atomic="true">
-          <div>New loan payment<strong>{money(payment, 2)}</strong></div>
-          <div>Cash freed per month<strong className={tone(freed)}>{signed(freed)}</strong></div>
-          <div>Cash freed in year 1<strong className={tone(firstYearFreed)}>{signed(firstYearFreed)}</strong></div>
-          <div>Year 1 DSCR<strong>{multiple(currentCoverage)} → {multiple(coverage)}</strong></div>
-        </div>
-      </div>
+    <div className={styles.comparison}>
+      <strong>Monthly debt service</strong>
+      {[{ label: "Today", amount: baseline }, { label: "With loan", amount: after }].map(row =>
+        <div key={row.label} className={styles.bar}>
+          <span>{row.label}</span>
+          <span aria-hidden="true" className={styles.track}>
+            {row.amount != null && <i style={{ width: (100 * row.amount / scale) + "%" }} />}
+          </span>
+          <b>{money(row.amount, 2)}</b>
+        </div>)}
+    </div>
+    <div className={styles.outcomes} id="payoff-outcomes" aria-live="polite" aria-atomic="true">
+      <div>Cash freed per month<strong className={tone(freed)}>{signed(freed)}</strong></div>
+      <div>Cash freed in year 1<strong className={tone(firstYearFreed)}>{signed(firstYearFreed)}</strong></div>
+      <div>New loan payment<strong>{money(payment, 2)}</strong></div>
+      <div>Year 1 DSCR<strong>{multiple(currentCoverage)} → {multiple(coverage)}</strong></div>
+    </div>
+    <div className={styles.fields}>
+      <label className={s.field}>Loan amount, $
+        <input type="number" min="0.01" max="10000000000" step="0.01" inputMode="decimal" value={principal}
+          onFocus={event => event.target.select()} onChange={event => setAmount({ selection, text: event.target.value })} />
+      </label>
+      <label className={s.field}>Annual EBITDA, $
+        <input type="number" step="any" inputMode="decimal" value={income} placeholder="Optional"
+          onFocus={event => event.target.select()} onChange={event => setEarnings(event.target.value)} />
+      </label>
+      <label className={s.field}>Annual rate, %
+        <input type="number" min="0" max="100" step="any" inputMode="decimal" value={rate}
+          onFocus={event => event.target.select()} onChange={event => setRate(event.target.value)} />
+      </label>
+      <label className={s.field}>Term, months
+        <input type="number" min="1" max="480" step="1" inputMode="numeric" value={months}
+          onFocus={event => event.target.select()} onChange={event => setMonths(event.target.value)} />
+      </label>
+    </div>
+    <div className={styles.presets} role="group" aria-label="Try a term">
+      {[12, 24, 36, 60, 120].map(term => <button key={term} type="button" aria-pressed={months === String(term)}
+        onClick={() => setMonths(String(term))}>{term} mo</button>)}
     </div>
     <div className={styles.notes}>
       {result.error && <span role="status" className={s.bad}>{result.error}</span>}
       {needsReview && <span className={s.warn}>{suggested != null
-        ? "The example uses outstanding balances for unconfirmed payoffs. Verify each payoff before saving a loan."
+        ? "Balances stand in for unconfirmed payoffs. Verify each payoff before saving."
         : "Missing payoff information. Enter a trial amount or update the debt schedule."}</span>}
       {remainder != null && remainder !== 0 && <span className={remainder < 0 ? s.warn : undefined}>
         {remainder < 0 ? money(-remainder, 2) + " more is needed to cover the selected debts." : money(remainder, 2) + " remains after the selected payoffs, before fees."}
       </span>}
-      <span>Compares the current schedule with one monthly amortizing loan, before fees and other proposals. Both coverage ratios use the EBITDA above.</span>
-      <span>Trial numbers stay here. When you create a loan, it uses the selected debts and published program terms.</span>
+      <span>This example assumes one monthly amortizing loan, excluding fees and other proposals. Both ratios use the EBITDA above.</span>
+      <span>Trial values stay here. New loans use the selected debts and published terms.</span>
     </div>
   </section>;
 }

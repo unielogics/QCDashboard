@@ -152,7 +152,15 @@ const selector = (page: Page, name: string) => table(page, "Loans on the file").
 const editLoan = (page: Page, name: string) => table(page, "Loans on the file").getByRole("button", { name, exact: true }).click();
 const amount = (page: Page) => terms(page).getByLabel("Loan amount, $", { exact: true });
 const planHeader = (page: Page) => region(page, "Plan at a glance");
+const totals = (page: Page) => region(page, "Selection and plan totals");
 const schedule = (page: Page) => region(page, "Debts on the schedule");
+const scheduleActions = (page: Page) => schedule(page).getByRole("button", { name: "Debt schedule actions", exact: true });
+const scheduleMenu = (page: Page) => page.getByRole("menu", { name: "Debt schedule actions", exact: true });
+async function selectScheduleAction(page: Page, name: "Tick all" | "Untick all") {
+  await scheduleActions(page).click();
+  await scheduleMenu(page).getByRole("menuitem", { name, exact: true }).click();
+}
+
 const payoff = (page: Page, lender: string) => schedule(page).getByRole("checkbox", { name: "Pay off " + lender, exact: true });
 const debtRow = (page: Page, lender: string) => table(page, "Debt schedule").getByRole("row").filter({
   has: page.getByRole("checkbox", { name: "Pay off " + lender, exact: true }),
@@ -234,6 +242,7 @@ test("linked loans, exclusive terms, payoff assignments and independent versions
   await tab(page, "Coverage plan").click();
   await editLoan(page, "A · Bridge");
   await expect(amount(page)).toHaveValue("14400");
+  await totals(page).getByRole("button", { name: "Compare plans", exact: true }).click();
   await expect(table(page, "Plan comparison").getByRole("row").filter({ hasText: "Cash freed, first year" })).toContainText("$7,800");
   expect(api.saves).toHaveLength(0);
   expect(api.batches).toHaveLength(0);
@@ -351,6 +360,116 @@ test("add only published, ready programs, link, discard, and resolve a conflicti
   await assertRuntimeErrors(f.errors);
 });
 
+test("the debt schedule switches between financing and live payoff math with totals above it", async ({ page }, info) => {
+  const api = emptyPlan(programCatalog());
+  const f = await fixture(page, { financialTab: "coverage", mock: api.mock });
+  const financing = region(page, "Financing in this plan");
+  const builder = schedule(page).getByRole("group", { name: "New loan from selected debts" });
+  const preview = whatIf(page);
+  const debtsTable = table(page, "Debt schedule");
+  const desktop = page.viewportSize()!.width >= 1280;
+  const north = payoff(page, "Northline Advance"), harbor = payoff(page, "Harbor Equipment");
+  const viewFinancing = schedule(page).getByRole("button", { name: "View financing", exact: true });
+  const assertAlongside = async (panel: typeof financing) => {
+    await expect(panel).toBeVisible();
+    if (!desktop) return;
+    const left = (await debtsTable.boundingBox())!;
+    const right = (await panel.boundingBox())!;
+    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
+    expect(right.y).toBeLessThan(left.y + left.height);
+    expect(right.y + right.height).toBeGreaterThan(left.y);
+  };
+
+  await expect(addLoan(page)).toBeEnabled();
+  await expect(totals(page)).toBeVisible();
+  await expect(table(page, "Plan comparison")).toBeHidden();
+  await totals(page).evaluate(el => el.scrollIntoView({ block: "start" }));
+  const summary = (await totals(page).boundingBox())!;
+  expect(summary.y + summary.height).toBeLessThanOrEqual((await debtsTable.boundingBox())!.y + 1);
+  await assertAlongside(financing);
+  await expect(preview).toBeHidden();
+  await assertWidth(page);
+  await page.screenshot({ path: info.outputPath("financials-schedule-idle.png") });
+
+  const actions = ["Tick all", "Untick all", "Edit debt schedule", "Balance dates", "Print debt schedule"];
+  const trigger = scheduleActions(page);
+  const menu = scheduleMenu(page);
+  for (const name of actions) await expect(schedule(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+  await trigger.press("Enter");
+  await expect(menu.getByRole("menuitem")).toHaveText(actions);
+  await expect(menu.getByRole("menuitem", { name: "Tick all", exact: true })).toBeFocused();
+  await expect(menu.getByRole("menuitem", { name: "Untick all" })).toBeDisabled();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Edit debt schedule" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await north.press("Space");
+  await expect(north).toBeChecked();
+  await expect(financing).toBeHidden();
+  await assertAlongside(builder);
+  if (desktop) {
+    await expect(north).toBeInViewport();
+    await expect(preview.getByText("Cash freed per month")).toBeInViewport();
+  }
+  await page.screenshot({ path: info.outputPath("financials-schedule-preview.png") });
+  const term = preview.getByLabel("Term, months", { exact: true });
+  await term.fill("20");
+  await preview.getByLabel("Annual rate, %", { exact: true }).fill("0");
+  await expect(preview).toContainText("+$800.00");
+  await viewFinancing.click();
+  await expect(preview).toBeHidden();
+  await expect(financing).toBeVisible();
+  await expect(north).toBeChecked();
+  await schedule(page).getByRole("button", { name: "Back to preview", exact: true }).click();
+  await expect(term).toHaveValue("20");
+  await viewFinancing.click();
+  await harbor.check();
+  await expect(preview).toContainText("+$1,350.00");
+  await expect(financing).toBeHidden();
+  await harbor.uncheck();
+  await expect(preview).toContainText("+$800.00");
+  await north.uncheck();
+  await expect(preview).toBeHidden();
+  await assertAlongside(financing);
+  await expect(addLoan(page)).toBeEnabled();
+  await assertWidth(page);
+  expect(api.saves).toEqual([]);
+  expect(f.writes).toEqual([]);
+  await assertRuntimeErrors(f.errors);
+});
+
+test("a long schedule keeps the last debt and the cash change visible together", async ({ page }, info) => {
+  const api = emptyPlan([]);
+  const data = cockpit();
+  data.debt.obligations = Array.from({ length: 10 }, (_, index) => ({
+    ...data.debt.obligations[index % 2],
+    id: "row:94000000-0000-4000-8000-" + String(index + 1).padStart(12, "0"),
+    lender: "Demo lender " + (index + 1), monthly: 200, payoff_requires_review: index === 0,
+  }));
+  data.coverage.debt_rows = data.debt.schedule.rows = data.debt.obligations.length;
+  const f = await fixture(page, { financialTab: "coverage", mock: (url, request) =>
+    url.endsWith("/financial-cockpit") && request.method() === "GET" ? { body: data } : api.mock(url, request) });
+  await region(page, "Coverage plan").evaluate(el => el.scrollIntoView({ block: "start" }));
+  await payoff(page, "Demo lender 1").check();
+  const last = payoff(page, "Demo lender 10");
+  await last.check();
+  await expect(last).toBeInViewport();
+  await expect(whatIf(page).getByText("Cash freed per month")).toBeInViewport();
+  await expect(whatIf(page).getByLabel("Loan amount, $", { exact: true })).toHaveValue("13250");
+  await expect(createLoan(page)).toBeDisabled();
+  await expect(schedule(page)).toContainText("1 payoff needs review");
+  await assertWidth(page);
+  await page.screenshot({ path: info.outputPath("coverage-long-schedule.png") });
+  await last.uncheck();
+  await expect(whatIf(page).getByLabel("Loan amount, $", { exact: true })).toHaveValue("8250");
+  await expect(whatIf(page).getByText("Cash freed per month")).toBeInViewport();
+  expect(api.saves).toEqual([]);
+  expect(f.writes).toEqual([]);
+  await assertRuntimeErrors(f.errors);
+});
+
 test("clicking a debt row previews financing even without eligible programs and leaves file edits separate", async ({ page }, info) => {
   const api = emptyPlan([]);
   const f = await fixture(page, { financialTab: "coverage", mock: api.mock });
@@ -420,9 +539,9 @@ test("ticking debts first builds one program loan from the payoffs and preserves
   const north = payoff(page, "Northline Advance"), harbor = payoff(page, "Harbor Equipment");
   await north.check();
   await expect(harbor).not.toBeChecked();
-  await schedule(page).getByRole("button", { name: "Tick all", exact: true }).click();
+  await selectScheduleAction(page, "Tick all");
   await expect(harbor).toBeChecked();
-  await schedule(page).getByRole("button", { name: "Untick all", exact: true }).click();
+  await selectScheduleAction(page, "Untick all");
   await expect(north).not.toBeChecked();
   await expect(harbor).not.toBeChecked();
   await north.check();
@@ -486,10 +605,10 @@ test("starting another loan from unassigned debts keeps existing payoffs in plac
   await expect(schedule(page).getByRole("combobox", { name: "Assign new ticks to" }).locator("option:checked")).toHaveText("New loan");
   await debtRow(page, "Harbor Equipment").getByRole("cell", { name: /\$800/ }).click();
   await expect(whatIf(page).getByLabel("Loan amount, $", { exact: true })).toHaveValue("5000");
-  await schedule(page).getByRole("button", { name: "Untick all", exact: true }).click();
+  await selectScheduleAction(page, "Untick all");
   await expect(payoff(page, "Northline Advance")).toBeChecked();
   await expect(payoff(page, "Harbor Equipment")).not.toBeChecked();
-  await schedule(page).getByRole("button", { name: "Tick all", exact: true }).click();
+  await selectScheduleAction(page, "Tick all");
   const menu = await openPrograms(page, "Create loan");
   await menu.getByRole("menuitem", { name: /Demo term loan/ }).click();
   await expect(terms(page)).toContainText("Total loan amount$5,000.00");
@@ -511,13 +630,14 @@ test("an empty eligible catalog still permits payoff selection and points to Set
   data.debt.obligations[0].payoff_requires_review = true;
   const f = await fixture(page, { financialTab: "coverage", mock: (url, request) =>
     url.endsWith("/financial-cockpit") && request.method() === "GET" ? { body: data } : api.mock(url, request) });
+  await expect(addLoan(page)).toBeDisabled();
   await payoff(page, "Northline Advance").check();
   await payoff(page, "Harbor Equipment").check();
   await expect(schedule(page)).toContainText("1 payoff needs review");
   await expect(whatIf(page).getByLabel("Loan amount, $", { exact: true })).toHaveValue("13250");
   await expect(schedule(page)).not.toContainText("$13,000");
   await expect(schedule(page)).toContainText("Settings");
-  await expect(addLoan(page)).toBeDisabled();
+  await expect(addLoan(page)).toBeHidden();
   await expect(createLoan(page)).toBeDisabled();
   await schedule(page).screenshot({ path: info.outputPath("financials-settings-pending.png") });
   await expect(payoff(page, "Northline Advance")).toBeChecked();
@@ -551,7 +671,7 @@ test("ticking for a new loan leaves funded payoffs locked and permits assignment
   await debtRow(page, "Northline Advance").getByRole("cell", { name: /\$1,200/ }).click();
   await expect(north).toBeChecked();
   await expect(whatIf(page)).toHaveCount(0);
-  await schedule(page).getByRole("button", { name: "Untick all", exact: true }).click();
+  await selectScheduleAction(page, "Untick all");
   await expect(north).toBeChecked();
   await expect(harbor).not.toBeChecked();
   const destination = schedule(page).getByRole("combobox", { name: "Assign new ticks to" });

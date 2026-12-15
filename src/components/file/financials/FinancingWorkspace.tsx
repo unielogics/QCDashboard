@@ -14,9 +14,9 @@ import type { FinancialStatementRequestKind } from "@/lib/financialStatementRequ
 import { useFinancialsView } from "../FinancialsWorkspace";
 import type { FinancialReviewTab } from "../cockpit/FinancialReviewDrawer";
 import { usePlanSummary } from "./EarningsPlanCard";
-import { FinancingImpact, FinancingSnapshot, PlanComparison } from "./FinancingImpact";
+import { FinancingImpact, FinancingSnapshot, PlanComparison, WorkingPayments } from "./FinancingImpact";
 import { Adjustments, FinancingSummary, Phases } from "./FinancingSummary";
-import { AssignmentTable, LoanTable, ServicingTable, showPayoffBuilder } from "./FinancingTables";
+import { AssignmentTable, LoanTable, ServicingTable } from "./FinancingTables";
 import { FinancingTerms } from "./FinancingTerms";
 import { LoanApprovals } from "./LoanApprovals";
 import { printDebtSchedule } from "./printDebtSchedule";
@@ -223,9 +223,9 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
       </>}
     </fieldset>}
     {tab === "coverage" &&
-        <section id="financing-header" className={s.card} aria-label="Coverage plan">
+        <section id="financing-header" className={s.card + " " + s.planHeader} aria-label="Coverage plan">
           <div className={s.heading}>
-            <span className={s.eyebrow}>Refinancing strategy</span>
+            <div className={s.row}><h2>Coverage plan</h2><CellChip tone={changed ? "warn" : "mut"}>{dirty ? "Unsaved changes" : imported ? "From file terms" : debtChanged ? "Payoffs changed" : record.plan ? "Saved · r" + record.revision : "New plan"}</CellChip></div>
             <div className={s.row}>
               <PageActionMenu label="More plan actions" disabled={locked} items={[
                 { label: "Print saved financing plan / PDF", disabled: !canPrint, onSelect: printPlan },
@@ -246,20 +246,17 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
               }}>{busy ? "Saving…" : "Save plan"}</Btn>
             </div>
           </div>
-          <div>
-            <div className={s.row}><h2>Coverage plan</h2><CellChip tone={changed ? "warn" : "mut"}>{dirty ? "Unsaved changes" : imported ? "From file terms" : debtChanged ? "Payoffs changed" : record.plan ? "Saved · r" + record.revision : "New plan"}</CellChip></div>
-            <p>Choose the loans to include and set each one’s terms. Saving records this financing plan. Client terms and funding require separate review.</p>
-          </div>
           <div className={s.segment} role="group" aria-label="Coverage plan views">
             {(Object.keys(views) as Section[]).map(key => <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{views[key]}</button>)}
           </div>
-          {building && <div className={s.row}>
+          {section === "refinance" && <PlanComparison {...comparison} />}
+          {building ? <div className={s.row + " " + s.planNote}>
             <button type="button" className={s.link} onClick={() => { setSection("refinance"); scrollToId("financing-debts"); }}>
               {staged.length} {staged.length === 1 ? "debt selected" : "debts selected"} for a new loan
             </button>
-            <span>Create the loan or clear the selection before saving. Plan totals exclude these payoffs.</span>
+            <span>Plan totals exclude this preview. Create a loan or clear the selection to save.</span>
             <Btn size="sm" disabled={locked} onClick={() => setPayoffIds([])}>Clear selection</Btn>
-          </div>}
+          </div> : <p className={s.planNote}>Saving updates the coverage plan. Client terms and funding require separate review.</p>}
         </section>}
 
     {stale && <Callout tone="warn">A newer revision was saved elsewhere. Review your draft, then discard changes to load the latest revision.</Callout>}
@@ -270,33 +267,25 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
     {(tab === "coverage" || tab === "overview") && [...new Set([...issues,...projection.warnings])].map(issue => <div key={issue} className={s.notice}>{issue}</div>)}
 
     {tab === "coverage" && <fieldset className={s.stack} disabled={locked && section !== "impact"}>
-      {section === "refinance" && <div className={plan.loans.length ? s.split : s.stack}>
-        <section className={s.card} aria-label="Financing in this plan">
-          <div className={s.heading}><h3>Financing in this plan</h3>{addButton}</div>
-          {!!plan.loans.length && <p>Tick one loan or several. Overlapping loans must be linked as stackable. Selecting an incompatible option moves the others to alternatives.</p>}
-          {building && <div className={s.previewRow}>
-            <CellChip tone="acc">New loan preview</CellChip>
-            <span>{staged.length} {staged.length === 1 ? "debt" : "debts"} selected</span>
-            <button className={s.link} type="button" onClick={showPayoffBuilder}>Preview and create loan ↓</button>
-          </div>}
-          {(!building || !!plan.loans.length) && table}
-          <div className={s.heading}>{!!plan.loans.length && <p>Select a loan name to edit it. The highlighted row is open below.</p>}
-            <label className={s.field}>Month 1 funding date<input type="date" value={plan.funding_date ?? ""} onChange={e => edit({ ...plan, funding_date: e.target.value || null })} /></label>
-          </div>
-        </section>
-        {!!plan.loans.length && <section className={s.card}><h3>What the plan does</h3><Phases projection={projection} annual={annual} saved={record.plan ? previous : undefined} /></section>}
-      </div>}
       {section === "refinance" && <>
         <AssignmentTable plan={plan} record={record} annual={annual} debts={debts} profileId={profileId} onChange={edit}
           staged={staged} onStage={setPayoffIds} createLoan={programMenu("Create loan")} baseline={inputs.baseline} usd={inputs.usd}
-          onSchedule={() => onReview("schedule")} onPrint={printDebts} onRefresh={onRefresh} />
+          onSchedule={() => onReview("schedule")} onPrint={printDebts} onRefresh={onRefresh}>
+          <section className={s.financingOptions} aria-label="Financing in this plan">
+            <div className={s.heading}><h3>Financing in this plan</h3>{addButton}</div>
+            {store.dirty && !!included.length && <WorkingPayments projection={projection} />}
+            {!!plan.loans.length && <p>Tick loans to include them. Overlapping loans must be linked as stackable. Select a name to edit terms.</p>}
+            {table}
+            <label className={s.field}>Month 1 funding date<input type="date" value={plan.funding_date ?? ""} onChange={e => edit({ ...plan, funding_date: e.target.value || null })} /></label>
+          </section>
+        </AssignmentTable>
         {snapshot}
+        {!!plan.loans.length && <section className={s.card}><h3>What the plan does</h3><Phases projection={projection} annual={annual} saved={record.plan ? previous : undefined} /></section>}
       </>}
       {section === "impact" && <FinancingImpact {...comparison} earnings={earnings} debts={debts} months={cockpit.bank.months} accounts={cockpit.bank.accounts.filter(row => row.counted)} />}
       {section === "adjustments" && <Adjustments {...shared} onSpend={() => onReview("movements")} />}
       {(section === "refinance" || section === "details") && (terms || (section === "details" && <div className={s.card}><h3>Add a loan to see closing details</h3>{addButton}</div>))}
       {section === "refinance" && <>
-        <PlanComparison {...comparison} />
         <section className={s.card}><h3>Coverage plan packages</h3>
           <p>Print the saved financing scenario using current figures. The file’s official underwriting packages use the separately reviewed terms.</p>
           <div className={s.row}><Btn size="sm" disabled={!canPrint} onClick={printPlan}>Print saved financing plan / PDF</Btn>
