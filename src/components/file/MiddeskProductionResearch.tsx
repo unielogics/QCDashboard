@@ -13,6 +13,7 @@ import {
   isMiddeskProductionUcc, isMiddeskProductList, isMiddeskProductSelection, middeskProductKeys,
   type MiddeskProductKey, type MiddeskProductionBusiness, type MiddeskProductionRead, type MiddeskProductionRun,
 } from "@/lib/middeskProduction";
+import { MiddeskReadiness, type SaveBusiness } from "./MiddeskReadiness";
 import { MiddeskReportCockpit } from "./MiddeskReportCockpit";
 import { MiddeskOrderOptions, MiddeskOrderSummary, MiddeskProductResults } from "./MiddeskOrderOptions";
 import { hasProviderEvidence, MiddeskProductionEvidence, MiddeskUccResults } from "./MiddeskProductionEvidence";
@@ -22,6 +23,9 @@ import styles from "./MiddeskProductionResearch.module.css";
 
 type Props = {
   profileId: string | null;
+  intakeId?: string;
+  onSaveBusiness?: SaveBusiness;
+  onEditContact?: () => void;
   fallback?: (notice: ReactNode) => ReactNode;
   onBusinessDetailsSaved?: () => void;
 };
@@ -94,7 +98,7 @@ function ResearchLoading() {
   return <Panel title="Extended Research"><p className="sub" role="status">Checking Middesk research access…</p></Panel>;
 }
 
-export function MiddeskResearch({ profileId, fallback, onBusinessDetailsSaved }: Props) {
+export function MiddeskResearch({ profileId, intakeId, fallback, onBusinessDetailsSaved, onSaveBusiness, onEditContact }: Props) {
   const viewer = useCurrentUser();
   const allowed = viewer.data?.role === Role.SUPER_ADMIN || viewer.data?.role === Role.LOAN_EXEC;
   if (profileId && (!viewer.authReady || viewer.isPending)) return <ResearchLoading />;
@@ -102,12 +106,13 @@ export function MiddeskResearch({ profileId, fallback, onBusinessDetailsSaved }:
     return <MiddeskSandboxResearch profileId={profileId} fallback={fallback}
       unavailableMessage={profileId && viewer.data && !allowed ? "Live Middesk research requires a Super Admin or Loan Executive account." : undefined} />;
   }
-  return <ScopedProductionResearch key={`${viewer.authScope}:${profileId}`} profileId={profileId}
+  return <ScopedProductionResearch key={`${viewer.authScope}:${profileId}:${intakeId}`} profileId={profileId}
+    intakeId={intakeId} onSaveBusiness={onSaveBusiness} onEditContact={onEditContact}
     authScope={viewer.authScope} fallback={fallback} onBusinessDetailsSaved={onBusinessDetailsSaved}
     canEnterLegalName={viewer.data?.role === Role.SUPER_ADMIN} />;
 }
 
-function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDetailsSaved, canEnterLegalName }:
+function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, onBusinessDetailsSaved, onSaveBusiness, onEditContact, canEnterLegalName }:
   Props & { profileId: string; authScope: string; canEnterLegalName: boolean }) {
   const api = useAuthedApi();
   const client = useQueryClient();
@@ -151,8 +156,16 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     state: storedAddress.state,
     postal_code: storedAddress.postal_code,
   } : null;
-  const canReview = capability.data?.enabled === true && !capability.isError && Boolean(business)
-    && (Boolean(legalName) || canEnterLegalName) && !run;
+  const activation = capability.data?.activation;
+  const linkedIntake = capability.data?.intake_id;
+  const mismatched = Boolean((linkedIntake && linkedIntake !== intakeId)
+    || (activation?.intake_id && activation.intake_id !== intakeId));
+  const setupAvailable = !run && !mismatched && !capability.isError && Boolean(business);
+  const canEnable = setupAvailable && canEnterLegalName && activation?.state === "can_enable"
+    && !!intakeId && activation.intake_id === intakeId && capability.data?.block_reason === "pilot_file_required"
+    && !capability.data.enabled;
+  const canReview = setupAvailable && capability.data?.enabled === true && !activation && !capability.data.block_reason
+    && (Boolean(legalName) || canEnterLegalName);
   const reviewPayload = reviewedBusiness(review);
   const hasResult = run && (run.status === "complete" || run.status === "needs_review");
   const canRefresh = capability.data?.enabled === true && !capability.isError && (run?.status === "pending" || Boolean(hasResult));
@@ -176,6 +189,49 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
 
   function updateRun(newRun: MiddeskProductionRun) {
     client.setQueryData<MiddeskProductionRead>(queryKey, current => current && { ...current, business: null, run: newRun });
+  }
+
+  async function enableFile() {
+    if (!canEnable || !intakeId || busyRef.current || capability.isFetching) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await client.cancelQueries({ queryKey, exact: true });
+      const result = await api<unknown>(path + "/access", {
+        method: "POST", retryDelaysMs: [],
+        body: JSON.stringify({ confirmed: true, intake_id: intakeId }),
+      });
+      if (!isMiddeskProductionRead(result) || !result.enabled || result.activation || result.block_reason
+        || (result.intake_id && result.intake_id !== intakeId)) throw new Error("Unexpected research access response");
+      client.setQueryData(queryKey, result);
+    } catch {
+      const latest = await capability.refetch();
+      if (latest.isError || !latest.data?.enabled) {
+        setError("Could not confirm access for this application. Check the file link and permissions, then try again.");
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function saveBusiness(changes: Parameters<SaveBusiness>[0]) {
+    if (busyRef.current || !onSaveBusiness || !canEnterLegalName || !(canEnable || canReview)
+      || !intakeId || (activation?.intake_id ?? linkedIntake) !== intakeId) throw new Error("File is unavailable");
+    busyRef.current = true;
+    setBusy(true);
+    setDetailsSaved(false);
+    setError(null);
+    try {
+      await onSaveBusiness(changes);
+      request.current = null;
+      setDetailsSaved(true);
+      await capability.refetch();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
 
   function openReview() {
@@ -312,11 +368,11 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     }
   }
 
-  if (capability.data?.block_reason === "pilot_file_required" ||
+  if ((capability.data?.block_reason === "pilot_file_required" && !activation) ||
     (capability.error instanceof ApiError && capability.error.status === 404)) {
     return <MiddeskSandboxResearch profileId={profileId} fallback={fallback}
       unavailableMessage={capability.data?.block_reason === "pilot_file_required"
-        ? "Extended Research is unavailable for this file. Live Middesk verification is enabled for selected files."
+        ? "Extended Research is unavailable for this file. Ask a Super Admin to check live Middesk access for this application. An EIN alone will not enable access."
         : "The live Middesk research service could not be found. Check this file's research access."} />;
   }
   if (capability.isPending && capability.fetchStatus !== "paused") return <ResearchLoading />;
@@ -331,11 +387,8 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
     return fallback ? fallback(notice) : <Panel title="Extended Research">{notice}</Panel>;
   }
 
-  const unavailable = capability.data.block_reason === "production_disabled"
-    ? "Live Middesk verification is disabled."
-    : capability.data.block_reason === "credential_required" ? "Live Middesk credentials are missing. Contact an administrator."
-      : canEnterLegalName ? "Save the legal business name on the file to start verification."
-        : "Ask a Super Admin to save the legal business name on this file to start verification.";
+  const canEdit = canEnterLegalName && (canEnable || canReview) && onSaveBusiness
+    && intakeId && (activation?.intake_id ?? linkedIntake) === intakeId;
   const checks = evidence?.checks?.length ? evidence.checks : run?.findings ?? [];
   const showProducts = productMode && (canReview || (canRefresh && hasResult && products.length > 0));
   const showUcc = (!productMode && hasResult) || (ucc && ucc.status !== "not_ordered");
@@ -356,22 +409,29 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
   </div> : null;
 
   return <Panel title="Extended Research" sub="Business verification for underwriting." className={styles.reportPanel}
-    actions={<CellChip tone="acc">Live · Middesk Verify</CellChip>}>
+    actions={capability.data.enabled && !mismatched ? <CellChip tone="acc">Live · Middesk Verify</CellChip> : undefined}>
     <section className={styles.workspace} aria-label="Live Middesk verification" aria-busy={busy}>
-      {capability.isError ? <p role="status" className="sub">Research status is temporarily unavailable. The last saved result is shown below.</p> : null}
-      {!capability.isError && (!capability.data.enabled || (!run && !canReview)) ? <p role="status" className="sub">{unavailable}</p> : null}
+      {capability.isError ? <p role="status" className="sub">{run
+        ? "Research status is temporarily unavailable. The last saved result is shown below."
+        : "Unable to check access. Check saved status before continuing."}</p> : null}
+      {!run && !capability.isError ? <MiddeskReadiness data={capability.data} mismatched={mismatched}
+        admin={canEnterLegalName} busy={busy || capability.isFetching}
+        onEditContact={canEnterLegalName && intakeId && (activation?.intake_id ?? linkedIntake) === intakeId ? onEditContact : undefined}
+        onEnable={canEnable ? enableFile : undefined} onSave={canEdit ? saveBusiness : undefined}
+        onCheck={() => { setError(null); void capability.refetch(); }} /> : null}
       {!run && options}
       {productMode && hasResult && !products.length && canRefresh ?
-        <p className="sub">Refresh the report status to check available searches on this Middesk record.</p> : null}
-      {!run && canReview && !productMode ? <p className="sub">No live Middesk verification is linked to this file.</p> : null}
-      <div className={styles.actions}>
+        <p className="sub">{!evidence?.checks?.length
+          ? "This saved report shows a summary. Use Refresh report status to sync the existing Middesk record without ordering a new search."
+          : "Refresh the report status to check available searches on this Middesk record."}</p> : null}
+      {canReview || canRefresh || middeskUrl || capability.isError || run?.status === "submitting" ? <div className={styles.actions}>
         {canReview ? <Btn variant="pri" disabled={busy} onClick={openReview}>
           Review business verification
         </Btn> : null}
         {canRefresh ? <Btn disabled={busy} onClick={() => { void refreshRun(); }}>Refresh report status</Btn> : null}
         {middeskUrl ? <BtnLink href={middeskUrl} target="_blank" rel="noopener noreferrer">Open in Middesk</BtnLink> : null}
         {capability.isError || (!run && error) || run?.status === "submitting" ? <Btn disabled={busy} onClick={() => { void capability.refetch(); }}>Check saved status</Btn> : null}
-      </div>
+      </div> : null}
       {detailsSaved ? <p role="status" className="sub">Business details saved on this file.</p> : null}
       {busy ? <p role="status" className="sub">Updating research status…</p> : null}
       {error ? <p role="alert" className={styles.error}>{error}</p> : null}
@@ -396,7 +456,7 @@ function ScopedProductionResearch({ profileId, authScope, fallback, onBusinessDe
           <MiddeskReportCockpit key={run.id}
             details={evidence} products={products} ucc={ucc}
             findings={checks.map(finding => ({
-              key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail || finding.sub_label,
+              key: finding.category, label: finding.label, status: findingStatus[finding.status], detail: finding.detail, subLabel: finding.sub_label,
             }))}
             searches={searchResults.length ? <MiddeskProductResults products={searchResults} /> : null}
             filings={showUcc ? <MiddeskUccResults ucc={ucc} product={products.find(item => item.product === "ucc_liens")}

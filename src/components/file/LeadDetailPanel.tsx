@@ -26,6 +26,7 @@ import { merchantApplicationDetails } from "@/lib/merchantApplication";
 import { MerchantOfferStrip } from "@/components/admin/MerchantOfferStrip";
 import { DealerTermSheetDocumentActions } from "@/components/admin/DealerTermSheetDocumentActions";
 import { ApiError, api } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
 import { assertPdfUploadUnlocked, documentUploadErrorMessage, isPasswordProtectedPdfUploadError, passwordProtectedPdfUploadNotice } from "@/lib/documentUpload";
 import { Role } from "@/lib/enums.generated";
@@ -696,6 +697,7 @@ export function LeadDetailPanel({
   const movePipeline = useMoveOperatorPipelineFile();
   const bookingLink = useBookingLink();
   const currentUserState = useCurrentUser();
+  const queryClient = useQueryClient();
   const currentUser = currentUserState.data;
   const canUnderwrite = currentUser?.role === Role.SUPER_ADMIN || currentUser?.role === Role.LOAN_EXEC;
   const communicationUnread = useIntakeCommunicationUnread(detail?.intake.id, { enabled: canUnderwrite });
@@ -1635,6 +1637,9 @@ export function LeadDetailPanel({
         ...businessChanges.changes,
       });
       setContactEditOpen(false);
+      if (profileId && currentUserState.authScope) {
+        void queryClient.invalidateQueries({ queryKey: ["middesk-production", currentUserState.authScope, profileId], exact: true });
+      }
       toast.show("Contact details updated.");
     } catch (error) {
       toast.show(apiErrorMessage(error, "Could not update contact details."));
@@ -2467,7 +2472,10 @@ export function LeadDetailPanel({
               ) : null}
               {prototypeView === "underwriting" && canUnderwrite ? (
                 <div className="grid g12">
-                  <MiddeskResearch profileId={profileId} onBusinessDetailsSaved={() => void onRefresh()} fallback={notice => <Panel title="Extended Research" sub="Business research for underwriting.">
+                  <MiddeskResearch profileId={profileId} intakeId={detail.intake.id}
+                    onSaveBusiness={canGovern ? onUpdateContact : undefined}
+                    onEditContact={canGovern ? openContactEditor : undefined}
+                    onBusinessDetailsSaved={() => void onRefresh()} fallback={notice => <Panel title="Extended Research" sub="Business research for underwriting.">
                     {notice}
                     <Btn onClick={() => setPrototypeView("financials")}>Open Financials</Btn>
                   </Panel>} />

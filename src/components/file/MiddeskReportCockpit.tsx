@@ -2,13 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/design-system/Icon";
-import type { MiddeskFinding } from "@/lib/middeskSandbox";
+import type { ReportFinding, Result } from "./middeskFindingCopy";
 import type { MiddeskProduct, MiddeskProductionDetails, MiddeskProductionUcc } from "@/lib/middeskProduction";
-import { MiddeskFindings, summarizeFindings, type Result } from "./MiddeskFindings";
+import { MiddeskFindings, summarizeFindings } from "./MiddeskFindings";
 import styles from "./MiddeskReportCockpit.module.css";
 
 type Props = {
-  findings: MiddeskFinding[];
+  findings: ReportFinding[];
   details?: MiddeskProductionDetails | null;
   products?: MiddeskProduct[];
   ucc?: MiddeskProductionUcc | null;
@@ -49,13 +49,13 @@ function Overview({ summary, details, synthetic, jump }: Pick<Props, "details" |
       <h3>{details?.name || (synthetic ? "Synthetic business" : "Business verification")}</h3>
       {identity.length > 0 && <p>{identity.join(" · ")}</p>}
       {attention.length > 0 && <div className={styles.alerts}>
-        {attention.slice(0, 3).map(({ finding, index: position, result }) =>
+        {attention.slice(0, 4).map(({ title, index: position, result }) =>
           <button type="button" key={position} data-outcome={result}
             onClick={() => jump("findings", `[data-finding-index="${position}"]`)}>
             <Icon name={result === "flagged" ? "alert" : "search"} size={14} />
-            <span>{finding.label}</span><Icon name="chevR" size={13} />
+            <span>{title}</span><Icon name="chevR" size={13} />
           </button>)}
-        {attention.length > 3 && <button type="button" onClick={() => jump("findings")}>+{attention.length - 3} more</button>}
+        {attention.length > 4 && <button type="button" onClick={() => jump("findings", `[data-finding-index="${attention[4].index}"]`)}>+{attention.length - 4} more</button>}
       </div>}
     </div>
     {total > 0 ? <div className={styles.distribution}>
@@ -74,7 +74,7 @@ function Overview({ summary, details, synthetic, jump }: Pick<Props, "details" |
       </div>
       <dl className={styles.legend} aria-label="Finding result counts">
         {outcomes.map(([key, label]) => <div key={key} data-outcome={key}>
-          <dt><button type="button" disabled={counts[key] === 0} onClick={() => jump("findings", `[data-report-result="${key}"]`)}
+          <dt><button type="button" disabled={counts[key] === 0} onClick={() => jump("findings", `[data-report-section="checks-${key}"]`)}
             aria-label={`Jump to ${label.toLowerCase()} checks`}>{label}</button></dt>
           <dd>{counts[key]}</dd>
         </div>)}
@@ -128,6 +128,7 @@ function DetailIndex({ summary, products, details, filings, jump }: Pick<Props, 
   { summary: Summary; jump: Jump }) {
   const groups = [
     { section: "findings", title: "Findings", items: summary.groups.map(group => [`checks-${group.key}`, group.label]) },
+    { section: "findings", title: "Check topics", items: summary.topics.map(topic => [`topic-${topic.key}`, `${topic.label} · first check`]) },
     { section: "searches", title: "Search results", items: searchLabels.filter(([key]) =>
       !(key === "ucc_liens" && filings) && products?.some(order => order.product === key && order.status !== "not_ordered")) },
     { section: "evidence", title: "Business details", items: evidenceLabels.filter(([key]) => details?.[key]?.length) },
@@ -142,10 +143,11 @@ function DetailIndex({ summary, products, details, filings, jump }: Pick<Props, 
     <select value="" aria-label="Jump to detail" onChange={event => {
       const key = event.target.value;
       const group = groups.find(group => group.items.some(([target]) => target === key));
-      if (group) jump(group.section, `[data-report-section="${key}"]`);
+      if (group) jump(group.section, key.startsWith("topic-")
+        ? `[data-report-topic="${key.slice(6)}"]` : `[data-report-section="${key}"]`);
     }}>
       <option value="" disabled>Jump to detail</option>
-      {groups.map(group => group.items.length > 0 && <optgroup key={group.section} label={group.title}>
+      {groups.map(group => group.items.length > 0 && <optgroup key={group.title} label={group.title}>
         {group.items.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </optgroup>)}
     </select>
@@ -176,13 +178,13 @@ export function MiddeskReportCockpit(props: Props) {
     jumpPosition.current = { block, top: block.getBoundingClientRect().top };
   }
 
-  const summary = summarizeFindings(findings);
+  const summary = summarizeFindings(findings, props.details);
   const content: Record<Section, ReactNode> = {
     overview: <>
       <Overview {...props} summary={summary} jump={jump} />
       <SearchIndicators {...props} jump={jump} />
     </>,
-    findings: <MiddeskFindings {...summary} />,
+    findings: <MiddeskFindings {...summary} showEvidence={section => jump("evidence", `[data-report-section="${section}"]`)} />,
     searches, ucc: filings, evidence, orders, report: preview,
   };
   const sections = index.filter(([key]) => content[key]);

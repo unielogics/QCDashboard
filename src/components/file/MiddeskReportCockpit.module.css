@@ -1,3 +1,6 @@
+/* On full file pages the outer workspace scrolls. Keep the report rail
+   anchored to it without changing the scroll container in the file drawer. */
+:global(.file-page) :global(.intake-file-body):has(.cockpit) { overflow: visible; }
 .cockpit { container: report / inline-size; min-width: 0; }
 .layout {
   --rail-height: 0px;

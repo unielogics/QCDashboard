@@ -110,6 +110,17 @@ export function hasProviderEvidence(details: MiddeskProductionDetails) {
     || details.watchlist_hit_count != null);
 }
 
+// Middesk's location_frequency bands are also used in the provider PDF.
+// A saved location_count can be the lower bound of the band.
+function businessFrequency(count?: number | null) {
+  if (count == null || count < 2) return count;
+  if (count <= 20) return "2–20";
+  if (count <= 100) return "21–100";
+  if (count <= 1000) return "101–1,000";
+  if (count <= 10000) return "1,001–10,000";
+  return "10,000+";
+}
+
 export function MiddeskProductionEvidence({ details }: { details: MiddeskProductionDetails }) {
   const heading = useId();
   if (!hasProviderEvidence(details)) return null;
@@ -136,7 +147,7 @@ export function MiddeskProductionEvidence({ details }: { details: MiddeskProduct
         return <li key={`${formatted}:${index}`}>
           <strong>{formatted || "Address record"}</strong>
           <EvidenceFields fields={[["Property type", address.property_type], ["Address risk", address.risk_rating],
-            ["Businesses at this location", address.location_count], ["Source types", sources(address.source_types)],
+            ["Businesses at this location", businessFrequency(address.location_count)], ["Source types", sources(address.source_types)],
             ["Deliverable", address.deliverable == null ? null : address.deliverable ? "Yes" : "No"],
             ["Linked lien sources", address.lien_source_count], ["Lien source states", address.lien_source_states?.join(", ")]]} />
         </li>;
