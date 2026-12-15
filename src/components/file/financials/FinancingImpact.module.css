@@ -31,6 +31,17 @@
   color: var(--muted);
   font-size: 12px;
 }
+.workingPayments {
+  display: grid;
+  gap: 8px;
+  padding-block: 10px;
+  border-block: var(--border);
+  color: var(--ink2);
+  font-size: 12px;
+}
+.workingPayments .metric { padding: 0; }
+.workingPayments .metric dl { margin-top: 6px; gap: 4px 8px; }
+.workingPayments > div:last-child { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .relief {
   background: var(--sunken2);
   display: flex;
@@ -157,6 +168,36 @@
   letter-spacing: -.015em;
 }
 .card p { margin: 5px 0 0; color: var(--muted); }
+.totals {
+  min-width: 0;
+  padding-top: 10px;
+  border-top: var(--border);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.totalsBar {
+  display: grid;
+  grid-template-columns: minmax(170px, 1.4fr) repeat(3, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.totalsBar > div > h3 { margin: 0 0 2px; font-size: 14px; color: var(--ink); }
+.totalsBar strong { display: block; color: var(--ink); font: 620 16px/1.35 var(--fh); }
+.totalsBar strong.loss { color: var(--danger); }
+.totalsBar button { color: var(--accent); font: inherit; font-weight: 600; background: transparent; border: 0; cursor: pointer; padding: 5px 0; }
+.totalsBar button:hover { text-decoration: underline; }
+.totalsBar button::after { display: inline-block; content: ""; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid; transform: rotate(45deg); margin: 0 3px 3px 9px; }
+.totalsBar button[aria-expanded=true]::after { transform: rotate(225deg); margin-bottom: -1px; }
+.totals > div > p { margin-top: 10px; }
+.totals .scroll { margin-top: 5px; }
+@container financing (max-width: 800px) {
+  .totalsBar { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 8px; }
+  .totalsBar > div:first-child { grid-column: span 2; }
+  .totalsBar button { grid-row: 1; grid-column: 3; align-self: center; justify-self: end; }
+  .totalsBar strong { font-size: 14px; }
+}
 .split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

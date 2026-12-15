@@ -50,6 +50,8 @@ function Table({ label, headings, children }: { label: string; headings: string[
 }
 
 export function PlanComparison({ plan, projection, saved, savedPlan, documented, hasSaved = true }: ComparisonProps) {
+  const [expanded, setExpanded] = useState(false);
+  const comparisonId = useId();
   const { today, firstYear, phases } = projection;
   const last = phases[phases.length - 1];
   const prior = last.start <= saved.months.length ? saved.phases.findLast(row => row.start <= last.start) : null;
@@ -62,19 +64,35 @@ export function PlanComparison({ plan, projection, saved, savedPlan, documented,
     ["Loans in the plan", 0, selected(savedPlan).length, selected(plan).length, count],
     ["Debts paid off", 0, assigned(savedPlan).size, assigned(plan).size, count],
   ];
-  return <Card title="Selection and plan totals" note={hasSaved
-    ? "Both plans use today’s debt service. The saved plan keeps the payoff amounts recorded when it was saved."
-    : "Save your first plan to compare it with later changes."}>
-    <Table label="Plan comparison" headings={["Measure", "Before plan", "Last saved", "Working plan", "Change vs saved"]}>
-      {rows.map(([label, before, previous, working, format]) => <tr key={label}>
-        <th scope="row">{label}</th>
-        <td>{format(before)}</td>
-        <td>{format(hasSaved ? previous : null)}</td>
-        <td><strong>{format(working)}</strong></td>
-        <td>{hasSaved ? signed(difference(previous, working), format) : "—"}</td>
-      </tr>)}
-    </Table>
-  </Card>;
+  const loans = selected(plan).length;
+  const debts = assigned(plan).size;
+  return <section className={styles.totals} aria-label="Selection and plan totals">
+    <div className={styles.totalsBar}>
+      <div><h3>Selection and plan totals</h3>
+        <span>{loans} {loans === 1 ? "loan" : "loans"} · {debts} {debts === 1 ? "debt" : "debts"} in plan</span>
+      </div>
+      <div>Year 1 debt service<strong>{money(firstYear.service)}</strong></div>
+      <div>Year 1 cash freed<strong className={firstYear.freed != null && firstYear.freed < 0 ? styles.loss : undefined}>{money(firstYear.freed)}</strong></div>
+      <div>Year 1 DSCR<strong>{multiple(firstYear.coverage)}</strong></div>
+      <button type="button" aria-expanded={expanded} aria-controls={comparisonId} onClick={() => setExpanded(!expanded)}>
+        {expanded ? "Hide comparison" : "Compare plans"}
+      </button>
+    </div>
+    <div hidden={!expanded} id={comparisonId}>
+      <p>{hasSaved
+        ? "Both plans use today’s debt service. The saved plan keeps the payoff amounts recorded when it was saved."
+        : "Save your first plan to compare it with later changes."}</p>
+      <Table label="Plan comparison" headings={["Measure", "Before plan", "Last saved", "Working plan", "Change vs saved"]}>
+        {rows.map(([label, before, previous, working, format]) => <tr key={label}>
+          <th scope="row">{label}</th>
+          <td>{format(before)}</td>
+          <td>{format(hasSaved ? previous : null)}</td>
+          <td><strong>{format(working)}</strong></td>
+          <td>{hasSaved ? signed(difference(previous, working), format) : "—"}</td>
+        </tr>)}
+      </Table>
+    </div>
+  </section>;
 }
 
 type ReplayInput = Pick<ImpactProps, "months" | "accounts" | "plan" | "projection" | "debts">;
@@ -215,6 +233,15 @@ function ComparisonBars({ label, before, after, format = cash, lowerIsBetter = f
         <span>{format(value)}</span>
       </dd>
     </div>)}</dl>
+  </div>;
+}
+
+export function WorkingPayments({ projection }: { projection: FinancingProjection }) {
+  const { today, firstYear } = projection;
+  const change = monthlyAverage(firstYear.freed);
+  return <div className={styles.workingPayments}>
+    <ComparisonBars label="Monthly debt service" before={today.service} after={monthlyAverage(firstYear.service)} lowerIsBetter />
+    <div aria-live="polite">Year 1 cash freed per month <strong className={tone(change)}>{signed(change, cash)}</strong></div>
   </div>;
 }
 

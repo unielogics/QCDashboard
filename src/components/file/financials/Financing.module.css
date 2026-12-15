@@ -31,7 +31,9 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
 .card h4:not(:first-child) { padding-top: 14px; margin-top: 2px; border-top: var(--border); }
 .card :is(p,small), .summary span { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .card h2 + p, .card h3 + p, .card div + p { margin-top: 3px; }
-.eyebrow { color: var(--accent); font-size: 11px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
+.planHeader { gap: 9px; padding-block: 14px; }
+.planHeader .planNote { margin: 0; min-height: 24px; display: flex; align-items: center; font-size: 12px; color: var(--muted); }
+.planNote :global(.btn) { margin-left: auto; }
 .status { text-transform: capitalize; }
 .cells { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); overflow: hidden; }
 .cells > div { display: flex; flex-direction: column; align-items: start; gap: 2px; padding: 15px 17px; border-right: var(--border); border-bottom: var(--border); }
@@ -43,7 +45,7 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
 .basis { padding: 10px 17px; color: var(--muted); }
 .heading { justify-content: space-between; gap: 10px 14px; }
 .heading > * { min-width: 0; max-width: 100%; }
-.programStatus, .destination, .builder, .selection .share { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+.programStatus, .destination, .builder { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
 .programStatus { max-width: 100%; font-size: 12px; color: var(--muted); }
 .programStatus span { max-width: 37ch; overflow-wrap: anywhere; }
 .destination { font-weight: 550; font-size: 12px; color: var(--ink2); }
@@ -51,23 +53,47 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
 .payoffBuilder { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); scroll-margin-top: 100px; }
 .payoffBuilder:focus { outline: none; }
 .payoffBuilder:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 9px; }
-.previewRow { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; border-radius: 8px; padding: 10px 12px; background: var(--soft); }
-.previewRow button { margin-left: auto; }
-.builder { justify-content: space-between; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); background: var(--tint); border-radius: 9px; }
-.builder .programStatus { max-width: min(100%, 295px); }
+.builder { justify-content: space-between; padding-top: 10px; border-top: var(--border); }
+.builder p { font-size: 12px; }
 .builder :global(.popwrap .btn) { color: white; background: var(--accent); border-color: var(--accent); }
-.selection { display: grid; flex: 1 1 590px; min-width: 0; gap: 14px 20px; grid-template-columns: repeat(auto-fit, minmax(min(165px,100%),1fr)); }
-.selection > div { display: grid; align-content: start; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
-.selection strong { color: var(--ink); font: 620 18px/1.25 var(--fh, inherit); letter-spacing: -.02em; overflow-wrap: anywhere; }
-.selection small, .destination small { font-size: 12px; font-weight: 400; }
-.selection .share { gap: 6px; }
-.share i { width: 48px; height: 6px; border-radius: 6px; background: var(--line2); overflow: hidden; }
-.share b { display: block; height: 100%; background: var(--accent); }
+.selection { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0,1fr)); padding: 10px; background: var(--tint); border-radius: 8px; }
+.selection > div { display: grid; align-content: start; gap: 2px; font-size: 12px; color: var(--ink2); min-width: 0; }
+.selection strong { color: var(--ink); font: 620 16px/1.28 var(--fh, inherit); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.selection strong span, .selection small { font: 400 11px/1.4 var(--fb); }
+.destination small { font-size: 12px; font-weight: 400; }
+.schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(335px, 31%, 430px);
+  align-items: start;
+  gap: 14px;
+  scroll-margin-top: 22px;
+  min-width: 0;
+}
+.scheduleHeading, .panelHeading { display: flex; align-items: start; gap: 8px; justify-content: space-between; }
+.scheduleHeading p, .financingOptions p { font-size: 12px; }
+.scheduleList, .sidePanel { position: sticky; top: 96px; padding: 16px; }
+.scheduleList .debtScroll { flex: none; max-height: clamp(320px, calc(100dvh - 260px), 780px); }
+.sidePanel {
+  box-sizing: border-box;
+  max-height: max(370px, calc(100dvh - 116px));
+  overflow: auto;
+  scrollbar-width: thin;
+  scroll-margin-block: 96px 16px;
+}
+.sidePanel > * { flex: none; min-width: 0; }
+.panelHeading { align-items: center; font-size: 12px; }
+.financingOptions { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.financingOptions .scroll { max-height: none; }
+.financingOptions .field { display: grid; grid-template-columns: 1fr minmax(0, 150px); align-items: center; }
+.financingOptions .field input { font-size: 13px; }
+.sidePanel .programStatus { row-gap: 4px; }
+.sidePanel .programStatus span { max-width: none; }
+.sidePanel .programStatus .link { font-size: inherit; }
 .debts label { display: block; cursor: pointer; }
 .debts tr:has(input:enabled) { cursor: pointer; }
 .debts tr:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .table.debts tr[data-selected=true]:hover { background: var(--tint); }
-.debts label + .link { margin-top: 4px; font-size: 12px; }
+.debts select + .link { margin-top: 4px; font-size: 12px; }
 .debts input:disabled, .debts tr:has(input:disabled) label { cursor: default; }
 .debts tr[data-selected=true] td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .segment { display: flex; gap: 2px; padding: 3px; background: var(--sunken, #edf1f6); border: var(--border); border-radius: 8px; min-width: 0; flex-wrap: wrap; }
@@ -77,9 +103,7 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
 }
 .segment button[aria-pressed=true], .segment button:enabled:hover { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px #0a142414; }
 .segment button:disabled { opacity: .55; cursor: default; }
-.split, .two, .editGrid, .fields { min-width: 0; display: grid; gap: 14px; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
-.split { grid-template-columns: minmax(0,1.85fr) minmax(0,1fr); }
-.split > :last-child { background: var(--soft); }
+.two, .editGrid, .fields { min-width: 0; display: grid; gap: 14px; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
 .two { align-items: stretch; }
 .editGrid { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); gap: 22px; }
 .aside { gap: 12px; background: var(--soft); border: var(--border); border-radius: 10px; padding: 16px; }
@@ -116,9 +140,19 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
 .chart { height: 116px; display: flex; align-items: flex-end; gap: 2px; border-bottom: var(--border); }
 .chart > div { flex: 1; max-width: 38px; background: var(--accent); }
 .chart i { display: block; background: color-mix(in srgb, var(--accent) 40%, var(--surface)); }
-@container financing (max-width: 1380px) {
-  .split { grid-template-columns: minmax(0,1fr); }
-  .split > :last-child .facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(260px,100%),1fr)); gap: 8px 20px; }
+.loanScroll { container: ledger / inline-size; }
+.table.debts td select { width: 100%; min-width: 95px; max-width: 195px; padding: 6px; }
+.table.debts :is(td,th) { padding: 10px 7px; }
+.table.debts :is(td,th):last-child { width: 21%; }
+.table.debts small { margin-top: 2px; }
+@container financing (max-width: 760px) {
+  .schedule { grid-template-columns: minmax(0, 1fr); gap: 10px; scroll-margin-top: 8px; }
+  .scheduleList, .sidePanel { position: static; }
+  .scheduleList .debtScroll { max-height: clamp(200px, 32dvh, 350px); }
+  .sidePanel { max-height: none; overflow: visible; }
+  .payoffBuilder .selection { order: 1; }
+  .payoffBuilder .builder { order: 2; }
+  .sidePanel, .payoffBuilder { gap: 8px; }
 }
 @container financing (max-width: 900px) {
   .two, .editGrid { grid-template-columns: minmax(0,1fr); }
@@ -138,17 +172,17 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
   .table :is(td,th) { padding: 10px 7px; }
 }
 
-@container financing (max-width: 820px) {
-  .options, .debts, :is(.options,.debts) tbody { display: block; }
-  :is(.options,.debts) thead {
+@container financing (max-width: 1010px) {
+  .debts, .debts tbody { display: block; }
+  .debts thead {
     position: absolute;
     clip-path: inset(50%);
     height: 1px;
     width: 1px;
     overflow: hidden;
   }
-  :is(.options,.debts) tbody { display: grid; gap: 10px; }
-  :is(.options,.debts) tbody tr {
+  .debts tbody { display: grid; gap: 10px; }
+  .debts tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0,1fr));
     align-items: start;
@@ -157,25 +191,42 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
     border: var(--border);
     border-radius: 9px;
   }
-  .table:is(.options,.debts) tbody tr > * { border: 0; padding: 0; min-width: 0; max-width: none; white-space: normal; overflow-wrap: anywhere; }
-  :is(.options,.debts) tbody th { grid-column: 1/-1; grid-row: 1; margin-left: 32px; }
-  :is(.options,.debts) tbody td:first-child { grid-column: 1; grid-row: 1; width: 25px; z-index: 1; }
-  :is(.options,.debts) tbody td::before { display: block; font-size: 11px; color: var(--muted); font-weight: 500; margin-bottom: 2px; }
+  .table.debts tbody tr > * { border: 0; padding: 0; min-width: 0; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .debts tbody th { grid-column: 1/-1; grid-row: 1; margin-left: 32px; }
+  .debts tbody td:first-child { grid-column: 1; grid-row: 1; width: 25px; z-index: 1; }
+  .debts tbody td::before { display: block; font-size: 11px; color: var(--muted); font-weight: 500; margin-bottom: 2px; }
+}
+@container ledger (max-width: 600px) {
+  .options { display: block; }
+  .options thead { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
+  .options tbody { display: grid; gap: 8px; }
+  .options tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; border: var(--border); border-radius: 9px; }
+  .table.options tbody tr > * { border: 0; padding: 0; min-width: 0; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .options tbody th { grid-column: 1/-1; grid-row: 1; margin-left: 32px; }
+  .options tbody td:first-child { grid-column: 1; grid-row: 1; width: 25px; z-index: 1; }
+  .options tbody td::before { display: block; font-size: 11px; color: var(--muted); font-weight: 500; margin-bottom: 2px; }
+  .options tbody tr { padding: 10px; gap: 8px 12px; }
+  .options tbody tr[data-selected=true] { border-color: var(--accent); }
+  .table.options small { min-width: 0; }
   .options td:nth-child(3)::before { content: "Amount"; }
   .options td:nth-child(4)::before { content: "Rate and term"; }
   .options td:nth-child(5)::before { content: "Payment"; }
   .options td:nth-child(6)::before { content: "Pays off"; }
   .options td:nth-child(7)::before { content: "Stacking"; }
   .options td:nth-child(8)::before { content: "Lender"; }
-  .debts td:nth-child(3)::before { content: "Origination"; }
-  .debts td:nth-child(4)::before { content: "Per month"; }
-  .debts td:nth-child(5)::before { content: "Balance"; }
-  .debts td:nth-child(6)::before { content: "Payoff"; }
-  .debts td:nth-child(7)::before { content: "Paid down"; }
-  .debts td:nth-child(8)::before { content: "In debt service"; }
-  .debts td:nth-child(9)::before { content: "Paid off by"; }
-  .debts td:nth-child(9) { grid-column: 1/-1; }
-  .debts td select { width: 100%; }
+}
+@container ledger (min-width: 294px) and (max-width: 600px) {
+  .options tbody tr { grid-template-columns: repeat(3, minmax(0,1fr)); column-gap: 8px; }
+}
+@container financing (max-width: 1010px) {
+  .debts td:nth-child(3)::before { content: "Per month"; }
+  .debts td:nth-child(4)::before { content: "Balance"; }
+  .debts td:nth-child(5)::before { content: "Payoff"; }
+  .debts td:nth-child(6)::before { content: "Paid off by"; }
+  .table.debts td:last-child { width: auto; }
+  .table.debts td select { min-width: 0; max-width: none; }
+  .table.debts td, .table.debts th[scope=row] { font-size: 13px; }
+  .table.debts small { min-width: 0; }
   .debts tr[data-selected=true] td:first-child { box-shadow: none; }
   .debts tr[data-selected=true] { border-color: var(--accent); }
 }
