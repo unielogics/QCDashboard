@@ -1,0 +1,42 @@
+.panel:global(.panel) {
+  container: research / inline-size;
+  overflow: clip;
+  grid-column: 1 / -1;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  margin-inline-start: auto;
+  gap: 6px;
+}
+
+.actions :global(.iconbtn) {
+  padding: 0;
+}
+
+.actions button[aria-haspopup="menu"] svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 3.5;
+}
+
+.actions button[aria-expanded="true"] {
+  background: var(--accent-100);
+  border-color: var(--accent-400);
+  color: var(--accent);
+}
+
+@container research (max-width: 720px) {
+  .panel > :global(.panel-h) > :global(.sub) {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+@container research (max-width: 475px) {
+  .panel > :global(.panel-h) > :global(.sp) { display: none; }
+  .panel > :global(.panel-h) > :global(.cellchip) { order: 2; }
+  .actions :global(.iconbtn) { width: 36px; height: 36px; }
+}

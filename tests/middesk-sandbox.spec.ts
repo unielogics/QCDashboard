@@ -129,6 +129,10 @@ test.beforeAll(async () => {
     plugins: [{ name: "synthetic-staff", setup(build: { onResolve: (options: { filter: RegExp }, callback: (args: { path: string }) => unknown) => void; onLoad: (options: { filter: RegExp; namespace: string }, callback: () => unknown) => void }) {
       build.onResolve({ filter: /^@\/hooks\/useApi$/ }, () => ({ path: "hooks", namespace: "synthetic" }));
       build.onLoad({ filter: /.*/, namespace: "synthetic" }, () => ({ contents: hooks, loader: "tsx", resolveDir: root }));
+      build.onResolve({ filter: /^next\/link$/ }, () => ({ path: "link", namespace: "routing" }));
+      build.onLoad({ filter: /.*/, namespace: "routing" }, () => ({
+        contents: "export default function Link(props){return <a {...props}/>}", loader: "tsx", resolveDir: root,
+      }));
     } }],
   });
   execFileSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
@@ -338,6 +342,35 @@ const result = (page: Page) => page.getByRole("region", { name: "Synthetic resea
 const start = (page: Page) => panel(page).getByRole("button", { name: "Review search", exact: true });
 const review = (page: Page) => page.getByRole("dialog", { name: "Review Middesk sandbox search", exact: true });
 const confirmRun = (page: Page) => review(page).getByRole("button", { name: "Confirm and run", exact: true });
+const researchHeader = (page: Page) => page.locator(".panel-h").filter({ hasText: "Extended Research" });
+const refreshReport = (page: Page) => researchHeader(page).getByRole("button", { name: "Refresh report status", exact: true });
+const sandboxRefresh = (page: Page) => researchHeader(page).getByRole("button", { name: "Refresh sandbox result", exact: true });
+const reportActions = (page: Page) => researchHeader(page).getByRole("button", { name: "Middesk report actions", exact: true });
+const reportMenu = (page: Page) => page.getByRole("menu", { name: "Middesk report actions", exact: true });
+const viewPdf = (page: Page) => reportMenu(page).getByRole("menuitem", { name: "View Middesk PDF", exact: true });
+const pdfDialog = (page: Page) => page.getByRole("dialog", { name: "Middesk report", exact: true });
+async function openPdf(page: Page) {
+  await reportActions(page).click();
+  await viewPdf(page).click();
+  await expect(pdfDialog(page)).toBeVisible();
+}
+async function checkReportHeader(page: Page, refresh: Locator) {
+  const actions = reportActions(page);
+  for (const button of [refresh, actions]) {
+    await expect(button).toHaveText("");
+    await expect(button.locator("svg")).toBeVisible();
+  }
+  const left = (await refresh.boundingBox())!;
+  const right = (await actions.boundingBox())!;
+  const header = (await researchHeader(page).boundingBox())!;
+  const title = (await researchHeader(page).getByRole("heading", { name: "Extended Research" }).boundingBox())!;
+  expect(Math.abs(title.y + title.height / 2 - right.y - right.height / 2)).toBeLessThan(2);
+  const gap = right.x - left.x - left.width;
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(16);
+  expect(Math.abs(left.y - right.y)).toBeLessThan(2);
+  expect(Math.abs(header.x + header.width - right.x - right.width)).toBeLessThan(30);
+}
 const reportNavigation = (report: Locator) => report.getByRole("navigation", { name: "Report sections", exact: true });
 const reportSection = (report: Locator, key: string) => report.locator(`[data-cockpit-section="${key}"]`);
 async function jumpToSection(report: Locator, label: string, key: string) {
@@ -441,7 +474,7 @@ test("an invalid selection and Enter in the review cannot start research", async
 test("manual refresh updates a pending synthetic report without starting another run", async ({ page }) => {
   const f = await fixture(page, { runs: [run("synthetic-existing", "pending")] });
   await expect(start(page)).toBeDisabled();
-  await panel(page).getByRole("button", { name: "Refresh sandbox result" }).click();
+  await sandboxRefresh(page).click();
   await expect(result(page)).toContainText("Synthetic registration"); await expect(result(page)).toContainText("Passed");
   expect(posts(f)).toHaveLength(1); expect(posts(f)[0].path.endsWith("/runs/synthetic-existing/refresh")).toBe(true); clean(f);
 });
@@ -464,7 +497,7 @@ test("conflict shows the active run from another session and permits in-place re
   await expect(start(page)).toBeDisabled();
   await expect(panel(page).getByRole("combobox", { name: "Sandbox run history" })).toHaveValue(active.id);
   expect(posts(f)).toHaveLength(1);
-  await panel(page).getByRole("button", { name: "Refresh sandbox result" }).click();
+  await sandboxRefresh(page).click();
   await expect(start(page)).toBeEnabled();
   expect(posts(f).map(call => call.path.split("/middesk")[1])).toEqual(["/runs", "/runs/synthetic-other-session/refresh"]);
   clean(f);
@@ -474,10 +507,12 @@ test("the selected available report downloads by authenticated GET only after a 
   const available = { ...run("synthetic-old-report", "needs_review"), report_available: true };
   const f = await fixture(page, { runs: [run("synthetic-latest"), available] });
   await ready(page);
-  const downloadButton = panel(page).getByRole("button", { name: "Download Middesk report" });
-  await expect(downloadButton).toHaveCount(0);
+  await expect(reportActions(page)).toHaveCount(0);
   await panel(page).getByRole("combobox", { name: "Sandbox run history" }).selectOption(available.id);
+  await reportActions(page).click();
+  const downloadButton = reportMenu(page).getByRole("menuitem", { name: "Download Middesk report" });
   await expect(downloadButton).toBeEnabled();
+  await expect(reportMenu(page).getByRole("menuitem", { name: "Open in Middesk" })).toHaveCount(0);
   expect(f.calls.filter(call => call.path.endsWith(".pdf"))).toEqual([]);
   const [download] = await Promise.all([page.waitForEvent("download"), downloadButton.click()]);
   expect(download.suggestedFilename()).toBe("middesk-sandbox-report-synthetic-old-report.pdf");
@@ -490,29 +525,32 @@ test("the selected available report downloads by authenticated GET only after a 
 test("a non-PDF download is rejected with a safe error", async ({ page }) => {
   const available = { ...run(), report_available: true };
   const f = await fixture(page, { runs: [available], invalidPdf: true });
-  await panel(page).getByRole("button", { name: "Download Middesk report" }).click();
+  await reportActions(page).click();
+  await reportMenu(page).getByRole("menuitem", { name: "Download Middesk report" }).click();
   await expect(panel(page).getByRole("alert")).toContainText("The Middesk report could not be downloaded");
   await expect(panel(page)).not.toContainText(SECRET);
   expect(posts(f)).toEqual([]); clean(f);
 });
 
-test("the native report opens inline, reads multiple pages, and resets with the selected run", async ({ page }) => {
+test("the header PDF reader opens by keyboard, reads multiple pages, and resets with the selected run", async ({ page }) => {
   const first = { ...run("synthetic-report-one"), report_available: true };
   const older = { ...run("synthetic-report-two"), report_available: true };
   const f = await fixture(page, { runs: [first, older] }); await ready(page);
   const reportFetches = () => f.calls.filter(call => call.path.endsWith(".pdf"));
   const history = panel(page).getByRole("combobox", { name: "Sandbox run history" });
-  const disclosure = panel(page).getByText("Read full Middesk report", { exact: true });
-  const pages = panel(page).getByRole("navigation", { name: "Middesk report pages" });
+  await checkReportHeader(page, sandboxRefresh(page));
+  const reader = pdfDialog(page);
+  const pages = reader.getByRole("navigation", { name: "Middesk report pages" });
   let downloads = 0;
   page.on("download", () => { downloads++; });
   expect(reportFetches()).toEqual([]);
   await expect(pages).toHaveCount(0);
-  await disclosure.focus();
+  await reportActions(page).press("Enter");
+  await expect(viewPdf(page)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(panel(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  await expect(reader.getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
   await expect(pages).toContainText("Page 1 of 3");
-  await expect(panel(page)).toContainText("Operating guidance evidence");
+  await expect(reader).toContainText("Operating guidance evidence");
   const previousPage = pages.getByRole("button", { name: "Previous page" });
   const nextPage = pages.getByRole("button", { name: "Next page" });
   const rightGap = await pages.evaluate(nav => {
@@ -526,40 +564,44 @@ test("the native report opens inline, reads multiple pages, and resets with the 
   }
   await expect(previousPage).toBeDisabled();
   await nextPage.click();
-  await expect(panel(page).getByRole("img", { name: "Middesk report page 2" })).toBeVisible();
+  await expect(reader.getByRole("img", { name: "Middesk report page 2" })).toBeVisible();
   await expect(pages).toContainText("Page 2 of 3");
-  await expect(panel(page)).toContainText("Reviewed source remains unchanged");
+  await expect(reader).toContainText("Reviewed source remains unchanged");
   await nextPage.click();
   await expect(pages).toContainText("Page 3 of 3");
   await expect(nextPage).toBeDisabled();
   await previousPage.click();
-  await expect(panel(page).getByRole("img", { name: "Middesk report page 2" })).toBeVisible();
+  await expect(reader.getByRole("img", { name: "Middesk report page 2" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(reader).toHaveCount(0);
+  await expect(reportActions(page)).toBeFocused();
   await history.selectOption(older.id);
   await expect(pages).toHaveCount(0);
   expect(reportFetches()).toHaveLength(1);
-  await disclosure.click();
-  await expect(panel(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  await openPdf(page);
+  await expect(reader.getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
   expect(reportFetches().map(call => ({ path: call.path, method: call.method, actor: call.actor }))).toEqual(
     [first, older].map(item => ({
       path: "/api/v1/application-profiles/" + PROFILE + "/middesk/runs/" + item.id + "/report.pdf",
       method: "GET", actor: "Bearer synthetic-staff-a",
     })),
   );
-  await disclosure.click();
+  await reader.getByRole("button", { name: "Close", exact: true }).click();
   await expect(pages).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(downloads).toBe(0);
   expect(posts(f)).toEqual([]); clean(f);
 });
 
-test("inline PDF errors are redacted and a retry reopens the existing report", async ({ page }) => {
+test("PDF drawer errors are redacted and a retry reopens the existing report", async ({ page }) => {
   const f = await fixture(page, { runs: [{ ...run(), report_available: true }], invalidPdf: true }); await ready(page);
-  await panel(page).getByText("Read full Middesk report", { exact: true }).click();
-  await expect(panel(page).getByRole("alert")).toContainText("The Middesk report could not be opened");
-  await expect(panel(page)).not.toContainText(SECRET);
+  await openPdf(page);
+  const reader = pdfDialog(page);
+  await expect(reader.getByRole("alert")).toContainText("The Middesk report could not be opened");
+  await expect(reader).not.toContainText(SECRET);
   f.state.invalidPdf = false;
-  await panel(page).getByRole("button", { name: "Retry report" }).click();
-  await expect(panel(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  await reader.getByRole("button", { name: "Retry report" }).click();
+  await expect(reader.getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
   expect(f.calls.filter(call => call.path.endsWith(".pdf"))).toHaveLength(2);
   expect(posts(f)).toEqual([]); clean(f);
 });
@@ -659,8 +701,9 @@ test("when setup blocks new searches, existing findings and report controls stay
   const f = await fixture(page, { enabled: false, blockReason: "sandbox_disabled", runs: [{ ...run(), report_available: true }] });
   await expect(start(page)).toBeDisabled();
   await expect(result(page)).toContainText("Synthetic registration");
-  await expect(result(page).getByText("Read full Middesk report", { exact: true })).toBeVisible();
-  await expect(panel(page).getByRole("button", { name: "Download Middesk report", exact: true })).toBeEnabled();
+  await reportActions(page).click();
+  await expect(viewPdf(page)).toBeEnabled();
+  await expect(reportMenu(page).getByRole("menuitem", { name: "Download Middesk report", exact: true })).toBeEnabled();
   expect(posts(f)).toEqual([]); clean(f);
 });
 
@@ -1005,12 +1048,9 @@ test("automatic sync starts after a confirmed order and never repeats it", async
   clean(f);
 });
 
-test("automatic sync keeps open review, blocks stale orders and never reloads an open PDF", async ({ page }) => {
+test("automatic sync keeps the order review open and blocks stale orders", async ({ page }) => {
   await page.clock.install();
   const f = await fixture(page, { production: { read: { ...linkedBusiness, run: syncPending } } });
-  const report = livePanel(page);
-  await report.getByText("Read full Middesk report", { exact: true }).click();
-  await expect(report).toContainText("Page 1 of 3");
   await productChoice(page, "tax_liens").check();
   await reviewAdditional(page).click();
   await expect(confirmAdditional(page)).toBeEnabled();
@@ -1021,7 +1061,22 @@ test("automatic sync keeps open review, blocks stale orders and never reloads an
   await additionalReview(page).getByRole("button", { name: "Cancel" }).click();
   await expect(productChoice(page, "tax_liens")).toBeDisabled();
   await expect(productChoice(page, "tax_liens")).not.toBeChecked();
-  await expect(report).toContainText("Page 1 of 3");
+  expect(f.calls.map(call => call.path)).toEqual([readinessPath, readinessPath]);
+  expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("automatic sync preserves the open PDF page without refetching it", async ({ page }) => {
+  await page.clock.install();
+  const f = await fixture(page, { production: { read: { ...linkedBusiness, run: syncPending } } });
+  await openPdf(page);
+  const reader = pdfDialog(page);
+  await reader.getByRole("button", { name: "Next page" }).click();
+  await expect(reader).toContainText("Page 2 of 3");
+  f.state.productionRun = syncDone;
+  await page.clock.fastForward(21_000);
+  await expect(livePanel(page)).toContainText("Sync complete");
+  await expect(reader).toContainText("Page 2 of 3");
   expect(f.calls.map(call => call.path)).toEqual([readinessPath, verifyRunsPath + "/" + syncPending.id + "/report.pdf", readinessPath]);
   expect(posts(f)).toEqual([]);
   clean(f);
@@ -1057,7 +1112,7 @@ for (const [reason, sync] of [
 ] as const) test(`automatic sync skips ${reason} metadata without hiding the manual fallback`, async ({ page }) => {
   await page.clock.install();
   const f = await fixture(page, { production: { read: { ...linkedBusiness, run: { ...syncPending, sync } } } });
-  await expect(livePanel(page).getByRole("button", { name: "Refresh report status", exact: true })).toBeEnabled();
+  await expect(refreshReport(page)).toBeEnabled();
   await expect(reportSection(livePanel(page), "ucc")).toContainText("Refresh the report status");
   await expect(livePanel(page)).not.toContainText(SECRET);
   await page.clock.fastForward(90_000);
@@ -1272,11 +1327,11 @@ test("live confirmation sends only the displayed name and address and reads the 
     method: "POST", path: base + "/runs", actor: "Bearer synthetic-staff-a",
     body: { request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i), confirmed: true, business: PRODUCTION_BUSINESS },
   }]);
-  await livePanel(page).getByRole("button", { name: "Refresh report status" }).click();
+  await refreshReport(page).click();
   await expect(livePanel(page).getByRole("heading", { name: "Research findings" })).toBeVisible();
   expect(posts(f)[1]).toMatchObject({ path: base + "/runs/" + PRODUCTION_RUN.id + "/refresh", body: null });
-  await livePanel(page).getByText("Read full Middesk report").click();
-  await expect(livePanel(page).getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
+  await openPdf(page);
+  await expect(pdfDialog(page).getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
   expect(f.calls.some(call => call.path === base + "/runs/" + PRODUCTION_RUN.id + "/report.pdf")).toBe(true);
   clean(f);
 });
@@ -1300,7 +1355,7 @@ test("new Verify saves only the requested suggestions and requires fresh confirm
     method: "POST", path: verifyRunsPath, actor: "Bearer synthetic-staff-a",
     body: { request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i), confirmed: true, business: PRODUCTION_BUSINESS, products: suggested },
   }]);
-  await livePanel(page).getByRole("button", { name: "Refresh report status" }).click();
+  await refreshReport(page).click();
   await expect(livePanel(page)).toContainText("Office address verified");
   await page.reload();
   for (const key of suggested) await expect(productChoice(page, key)).toBeChecked();
@@ -1349,7 +1404,7 @@ test("linked Middesk orders require fee confirmation and never repeat a pending 
   for (const key of selected) await expect(productChoice(page, key)).toBeDisabled();
   const base = verifyRunsPath + "/" + PRODUCTION_RUN.id;
   expect(posts(f)).toEqual([{ path: base + "/orders", method: "POST", actor: "Bearer synthetic-staff-a", body: { confirmed: true, products: selected } }]);
-  await livePanel(page).getByRole("button", { name: "Refresh report status" }).click();
+  await refreshReport(page).click();
   await expect(livePanel(page)).toContainText("SYNTH-UCC-569");
   await expect(livePanel(page).locator("details[open] > summary").filter({ hasText: "UCC order details" })).toBeVisible();
   await expect(livePanel(page).getByText("$72,500.00", { exact: true })).toBeVisible();
@@ -1410,7 +1465,7 @@ test("a saved Verify needs current order status before new searches and cannot r
   await expect(verification).toContainText("Office address verified");
   await expect(verification.getByRole("checkbox", { disabled: false })).toHaveCount(0);
   await expect(verification.getByRole("button", { name: "Review UCC search" })).toHaveCount(0);
-  await verification.getByRole("button", { name: "Refresh report status" }).click();
+  await refreshReport(page).click();
   await expect(productChoice(page, "bankruptcies")).toBeEnabled();
   await expect(productChoice(page, "tax_liens")).toBeDisabled();
   await expect(productChoice(page, "litigations")).toBeDisabled();
@@ -1686,8 +1741,11 @@ test("the saved report navigation moves between expanded sections without orderi
   await jumpToSection(report, "Overview", "overview");
   const base = `/api/v1/application-profiles/${PROFILE}/middesk/production`;
   expect(f.calls.map(call => call.path)).toEqual([base]);
-  await jumpToSection(report, "Full report", "report");
-  await expect(report.getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Full report" })).toHaveCount(0);
+  await expect(reportSection(report, "report")).toHaveCount(0);
+  await expect(report.getByText("Read full Middesk report")).toHaveCount(0);
+  await openPdf(page);
+  await expect(pdfDialog(page).getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
   expect(f.calls.map(call => call.path)).toEqual([base, base + "/runs/" + COMPLETED_VERIFY.id + "/report.pdf"]);
   expect(posts(f)).toEqual([]);
   clean(f);
@@ -1722,7 +1780,7 @@ test("dark report distinguishes active liens from active businesses and charts o
   clean(f);
 });
 
-test("saved Verify evidence and its PDF are visible while UCC is not ordered", async ({ page }) => {
+test("saved Verify evidence and its PDF are visible while UCC is not ordered", async ({ page }, info) => {
   const f = await fixture(page, { production: { read: {
     enabled: true, block_reason: null, business: null,
     run: { ...COMPLETED_VERIFY, ucc: NOT_ORDERED_UCC },
@@ -1735,10 +1793,6 @@ test("saved Verify evidence and its PDF are visible while UCC is not ordered", a
   const checks = verification.getByRole("region", { name: "Research findings", exact: true });
   await expect(checks.locator("details:not([open])")).toHaveCount(0);
   await expect(checks.getByText("Postal records match", { exact: true })).toBeVisible();
-  const providerLink = verification.getByRole("link", { name: "Open in Middesk", exact: true });
-  await expect(providerLink).toHaveAttribute("href", `https://app.middesk.com/businesses/${COMPLETED_VERIFY.provider_business_id}`);
-  await expect(providerLink).toHaveAttribute("target", "_blank");
-  await expect(providerLink).toHaveAttribute("rel", "noopener noreferrer");
   await expect(evidence.getByText("Watchlist hits reported", { exact: true }).locator("..").locator("dd")).toHaveText("0");
   await expect(evidence.locator("details[open]")).toHaveCount(5);
   await expect(evidence.getByText("Synthetic Cabinetry Studio", { exact: true })).toBeVisible();
@@ -1750,11 +1804,41 @@ test("saved Verify evidence and its PDF are visible while UCC is not ordered", a
   await expect(evidence.getByText("Lien source states", { exact: true }).locator("..").locator("dd")).toHaveText("NY");
   await expect(evidence.getByText(NEW_ADDRESS.address_line1, { exact: false })).toBeVisible();
   await expect(evidence.getByText("Synthetic Cabinets Supply", { exact: true })).toBeVisible();
+  await checkReportHeader(page, refreshReport(page));
+  await expect(verification.getByText("Open in Middesk")).toHaveCount(0);
+  await reportActions(page).click();
+  await expect(reportMenu(page)).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath("middesk-header-menu.png"), animations: "disabled" });
+  const providerLink = reportMenu(page).getByRole("menuitem", { name: "Open in Middesk", exact: true });
+  await expect(providerLink).toHaveAttribute("href", "https://app.middesk.com/businesses/" + COMPLETED_VERIFY.provider_business_id);
+  await expect(providerLink).toHaveAttribute("target", "_blank");
+  await expect(providerLink).toHaveAttribute("rel", "noopener noreferrer");
   expect(f.calls.filter(call => call.path.endsWith("/report.pdf"))).toHaveLength(0);
-  await verification.getByText("Read full Middesk report").click();
-  await expect(verification.getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
+  await viewPdf(page).click();
+  await expect(reportMenu(page)).toHaveCount(0);
+  const reader = pdfDialog(page);
+  await expect(reader.getByRole("navigation", { name: "Middesk report pages" })).toBeVisible();
+  await expect(reader.getByRole("img", { name: "Middesk report page 1" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("middesk-pdf-viewer.png"), animations: "disabled" });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"), reader.getByRole("button", { name: "Download PDF" }).click(),
+  ]);
+  expect(await readFile(await download.path())).toEqual(pdfFontCompatibility);
   expect(f.calls.filter(call => call.path.endsWith("/report.pdf"))).toHaveLength(1);
   expect(posts(f)).toEqual([]);
+  clean(f);
+});
+
+test("an existing Middesk business can open before the PDF is ready", async ({ page }) => {
+  const f = await fixture(page, { production: { read: {
+    ...linkedBusiness, run: { ...PRODUCTION_RUN, provider_business_id: COMPLETED_VERIFY.provider_business_id },
+  } } });
+  await reportActions(page).click();
+  await expect(reportMenu(page).getByRole("menuitem", { name: "Open in Middesk" })).toBeVisible();
+  await expect(viewPdf(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(reportMenu(page)).toHaveCount(0);
+  expect(f.calls.map(call => call.path)).toEqual([readinessPath]);
   clean(f);
 });
 
@@ -1861,7 +1945,7 @@ test("UCC requires separate confirmation and refreshes the existing Middesk run"
   await expect(startUcc).toHaveCount(0);
   await expect(verification.getByRole("region", { name: "UCC filings", exact: true })).toContainText("Search pending");
   expect(posts(f)).toEqual([{ path: base + "/ucc", method: "POST", actor: "Bearer synthetic-staff-a", body: { confirmed: true } }]);
-  await verification.getByRole("button", { name: "Refresh report status" }).click();
+  await refreshReport(page).click();
   await expect(verification).toContainText("SYNTH-UCC-569");
   await expect(verification).toContainText("Synthetic Equipment Finance");
   await expect(verification).toContainText("Equipment");
@@ -1895,7 +1979,9 @@ test("legacy saved reports do not convert missing UCC coverage to zero filings",
   } } });
   const verification = livePanel(page);
   await expect(verification.getByRole("heading", { name: "UCC filings" })).toBeVisible();
-  await expect(verification.getByRole("link", { name: "Open in Middesk", exact: true })).toHaveCount(0);
+  await reportActions(page).click();
+  await expect(viewPdf(page)).toBeEnabled();
+  await expect(reportMenu(page).getByRole("menuitem", { name: "Open in Middesk", exact: true })).toHaveCount(0);
   await expect(verification.getByRole("region", { name: "UCC filings", exact: true })).toContainText("Status unavailable");
   await expect(verification).not.toContainText(/0 filings|no filings (found|returned)/i);
   await expect(verification.getByRole("button", { name: "Review UCC search", exact: true })).toHaveCount(0);
@@ -1909,7 +1995,8 @@ test("an unconfirmed provider submission blocks a replacement order", async ({ p
   await confirmLive(page).click();
   await expect(livePanel(page)).toContainText("Submission unconfirmed");
   await expect(reviewLive(page)).toHaveCount(0);
-  await expect(livePanel(page).getByRole("button", { name: "Refresh report status" })).toHaveCount(0);
+  await expect(refreshReport(page)).toHaveCount(0);
+  await expect(reportActions(page)).toHaveCount(0);
   expect(posts(f)).toHaveLength(1);
   clean(f);
 });
