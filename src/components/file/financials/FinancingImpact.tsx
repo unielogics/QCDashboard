@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   compactMoney, count, linePath, money, monthShort, multiple, niceTicks,
   type CockpitAccount, type CockpitMonth, type Obligation,
@@ -15,6 +15,7 @@ type ComparisonProps = {
   projection: FinancingProjection;
   saved: FinancingProjection;
   savedPlan: FinancingPlan;
+  documented: number | null;
   hasSaved?: boolean;
 };
 type ImpactProps = ComparisonProps & {
@@ -48,16 +49,16 @@ function Table({ label, headings, children }: { label: string; headings: string[
   </div>;
 }
 
-export function PlanComparison({ plan, projection, saved, savedPlan, hasSaved = true }: ComparisonProps) {
+export function PlanComparison({ plan, projection, saved, savedPlan, documented, hasSaved = true }: ComparisonProps) {
   const { today, firstYear, phases } = projection;
   const last = phases[phases.length - 1];
   const prior = last.start <= saved.months.length ? saved.phases.findLast(row => row.start <= last.start) : null;
   const rows: [string, Amount, Amount, Amount, Format][] = [
     ["Debt service, first year", annual(today.service), saved.firstYear.service, firstYear.service, money],
     ["Cash freed, first year", annual(today.freed), saved.firstYear.freed, firstYear.freed, money],
-    ["Coverage, first year", today.coverage, saved.firstYear.coverage, firstYear.coverage, multiple],
+    ["Coverage, first year", originalCoverage(documented, today.service), saved.firstYear.coverage, firstYear.coverage, multiple],
     [`Monthly debt service · month ${last.start}`, today.service, prior?.service ?? null, last.service, money],
-    [`Coverage · month ${last.start}`, today.coverage, prior?.coverage ?? null, last.coverage, multiple],
+    [`Coverage · month ${last.start}`, originalCoverage(documented, today.service), prior?.coverage ?? null, last.coverage, multiple],
     ["Loans in the plan", 0, selected(savedPlan).length, selected(plan).length, count],
     ["Debts paid off", 0, assigned(savedPlan).size, assigned(plan).size, count],
   ];
@@ -170,6 +171,123 @@ function Replay(props: ReplayInput) {
 
 const basisNames = { documented: "Documented", working: "Working earnings plan", reviewed: "Reviewed earnings plan" };
 
+const monthlyAverage = (amount: Amount) => amount == null ? null : cents(amount / 12);
+const cash = (amount: Amount) => money(amount, amount != null && !Number.isInteger(amount) ? 2 : 0);
+const tone = (change: Amount) => !change ? undefined : change > 0 ? styles.gain : styles.loss;
+
+// Phase comparisons hold earnings constant. The before/after charts also show
+// the effect of selecting a different earnings basis or entering an override.
+function originalCoverage(documented: Amount, service: Amount) {
+  const debt = annual(service);
+  return debt && documented != null ? documented / debt : null;
+}
+
+function earningsSource(plan: FinancingPlan) {
+  const sources: string[] = [];
+  if (plan.income_override != null) sources.push("staff override");
+  if (plan.basis !== "documented" || !sources.length) sources.push(basisNames[plan.basis].toLowerCase());
+  if (plan.add_backs.length) sources.push("add-backs");
+  return sources.join(" + ");
+}
+
+function ComparisonBars({ label, before, after, format = cash, lowerIsBetter = false }: {
+  label: string; before: Amount; after: Amount; format?: Format; lowerIsBetter?: boolean;
+}) {
+  const delta = difference(before, after);
+  const min = Math.min(0, before ?? 0, after ?? 0);
+  const max = Math.max(0, before ?? 0, after ?? 0);
+  // With an operating loss, increasing payments can make the ratio look better.
+  const change = delta == null || (format === multiple && min < 0) ? null : cents(delta);
+  // Each pair shares a zero baseline, including when earnings cross zero.
+  const span = max - min || 1;
+  const zero = -min / span * 100;
+  return <div className={styles.metric} role="group" aria-label={label}>
+    <h4>{label}{change != null && <span className={tone(lowerIsBetter ? -change : change)}>
+      {change === 0 ? "No change" : signed(change, format)}
+    </span>}</h4>
+    <dl>{[before, after].map((value, index) => <div key={index}>
+      <dt>{index ? "Plan" : "Before"}</dt>
+      <dd>
+        <span className={styles.track} aria-hidden="true">
+          {value != null && <i style={{ left: (Math.min(0, value) - min) / span * 100 + "%", width: Math.abs(value) / span * 100 + "%" }} />}
+          {min < 0 && <b style={{ left: zero + "%" }} />}
+        </span>
+        <span>{format(value)}</span>
+      </dd>
+    </div>)}</dl>
+  </div>;
+}
+
+export function FinancingSnapshot({ plan, projection, earnings, documented, onDetails }: Pick<ImpactProps, "plan" | "projection" | "earnings" | "documented"> & { onDetails?: () => void }) {
+  const { today, firstYear } = projection;
+  const average = monthlyAverage(firstYear.freed);
+  const income = earnings[plan.basis];
+  const adjusted = plan.basis !== "documented" || plan.income_override != null || plan.add_backs.length > 0;
+  const loss = (documented ?? 0) < 0 || (income ?? 0) < 0;
+  return <section id="financing-impact" className={styles.snapshot} aria-label="First-year impact">
+    <div className={styles.metrics}>
+      <div className={styles.relief} aria-live="polite" aria-atomic="true">
+        <h3>{firstYear.freed != null && firstYear.freed < 0 ? "Cash flow reduction" : "Cash flow freed"}</h3>
+        <div><strong className={tone(firstYear.freed)}>{signed(average, cash)}</strong> / month</div>
+        {firstYear.freed == null
+          ? <span>{today.service == null ? "Confirm current debt payments." : "Review the loan terms and payoffs."}</span>
+          : <span><b>{signed(firstYear.freed, cash)}</b> in year one</span>}
+      </div>
+      <ComparisonBars label="Monthly debt service" before={today.service} after={monthlyAverage(firstYear.service)} lowerIsBetter />
+      <ComparisonBars label="Annual EBITDA" before={documented} after={income} />
+      <ComparisonBars label="Coverage (DSCR)" before={originalCoverage(documented, today.service)} after={firstYear.coverage} format={multiple} />
+    </div>
+    <p>Monthly averages include any balloon payments in year one. {income == null
+      ? "Confirm earnings and currency to see coverage."
+      : adjusted ? <>Coverage compares documented EBITDA with the plan’s earnings ({earningsSource(plan)}).</>
+        : "Both ratios use documented EBITDA. Refinancing alone leaves EBITDA unchanged."}
+      {loss && " With negative earnings, use the yearly shortfall to compare plans."}
+      {onDetails && selected(plan).length > 0 && <> <button type="button" onClick={onDetails}>View monthly cash flow</button></>}
+    </p>
+  </section>;
+}
+
+function MonthlyCashFlow({ projection, plan }: Pick<ImpactProps, "projection" | "plan">) {
+  const [index, choose] = useState(0);
+  const name = useId();
+  const months = projection.months.slice(0, 12);
+  const known = months.flatMap(month => month.freed == null ? [] : [month.freed]);
+  const hasLoans = plan.loans.some(loan => loan.included);
+  if (!hasLoans || !known.length) return <Card title="Monthly cash flow" note={!hasLoans
+    ? "Include a loan to see the first twelve months of payments."
+    : "Confirm current debt payments, loan terms and payoffs to compare cash flow."}>{null}</Card>;
+  const ticks = [...new Set(niceTicks(Math.min(...known), Math.max(...known)).map(cents))];
+  const min = ticks[0], span = (ticks.at(-1)! - min) || 1;
+  const y = (value: number) => 100 - (value - min) / span * 100;
+  const month = months[index];
+  const removed = difference(projection.today.service, month.retained);
+  return <Card title="Monthly cash flow" note="Select a month to compare payments. Bars above zero show cash freed. Bars below zero show higher payments.">
+    <div className={styles.monthly}>
+      <div className={styles.plot} role="radiogroup" aria-label="Cash flow by month">
+        {ticks.map(tick => <div key={tick} aria-hidden="true" className={styles.tick} data-zero={tick === 0} style={{ top: y(tick) + "%" }}>
+          <span>{Math.abs(tick) < 100 ? cash(tick) : compactMoney(tick)}</span>
+        </div>)}
+        {months.map(({ start, label, freed }, i) => <label key={start} data-current={index === i}>
+          <input type="radio" name={name} aria-label={label} checked={index === i} onChange={() => choose(i)} />
+          {freed == null ? <b aria-hidden="true">—</b> :
+            <i className={tone(freed)} style={{ top: y(Math.max(0, freed)) + "%", height: Math.abs(freed) / span * 100 + "%" }} />}
+          <span aria-hidden="true">{start}</span>
+        </label>)}
+      </div>
+      <div role="group" aria-label={month.label + " payments"} className={styles.breakdown} aria-live="polite" aria-atomic="true">
+        <h4>{month.label} · {month.freed != null && month.freed < 0 ? "Cash used" : "Cash freed"}</h4>
+        <strong className={tone(month.freed)}>{signed(month.freed, cash)}</strong>
+        <dl>
+          <div><dt>Payments today</dt><dd>{cash(projection.today.service)}</dd></div>
+          <div><dt>Payments removed</dt><dd>{signed(removed == null ? null : cents(removed), cash)}</dd></div>
+          <div><dt>New payments</dt><dd>{signed(month.payments, cash)}</dd></div>
+          <div><dt>With the plan</dt><dd>{cash(month.service)}</dd></div>
+        </dl>
+      </div>
+    </div>
+  </Card>;
+}
+
 function Changes({ plan, projection, debts }: Pick<ImpactProps, "plan" | "projection" | "debts">) {
   const loans = selected(plan);
   return <Card title="What the plan changes">
@@ -191,20 +309,25 @@ function Changes({ plan, projection, debts }: Pick<ImpactProps, "plan" | "projec
 }
 
 export function FinancingImpact(props: ImpactProps) {
-  const { projection, plan, earnings } = props;
+  const { projection, plan, earnings, documented } = props;
   const { today, phases, firstYear } = projection;
   const annualIncome = earnings[plan.basis];
   const source = annualIncome == null ? "Confirm earnings to calculate coverage." :
-    `${basisNames[plan.basis]} · ${money(annualIncome)} a year for coverage.`;
+    `All phases use ${money(annualIncome)} a year for coverage (${earningsSource(plan)}).`;
+  const shortfallBasis = plan.income_override == null ? "documented earnings" : "the staff override";
   const comparisons = [today, ...phases];
   const rows: [string, Amount, Amount, Format][] = [
     ["Debt service, first year", annual(today.service), firstYear.service, money],
     ["Cash freed, first year", annual(today.freed), firstYear.freed, money],
-    ["Coverage, first year", today.coverage, firstYear.coverage, multiple],
-    ["Shortfall on documented earnings", today.shortfall, firstYear.shortfall, money],
+    ["Annual EBITDA", documented, annualIncome, money],
+    ["Coverage, first year", originalCoverage(documented, today.service), firstYear.coverage, multiple],
+    ["Earnings after debt, first year", difference(annual(today.service), documented), difference(firstYear.service, annualIncome), money],
+    ["Shortfall on " + shortfallBasis, today.shortfall, firstYear.shortfall, money],
   ];
   return <div className={styles.impact}>
-    <Card title="Yearly shortfall and coverage" note={`Shortfalls use documented earnings. ${source} A full bar represents 1.50x coverage.`}>
+    <FinancingSnapshot {...props} />
+    <MonthlyCashFlow {...props} />
+    <Card title="Yearly shortfall and coverage" note={`Shortfalls use ${shortfallBasis}. ${source} A full bar represents 1.50x coverage.`}>
       <div className={styles.bars}>{comparisons.map(phase => <div key={phase.start}>
         <span>{phase.label}</span>
         <strong className={phase.shortfall ? styles.short : undefined}>{money(phase.shortfall)}</strong>

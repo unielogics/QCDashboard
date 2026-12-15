@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Obligation } from "../financialCockpit";
 import type { FinancingLoan, FinancingPlan, FinancingRecord } from "../financingPlan";
-import { financingNeedsRefresh, projectFinancing, setLoanIncluded } from "../financingProjection";
+import { financingNeedsRefresh, payoffSelection, projectFinancing, setLoanIncluded } from "../financingProjection";
 import { initialDecision } from "../loanApprovals";
 
 function loan(id: string, patch: Partial<FinancingLoan> = {}): FinancingLoan {
@@ -21,6 +21,14 @@ const debt = (id: string, payoff: number | null, monthly: number | null, patch: 
 const selected = (p: FinancingPlan) => p.loans.filter(row => row.included).map(row => row.id);
 
 describe("multiple loans on one file", () => {
+  it("counts only debt-service payments and keeps unconfirmed payoff totals pending", () => {
+    const a = debt("a", 1200.25, 140.10);
+    const b = debt("b", null, 50, { balance: 100, in_debt_service: false });
+    expect(payoffSelection([a, b])).toEqual({ total: 1300.25, monthly: 140.1, review: 0 });
+    expect(payoffSelection([a, { ...b, payoff_requires_review: true }])).toEqual({ total: null, monthly: 140.1, review: 1 });
+    expect(payoffSelection([debt("c", 0, null)])).toEqual({ total: null, monthly: null, review: 1 });
+  });
+
   it("keeps mutually linked loans, removes competing options and never mutates alternatives", () => {
     const a = loan("a", { stackable: true, linked_ids: ["b"] });
     const b = loan("b", { stackable: true, linked_ids: ["a"], included: false });

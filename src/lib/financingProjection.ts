@@ -48,6 +48,17 @@ const sum = (values: (number | null)[]): number | null => {
   return cents(total);
 };
 
+export function payoffAmount(debt: Pick<Obligation, "payoff" | "balance" | "payoff_requires_review">) {
+  const value = debt.payoff ?? debt.balance;
+  return nonnegative(value) && value > 0 && !debt.payoff_requires_review ? value : null;
+}
+
+export function payoffSelection(debts: Obligation[]) {
+  const amounts = debts.map(payoffAmount);
+  const monthly = debts.filter(row => row.in_debt_service).map(row => nonnegative(row.monthly) ? row.monthly : null);
+  return { total: sum(amounts), review: amounts.filter(value => value == null).length, monthly: sum(monthly) };
+}
+
 function endOfTerm(loan: FinancingLoan) {
   return loan.start_month + loan.term_months;
 }
@@ -211,8 +222,8 @@ function estimateLoans(plan: FinancingPlan, debts: Map<string, Obligation>, erro
       if (!live && loan.included) {
         warnings.push(`${loan.name} · ${debt.lender} is no longer on the debt schedule. The saved payoff is shown for reference.`);
       }
-      const value = debt.payoff ?? debt.balance;
-      if (!nonnegative(value) || !value || debt.payoff_requires_review) {
+      const value = payoffAmount(debt);
+      if (value == null) {
         report(`Review the payoff for ${debt.lender}.`);
         return null;
       }

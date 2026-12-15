@@ -1,31 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { ReviewInput } from "@/lib/earningsPlan/api";
+import { useState } from "react";
 import { setAttestation, setNotes } from "@/lib/earningsPlan/edit";
-import { count, stamp } from "@/lib/earningsPlan/format";
-import { beforeAfterTable, bridgeRows, compareBars, handoffRows, liveMetrics, loanCostsNote, perUnitTable, ramp, reviewRows, type DebtBasis } from "@/lib/earningsPlan/view";
-import type { BaselineTreatment, PlanResult, PlanVersion, PlanView } from "@/lib/earningsPlan/types";
-import type { PlanBusy } from "./useEarningsPlan";
+import { stamp } from "@/lib/earningsPlan/format";
+import { beforeAfterTable, bridgeRows, compareBars, handoffRows, liveMetrics, loanCostsNote, perUnitTable, ramp, type DebtBasis } from "@/lib/earningsPlan/view";
+import type { PlanResult, PlanVersion, PlanView } from "@/lib/earningsPlan/types";
 import type { StepCommon } from "./StepSource";
-import { Card, TagChip, cx } from "./parts";
+import { Card, cx } from "./parts";
 import styles from "./EarningsPlan.module.css";
 
-const TREATMENTS: Array<{ value: BaselineTreatment; label: string }> = [
-  { value: "unreconciled", label: "Not yet reconciled" },
-  { value: "included_in_baseline", label: "Current cost or revenue included in baseline" },
-  { value: "incremental_to_baseline", label: "Incremental to baseline" },
-  { value: "outside_operating_earnings", label: "Outside operating earnings" },
-];
 const RAMP_HEIGHT = 120;
 
-/** Step 4: today against the plan, the bridge and the ramp, the saved report, staff review, and the business's confirmation. */
-export function StepReview({ body, facts, disabled, staff, edit, result, view, basis, busy, unsavedInReport, businessName, onOpenPdf, onReview }: StepCommon & {
-  result: PlanResult; view: PlanView; basis: DebtBasis; busy: PlanBusy;
+/** Step 4: today against the plan, the bridge and the ramp, the saved report, and the business's confirmation. */
+export function StepReview({ body, facts, disabled, staff, edit, result, view, basis, unsavedInReport, businessName, onOpenPdf, onEditChanges }: StepCommon & {
+  result: PlanResult; view: PlanView; basis: DebtBasis;
   /** The working copy holds changes the latest saved version does not. */
   unsavedInReport: boolean; businessName: string;
   onOpenPdf: (version: PlanVersion) => Promise<void>;
-  onReview?: (input: Omit<ReviewInput, "contextStamp" | "key">) => Promise<void>;
+  onEditChanges?: () => void;
 }) {
   const { baseline } = facts;
   const metrics = liveMetrics(baseline, result, view, basis);
@@ -46,6 +38,7 @@ export function StepReview({ body, facts, disabled, staff, edit, result, view, b
         <div className={cx(styles.cardHead, styles.base)}>
           <h2 style={{ flex: "1 1 auto" }}>Before and after</h2>
           <span className={styles.small}>Reviewed uses approved changes only</span>
+          {staff && onEditChanges ? <button type="button" className={styles.btn} onClick={onEditChanges}>Edit and review changes</button> : null}
         </div>
         {table.length ? (
           <div className={styles.tableWrap}>
@@ -105,7 +98,7 @@ export function StepReview({ body, facts, disabled, staff, edit, result, view, b
         </Card>
       ) : null}
 
-      <div className={styles.three}>
+      <div className={styles.resultGrid}>
         <Card label="Baseline against plan">
           <h2>Baseline against plan</h2>
           <div className={styles.bars}>
@@ -200,9 +193,7 @@ export function StepReview({ body, facts, disabled, staff, edit, result, view, b
         </Card>
       </div>
 
-      {staff && onReview
-        ? <StaffReview key={facts.familyId ?? "new"} rows={reviewRows(body, result, facts.staleReviews)} busy={busy} disabled={disabled} onReview={onReview} />
-        : <div className={styles.notice} role="note"><span>Underwriting reviews proposed changes before they can enter a reviewed projection.</span></div>}
+      {!staff ? <div className={styles.notice} role="note"><span>Underwriting reviews proposed changes before they can enter a reviewed projection.</span></div> : null}
 
       <Card label="Confirmation and handoff">
         <label className={styles.check}>
@@ -222,85 +213,5 @@ export function StepReview({ body, facts, disabled, staff, edit, result, view, b
         </div>
       </Card>
     </div>
-  );
-}
-
-function StaffReview({ rows, busy, disabled, onReview }: {
-  rows: ReturnType<typeof reviewRows>; busy: PlanBusy; disabled: boolean; onReview: (input: Omit<ReviewInput, "contextStamp" | "key">) => Promise<void>;
-}) {
-  const [selected, setSelected] = useState<string[]>([]);
-  const [treatment, setTreatment] = useState<BaselineTreatment>("unreconciled");
-  const [reconciliation, setReconciliation] = useState("");
-  const [reason, setReason] = useState("");
-  const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
-  // A change that was removed cannot stay selected.
-  useEffect(() => { setSelected(current => { const kept = current.filter(id => rows.some(row => row.id === id && row.reviewable)); return kept.length === current.length ? current : kept; }); }, [rows]);
-  const chosen = rows.filter(row => selected.includes(row.id));
-  const unexplained = chosen.filter(row => row.why);
-  const reconciled = (treatment === "included_in_baseline" || treatment === "incremental_to_baseline") && reconciliation.trim().length > 0;
-  const working = busy === "review";
-  const decide = async (decision: "approved" | "rejected" | "proposed") => {
-    setMessage(null);
-    try {
-      await onReview({ itemIds: selected, decision, reason: reason.trim(), treatment, reconciliation: reconciliation.trim() });
-      const verb = decision === "approved" ? "Approved" : decision === "rejected" ? "Rejected" : "Reopened";
-      setMessage({ text: `${verb} ${count(selected.length, "change")}. Reviewed projection updated.`, bad: false });
-      setSelected([]); setReason(""); setReconciliation(""); setTreatment("unreconciled");
-    } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : "The review could not be recorded.", bad: true });
-    }
-  };
-  const hint = !selected.length ? "Select changes to review"
-    : !reason.trim() ? `${count(selected.length, "change")} selected · add a review reason`
-    : unexplained.length ? `${unexplained[0].label}: ${unexplained[0].why!.toLowerCase()}, so it cannot be approved`
-    : !reconciled ? "To approve, say how the change relates to the baseline and reconcile it to the source"
-    : `${count(selected.length, "change")} selected`;
-  return (
-    <Card label="Staff review and reconciliation">
-      <h2>Staff review and reconciliation</h2>
-      <p className={styles.lead}>Only approved changes enter the reviewed projection and coverage. Editing an approved change returns it to proposed.</p>
-      <div className={styles.tableWrap}>
-        <table className={cx(styles.table, styles.min520)}>
-          <thead><tr><th style={{ width: 28 }}><span className={styles.sr}>Select</span></th><th>Change</th><th>Status</th><th className={styles.end}>EBITDA / yr</th></tr></thead>
-          <tbody>
-            {rows.map(row => (
-              <tr key={row.id} data-review={row.id}>
-                <td>
-                  <input type="checkbox" aria-label={`Select ${row.label}`} checked={selected.includes(row.id)} disabled={disabled || working || !row.reviewable}
-                    style={{ width: 16, height: 16, accentColor: "var(--accent, #1b4b9e)" }}
-                    onChange={() => setSelected(current => (current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id]))} />
-                </td>
-                <td>{row.label}{row.why ? <span className={styles.sub}>{row.why}</span> : null}</td>
-                <td><TagChip tag={row.status} num={false} /></td>
-                <td className={styles.end}>{row.effect}</td>
-              </tr>
-            ))}
-            {!rows.length ? <tr><td colSpan={4} className={styles.muted}>No changes are proposed yet.</td></tr> : null}
-          </tbody>
-        </table>
-      </div>
-      <div className={styles.reviewGrid}>
-        <label className={styles.label}>Relation to earnings baseline
-          <select className={styles.input} value={treatment} disabled={disabled || working} onChange={event => setTreatment(event.target.value as BaselineTreatment)}>
-            {TREATMENTS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select>
-        </label>
-        <label className={styles.label}>Reconciliation to source and period
-          <textarea className={styles.input} value={reconciliation} maxLength={2000} disabled={disabled || working} placeholder="Identify the source and period; explain differences from the baseline"
-            onChange={event => setReconciliation(event.target.value)} />
-        </label>
-        <label className={cx(styles.label, styles.wide)}>Review reason
-          <textarea className={styles.input} value={reason} maxLength={2000} disabled={disabled || working} placeholder="Evidence, feasibility and any conditions" onChange={event => setReason(event.target.value)} />
-        </label>
-      </div>
-      <div className={styles.row} style={{ marginTop: 12 }}>
-        <button type="button" className={styles.btn} disabled={disabled || working || !selected.length || !reason.trim()} onClick={() => void decide("rejected")}>Reject selected</button>
-        <button type="button" className={cx(styles.btn, styles.primary)} disabled={disabled || working || !selected.length || !reason.trim() || !reconciled || unexplained.length > 0} onClick={() => void decide("approved")}>
-          {working ? "Recording…" : "Approve selected"}
-        </button>
-        <button type="button" className={styles.ghost} disabled={disabled || working || !selected.length || !reason.trim()} onClick={() => void decide("proposed")}>Return to proposed</button>
-        <span className={cx(styles.small, message?.bad && styles.neg)} role={message?.bad ? "alert" : "status"}>{message?.text ?? hint}</span>
-      </div>
-    </Card>
   );
 }

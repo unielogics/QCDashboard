@@ -1,4 +1,3 @@
-import type { ApplicationProgramReadiness } from "./applicationProfile";
 import { coverageCurrencyComparable } from "./coverageReview";
 import { isExcludedDscrAddBack } from "./cockpitSimulation";
 import { currentMetrics } from "./financialsOverview";
@@ -16,20 +15,32 @@ export function loanName(plan: FinancingPlan, loan: FinancingLoan) {
   return letter(plan.loans.findIndex(item => item.id === loan.id)) + " · " + (loan.name.trim() || "Untitled loan");
 }
 
-export function programsForFile(readiness: ApplicationProgramReadiness | null, catalog: PublicFundingProgram[]) {
+// The active catalog carries Settings' readiness for the published versions.
+// File recommendations and old selections are not evidence that a program is still available.
+export function publishedFinancingPrograms(catalog: PublicFundingProgram[]) {
   const programs = new Map<string, ProgramOption>();
-  for (const row of [...(readiness?.selections ?? []), ...(readiness?.candidates ?? [])]) {
-    if (!("program_retired" in row && row.program_retired)) programs.set(row.program_key, { key: row.program_key, name: row.program_name });
-  }
   for (const item of catalog) {
     const terms = item.commercial_terms;
-    programs.set(item.program_key, { key: item.program_key, name: item.name, terms: terms?.status === "published" ? terms : null });
+    const ready = item.blueprint_readiness;
+    if (ready?.status !== "ready" || !ready.criteria_version || !ready.terms_version ||
+        terms?.status !== "published" || ready.terms_version !== terms.version ||
+        !["screening", "payment", "capacity", "future_planning"].every(key => ready.capabilities?.[key] === true)) continue;
+    const rates = pricedRate(terms);
+    if (rates?.minimum_pricing == null || rates.maximum_pricing == null) continue;
+    programs.set(item.program_key, { key: item.program_key, name: item.name, terms });
   }
   return [...programs.values()];
 }
 
 function pricedRate(t?: FundingProgramCommercialTerms | null) {
-  return t?.pricing_basis === "interest_rate" || t?.pricing_basis === "apr" ? t : null;
+  if (t?.pricing_basis !== "interest_rate") return null;
+  const config = t.analysis_config;
+  if (config?.pricing_mode !== "indexed") return t;
+  const { index_rate_pct: index, minimum_margin_pct: min, maximum_margin_pct: max } = config;
+  return index == null || min == null || max == null ? null : {
+    minimum_pricing: Number((index + min).toFixed(6)),
+    maximum_pricing: Number((index + max).toFixed(6)),
+  };
 }
 
 export function newFinancingLoan(request: number | null, program?: ProgramOption): FinancingLoan {
@@ -95,7 +106,8 @@ export function financingInputs(cockpit: FinancialCockpit, evaluation: Operating
     review?.currency_comparable !== false && review?.currency_status !== "mismatch" && candidate?.currency_comparable !== false &&
     ((cockpit.dscr && coverageCurrencyComparable(cockpit)) ||
       (currencies.length > 0 && incomeCurrency === "USD"));
-  const documented = usd ? plan.income_override ?? (comparable ? current.ebitda ?? null : null) : null;
+  const sourceEbitda = comparable ? current.ebitda ?? null : null;
+  const documented = usd ? plan.income_override ?? sourceEbitda : null;
   const adjustments = plan.add_backs.reduce((total, item) => total + item.amount, 0);
   const adjusted = (value: number | null | undefined) => value == null ? null : value + adjustments;
   function projected(key: "proposed" | "approved") {
@@ -106,7 +118,7 @@ export function financingInputs(cockpit: FinancialCockpit, evaluation: Operating
     return adjusted(evaluation?.comparison?.[key]?.earnings ?? evaluation?.projection?.[key]?.earnings);
   }
   const earnings = { documented: adjusted(documented), working: projected("proposed"), reviewed: projected("approved") };
-  return { baseline, documented, earnings, annual: earnings[plan.basis], usd };
+  return { baseline, documented, sourceEbitda, earnings, annual: earnings[plan.basis], usd };
 }
 
 export function updateFinancingLoan(plan: FinancingPlan, id: string, patch: Partial<FinancingLoan>): FinancingPlan {

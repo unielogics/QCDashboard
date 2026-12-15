@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { CockpitAccount, CockpitMonth, Obligation } from "@/lib/financialCockpit";
 import type { FinancingLoan, FinancingPlan } from "@/lib/financingPlan";
 import { projectFinancing } from "@/lib/financingProjection";
-import { FinancingImpact, financingReplay, PlanComparison } from "../FinancingImpact";
+import { FinancingImpact, financingReplay, FinancingSnapshot, PlanComparison } from "../FinancingImpact";
 
 const loan: FinancingLoan = {
   id: "option", name: "Term loan", funder: "", program_key: null, included: true, amount_mode: "typed",
@@ -16,10 +16,83 @@ const plan: FinancingPlan = { loans: [loan], basis: "working", funding_date: nul
 const debts = [{ id: "debt", lender: "First", in_debt_service: true, monthly: 1_500, payoff: 8_000 }] as Obligation[];
 const projection = projectFinancing(plan, debts, 1_500, 24_000, 12_000);
 const base = { debts, plan, projection };
+const earnings = { documented: 12_000, working: 24_000, reviewed: null };
+const impactProps = { ...base, saved: projection, savedPlan: plan, documented: 12_000, earnings, months: [] };
 const month = (m: number, overrides: Partial<CockpitMonth> = {}) => ({
   month: `2026-${String(m).padStart(2, "0")}`, accounts: ["Checking"], accepted: true, net: -200, ending_balance: 500,
   low_balance: -10_000, ...overrides,
 } as CockpitMonth);
+
+describe("first-year refinancing impact", () => {
+  it("compares actual earnings before the plan with the selected basis after the plan", () => {
+    const html = renderToStaticMarkup(createElement(FinancingSnapshot, impactProps));
+    expect(html).toContain("+$500");
+    expect(html).toContain("+$6,000");
+    expect(html).toContain("+$12,000");
+    expect(html).toContain("working earnings plan");
+    expect(html).toContain("0.67x");
+    expect(html).toContain("2.00x");
+    expect(html).toContain("+1.33x");
+    // The projection's phase-by-phase ratio uses the selected income on both sides.
+    expect(projection.today.coverage).toBeCloseTo(1.33);
+  });
+
+  it("includes the maturity balloon in annual averages and exposes individual month payments", () => {
+    const balloon = { ...plan, loans: [{ ...loan, structure: "interest_only" as const, rate_pct: 12 }] };
+    const priced = projectFinancing(balloon, debts, 1_500, 24_000, 12_000);
+    const html = renderToStaticMarkup(createElement(FinancingImpact, { ...impactProps, projection: priced, plan: balloon }));
+    expect(html).toContain("+$380");
+    expect(html).toContain("+$4,560");
+    expect(html.match(/type="radio"/g)).toHaveLength(12);
+    expect(html).toContain('aria-label="Month 1 payments"');
+    expect(html).toContain("+$1,380");
+    expect(html).toContain("-$1,500");
+    expect(html).toContain("+$120");
+    expect(priced.months[11].freed).toBe(-10_620);
+  });
+
+  it("keeps higher payments distinct from earnings changes and draws across zero", () => {
+    const override = { ...plan, income_override: -6_000, basis: "documented" as const,
+      add_backs: [{ label: "One time cost", amount: 3_000 }], loans: [{ ...loan, amount: 24_000 }] };
+    const priced = projectFinancing(override, debts, 1_500, -3_000, -6_000);
+    const html = renderToStaticMarkup(createElement(FinancingSnapshot, {
+      ...impactProps, projection: priced, plan: override, earnings: { ...earnings, documented: -3_000 },
+    }));
+    expect(html).toContain("Cash flow reduction");
+    expect(html).toContain("-$500");
+    expect(html).toContain("-$6,000");
+    expect(html).toContain("staff override + add-backs");
+    expect(html).toContain("-$15,000");
+    expect(html).toContain("use the yearly shortfall");
+    expect(html).toContain("left:20%;width:80%");
+    expect(html).toContain("left:0%;width:20%");
+    expect(html).not.toMatch(/(?:width|height):-/);
+  });
+
+  it("distinguishes a confirmed zero baseline from unconfirmed figures without changing EBITDA", () => {
+    const standalone = { ...plan, basis: "documented" as const, loans: [{ ...loan, debt_ids: [] }] };
+    const priced = projectFinancing(standalone, [], 0, 12_000, 12_000);
+    const html = renderToStaticMarkup(createElement(FinancingSnapshot, {
+      ...impactProps, plan: standalone, projection: priced,
+    }));
+    expect(html).toContain("-$1,000");
+    expect(html).toContain("Refinancing alone leaves EBITDA unchanged.");
+    expect(html).toContain("No change");
+    expect(html).toContain("1.00x");
+    expect(html).not.toMatch(/0\.00x|Confirm current debt payments/);
+  });
+
+  it("does not turn missing cash flow or coverage into zero savings", () => {
+    const unknown = projectFinancing(plan, debts, null, null, null);
+    const props = { ...impactProps, projection: unknown, documented: null,
+      earnings: { documented: null, working: null, reviewed: null } };
+    const html = renderToStaticMarkup(createElement(FinancingSnapshot, props));
+    expect(html).toContain("Confirm current debt payments.");
+    expect(html).toContain("Confirm earnings");
+    expect(html).not.toMatch(/NaN|Infinity|\$0|0\.00x|No change/);
+    expect(renderToStaticMarkup(createElement(FinancingImpact, props))).not.toContain('type="radio"');
+  });
+});
 
 describe("financing cash-flow replay", () => {
   it("adds the actual first six plan changes to the last six accepted calendar months", () => {
@@ -69,7 +142,7 @@ describe("financing cash-flow replay", () => {
   });
 
   it("renders comparison, annual impact and a chart for accepted statements", () => {
-    const props = { ...base, saved: projection, savedPlan: plan, earnings: { documented: 12_000, working: 24_000, reviewed: null }, months: [month(1), month(2)] };
+    const props = { ...impactProps, months: [month(1), month(2)] };
     const impact = renderToStaticMarkup(createElement(FinancingImpact, props));
     expect(impact).toContain("Ending balance by month, actual and with the plan");
     expect(impact).toContain("Coverage calculation bases");

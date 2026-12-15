@@ -15,11 +15,11 @@ function checked(record: FinancingRecord, profileId: string) {
   return record;
 }
 
-export function useFinancingPlan(cockpit: FinancialCockpit) {
+export function useFinancingPlan(cockpit: FinancialCockpit, selectingPayoffs = false) {
   const profileId = cockpit.profile_id;
   const api = useAuthedApi();
   const cache = useQueryClient();
-  const { authScope } = useCurrentUser();
+  const { authScope, data: user } = useCurrentUser();
   const key = ["financing-plan", profileId, authScope];
   const path = "/application-profiles/" + encodeURIComponent(profileId) + "/financing-plan";
   const query = useQuery({
@@ -27,7 +27,7 @@ export function useFinancingPlan(cockpit: FinancialCockpit) {
     queryFn: async ({ signal }) => checked(await api<FinancingRecord>(path, { signal }), profileId),
   });
   const catalog = useQuery({
-    queryKey: ["published-financing-programs", authScope], staleTime: 300_000, retry: false,
+    queryKey: ["published-financing-programs", authScope], staleTime: 0, retry: false, refetchOnWindowFocus: true,
     queryFn: ({ signal }) => api<PublicFundingProgram[]>("/public/funding-programs", { signal }),
   });
   const [draft, setDraft] = useState<{ base: FinancingRecord; plan: FinancingPlan } | null>(null);
@@ -51,10 +51,10 @@ export function useFinancingPlan(cockpit: FinancialCockpit) {
     event.returnValue = "";
   }, []);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !selectingPayoffs) return;
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, warn]);
+  }, [dirty, selectingPayoffs, warn]);
 
   async function persist(updates?: FinancingDecisionWrite[]) {
     if (writing.current || !record || stale || (updates && dirty)) throw new Error("Review and save the current plan before recording decisions.");
@@ -80,5 +80,6 @@ export function useFinancingPlan(cockpit: FinancialCockpit) {
       writing.current = false;
     }
   }
-  return { plan, saved, record, dirty, busy, stale, error, query, edit, discard, persist, importable: !!imported.loans.length, catalog: catalog.data ?? [] };
+  return { plan, saved, record, dirty, busy, stale, error, query, edit, discard, persist, importable: !!imported.loans.length,
+    catalog, canPublish: user?.role === "super_admin" };
 }

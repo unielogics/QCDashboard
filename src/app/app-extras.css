@@ -7760,6 +7760,8 @@ textarea.vm-in { min-height: 88px; resize: vertical; line-height: 1.45; }
 .intake-file .intake-tabs { gap: 14px; }
 .intake-file .intake-tabs button { padding-block: 8px 7px; }
 .intake-file .intake-file-body { gap: 6px; align-content: start; padding-inline: 8px; }
+/* The full file scrolls in the page shell. Let the plan's live figures stick to that viewport. */
+.file-page .intake-file-body.with-earnings-plan { overflow: visible; }
 .intake-file :is(.intake-file-primary, .intake-file-context, .intake-file-context-collapsed) { padding-top: 6px; align-content: start; gap: 6px; }
 .intake-file-primary > [hidden] { display: none; }
 .fin-cockpit { gap: 6px; align-content: start; }

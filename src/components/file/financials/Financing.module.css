@@ -43,6 +43,33 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
 .basis { padding: 10px 17px; color: var(--muted); }
 .heading { justify-content: space-between; gap: 10px 14px; }
 .heading > * { min-width: 0; max-width: 100%; }
+.programStatus, .destination, .builder, .selection .share { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+.programStatus { max-width: 100%; font-size: 12px; color: var(--muted); }
+.programStatus span { max-width: 37ch; overflow-wrap: anywhere; }
+.destination { font-weight: 550; font-size: 12px; color: var(--ink2); }
+.destination select { font: inherit; min-width: 0; max-width: min(100%, 360px); border: 1px solid var(--line2); border-radius: 7px; padding: 7px 9px; background: var(--surface); color: var(--ink); }
+.payoffBuilder { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); scroll-margin-top: 100px; }
+.payoffBuilder:focus { outline: none; }
+.payoffBuilder:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 9px; }
+.previewRow { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; border-radius: 8px; padding: 10px 12px; background: var(--soft); }
+.previewRow button { margin-left: auto; }
+.builder { justify-content: space-between; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); background: var(--tint); border-radius: 9px; }
+.builder .programStatus { max-width: min(100%, 295px); }
+.builder :global(.popwrap .btn) { color: white; background: var(--accent); border-color: var(--accent); }
+.selection { display: grid; flex: 1 1 590px; min-width: 0; gap: 14px 20px; grid-template-columns: repeat(auto-fit, minmax(min(165px,100%),1fr)); }
+.selection > div { display: grid; align-content: start; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.selection strong { color: var(--ink); font: 620 18px/1.25 var(--fh, inherit); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.selection small, .destination small { font-size: 12px; font-weight: 400; }
+.selection .share { gap: 6px; }
+.share i { width: 48px; height: 6px; border-radius: 6px; background: var(--line2); overflow: hidden; }
+.share b { display: block; height: 100%; background: var(--accent); }
+.debts label { display: block; cursor: pointer; }
+.debts tr:has(input:enabled) { cursor: pointer; }
+.debts tr:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.table.debts tr[data-selected=true]:hover { background: var(--tint); }
+.debts label + .link { margin-top: 4px; font-size: 12px; }
+.debts input:disabled, .debts tr:has(input:disabled) label { cursor: default; }
+.debts tr[data-selected=true] td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .segment { display: flex; gap: 2px; padding: 3px; background: var(--sunken, #edf1f6); border: var(--border); border-radius: 8px; min-width: 0; flex-wrap: wrap; }
 .segment button {
   background: none; border: none; color: var(--muted); padding: 7px 11px; font: inherit;
@@ -149,4 +176,6 @@ fieldset.stack, fieldset.editGrid { margin: 0; padding: 0; border: none; min-inl
   .debts td:nth-child(9)::before { content: "Paid off by"; }
   .debts td:nth-child(9) { grid-column: 1/-1; }
   .debts td select { width: 100%; }
+  .debts tr[data-selected=true] td:first-child { box-shadow: none; }
+  .debts tr[data-selected=true] { border-color: var(--accent); }
 }

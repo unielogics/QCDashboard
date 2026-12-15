@@ -53,8 +53,7 @@ export function StepModel({ body, facts, disabled, edit, result }: StepCommon & 
           <div>
             <h2>Revenue model</h2>
             <p className={cx(styles.lead, styles.num)}>
-              {revenueLead(baseline)} Say what that month is made of. Type how many units, hours or jobs it has and what one of them brings in follows by dividing:
-              a price is never typed, so the breakdown always equals the average month.
+              {revenueLead(baseline)} Enter monthly revenue and the number of units, hours or jobs for each stream. The plan calculates the price per unit.
             </p>
           </div>
           <TagChip tag={match.tag} />
@@ -134,8 +133,8 @@ export function StepModel({ body, facts, disabled, edit, result }: StepCommon & 
           {match.balance ? <button type="button" className={styles.ghost} disabled={disabled} onClick={() => edit(current => balanceRevenue(current))}>{match.balance}</button> : null}
         </div>
         <p className={styles.fine}>
-          Cost per one takes the stream&rsquo;s share, by revenue, of every cost on the source (cost of goods sold and operating expenses), and NOI per one is what is left.
-          The first measure of a stream is what its revenue follows; the others are counted alongside it and move with it unless the plan changes them.
+          Each stream takes its share of costs based on revenue. NOI per unit is revenue per unit minus cost per unit.
+          The first measure drives revenue. Other measures move with it unless you change them in the plan.
         </p>
       </Card>
 

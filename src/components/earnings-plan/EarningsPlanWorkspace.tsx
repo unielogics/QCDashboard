@@ -135,6 +135,8 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
     act(plan.reload);
   };
   const common = { body, facts, disabled, staff, edit };
+  const review = staff && transport.review && facts.canEdit ? plan.review : undefined;
+  const titles = review ? [STEP_TITLES[0], "Revenue and costs", "Changes and review", "Results and save"] : STEP_TITLES;
 
   return (
     <div className={styles.plan} ref={root} data-earnings-plan={transport.viewer}>
@@ -190,7 +192,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
       ))}
 
       <nav className={styles.steps} aria-label="Plan steps">
-        {STEP_TITLES.map((title, index) => (
+        {titles.map((title, index) => (
           <button type="button" key={title} className={cx(styles.step, step === index && styles.on)} aria-current={step === index ? "step" : undefined} onClick={() => go(index as StepIndex)}>
             <span className={cx(styles.stepDot, styles.num)}>{index + 1}</span>
             <span className={styles.stepText}><b>{title}</b><small className={styles.num}>{subtitles[index]}</small></span>
@@ -206,16 +208,16 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
               onSetGoal={staff && transport.setGoal ? plan.setGoal : undefined} onOpenSource={transport.openSource ? fileId => act(() => transport.openSource!(fileId)) : undefined} />
           ) : null}
           {step === 1 ? <StepModel {...common} result={result} /> : null}
-          {step === 2 ? <StepChanges {...common} result={result} basis={basis} open={openItem} onOpen={setOpenItem} /> : null}
+          {step === 2 ? <StepChanges key={transport.scope} {...common} onReview={review} busy={busy} result={result} basis={basis} open={openItem} onOpen={setOpenItem} /> : null}
           {step === 3 ? (
-            <StepReview {...common} result={result} view={view} basis={basis} busy={busy} unsavedInReport={unsavedInReport} businessName={name}
-              onOpenPdf={version => transport.openPdf(version)} onReview={staff && transport.review ? plan.review : undefined} />
+            <StepReview {...common} result={result} view={view} basis={basis} unsavedInReport={unsavedInReport} businessName={name}
+              onOpenPdf={version => transport.openPdf(version)} onEditChanges={review ? () => go(2) : undefined} />
           ) : null}
           <div className={styles.footer}>
             <button type="button" className={styles.ghost} disabled={step === 0} onClick={() => go((step - 1) as StepIndex)}>Back</button>
             <span className={styles.num}>Step {step + 1} of 4</span>
             {step < 3
-              ? <button type="button" className={styles.btn} onClick={() => go((step + 1) as StepIndex)}>Continue to {STEP_TITLES[step + 1].toLowerCase()}</button>
+              ? <button type="button" className={styles.btn} onClick={() => go((step + 1) as StepIndex)}>Continue to {titles[step + 1].toLowerCase()}</button>
               : facts.canEdit ? <button type="button" className={styles.btn} disabled={Boolean(busy) || save.state === "conflict"} onClick={saveVersion}>{issues.length ? "Complete required items" : staff || partner ? "Save version" : "Submit plan"}</button> : <span />}
           </div>
         </div>

@@ -26,13 +26,14 @@ export function FinancingSummary({ plan, projection, debts, annual, onChange, ea
     { label: "Debt service a month", key: "service" },
     { label: "Cash freed a month", key: "freed" },
     { label: "Coverage", key: "coverage" },
-    { label: "Yearly shortfall on documented earnings", key: "shortfall" },
+    { label: plan.income_override == null ? "Yearly shortfall on documented earnings" : "Yearly shortfall on staff override", key: "shortfall" },
   ] as const;
   return <section className={s.summary} aria-label="Plan at a glance">
     <div className={s.cells}>
       <div><span>Loans in the coverage plan</span>
         <strong>{included.map(item => loanName(plan,item)).join(" + ") || "No loans selected"}</strong>
-        <span>{count} of {debts.length} debts paid off · {money(projection.firstYear.freed)} freed in the first year</span>
+        <span>{count} of {debts.length} debts paid off · {projection.firstYear.freed == null ? "First-year cash flow pending" :
+          money(Math.abs(projection.firstYear.freed)) + (projection.firstYear.freed < 0 ? " more paid in the first year" : " freed in the first year")}</span>
       </div>
       {cells.map(({label,key}) => {
         const format = key === "coverage" ? multiple : money;

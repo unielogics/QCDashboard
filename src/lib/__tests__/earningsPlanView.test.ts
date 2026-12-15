@@ -219,6 +219,7 @@ describe("earnings plan screens: other files", () => {
     const carried = { ...body, carried_over: [{ id: "x", kind: "change", label: "Google Ads", detail: "Re-enter it.", annual_amount: 12_000, resolved: false }], allocations: [{ id: "a", label: "Reserve", purpose: "reserve" as const, monthly_amount: 60_000 }] };
     const notices = planNotices({ body: carried, baseline, result: evaluate(carried, baseline), sourceChanged: true, staleReviews: ["l:rent"], origin: "carried_over" });
     expect(notices.map(row => row.code)).toEqual(["source_changed", "carried_over", "re_enter", "stale_reviews", "over_allocated"]);
+    expect(notices.find(row => row.code === "stale_reviews")?.step).toBe(2);
     expect(notices[4].message).toContain("over-assigned by $10,000 a month");
     // A business that has already sent its plan in is told so when it comes back to the link.
     expect(planNotices({ body, baseline, result, sourceChanged: false, staleReviews: [], submitted: true }).map(row => row.code)).toEqual(["submitted"]);

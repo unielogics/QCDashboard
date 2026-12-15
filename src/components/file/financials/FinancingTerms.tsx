@@ -143,9 +143,9 @@ export function FinancingTerms(props: Props) {
             <div className={s.fields}>
               <label className={s.field}>Loan name<input maxLength={100} value={loan.name} onChange={e => onEdit({ name: e.target.value })} /></label>
               <label className={s.field}>Funder<input placeholder="Enter funder" maxLength={150} value={loan.funder} onChange={e => onEdit({ funder: e.target.value })} /></label>
-              <label className={s.field}>Program<select value={loan.program_key ?? ""} onChange={e => onEdit({ program_key: e.target.value || null })}>
-                <option value="">Private terms</option>
-                {loan.program_key && !program && <option value={loan.program_key}>{loan.program_key} · unavailable</option>}
+              <label className={s.field}>Program<select value={loan.program_key ?? ""} disabled={!programs.length} onChange={e => onEdit({ program_key: e.target.value })}>
+                {!loan.program_key && <option value="" disabled>Private terms · existing</option>}
+                {loan.program_key && !program && <option disabled value={loan.program_key}>{loan.program_key} · unavailable</option>}
                 {programs.map(row => <option key={row.key} value={row.key}>{row.name}</option>)}
               </select></label>
             </div>

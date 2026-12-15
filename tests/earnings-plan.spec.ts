@@ -48,6 +48,7 @@ test.beforeAll(async () => {
           workspace.body.carried_over=[{id:'carried-1',kind:'change',label:'Second cut to the same lease',detail:'A second change to the same cost. The new plan keeps one change per cost; combine it with the first one in step 3.',annual_amount:6805,resolved:false}];
         }
         if(query.has('changed'))workspace.evaluation.plan.source_changed=true;
+        if(query.has('stale'))workspace.evaluation.plan.stale_reviews=['l:rent'];
         if(query.has('viewonly'))workspace.can_edit=false;
         return workspace;
       }
@@ -74,9 +75,14 @@ test.beforeAll(async () => {
           return{body:{...body,source:{...body.source,confirmations:{},stamp:'f'.repeat(64)}},evaluation:server.workspace.evaluation,context_stamp:server.workspace.context_stamp}},
         openPdf:async version=>{window.__pdf=version.id}};
       if(!client){
-        transport.review=async input=>{server.calls.push('review');await wait(server.delay);server.reviews.push(input);
+        transport.review=async input=>{server.calls.push('review');await wait(server.delay);
+          if(server.fail){const error=server.fail;server.fail=null;throw new PlanError(error.status,error.message,error.code??null)}
+          server.reviews.push(input);
           const body=structuredClone(server.workspace.body);
-          for(const block of['changes','growth','activities'])for(const row of body[block])if(input.itemIds.includes(row.id)){row.status=input.decision;row.review_reason=input.reason}
+          for(const block of['changes','growth','activities'])for(const row of body[block])if(input.itemIds.includes(row.id)){
+            row.status=input.decision;row.review_reason=input.reason;
+            row.baseline_treatment=input.treatment;row.baseline_reconciliation_note=input.reconciliation;
+          }
           server.workspace={...server.workspace,body,draft:{...server.workspace.draft,revision:server.workspace.draft.revision+1}};
           return{body,draft:server.workspace.draft,context_stamp:server.workspace.context_stamp}};
         transport.setGoal=async(amount,currency,goal)=>{server.calls.push('goal');const next={status:'set',metric:'annual_noi',amount,currency,revision:(goal?goal.revision:0)+1,updated_at:null};server.workspace={...server.workspace,goal:next};return next};
@@ -488,6 +494,11 @@ test("revenue is stated and divided by what is counted, and a split cost keeps a
   await expect(model).toContainText("Reconciles to IRS revenue");
   await expect(model).toContainText("Streams add up to $103,000 a month, the average of IRS revenue $1,236,000 a year");
   await expect(model.locator("[data-stream]")).toHaveCount(3);
+  for (const stream of await model.locator("[data-stream]").all()) {
+    const name = await stream.getByLabel("Revenue stream name", { exact: true }).boundingBox();
+    const remove = await stream.getByRole("button", { name: "Remove", exact: true }).boundingBox();
+    expect(Math.abs(name!.y + name!.height / 2 - remove!.y - remove!.height / 2)).toBeLessThan(3);
+  }
   const detail = model.locator('[data-stream="s1"]');
   const perUnit = (stream: Locator, measure = "volume") => stream.locator(`[data-measure="${measure}"]`);
   // The stream states what it brings in a month; one unit brings that divided by the units, and carries its share of every cost.
@@ -667,23 +678,43 @@ test("a cost that follows revenue is changed in dollars a year, and released cas
   expect(errors).toEqual([]);
 });
 
-test("staff approve a change, and editing its figure returns it to proposed", async ({ page }) => {
+test("staff approve a change, and editing its figure returns it to proposed", async ({ page }, info) => {
   const errors = await open(page);
   await goTo(page, 3);
-  const review = page.getByRole("region", { name: "Staff review and reconciliation" });
-  await expect(review.locator("tbody tr")).toHaveCount(11);
-  await expect(review.locator('[data-review="l:rent"]')).toContainText("Approved");
-  const approve = review.getByRole("button", { name: "Approve selected" });
-  await review.getByLabel("Select Salaries").check();
+  await expect(page.getByRole("region", { name: "Staff review and reconciliation" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit and review changes" }).click();
+  await expect(steps(page).nth(2)).toHaveAttribute("aria-current", "step");
+  await expect(page.locator("[data-review]")).toHaveCount(11);
+  const rent = row(page, "l:rent");
+  const salaries = row(page, "l:sal");
+  await expect(rent).toContainText("Reviewed");
+  await salaries.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(salaries.getByLabel("Why this will work")).toBeEditable();
+  const approve = salaries.getByRole("button", { name: "Approve", exact: true });
   await expect(approve).toBeDisabled();
-  await review.getByLabel("Review reason").fill("Offer letter for the part-time role is on file.");
+  await salaries.getByLabel("Review reason").fill("Offer letter for the part-time role is on file.");
   await expect(approve).toBeDisabled();
-  await review.getByLabel("Relation to earnings baseline").selectOption("incremental_to_baseline");
-  await review.getByLabel("Reconciliation to source and period").fill("Salaries on the 2025 return include the full-time role.");
+  await salaries.getByLabel("Relation to earnings baseline").selectOption("incremental_to_baseline");
+  await expect(approve).toBeDisabled();
+  await salaries.getByLabel("Reconciliation to source and period").fill("Salaries on the 2025 return include the full-time role.");
+  await expect(approve).toBeEnabled();
+  // An unexplained change blocks approval for the entire selection until it is explained or removed.
+  await salaries.getByLabel("Add another change to review").selectOption("f:s2:0");
+  await expect(approve).toBeDisabled();
+  await salaries.getByRole("button", { name: /Remove .*Active contracts.* from review/ }).click();
+  await expect(approve).toBeEnabled();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await read(page, "document.body.classList.add('full')");
+  await salaries.evaluate(element => element.scrollIntoView({ block: "center" }));
+  await salaries.screenshot({ path: info.outputPath("earnings-review-inline.png") });
+  await read(page, "document.body.classList.remove('full')");
   await approve.click();
-  await expect(review.locator('[data-review="l:sal"]')).toContainText("Approved", { timeout: 15_000 });
-  await expect(review).toContainText("Approved 1 change. Reviewed projection updated.");
-  expect(await server(page, (stand) => stand.__server.reviews.map((entry) => [entry.itemIds, entry.decision]))).toEqual([[["l:sal"], "approved"]]);
+  await expect(salaries).toContainText("Approved 1 change. Reviewed projection updated.", { timeout: 15_000 });
+  await expect(salaries.getByText("Reviewed", { exact: true })).toBeVisible();
+  expect(await server(page, (stand) => stand.__server.reviews)).toMatchObject([{
+    itemIds: ["l:sal"], decision: "approved", reason: "Offer letter for the part-time role is on file.",
+    treatment: "incremental_to_baseline", reconciliation: "Salaries on the 2025 return include the full-time role.",
+  }]);
 
   // The reviewed projection now counts it: $52,164 plus the $30,194 salary change.
   await aside(page).getByRole("radio", { name: "Reviewed" }).click();
@@ -691,18 +722,73 @@ test("staff approve a change, and editing its figure returns it to proposed", as
   await expect(aside(page)).toContainText("reviewed");
 
   // Editing an approved figure is a new proposal.
-  await goTo(page, 2);
-  const salaries = row(page, "l:sal");
-  await expect(salaries).toContainText("Reviewed");
   await salaries.getByLabel("Salaries: change amount").fill("25000");
-  await expect(salaries).toContainText("Proposed");
+  await expect(salaries.getByText("Proposed", { exact: true })).toBeVisible();
   await expect(after(page, "ebitda")).toHaveText("$52,164");
   // Its words can change without losing a review.
-  const rent = row(page, "l:rent");
   await rent.getByRole("button", { name: "Details" }).click();
   await rent.getByLabel("Owner").fill("Dana");
   await expect(rent).toContainText("Reviewed");
   await settled(page);
+  expect(errors).toEqual([]);
+});
+
+test("staff can review a group inline and reopen a rejected change individually", async ({ page }) => {
+  const errors = await open(page);
+  await goTo(page, 2);
+  const salaries = row(page, "l:sal");
+  const rent = row(page, "l:rent");
+  await row(page, "l:o1").getByLabel("Include").uncheck();
+  await salaries.getByRole("button", { name: "Review", exact: true }).click();
+  const add = salaries.getByLabel("Add another change to review");
+  await expect(add.locator('option[value="l:sal"], option[value="l:o1"]')).toHaveCount(0);
+  await add.selectOption("l:rent");
+  const reject = salaries.getByRole("button", { name: "Reject", exact: true });
+  await expect(reject).toBeDisabled();
+  await salaries.getByLabel("Review reason").fill("Both agreements need updated terms.");
+  await reject.click();
+  await expect(rent.getByText("Rejected", { exact: true })).toBeVisible();
+  await expect(salaries.getByText("Rejected", { exact: true })).toBeVisible();
+
+  await rent.getByRole("button", { name: "Review", exact: true }).click();
+  const reopen = rent.getByRole("button", { name: "Return to proposed" });
+  await expect(reopen).toBeDisabled();
+  await rent.getByLabel("Review reason").fill("A new lease is ready for review.");
+  await reopen.click();
+  await expect(rent.getByText("Proposed", { exact: true })).toBeVisible();
+  await expect(salaries.getByText("Rejected", { exact: true })).toBeVisible();
+  expect(await server(page, stand => stand.__server.reviews.map(entry => [entry.decision, entry.itemIds.slice().sort()]))).toEqual([
+    ["rejected", ["l:rent", "l:sal"]], ["proposed", ["l:rent"]],
+  ]);
+  expect(errors).toEqual([]);
+});
+
+test("stale reviews lead to the affected rows and a failed decision keeps its notes", async ({ page }) => {
+  const errors = await open(page, "?stale");
+  await page.getByRole("button", { name: "Go to step 3" }).click();
+  const rent = row(page, "l:rent");
+  const salaries = row(page, "l:sal");
+  await expect(rent.getByText("Review again", { exact: true })).toBeVisible();
+  await page.getByLabel("Review a change", { exact: true }).selectOption("l:rent");
+  const reason = rent.getByLabel("Review reason");
+  await reason.fill("Check the renewal date.");
+  await rent.getByLabel("Add another change to review").selectOption("l:sal");
+  await salaries.getByLabel("Include").uncheck();
+  await salaries.getByLabel("Include").check();
+  await expect(rent.getByRole("button", { name: "Remove Salaries from review" })).toHaveCount(0);
+  await salaries.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(salaries.getByLabel("Review reason")).toHaveValue("");
+  await rent.getByRole("button", { name: "Review", exact: true }).click();
+  await expect(reason).toHaveValue("Check the renewal date.");
+  await settled(page);
+  await server(page, stand => { stand.__server.fail = { status: 503, message: "Review unavailable." }; });
+  await rent.getByRole("button", { name: "Reject", exact: true }).click();
+  await expect(rent.getByRole("alert")).toContainText("Review unavailable.");
+  await expect(reason).toHaveValue("Check the renewal date.");
+  expect(await server(page, stand => stand.__server.reviews)).toHaveLength(0);
+  await rent.getByRole("button", { name: "Reject", exact: true }).click();
+  await expect(rent.getByText("Rejected", { exact: true })).toBeVisible();
+  expect(await server(page, stand => stand.__server.reviews.map(entry => entry.itemIds))).toEqual([["l:rent"]]);
   expect(errors).toEqual([]);
 });
 
@@ -727,7 +813,12 @@ test("staff set the goal and open the source; the business sees neither control"
   await expect(page.getByRole("button", { name: "Edit goal" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "View return" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Request client plan" })).toHaveCount(0);
+  await goTo(page, 2);
+  await expect(page.getByRole("button", { name: "Review", exact: true })).toHaveCount(0);
+  await row(page, "l:sal").getByRole("button", { name: "Details" }).click();
+  await expect(page.getByLabel("Review reason")).toHaveCount(0);
   await goTo(page, 3);
+  await expect(page.getByRole("button", { name: "Edit and review changes" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Staff review and reconciliation" })).toHaveCount(0);
   await expect(page.getByText("Underwriting reviews proposed changes before they can enter a reviewed projection.")).toBeVisible();
   expect(errors).toEqual([]);

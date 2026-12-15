@@ -103,6 +103,19 @@ describe("step 3: changes", () => {
     expect(page).not.toContain("From the earlier plan, to re-enter");
   });
 
+  it("keeps review tools on the changes and limits them to authorized editors", () => {
+    const props = { ...common, result, basis, open: "l:sal", onOpen: nothing, onReview: later };
+    const staff = html(createElement(StepChanges, props));
+    expect(count(staff, "data-review=")).toBe(11);
+    expect(staff).toContain("Review a change");
+    expect(staff).not.toContain("Reconciliation to source and period");
+    for (const overrides of [{ staff: false }, { onReview: undefined }, { facts: { ...facts, canEdit: false } }]) {
+      const page = html(createElement(StepChanges, { ...props, ...overrides }));
+      expect(page).not.toContain("data-review=");
+      expect(page).not.toContain("Review a change");
+    }
+  });
+
   it("lists what an earlier plan held that has to be re-entered", () => {
     const carried = { ...body, carried_over: [{ id: "c1", kind: "change", label: "Second cut to the same lease", detail: "Combine it with the first one.", annual_amount: 6805, resolved: false }] };
     const page = html(createElement(StepChanges, { ...common, body: carried, result, basis, open: null, onOpen: nothing }));
@@ -112,15 +125,16 @@ describe("step 3: changes", () => {
 });
 
 describe("step 4: review and save", () => {
-  const props = { ...common, result, view: "proposed" as const, basis, busy: "" as const, unsavedInReport: true, businessName: "Harbor Auto Detail LLC", onOpenPdf: later };
+  const props = { ...common, result, view: "proposed" as const, basis, unsavedInReport: true, businessName: "Harbor Auto Detail LLC", onOpenPdf: later };
 
-  it("prints today against the plan, the bridge, the ramp, the saved report and the staff review", () => {
-    const page = html(createElement(StepReview, { ...props, onReview: later }));
+  it("prints today against the plan, the bridge, the ramp, the saved report and a shortcut to edit and review", () => {
+    const page = html(createElement(StepReview, { ...props, onEditChanges: nothing }));
     for (const text of ["Annual NOI", "$174,497", "$43,764", "First-year EBITDA", "$145,663", "$41,435", "DSCR · saved refinance", "1.03x", "0.29x",
       "Baseline EBITDA", "+$89,616", "+$36,845", "+$21,420", "+$71,793", "−$14,400", "Plan EBITDA", "First year $145,663 · run-rate $182,897", "Monthly payment $14,800",
-      "Open PDF v1", "Draft changes are not in this PDF", "Staff review and reconciliation", "Approve selected", "No explanation yet", "I confirm these disclosures and proposals",
+      "Open PDF v1", "Draft changes are not in this PDF", "Edit and review changes", "I confirm these disclosures and proposals",
       "Tax preparer handoff", "No historical differences recorded."]) expect(page).toContain(text);
-    expect(count(page, "data-review=")).toBe(11);
+    expect(page).not.toContain("Staff review and reconciliation");
+    expect(page).not.toContain("data-review=");
     expect(page).not.toContain("Underwriting reviews proposed changes");
     // What one unit of each stream brings in and costs, today above the plan.
     for (const text of ["Per unit, today and with the plan", "Detail packages · per unit", "300 a month", "340 a month", "$262.00", "$231.54", "$30.46",
