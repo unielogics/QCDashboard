@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Btn, Callout, CellChip, Panel } from "@/components/ds";
+import { Btn, Callout, CellChip } from "@/components/ds";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
 import { saveBlobAs } from "@/lib/bucketFileSelection";
@@ -11,7 +11,7 @@ import { MIDDESK_FIXTURES, MIDDESK_RUN_LABELS, isMiddeskMonitoring, isMiddeskRev
   type MiddeskBlockReason, type MiddeskFixture, type MiddeskReviewedSearch, type MiddeskRun, type MiddeskSandboxRead, type MiddeskSearchDraft } from "@/lib/middeskSandbox";
 import { MiddeskReportCockpit } from "./MiddeskReportCockpit";
 import { MiddeskMonitoring } from "./MiddeskMonitoring";
-import { MiddeskReportPreview } from "./MiddeskReportPreview";
+import { MiddeskResearchPanel } from "./MiddeskResearchPanel";
 import { MiddeskSearchReview } from "./MiddeskSearchReview";
 import styles from "./MiddeskSandboxResearch.module.css";
 
@@ -257,8 +257,11 @@ function ScopedResearch({ profileId, authScope, fallback, monitoringOnly, unavai
   }
   if (!query.data.visible) return <Unavailable fallback={fallback} message={unavailableMessage ?? reasons.pilot_file_required} />;
 
-  return <Panel title="Extended Research" sub={monitoringOnly ? "Middesk sandbox monitoring" : "Middesk sandbox research and monitoring"} className={styles.panel}
-    actions={<CellChip tone="acc">Sandbox · Synthetic data</CellChip>}>
+  return <MiddeskResearchPanel sub={monitoringOnly ? "Middesk sandbox monitoring" : "Middesk sandbox research and monitoring"}
+    badge="Sandbox · Synthetic data" profileId={profileId} busy={Boolean(busy)}
+    reportRunId={selectedRun?.report_available ? selectedRun.id : undefined}
+    refresh={selectedRun ? () => act("refresh") : undefined} refreshDisabled={!enabled}
+    download={() => act("download")}>
     <section aria-label="Middesk sandbox research" className={styles.workspace}>
       <Callout tone="acc">Runs use predefined synthetic company fixtures. This file’s business details, EIN, owners, and documents are not sent to Middesk. Sandbox findings do not change file decisions.</Callout>
       {!query.data.enabled ? <p role="status" className="sub">{query.data.block_reason
@@ -279,12 +282,6 @@ function ScopedResearch({ profileId, authScope, fallback, monitoringOnly, unavai
         {!monitoringOnly ? <Btn variant="pri" disabled={!canReview || Boolean(busy)} onClick={openReview}>
           Review search
         </Btn> : null}
-        {selectedRun ? <Btn disabled={!enabled || Boolean(busy)} onClick={() => { void act("refresh"); }}>
-          {busy === "refresh" ? "Refreshing result…" : "Refresh sandbox result"}
-        </Btn> : null}
-        {selectedRun?.report_available === true ? <Btn disabled={Boolean(busy)} onClick={() => { void act("download"); }}>
-          {busy === "download" ? "Downloading report…" : "Download Middesk report"}
-        </Btn> : null}
         {activeRun && activeRun.id !== selectedRun?.id ? <Btn disabled={Boolean(busy)} onClick={() => setSelectedRunId(activeRun.id)}>
           View active sandbox run
         </Btn> : null}
@@ -292,6 +289,9 @@ function ScopedResearch({ profileId, authScope, fallback, monitoringOnly, unavai
           Check sandbox status
         </Btn> : null}
       </div>
+      {busy === "refresh" || busy === "download" ? <p className="sub" role="status">
+        {busy === "refresh" ? "Refreshing result…" : "Downloading report…"}
+      </p> : null}
       {options && reviewDraft ? <MiddeskSearchReview
         open
         options={options}
@@ -333,10 +333,8 @@ function ScopedResearch({ profileId, authScope, fallback, monitoringOnly, unavai
           : "Middesk has not confirmed this request. Refresh its result before starting another run."}</p> : null}
         {selectedRun.status === "failed" ? <p role="alert" className={styles.error}>This synthetic research run failed. Refresh the result or start another sandbox run.</p> : null}
         {selectedRun.findings.length || selectedRun.report_available ?
-          <MiddeskReportCockpit key={selectedRun.id} synthetic findings={selectedRun.findings}
-            preview={selectedRun.report_available ? <MiddeskReportPreview profileId={profileId} runId={selectedRun.id} /> : null}
-          /> : null}
+          <MiddeskReportCockpit key={selectedRun.id} synthetic findings={selectedRun.findings} /> : null}
       </section> : enabled && !query.isPending ? <p className="sub">No sandbox research has been run for this file.</p> : null}
     </section>
-  </Panel>;
+  </MiddeskResearchPanel>;
 }

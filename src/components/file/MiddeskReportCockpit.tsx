@@ -16,7 +16,6 @@ type Props = {
   filings?: ReactNode;
   evidence?: ReactNode;
   orders?: ReactNode;
-  preview?: ReactNode;
   synthetic?: boolean;
 };
 
@@ -27,7 +26,6 @@ const index = [
   ["ucc", "UCC filings", "docCheck"],
   ["evidence", "Business details", "building"],
   ["orders", "Additional searches", "plus"],
-  ["report", "Full report", "doc"],
 ] as const;
 type Section = typeof index[number][0];
 type Jump = (section: Section, selector?: string) => void;
@@ -155,7 +153,7 @@ function DetailIndex({ summary, products, details, filings, jump }: Pick<Props, 
 }
 
 export function MiddeskReportCockpit(props: Props) {
-  const { findings, searches, filings, evidence, orders, preview } = props;
+  const { findings, searches, filings, evidence, orders } = props;
   const root = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -167,7 +165,7 @@ export function MiddeskReportCockpit(props: Props) {
     const block = root.current?.querySelector<HTMLElement>(`[data-cockpit-section="${section}"]`);
     if (!block) return;
     const target = (selector && block.querySelector<HTMLElement>(selector)) || block;
-    const disclosure = section === "report" ? block.querySelector("details") : target.closest("details");
+    const disclosure = target.closest("details");
     if (disclosure) disclosure.open = true;
     setActive(section);
     target.tabIndex = -1;
@@ -185,7 +183,7 @@ export function MiddeskReportCockpit(props: Props) {
       <SearchIndicators {...props} jump={jump} />
     </>,
     findings: <MiddeskFindings {...summary} showEvidence={section => jump("evidence", `[data-report-section="${section}"]`)} />,
-    searches, ucc: filings, evidence, orders, report: preview,
+    searches, ucc: filings, evidence, orders,
   };
   const sections = index.filter(([key]) => content[key]);
 

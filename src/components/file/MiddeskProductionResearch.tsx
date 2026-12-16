@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Btn, BtnLink, Callout, CellChip, Input, Panel } from "@/components/ds";
+import { Btn, Callout, CellChip, Input, Panel } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
@@ -19,7 +19,7 @@ import { MiddeskReportCockpit } from "./MiddeskReportCockpit";
 import { MiddeskOrderOptions, MiddeskOrderSummary, MiddeskProductResults } from "./MiddeskOrderOptions";
 import { hasProviderEvidence, MiddeskProductionEvidence, MiddeskUccResults } from "./MiddeskProductionEvidence";
 import { useUccTracking } from "./UccTracking";
-import { MiddeskReportPreview } from "./MiddeskReportPreview";
+import { MiddeskResearchPanel } from "./MiddeskResearchPanel";
 import { MiddeskSandboxResearch } from "./MiddeskSandboxResearch";
 import styles from "./MiddeskProductionResearch.module.css";
 
@@ -407,6 +407,7 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
 
   const canEdit = canEnterLegalName && (canEnable || canReview) && onSaveBusiness
     && intakeId && (activation?.intake_id ?? linkedIntake) === intakeId;
+  const showSavedStatus = capability.isError || (!run && error) || run?.status === "submitting";
   const checks = evidence?.checks?.length ? evidence.checks : run?.findings ?? [];
   const showProducts = productMode && (canReview || (canRefresh && hasResult && products.length > 0));
   const showUcc = (!productMode && hasResult) || (ucc && ucc.status !== "not_ordered");
@@ -427,8 +428,11 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
     </div>
   </div> : null;
 
-  return <Panel title="Extended Research" sub="Business verification for underwriting." className={styles.reportPanel}
-    actions={capability.data.enabled && !mismatched ? <CellChip tone="acc">Live · Middesk Verify</CellChip> : undefined}>
+  return <MiddeskResearchPanel production sub="Business verification for underwriting."
+    badge={capability.data.enabled && !mismatched ? "Live · Middesk Verify" : undefined}
+    profileId={profileId} busy={busy} middeskUrl={middeskUrl}
+    reportRunId={hasResult && run?.report_available ? run.id : undefined}
+    refresh={canRefresh ? refreshRun : undefined}>
     <section className={styles.workspace} aria-label="Live Middesk verification" aria-busy={busy}>
       {capability.isError ? <p role="status" className="sub">{run
         ? "Research status is temporarily unavailable. The last saved result is shown below."
@@ -443,13 +447,11 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
         <p className="sub">{!evidence?.checks?.length
           ? "This saved report shows a summary. Use Refresh report status to sync the existing Middesk record without ordering a new search."
           : "Refresh the report status to check available searches on this Middesk record."}</p> : null}
-      {canReview || canRefresh || middeskUrl || capability.isError || run?.status === "submitting" ? <div className={styles.actions}>
+      {canReview || showSavedStatus ? <div className={styles.actions}>
         {canReview ? <Btn variant="pri" disabled={busy} onClick={openReview}>
           Review business verification
         </Btn> : null}
-        {canRefresh ? <Btn disabled={busy} onClick={() => { void refreshRun(); }}>Refresh report status</Btn> : null}
-        {middeskUrl ? <BtnLink href={middeskUrl} target="_blank" rel="noopener noreferrer">Open in Middesk</BtnLink> : null}
-        {capability.isError || (!run && error) || run?.status === "submitting" ? <Btn disabled={busy} onClick={() => { void capability.refetch(); }}>Check saved status</Btn> : null}
+        {showSavedStatus ? <Btn disabled={busy} onClick={() => { void capability.refetch(); }}>Check saved status</Btn> : null}
       </div> : null}
       {detailsSaved ? <p role="status" className="sub">Business details saved on this file.</p> : null}
       {busy ? <p role="status" className="sub">Updating research status…</p> : null}
@@ -490,7 +492,6 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
             evidence={evidence && hasProviderEvidence(evidence) ? <MiddeskProductionEvidence details={evidence} /> : hasResult ?
               <p className="sub">Refresh the report status to retrieve available details for this saved verification.</p> : null}
             orders={orderControls}
-            preview={hasResult && run.report_available ? <MiddeskReportPreview profileId={profileId} runId={run.id} production /> : null}
           /> : null}
       </div> : null}
     </section>
@@ -558,5 +559,5 @@ function ScopedProductionResearch({ profileId, intakeId, authScope, fallback, on
       {canSubmitSearches ? <Callout tone="warn">Each selected search may incur a fee. Confirm and search places a live order with Middesk.</Callout>
         : <Callout tone="warn">Order availability changed. Close this review and refresh the report status.</Callout>}
     </Drawer> : null}
-  </Panel>;
+  </MiddeskResearchPanel>;
 }

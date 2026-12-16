@@ -4,32 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { Icon } from "@/components/design-system/Icon";
 import { Btn, IconBtn } from "@/components/ds";
+import { Drawer } from "@/components/ds/Drawer";
+import { saveBlobAs } from "@/lib/bucketFileSelection";
 import { useAuthedApi } from "@/hooks/useApi";
 import { destroyPdfResource } from "@/lib/pdfLifecycle";
 import styles from "./MiddeskReportPreview.module.css";
 
-type Props = { profileId: string; runId: string; production?: boolean };
+type Props = { profileId: string; runId: string; production?: boolean; onClose: () => void };
 type ReportState =
   | { status: "loading" }
   | { status: "failed" }
-  | { status: "ready"; pdf: PDFDocumentProxy };
+  | { status: "ready"; pdf: PDFDocumentProxy; file: Blob };
 
-export function MiddeskReportPreview(props: Props) {
-  return <ReportDisclosure key={JSON.stringify([props.profileId, props.runId, props.production])} {...props} />;
-}
-
-function ReportDisclosure({ profileId, runId, production }: Props) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <details className={styles.disclosure} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className={styles.summary}>Read full Middesk report</summary>
-      {open ? <ReportReader profileId={profileId} runId={runId} production={production} /> : null}
-    </details>
-  );
-}
-
-function ReportReader({ profileId, runId, production }: Props) {
+export function MiddeskReportPreview({ profileId, runId, production, onClose }: Props) {
   const api = useAuthedApi();
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -76,7 +63,7 @@ function ReportReader({ profileId, runId, production }: Props) {
         iccUrl: "/pdfjs/iccs/",
       });
       const pdf = await loadingTask.promise;
-      if (!controller.signal.aborted) setReport({ status: "ready", pdf });
+      if (!controller.signal.aborted) setReport({ status: "ready", pdf, file });
     }
 
     void openReport().catch(() => {
@@ -91,19 +78,27 @@ function ReportReader({ profileId, runId, production }: Props) {
   }, [attempt, path]);
 
   return (
-    <div className={styles.content} aria-busy={report.status === "loading"}>
-      {report.status === "loading" ? <p className="sub" role="status">Loading Middesk report…</p> : null}
-      {report.status === "failed" ? (
-        <div className={styles.recovery}>
-          <p className="sub" role="alert">The Middesk report could not be opened.</p>
-          <Btn size="sm" onClick={() => {
-            setReport({ status: "loading" });
-            setAttempt(current => current + 1);
-          }}>Retry report</Btn>
-        </div>
-      ) : null}
-      {report.status === "ready" ? <ReportPages pdf={report.pdf} /> : null}
-    </div>
+    <Drawer open onClose={onClose} title="Middesk report" bodyClass={styles.body}
+      headerActions={report.status === "ready" && (
+        <IconBtn aria-label="Download PDF" title="Download PDF"
+          onClick={() => saveBlobAs(report.file, `middesk-${production ? "" : "sandbox-"}report-${runId.replace(/[^a-zA-Z0-9-]/g, "_")}.pdf`)}>
+          <Icon name="download" size={16} aria-hidden="true" />
+        </IconBtn>
+      )}>
+      <div className={styles.content} aria-busy={report.status === "loading"}>
+        {report.status === "loading" ? <p className="sub" role="status">Loading Middesk report…</p> : null}
+        {report.status === "failed" ? (
+          <div className={styles.recovery}>
+            <p className="sub" role="alert">The Middesk report could not be opened.</p>
+            <Btn size="sm" onClick={() => {
+              setReport({ status: "loading" });
+              setAttempt(current => current + 1);
+            }}>Retry report</Btn>
+          </div>
+        ) : null}
+        {report.status === "ready" ? <ReportPages pdf={report.pdf} /> : null}
+      </div>
+    </Drawer>
   );
 }
 
