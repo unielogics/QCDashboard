@@ -20,6 +20,7 @@ type Desk = {
 };
 
 const bands = ["ready_soon", "three_to_six_months", "six_to_twelve_months", "one_plus_year", "insufficient_evidence"] as const;
+const auditOrigin = (process.env.NEXT_PUBLIC_AUDIT_APP_URL || "https://audit.qualifiedcommercial.com").replace(/\/+$/, "");
 const statusLabels: Record<PlaidMonitoring["status"], { en: string; es: string; tone: ChipTone; priority: number }> = {
   reconnect: { en: "Reconnect", es: "Reconectar", tone: "bad", priority: 0 },
   error: { en: "Sync failed", es: "Error de sincronización", tone: "bad", priority: 1 },
@@ -134,7 +135,8 @@ function MonitoringList({ entries, locale, desk, loaded }: { entries: Entry[]; l
               {bank && <><span className="sub">{es ? "Última evidencia" : "Latest evidence"} · {readableDate(bank.last_evidence_at, locale)}</span>
                 <span className="sub">{es ? "Próxima actualización" : "Next refresh"} · {bank.auto_refresh_count > 0 ? readableDate(bank.next_refresh_at, locale) : "—"}</span></>}
             </div>
-            {row.intake_id && <Link className="linky" prefetch={false} href={fileHref(row.intake_id, "banking")} aria-label={es ? `Abrir banca de ${name}` : `Open banking for ${name}`}>{es ? "Banca" : "Banking"} →</Link>}
+            {row.intake_id ? <Link className="linky" prefetch={false} href={fileHref(row.intake_id, "banking")} aria-label={es ? `Abrir banca de ${name}` : `Open banking for ${name}`}>{es ? "Banca" : "Banking"} →</Link>
+              : row.dealer_id && <a className="linky" href={`${auditOrigin}/dealers/${encodeURIComponent(row.dealer_id)}/documents#plaid`} referrerPolicy="no-referrer" aria-label={es ? `Abrir banca de ${name}` : `Open banking for ${name}`}>{es ? "Banca" : "Banking"} →</a>}
           </article>;
         })}
         {!visible.length && <span className="sub" role="status">{filter === "plaid" && !query

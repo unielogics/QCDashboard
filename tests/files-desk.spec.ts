@@ -84,6 +84,7 @@ if (location.search.includes('plaid')) {
   const bank={connection_count:2,auto_refresh_count:2,status:'active',last_evidence_at:'2026-12-01T16:00:00Z',next_refresh_at:'2026-12-31T16:00:00Z',latest_report_status:'ingested'};
   Object.assign(rows[0],{title:'Harbor Autos',plaid_monitoring:bank});
   Object.assign(rows[1],{title:'Former Applicant',plaid_monitoring:{...bank,status:'paused',auto_refresh_count:0,next_refresh_at:null}});
+  if (location.search.includes('dealer-only')) rows.push({id:'dealer:demo',source_kind:'dealer',source_id:'demo',dealer_id:'demo',title:'Dealer Only',plaid_monitoring:bank});
   const added=(id,title,plaid_monitoring)=>({id,source_kind:'intake',source_id:id,profile_id:'profile-'+id,intake_id:id,title,pipeline_status:'submitted',plaid_monitoring});
   rows.push({...rows[0],id:'another-source'},added('b','Brooklyn Hardware',{...bank,status:'reconnect',auto_refresh_count:1,latest_report_status:'ingest_error'}),added('c','City Studio',{...bank,status:'pending',latest_report_status:'ready'}),added('d','No Bank',null));
 }`;
@@ -232,6 +233,16 @@ test("Plaid monitoring reveals reconnects before scoring, supports closed profil
   await monitor.getByRole("searchbox").fill("no bank");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("No connection");
+  expect(errors).toEqual([]);
+});
+
+test("Plaid monitoring opens Capital OS banking before a dealer has a funding file", async ({ page }) => {
+  const errors = await open(page, "?view=desk&plaid&dealer-only");
+  const monitor = page.getByRole("region", { name: "Plaid monitoring" });
+  await monitor.getByRole("searchbox").fill("dealer only");
+  await expect(monitor.getByRole("article")).toContainText("Readiness not calculated");
+  await expect(monitor.getByRole("link", { name: "Open banking for Dealer Only" }))
+    .toHaveAttribute("href", "https://audit.qualifiedcommercial.com/dealers/demo/documents#plaid");
   expect(errors).toEqual([]);
 });
 
