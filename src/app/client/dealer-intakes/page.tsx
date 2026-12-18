@@ -8,7 +8,7 @@ import { uploadFile } from "@/lib/fileUpload";
 import { V, type CssVars } from "@/components/design-system/cssVars";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiBase } from "@/lib/api";
 import { safeRoomTabUrl } from "@/lib/appUrl";
 import { clientQueuedUploadCanSubmit, clientRequestedDocumentNeedsAction, isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
@@ -51,9 +51,14 @@ type IntakeDetail = { upload_url?: string | null; room_pin_setup_required?: bool
 type QueuedFile = { id: string; file: File; requestedDocumentId: string; status: "ready" | "uploading" | "uploaded" | "error"; message?: string; requiresRetarget?: boolean };
 
 export default function ClientDealerIntakesPage() {
+  const { data: currentUser } = useCurrentUser();
+  return <ClientApplications key={currentUser?.id} locale={currentUser?.ui_locale} />;
+}
+
+function ClientApplications({ locale }: { locale?: "en" | "es" }) {
+  const router = useRouter();
   const { getToken } = useAuth();
   const authed = useAuthedApi();
-  const { data: currentUser } = useCurrentUser();
   const searchParams = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [rows, setRows] = useState<Intake[]>([]);
@@ -92,6 +97,10 @@ export default function ClientDealerIntakesPage() {
   useEffect(() => {
     let current = true;
     intakeRead.current++;
+    if (requestedId && requestedId !== activeIntake.current) {
+      setDetail(null);
+      setNotice("Loading application...");
+    }
     authed<Intake[]>("/buckets/client/intakes").then(async (data) => {
       if (!current) return;
       setRows(data);
@@ -277,7 +286,7 @@ export default function ClientDealerIntakesPage() {
   }
 
   const bankingUrl = detail && safeRoomTabUrl(detail.upload_url, window.location.origin, "banking");
-  const spanish = (detail?.communication_locale ?? detail?.intake.communication_locale ?? detail?.intake.preferred_language ?? currentUser?.ui_locale) === "es";
+  const spanish = (detail?.communication_locale ?? detail?.intake.communication_locale ?? detail?.intake.preferred_language ?? locale) === "es";
   return (
     <main style={page()}>
       <header style={header}>
@@ -292,7 +301,11 @@ export default function ClientDealerIntakesPage() {
           <h2 style={sectionTitle}>{spanish ? "Solicitudes" : "Applications"}</h2>
           <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
             {rows.map((row) => (
-              <button key={row.id} disabled={busy || Boolean(actionBusy) || draftBusy} style={selectedId === row.id ? activeRow() : rowButton()} onClick={() => openIntake(row.id).catch((error) => setNotice(errorMessage(error)))}>
+              <button key={row.id} disabled={busy || Boolean(actionBusy) || draftBusy} style={selectedId === row.id ? activeRow() : rowButton()}
+                aria-current={selectedId === row.id ? "true" : undefined}
+                onClick={() => row.id === requestedId
+                  ? void openIntake(row.id).catch((error) => setNotice(errorMessage(error)))
+                  : router.replace(`/client/dealer-intakes?intake=${encodeURIComponent(row.id)}`, { scroll: false })}>
                 <strong>{row.business_name || row.full_name}</strong>
                 <span>{row.status} | {new Date(row.updated_at).toLocaleDateString()}</span>
               </button>

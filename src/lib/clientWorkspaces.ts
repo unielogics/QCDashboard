@@ -1,0 +1,54 @@
+import { Role } from "@/lib/enums.generated";
+import type { User } from "@/lib/types";
+
+type ClientAccess = Pick<User, "role" | "account_status" | "can_access_funding" | "can_access_audit" | "consoles">
+  & Partial<Pick<User, "account_types">>;
+
+export const LOAN_FILES_PATH = "/pipeline";
+export const APPLICATIONS_PATH = "/client/dealer-intakes";
+export const NEW_APPLICATION_PATH = "/client/apply";
+const FILE_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const LOAN_TABS = new Set(["property", "schedule", "documents", "terms", "conditions", "prequal", "hud"]);
+
+// Only externally entitled accounts get the client menu. Operator consoles
+// use the role and grant switcher, even if both product flags are true.
+export function clientWorkspaces(user: ClientAccess | undefined) {
+  if (!user || user.account_status !== "active" || (user.role !== Role.CLIENT && user.role !== Role.DEALER)) return null;
+  const funding = user.role === Role.CLIENT && user.can_access_funding === true
+    && (!user.account_types || user.account_types.includes("funding"))
+    && (!user.consoles || user.consoles.some(c => c.key === "funding"));
+  const audit = user.consoles?.find(c => c.key === "audit");
+  let auditUrl: string | null = null;
+  if (user.can_access_audit === true && (!user.account_types || user.account_types.includes("audit")) && (audit || !user.consoles)) {
+    try {
+      const url = new URL(audit?.url ?? (process.env.NEXT_PUBLIC_AUDIT_APP_URL || "https://audit.qualifiedcommercial.com"));
+      if ((url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))
+          && !url.username && !url.password) auditUrl = url.origin;
+    } catch { /* An invalid destination is unavailable. */ }
+  }
+  return { funding, auditUrl };
+}
+
+// Keep an explicit client selection if the shared session needs a fresh
+// sign-in. Never accept arbitrary return URLs or forward query secrets.
+export function clientSignInTarget(value: string | null, origin: string): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value, origin);
+    if (url.origin !== origin || url.username || url.password) return null;
+    if (url.pathname === APPLICATIONS_PATH) {
+      const id = url.searchParams.get("intake");
+      return id && FILE_ID.test(id)
+        ? APPLICATIONS_PATH + "?intake=" + id : APPLICATIONS_PATH;
+    }
+    if (url.pathname === LOAN_FILES_PATH) {
+      const id = url.searchParams.get("file");
+      const tab = url.searchParams.get("tab");
+      if (!id || !FILE_ID.test(id)) return LOAN_FILES_PATH;
+      return LOAN_FILES_PATH + "?file=" + id + (tab && LOAN_TABS.has(tab) ? "&tab=" + tab : "");
+    }
+    if (url.pathname === NEW_APPLICATION_PATH) return NEW_APPLICATION_PATH;
+    if (url.pathname === "/" && url.searchParams.get("workspace") === "loans") return "/?workspace=loans";
+  } catch { /* Fall through to the default home. */ }
+  return null;
+}

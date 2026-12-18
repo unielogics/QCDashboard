@@ -13,6 +13,8 @@ import { isReferralPartner } from "@/lib/roleAccess";
 import { usePrimaryShortcutLabel } from "@/lib/platformShortcuts";
 import { cx } from "@/components/ds";
 import { ConsoleSwitcher } from "./ConsoleSwitcher";
+import { ClientWorkspaceMenu } from "./ClientWorkspaceMenu";
+import { clientWorkspaces } from "@/lib/clientWorkspaces";
 import { NotificationCenter } from "./NotificationCenter";
 import styles from "./TopBar.module.css";
 
@@ -31,6 +33,7 @@ export default function TopBar() {
   const searchShortcutLabel = usePrimaryShortcutLabel("k");
 
   const isClient = user?.role === Role.CLIENT;
+  const spaces = clientWorkspaces(user);
   // Dealer partners are a thin external role with no per-loan/AI-task
   // workflows of their own — suppress the operator Elara toggle for them too
   // (but they're not borrowers, so the "borrower-view" badge below stays
@@ -76,9 +79,9 @@ export default function TopBar() {
 
       {/* Read-only badge for borrower-view (client role) */}
       {isClient && (
-        <span className="cellchip caps c-ok">
+        <span className={cx("cellchip caps c-ok", styles.borrowerBadge)}>
           <Icon name="shield" size={11} />
-          Borrower view · read-only
+          {user?.ui_locale === "es" ? "Portal de cliente" : "Client portal"}
         </span>
       )}
 
@@ -97,8 +100,10 @@ export default function TopBar() {
       </button>
 
       {/* The same login opens its available consoles and any administrator previews. */}
-      <div className={cx(styles.views, user?.role === Role.SUPER_ADMIN && styles.adminViews)}>
-        <ConsoleSwitcher consoles={user?.consoles} current="funding" role={user?.role} />
+      <div className={cx(styles.views, user?.role === Role.SUPER_ADMIN && styles.adminViews, spaces?.funding && styles.clientViews)}>
+        {spaces?.funding
+          ? <ClientWorkspaceMenu auditUrl={spaces.auditUrl} locale={user?.ui_locale ?? "en"} />
+          : <ConsoleSwitcher consoles={user?.consoles} current="funding" role={user?.role} />}
       </div>
 
       <div className={styles.alerts}><NotificationCenter /></div>

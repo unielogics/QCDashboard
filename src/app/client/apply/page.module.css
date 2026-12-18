@@ -1,0 +1,56 @@
+.page { width: min(100%, 800px); margin: 0 auto; color: var(--ink); }
+.page a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
+.page button { min-height: 42px; line-height: 1.25; font-size: 14px; }
+.page button:disabled { opacity: .58; cursor: not-allowed; }
+.header, .actions { display: flex; align-items: center; gap: 12px; }
+.header { justify-content: space-between; }
+.header h1 { font-size: clamp(25px, 4vw, 32px); line-height: 1.25; margin-top: 6px; }
+.header a { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-size: 13px; }
+.header a:hover { text-decoration: underline; }
+.steps, .variants { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.steps { margin: 24px 0 18px; list-style: none; padding: 0; }
+.steps li { display: flex; align-items: center; gap: 8px; padding-bottom: 12px; border-bottom: 3px solid var(--line); color: var(--muted); font-size: 14px; font-weight: 600; }
+.steps span { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; background: var(--sunken); border-radius: 50%; }
+.steps [aria-current] { border-color: var(--accent); color: var(--accent); }
+.steps [aria-current] span { background: var(--accent); color: var(--surface); }
+.steps [data-done="true"] { color: var(--petrol); border-color: var(--petrol); }
+.steps [data-done="true"] span { background: var(--petrol-100); }
+
+.card { padding: clamp(16px, 3vw, 30px); border: 1px solid var(--line); background: var(--surface); border-radius: var(--r); box-shadow: var(--sh1); }
+.card h2 { font-size: clamp(20px, 3vw, 23px); margin-bottom: 18px; line-height: 1.25; scroll-margin-top: 112px; outline: none; }
+.fields, .variants { border: 0; min-width: 0; margin: 0; padding: 0; }
+.fields { display: grid; gap: 20px; }
+.variants label { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 16px; background: var(--surface); border: 1px solid var(--line2); border-radius: var(--r-sm); cursor: pointer; gap: 15px; color: var(--ink2); }
+.variants label:hover { border-color: var(--accent-400); }
+.variants label:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-100); color: var(--accent-700); }
+.variants span { grid-row: 2; grid-column: 1 / -1; font-weight: 650; }
+.variants input, .duplicate input { margin: 0; width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+.columns { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field { font-size: 13px; font-weight: 600; display: grid; gap: 6px; min-width: 0; }
+.field input, .field select { padding: 10px 12px; height: 44px; min-width: 0; width: 100%; border: 1px solid var(--line2); border-radius: 8px; background: var(--surface); color: var(--ink); font: 400 14px var(--fb); }
+.card :is(input, textarea, select, button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.note { margin: 0; color: var(--muted); font-size: 13px; }
+.summary { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; background: var(--sunken2); color: var(--ink2); padding: 16px; border-radius: var(--r-sm); overflow-wrap: anywhere; }
+.summary strong, .summary b { font-size: 17px; color: var(--ink); }
+.summary span { grid-column: 1 / -1; }
+.duplicate, .error { margin-top: 18px; border-radius: 10px; padding: 16px; overflow-wrap: anywhere; }
+.duplicate { display: grid; gap: 12px; background: var(--warn-tint); }
+.duplicate label { display: flex; gap: 10px; cursor: pointer; }
+.duplicate input { margin-top: 2px; }
+.error { background: var(--danger-tint); color: var(--danger); }
+.actions { flex-wrap: wrap; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 20px; margin-top: 22px; }
+.actions a { margin-right: auto; }
+
+@media (max-width: 680px) {
+  .steps { gap: 6px; margin: 20px 0 14px; }
+  .steps li { font-size: 12px; gap: 5px; }
+  .steps span { width: 20px; height: 20px; }
+  .variants, .columns, .summary { grid-template-columns: minmax(0, 1fr); }
+  .variants label { padding: 13px; grid-template-columns: auto 1fr auto; gap: 12px; }
+  .variants span { grid-column: auto; grid-row: auto; }
+  .fields { gap: 16px; }
+  .card :is(input, textarea, select) { font-size: 16px !important; }
+  .actions { gap: 8px; }
+  .actions button { min-height: 44px; justify-content: center; }
+  .actions button[type="submit"] { width: 100%; }
+}

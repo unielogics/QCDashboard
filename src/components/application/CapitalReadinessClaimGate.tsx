@@ -46,10 +46,10 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
   const [existingIntake, setExistingIntake] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored = readPendingCapitalReadinessHandoff();
+    const stored = readPendingCapitalReadinessHandoff(user.id);
     setPending(stored?.answers.businessType === "main_street" ? stored : null);
     setChecked(true);
-  }, []);
+  }, [user.id]);
 
   if (!checked || !pending) return null;
   const es = pending.locale === "es";

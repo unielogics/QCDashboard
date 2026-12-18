@@ -1,3 +1,4 @@
+import { clientSignInTarget } from "@/lib/clientWorkspaces";
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { isAgreementPortalHost } from "@/lib/agreementPortal";
@@ -148,7 +149,9 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
           req.nextUrl.searchParams.get("cta") === "build_readiness_plan") return;
       // Use req.nextUrl.origin (public host) — req.url leaks Lambda's
       // localhost:3000.
-      return NextResponse.redirect(new URL("/", req.nextUrl.origin));
+      const target = req.nextUrl.pathname === "/sign-in"
+        ? clientSignInTarget(req.nextUrl.searchParams.get("redirect_url"), req.nextUrl.origin) : null;
+      return NextResponse.redirect(new URL(target ?? "/", req.nextUrl.origin));
     }
     return; // unauthenticated visitors — let them through to /sign-in
   }
@@ -158,9 +161,12 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
     return;
   }
 
-  // Protected route: send unauthenticated users to /sign-in (no returnBackUrl
-  // because req.url is the internal Lambda URL, which Clerk would reject).
+  // Preserve the selected client destination across a fresh login. Use the
+  // public origin from nextUrl and only the approved route parameters.
   if (!userId) {
+    const { pathname, search, origin } = req.nextUrl;
+    const target = clientSignInTarget(pathname + search, origin);
+    if (target) return redirectToSignIn({ returnBackUrl: new URL(target, origin).href });
     return redirectToSignIn();
   }
 
