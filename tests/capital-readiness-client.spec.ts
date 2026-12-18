@@ -153,7 +153,10 @@ for (const existing of [false,true]) test(existing ? "Open the actual duplicate 
   await expect(page.getByText("File readiness")).toBeVisible();
   await expect(page.getByRole("button",{name:"Open secure application"})).toHaveCount(0);
   expect(await page.evaluate(()=>JSON.stringify(sessionStorage))).not.toContain("pendingCapitalReadinessDiagnostic");
-  expect(posts[0].body).toMatchObject({capital_readiness_diagnostic:diagnostic,secure_room_pin:"638274",sms_marketing_consent:false});
+  expect(posts[0].body).toMatchObject({
+    capital_readiness_diagnostic: { ...diagnostic, verification_status: "self_reported_unverified" },
+    secure_room_pin: "638274", sms_marketing_consent: false,
+  });
   const link = page.getByRole("link",{name:"Connect or manage banks"});
   await expect(link).toHaveAttribute("href",origin+roomPath+"?tab=banking");
   if (existing) return;

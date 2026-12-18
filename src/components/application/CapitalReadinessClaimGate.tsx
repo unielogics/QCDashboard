@@ -17,7 +17,6 @@ import {
   clearPendingCapitalReadinessHandoff,
   pendingCapitalReadinessIdempotencyKey,
   readPendingCapitalReadinessHandoff,
-  type CapitalReadinessDiagnosticHandoff,
   type CapitalReadinessIntakePrefill,
 } from "@/lib/capitalReadinessHandoff";
 import type { ApplicationCapitalReadinessSnapshot } from "@/lib/capitalReadiness";
@@ -71,7 +70,6 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
       setError(es ? "Este navegador no permite guardar el identificador seguro de la solicitud." : "This browser could not retain the secure request identifier.");
       return;
     }
-    const { verification_status: _verificationStatus, ...diagnostic } = pending;
     setBusy(true);
     setError(null);
     setExistingIntake(null);
@@ -81,7 +79,7 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
         body: JSON.stringify({
           idempotency_key: idempotencyKey,
           secure_room_pin: roomPin,
-          capital_readiness_diagnostic: diagnostic satisfies CapitalReadinessDiagnosticHandoff,
+          capital_readiness_diagnostic: pending,
           business_name: businessName.trim(),
           phone: normalizedPhone,
           full_name: user.name?.trim() || undefined,
