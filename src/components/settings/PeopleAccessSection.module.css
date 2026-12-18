@@ -1,0 +1,26 @@
+.panel { min-width: 0; }
+.hint { padding: 10px 16px; color: var(--ink2); font-size: 13px; line-height: 1.5; border-bottom: 1px solid var(--line); }
+.panel :global(.panel-h) { flex-wrap: wrap; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.filters :global(.field) { flex: 1 1 126px; min-width: 0; width: auto; }
+.filters input:global(.field) { flex: 3 1 280px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.actions > div, .pages { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.pages { width: 100%; }
+.pages span { margin-right: auto; }
+.table table { width: 100%; table-layout: fixed; min-width: 940px; }
+.table table td, .table table th { white-space: normal; overflow-wrap: anywhere; }
+.table table td > div { margin-top: 4px; }
+.table table td :global(.cellchip) { white-space: normal; }
+@media (max-width: 760px) {
+  .filters { padding: 12px; }
+  .filters input:global(.field) { flex-basis: 100%; }
+  .table table, .table tbody { display: block; min-width: 0; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 10px; border-bottom: 1px solid var(--line); }
+  .table tbody tr td { padding: 3px 5px; border: 0; min-width: 0; grid-column: 1 / -1; }
+  .table tbody tr td:first-child { grid-column: 1; }
+  .table tbody tr td.actions { grid-column: 2; grid-row: 1; }
+  .table tbody tr td > div { margin-top: 2px; }
+  .actions button { min-height: 40px; min-width: 40px; }
+}

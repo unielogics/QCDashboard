@@ -23,7 +23,7 @@ export function ConsoleAccessNotice({ consoles }: { consoles: ConsoleLink[] }) {
             </div>
           </Panel>
         ) : null}
-        <Sub>Ask a super admin to add Funding under Settings → Team if you need it here.</Sub>
+        <Sub>Ask a super admin to add Funding under Settings → People &amp; access if you need it here.</Sub>
       </div>
     </div>
   );

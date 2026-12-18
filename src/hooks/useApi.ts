@@ -7855,11 +7855,26 @@ export type ClientAccessFilters = {
   page_size?: number;
 };
 
+export type ClientRights = Pick<import("@/lib/types").ClientAccessDirectoryRow, "client_id" | "phone" | "account_types" | "login_state">;
+
+// Include clients beyond the first page of the access directory without
+// fetching every public intake or login history.
+export function useClientRights(enabled: boolean) {
+  const apiCall = useAuthedApi();
+  const { authScope } = useCurrentUser();
+  return useQuery({
+    queryKey: ["client-access", "client-rights", authScope],
+    queryFn: () => apiCall<ClientRights[]>("/admin/client-access/client-rights"),
+    enabled: enabled && Boolean(authScope),
+  });
+}
+
 export function useClientAccessDirectory(
   filters: ClientAccessFilters = {},
   options: { enabled?: boolean } = {},
 ) {
   const apiCall = useAuthedApi();
+  const { authScope } = useCurrentUser();
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);
   if (filters.source && filters.source !== "all") params.set("source", filters.source);
@@ -7869,7 +7884,7 @@ export function useClientAccessDirectory(
   params.set("page_size", String(filters.page_size ?? 50));
   const query = params.toString();
   return useQuery({
-    queryKey: ["client-access", filters],
+    queryKey: ["client-access", authScope, filters],
     queryFn: () => apiCall<ClientAccessDirectoryResponse>(`/admin/client-access?${query}`),
     enabled: options.enabled ?? true,
   });
@@ -7880,8 +7895,10 @@ export function useClientAccessDetail(
   subjectId: string | null,
 ) {
   const apiCall = useAuthedApi();
+  const { authScope } = useCurrentUser();
   return useQuery({
-    queryKey: ["client-access-detail", subjectKind, subjectId],
+    queryKey: ["client-access-detail", authScope, subjectKind, subjectId],
+    refetchOnMount: "always",
     queryFn: () => apiCall<ClientAccessDetail>(`/admin/client-access/subjects/${subjectKind}/${subjectId}`),
     enabled: !!subjectKind && !!subjectId,
   });
@@ -7922,6 +7939,7 @@ export function useUpdateClientAccess() {
       account_types: ProductAccountType[];
       account_status: "active" | "suspended";
       audit_profile_ids: string[];
+      audit_dealer_ids?: string[];
       reason: string;
     }) => apiCall<AccessMutationResult>(`/admin/client-access/users/${userId}`, {
       method: "PATCH",

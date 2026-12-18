@@ -4805,21 +4805,13 @@ select.vm-in {
 }
 
 /* Super-admin client identity and product-access directory. */
-.client-access-filters { min-width: 0; flex-wrap: wrap; }
-.client-access-filters .field:first-child { width: min(390px, 42vw); }
-.client-access-filters select.field { width: 166px; }
-.client-access-contact { display: block; max-width: 205px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
-.client-access-drawer { overflow-y: auto; }
 .client-access-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 7px; background: var(--sunken2); }
 .client-access-summary > div { min-width: 0; display: grid; gap: 6px; padding: 12px 14px; border-right: 1px solid var(--line); }
 .client-access-summary > div:last-child { border-right: 0; }
 /* The client-access drawer shows five tiles; the Team drawer shares the base four-tile strip. */
 @media (min-width: 921px) { .client-access-summary--five { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
-.client-access-form-grid, .client-access-product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.client-access-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .client-access-form-grid label { min-width: 0; display: grid; gap: 6px; }
-.client-access-product { min-width: 0; display: flex; align-items: center; gap: 11px; min-height: 74px; padding: 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); cursor: pointer; }
-.client-access-product.on { border-color: var(--accent); background: var(--accent-100); }
-.client-access-product > span.grow { min-width: 0; display: grid; gap: 3px; }
 .client-access-scope-list, .client-access-history { display: grid; max-height: 260px; overflow-y: auto; }
 .client-access-scope-list .itemrow, .client-access-history .itemrow { border-bottom: 1px solid var(--line); border-radius: 0; }
 .client-access-scope-list .itemrow:last-child, .client-access-history .itemrow:last-child { border-bottom: 0; }
@@ -4842,9 +4834,6 @@ select.vm-in {
 .team-outreach-switch.on .team-outreach-switch-track { background: var(--accent); }
 .team-outreach-switch.on .team-outreach-switch-track i { transform: translateX(18px); }
 @media (max-width: 920px) {
-  .client-access-filters { width: 100%; }
-  .client-access-filters .field:first-child { width: 100%; }
-  .client-access-filters select.field { flex: 1; width: auto; }
   .client-access-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .client-access-summary > div:nth-child(2) { border-right: 0; }
   .client-access-summary > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
@@ -4853,7 +4842,7 @@ select.vm-in {
   .client-access-summary--five > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 620px) {
-  .client-access-form-grid, .client-access-product-grid { grid-template-columns: 1fr; }
+  .client-access-form-grid { grid-template-columns: 1fr; }
   .client-access-summary { grid-template-columns: 1fr; }
   .client-access-summary > div { border-right: 0; border-bottom: 1px solid var(--line); }
   .client-access-summary > div:last-child { border-bottom: 0; }
