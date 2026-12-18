@@ -141,6 +141,11 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
   // do it server-side here so it always works.
   if (isAuthPage(req)) {
     if (userId) {
+      // Only the sign-up page can consume the consented diagnostic fragment.
+      // A server redirect skips that step for clients with existing sessions.
+      if (req.nextUrl.pathname === "/sign-up" &&
+          req.nextUrl.searchParams.get("campaign") === "capital-readiness" &&
+          req.nextUrl.searchParams.get("cta") === "build_readiness_plan") return;
       // Use req.nextUrl.origin (public host) — req.url leaks Lambda's
       // localhost:3000.
       return NextResponse.redirect(new URL("/", req.nextUrl.origin));

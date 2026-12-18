@@ -44,7 +44,7 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
   const [sms, setSms] = useState<SmsChoices>(NO_SMS_CHOICES);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState(false);
+  const [existingIntake, setExistingIntake] = useState<string | null>(null);
 
   useEffect(() => {
     const stored = readPendingCapitalReadinessHandoff();
@@ -58,6 +58,12 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
   const profileProblem = newBusinessProfileProblem(businessProfile, pending.locale);
   const canSubmit = businessName.trim().length > 1 && normalizedPhone !== null && profileProblem === null && chosenRoomPinProblem(roomPin, roomPinConfirmation, pending.locale) === null && consented && sms.email && sms.transactional && /^\d+$/.test(businessProfile.employee_count ?? "") && !busy;
 
+  function finish(intakeId: string) {
+    clearPendingCapitalReadinessHandoff();
+    setPending(null);
+    router.replace(`/client/dealer-intakes${intakeId ? `?intake=${encodeURIComponent(intakeId)}` : ""}`);
+  }
+
   async function claim() {
     if (!pending || !canSubmit) return;
     const idempotencyKey = pendingCapitalReadinessIdempotencyKey();
@@ -68,7 +74,7 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
     const { verification_status: _verificationStatus, ...diagnostic } = pending;
     setBusy(true);
     setError(null);
-    setConflict(false);
+    setExistingIntake(null);
     try {
       const result = await api<ClaimResponse>("/buckets/client/intakes/capital-readiness/claim", {
         method: "POST",
@@ -87,12 +93,12 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
           privacy_version: PRIVACY_VERSION,
         }),
       });
-      clearPendingCapitalReadinessHandoff();
-      router.replace(`/client/dealer-intakes?intake=${encodeURIComponent(result.intake_id)}`);
+      finish(result.intake_id);
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 409) {
-        setConflict(true);
-        setError(es ? "Ya existe una solicitud activa de Main Street. No reemplazamos ese expediente." : "An active Main Street application already exists. We did not replace that file.");
+        const intakeId = (reason.body as { detail?: { intake_id?: unknown } } | null)?.detail?.intake_id;
+        setExistingIntake(typeof intakeId === "string" ? intakeId : "");
+        setError(typeof intakeId === "string" ? (es ? "Ya existe una solicitud activa de Main Street. No reemplazamos ese expediente." : "An active Main Street application already exists. We did not replace that file.") : reason.message);
       } else {
         setError(reason instanceof Error ? reason.message : es ? "No se pudo abrir la solicitud." : "The application could not be opened.");
       }
@@ -143,8 +149,8 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
               }
             />
             {error ? <StatusLine tone="bad">{error}</StatusLine> : null}
-            <div className="row end" style={{ gap: 8 }}>
-              {conflict ? <Btn onClick={() => { setPending(null); router.replace("/client/dealer-intakes"); }}>{es ? "Abrir solicitud existente" : "Open existing application"}</Btn> : null}
+            <div className="row end" style={{ gap: 8, flexWrap: "wrap" }}>
+              <Btn disabled={busy} onClick={() => finish(existingIntake ?? "")}>{existingIntake ? (es ? "Abrir solicitud existente" : "Open existing application") : (es ? "Descartar diagnóstico" : "Discard diagnostic")}</Btn>
               <Btn variant="pri" onClick={() => void claim()} disabled={!canSubmit}>{busy ? (es ? "Abriendo…" : "Opening…") : (es ? "Abrir solicitud segura" : "Open secure application")}</Btn>
             </div>
           </div>

@@ -353,7 +353,10 @@ function OperatorDashboard({
   events: CalendarEvent[];
   report: DashboardReport | undefined;
 }) {
-  const { data: unified, isLoading } = useUnifiedOperatorFiles({ limit: 500 });
+  const { data: viewer, authScope, authReady } = useCurrentUser();
+  const { data: unified, isLoading } = useUnifiedOperatorFiles({ limit: 500 }, {
+    enabled: authReady, cacheScope: `${authScope ?? ""}:${viewer?.role ?? ""}`,
+  });
   const openElaraTasks = useUI((state) => state.openElaraTasks);
   const rows = unified?.items ?? [];
   const rollup = unified?.rollup;

@@ -8,18 +8,16 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 // control sat inside the banking panel under a neutral label, never named
 // Plaid in the email, and vanished once banking was marked complete.
 //
-// The bar posts a `bank_connect` room reminder: the email and SMS ask for the
-// connection by name, with the six-month upload as the fallback, and the link
-// opens the room on its banking tab. It stays visible until a bank is actually
-// connected, and says plainly when statement PDFs are on for the file but the
-// Plaid account is not yet enabled for the product.
+// The bar posts a bank_connect room reminder. An accepted upload can satisfy
+// evidence requirements without setting up any ongoing bank connection.
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Btn, Callout, CellChip, Sub } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { useCurrentUser, useDevUser } from "@/hooks/useApi";
 import { api } from "@/lib/api";
+import { requiresBankUpdate } from "@/lib/plaidStatus";
 import { isVisualQa, useConsoleAuth } from "@/lib/consoleAuth";
 import { requestScopedRoomLink, type ScopedRoomRequest } from "@/lib/scopedRoomRequest";
 import type { ApplicationBankState, FileOwnerRequirementState } from "@/lib/applicationProfile";
@@ -46,7 +44,19 @@ export function connectionHeadline(state: Pick<FileOwnerRequirementState, "bank_
   return "No bank connected yet";
 }
 
+export function plaidRequestMode(banks: ApplicationBankState | null | undefined, complete: boolean) {
+  if (banks?.enabled === false || banks?.enabled === true && !banks.selected_products?.length) return "disabled";
+  const items = (banks?.items ?? []).filter(item => item.status !== "removed");
+  if (banks?.connections_requiring_client_authorization || items.some(item =>
+    requiresBankUpdate(item) ||
+    item.authorization_state === "client_authorization_required" || item.pending_products?.length
+  )) return "repair";
+  if (items.length > 0) return "connected";
+  return complete ? "optional" : "first";
+}
+
 export function PlaidRequestBarView({
+  mode = "first",
   headline,
   note,
   sending,
@@ -57,6 +67,7 @@ export function PlaidRequestBarView({
   onCreateLink,
   onCopy,
 }: {
+  mode?: "first" | "optional" | "repair";
   headline: string;
   note: string | null;
   sending: boolean;
@@ -74,9 +85,13 @@ export function PlaidRequestBarView({
         <div className="grow">
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
             <b>Plaid bank connection</b>
-            <CellChip tone="acc">First option</CellChip>
+            <CellChip tone={mode === "repair" ? "warn" : "acc"}>{mode === "repair" ? "Needs attention" : mode === "optional" ? "Optional" : "First option"}</CellChip>
           </div>
-          <Sub>{headline}. Ask the client to connect their business bank, read-only, in about two minutes; the email names Plaid and offers the six-month statement upload as the fallback.</Sub>
+          <Sub>{headline}. {mode === "optional"
+            ? "The existing evidence counts. To set up automatic refresh, ask the client to authorize their business bank in the secure room."
+            : mode === "repair"
+              ? "Open the secure room on Banking so the client can review their permissions or reconnect their bank."
+              : "Ask the client to connect their business bank through Plaid. Where available, the room offers a six-month statement upload as the fallback."}</Sub>
           {note ? <Sub>{note}</Sub> : null}
         </div>
         <div className="plaid-request-bar-actions">
@@ -102,6 +117,7 @@ export function PlaidRequestBar({
   onSent?: () => Promise<unknown> | void;
 }) {
   const viewer = useCurrentUser(), devUser = useDevUser(), { getToken } = useConsoleAuth();
+  const queryClient = useQueryClient();
   const authScope = viewer.authReady === true && viewer.data ? viewer.authScope ?? null : null;
   const scopeKey = JSON.stringify([authScope, viewer.data?.role ?? null, profileId]);
   const activeScope = useRef(scopeKey); activeScope.current = scopeKey;
@@ -121,19 +137,24 @@ export function PlaidRequestBar({
       setFeedback({ scopeKey: captured.scopeKey, roomUrl: data.room_url,
         result: captured.channel === "none" ? "Banking link created. Nothing was sent; copy it into your own message." : data.overall_status === "success" ? "Plaid connection requested by email. The link opens the room on its banking tab." : null,
         error: captured.channel === "email" && data.overall_status !== "success" ? "The room link is ready, but the email did not go out. Copy the banking link and send it yourself." : null });
-      try { await onSent?.(); }
+      try {
+        await Promise.all([
+          onSent?.(),
+          queryClient.invalidateQueries({ queryKey: ["application-room-deliveries", profileId, authScope, viewer.data?.role ?? null] }),
+        ]);
+      }
       catch { if (!captured.signal.aborted && captured.current()) setFeedback(value => value?.scopeKey === captured.scopeKey ? { ...value, error: "The request was saved, but this view could not refresh. The room link remains available; refresh the file to check the latest state." } : value); }
     },
     onError: (reason, captured) => { if (!captured.signal.aborted && captured.current()) setFeedback({ scopeKey: captured.scopeKey, roomUrl: "", result: null, error: reason instanceof Error ? reason.message : "The Plaid request could not be sent." }); },
   });
   const pending = request.isPending && request.variables?.scopeKey === scopeKey && !request.variables.signal.aborted;
   const start = (channel: "email" | "none") => { if (current() && !pending) request.mutate({ scopeKey, profileId, channel, signal: lifetime.current!.controller.signal, current }); };
-  // Once banking is complete — a connected bank, or six accepted months of
-  // statements — the ask is answered; the bar steps aside and the panel below
-  // carries the state.
-  if (state?.business_banking_complete) return null;
+  const mode = plaidRequestMode(banks, !!state?.business_banking_complete);
+  if (mode === "disabled") return <Callout tone="warn">Plaid is unavailable for this file. Check the selected products and connection settings before requesting bank access.</Callout>;
+  if (mode === "connected") return null;
   return (
     <PlaidRequestBarView
+      mode={mode}
       headline={connectionHeadline(state)}
       note={statementsNote(banks)}
       sending={!authScope || pending}
@@ -142,7 +163,15 @@ export function PlaidRequestBar({
       error={visible?.error ?? null}
       onSend={() => start("email")}
       onCreateLink={() => start("none")}
-      onCopy={() => { if (current() && visible?.roomUrl) void navigator.clipboard.writeText(visible.roomUrl); }}
+      onCopy={async () => {
+        if (!current() || !visible?.roomUrl) return;
+        try {
+          await navigator.clipboard.writeText(visible.roomUrl);
+          if (current()) setFeedback(value => value === visible ? { ...value, result: "Banking link copied." } : value);
+        } catch {
+          if (current()) setFeedback(value => value === visible ? { ...value, error: "Copy failed. Allow clipboard access and try again." } : value);
+        }
+      }}
     />
   );
 }

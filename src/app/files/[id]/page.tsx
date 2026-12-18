@@ -120,6 +120,7 @@ export default function FilePage() {
           router.replace(`/files/${leadId}?${query}`, { scroll: false });
         }}
         initialEvidenceTab={definition.evidenceTab ?? "requirements"}
+        initialSubmissionStep={definition.submissionStep}
         initialCommunicationChannel={communicationChannel}
         initialEmailThreadId={communicationChannel === "email" ? searchParams.get("thread") : null}
         onCommunicationNavigate={(channel) => {

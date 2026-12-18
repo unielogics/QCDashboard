@@ -300,6 +300,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
         items: [
           { label: "Dashboard", href: "/", icon: "home", match: "exact" },
           { label: "My file", href: "/pipeline", icon: "layers" },
+          { label: "Capital Readiness", href: "/client/dealer-intakes", icon: "docCheck" },
           { label: "Vault", href: "/vault", icon: "vault" },
         ],
       },

@@ -6,17 +6,18 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 import type { CSSProperties } from "react";
 import { uploadFile } from "@/lib/fileUpload";
 import { V, type CssVars } from "@/components/design-system/cssVars";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useSearchParams } from "next/navigation";
-import { api, apiBase } from "@/lib/api";
+import { apiBase } from "@/lib/api";
+import { safeRoomTabUrl } from "@/lib/appUrl";
 import { clientQueuedUploadCanSubmit, clientRequestedDocumentNeedsAction, isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
 import { isPasswordProtectedPdfUploadError, passwordProtectedPdfUploadNotice } from "@/lib/documentUpload";
 import { PfsFormModal, DebtScheduleFormModal, type PfsFormPayload, type DebtScheduleFormPayload } from "@/components/intake/DraftFinancialFormModal";
 import { chatActionStatusText, resolveChatActionTarget } from "@/components/intake/chatActionTargets";
 import { CapitalReadinessSnapshotView } from "@/components/application/CapitalReadinessPanel";
 import type { ApplicationCapitalReadinessSnapshot } from "@/lib/capitalReadiness";
-import { useCurrentUser } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { IntakeRoomPinGate } from "@/components/room/RoomPinFields";
 import { SecureSsnPanel } from "@/components/room/SecureSsnPanel";
 
@@ -46,11 +47,12 @@ type ChatAction = {
   status: string;
 };
 type ChatActionResult = { action_id: string; status: "executed" | "failed"; detail: string; download_url?: string | null; room_url?: string | null; form_url?: string | null; access_code?: string | null; delivery?: { recipient_masked?: string; provider_accepted?: boolean; status?: string } | null };
-type IntakeDetail = { room_pin_setup_required?: boolean; intake: Intake; requested_documents: RequestedDoc[]; files: UploadedFile[]; assistant_message: string; messages: ChatMessage[]; chat_actions: ChatAction[]; ai_summary?: Record<string, unknown> | null; capital_readiness?: ApplicationCapitalReadinessSnapshot | null; communication_locale?: "en" | "es" | null };
+type IntakeDetail = { upload_url?: string | null; room_pin_setup_required?: boolean; intake: Intake; requested_documents: RequestedDoc[]; files: UploadedFile[]; assistant_message: string; messages: ChatMessage[]; chat_actions: ChatAction[]; ai_summary?: Record<string, unknown> | null; capital_readiness?: ApplicationCapitalReadinessSnapshot | null; communication_locale?: "en" | "es" | null };
 type QueuedFile = { id: string; file: File; requestedDocumentId: string; status: "ready" | "uploading" | "uploaded" | "error"; message?: string; requiresRetarget?: boolean };
 
 export default function ClientDealerIntakesPage() {
   const { getToken } = useAuth();
+  const authed = useAuthedApi();
   const { data: currentUser } = useCurrentUser();
   const searchParams = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -63,39 +65,48 @@ export default function ClientDealerIntakesPage() {
   const [chatText, setChatText] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("Loading dealer intakes...");
+  const [notice, setNotice] = useState("Loading applications...");
   const [draftingDocKind, setDraftingDocKind] = useState<"pfs" | "debt_schedule" | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState("");
 
-  useEffect(() => {
-    loadRows().catch((error) => setNotice(errorMessage(error)));
-  }, []);
-
-  async function authed<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const token = await getToken();
-    return api<T>(path, { ...init, authToken: token ?? undefined });
-  }
-
-  async function loadRows() {
-    const data = await authed<Intake[]>("/buckets/client/intakes");
-    setRows(data);
-    setNotice(data.length ? "" : "No dealer AI intakes are linked to this account yet.");
-    const requestedId = searchParams?.get("intake");
-    const first = (requestedId ? data.find((row) => row.id === requestedId) : null) ?? data[0];
-    if (first && !selectedId) await openIntake(first.id);
-  }
-
-  async function openIntake(id: string) {
+  const openIntake = useCallback(async (id: string) => {
     const requestId = ++intakeRead.current;
+    if (activeIntake.current !== id) {
+      setQueuedFiles([]);
+      setChatText("");
+      setDraftingDocKind(null);
+      setNotice("Loading application...");
+    }
     setSelectedId(id); activeIntake.current = id;
     setDetail((current) => current?.intake.id === id ? current : null);
     const data = await authed<IntakeDetail>(`/buckets/client/intakes/${id}`);
     if (activeIntake.current !== id || requestId !== intakeRead.current) return;
+    setNotice("");
     setDetail(data);
     setMessages(data.messages?.length ? data.messages : [{ id: `welcome-${id}`, role: "assistant", content: data.assistant_message }]);
-  }
+  }, [authed]);
+
+  const requestedId = searchParams?.get("intake");
+  useEffect(() => {
+    let current = true;
+    intakeRead.current++;
+    authed<Intake[]>("/buckets/client/intakes").then(async (data) => {
+      if (!current) return;
+      setRows(data);
+      const first = requestedId ? data.find((row) => row.id === requestedId) : data[0];
+      if (!first) {
+        setDetail(null);
+        setSelectedId("");
+        activeIntake.current = "";
+        setNotice(requestedId ? "That application is unavailable on this account. Check your sign-in or contact your QC team." : "No applications are linked to this account yet.");
+        return;
+      }
+      await openIntake(first.id);
+    }).catch((error) => { if (current) setNotice(errorMessage(error)); });
+    return () => { current = false; };
+  }, [authed, openIntake, requestedId]);
 
   async function uploadQueued() {
     if (!detail) return;
@@ -265,28 +276,30 @@ export default function ClientDealerIntakesPage() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
+  const bankingUrl = detail && safeRoomTabUrl(detail.upload_url, window.location.origin, "banking");
+  const spanish = (detail?.communication_locale ?? detail?.intake.communication_locale ?? detail?.intake.preferred_language ?? currentUser?.ui_locale) === "es";
   return (
     <main style={page()}>
       <header style={header}>
         <div>
-          <div style={eyebrow()}>Client continuation</div>
-          <h1 style={title}>Dealer AI intakes</h1>
-          <p style={muted()}>Continue uploading documents and ask questions about your active dealer financing screen.</p>
+          <div style={eyebrow()}>{spanish ? "Mis solicitudes" : "My applications"}</div>
+          <h1 style={title}>{spanish ? "Preparación de capital" : "Capital Readiness"}</h1>
+          <p style={muted()}>{spanish ? "Seleccione una solicitud para revisar sus datos, conectar su banco o añadir documentos." : "Choose an application to review your numbers, connect your bank or add documents."}</p>
         </div>
       </header>
       <div style={grid}>
         <aside style={panel()}>
-          <h2 style={sectionTitle}>Your intakes</h2>
+          <h2 style={sectionTitle}>{spanish ? "Solicitudes" : "Applications"}</h2>
           <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
             {rows.map((row) => (
-              <button key={row.id} style={selectedId === row.id ? activeRow() : rowButton()} onClick={() => openIntake(row.id).catch((error) => setNotice(errorMessage(error)))}>
+              <button key={row.id} disabled={busy || Boolean(actionBusy) || draftBusy} style={selectedId === row.id ? activeRow() : rowButton()} onClick={() => openIntake(row.id).catch((error) => setNotice(errorMessage(error)))}>
                 <strong>{row.business_name || row.full_name}</strong>
                 <span>{row.status} | {new Date(row.updated_at).toLocaleDateString()}</span>
               </button>
             ))}
           </div>
         </aside>
-        <section style={panel()}>
+        <section style={{ ...panel(), flex: "4 1 620px" }}>
           {detail?.room_pin_setup_required ? <IntakeRoomPinGate key={detail.intake.id} locale={(detail.communication_locale ?? detail.intake.preferred_language) === "es" ? "es" : "en"} onSave={async (pin) => { await authed(`/buckets/client/intakes/${detail.intake.id}/secure-room`, { method: "POST", body: JSON.stringify({ new_passcode: pin }) }); if (activeIntake.current === detail.intake.id) await openIntake(detail.intake.id); }} /> : detail ? (
             <div style={{ display: "grid", gap: 16 }}>
               <div style={summary}>
@@ -296,7 +309,12 @@ export default function ClientDealerIntakesPage() {
                 </div>
                 <span style={statusPill()}>{detail.intake.status}</span>
               </div>
-              {detail.capital_readiness ? <CapitalReadinessSnapshotView snapshot={detail.capital_readiness} locale={(detail.communication_locale ?? detail.intake.communication_locale ?? detail.intake.preferred_language ?? currentUser?.ui_locale) === "es" ? "es" : "en"} clientSafe /> : null}
+              {bankingUrl ? <div style={box()}>
+                <h3 style={smallTitle}>{spanish ? "Banca comercial" : "Business banking"}</h3>
+                <p style={muted()}>{spanish ? "Abra su sala segura con el PIN de esta solicitud para autorizar el acceso de solo lectura con Plaid o renovar una conexión existente." : "Use this application's PIN to open your secure room. There you can authorize read-only access through Plaid or renew an existing connection."}</p>
+                <a className="btn pri" style={{ justifySelf: "start", whiteSpace: "normal" }} href={bankingUrl} referrerPolicy="no-referrer">{spanish ? "Conectar o administrar bancos" : "Connect or manage banks"}</a>
+              </div> : null}
+              {detail.capital_readiness ? <CapitalReadinessSnapshotView snapshot={detail.capital_readiness} locale={spanish ? "es" : "en"} clientSafe /> : null}
               <SecureSsnPanel key={detail.intake.id} endpoint={`/secure-ssns/account/${detail.intake.id}`} getToken={getToken} />
               <div style={twoCol}>
                 <div style={box()}>
@@ -325,7 +343,7 @@ export default function ClientDealerIntakesPage() {
                 </div>
                 <div style={box()}>
                   <h3 style={smallTitle}>Upload more files</h3>
-                  <input ref={fileInputRef} type="file" multiple onChange={(event) => addFiles(event.target.files)} />
+                  <input ref={fileInputRef} type="file" style={{ width: "100%", minWidth: 0 }} multiple onChange={(event) => addFiles(event.target.files)} />
                   <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
                     {queuedFiles.map((item) => (
                       <div key={item.id} style={fileRow()}>
@@ -400,29 +418,29 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
-const page = (): CSSProperties => ({ padding: 32, minHeight: "100vh", background: V.bg, color: V.ink });
+const page = (): CSSProperties => ({ padding: "clamp(10px, 3vw, 32px)", minHeight: "100vh", background: V.bg, color: V.ink });
 const header: CSSProperties = { maxWidth: 1320, margin: "0 auto 18px" };
 const eyebrow = (): CSSProperties => ({ color: V.ink3, fontSize: 12, fontWeight: 900, letterSpacing: 0, textTransform: "uppercase" });
 const title: CSSProperties = { margin: "4px 0", fontSize: 34, letterSpacing: 0 };
 const muted = (): CSSProperties => ({ margin: 0, color: V.ink3 });
-const grid: CSSProperties = { maxWidth: 1320, margin: "0 auto", display: "grid", gridTemplateColumns: "320px minmax(0, 1fr)", gap: 16, alignItems: "start" };
-const panel = (): CSSProperties => ({ background: V.surface, border: `1px solid ${V.line}`, borderRadius: 18, padding: 18, boxShadow: V.shadow });
+const grid: CSSProperties = { maxWidth: 1320, margin: "0 auto", display: "flex", flexWrap: "wrap", gap: 16, alignItems: "start" };
+const panel = (): CSSProperties => ({ flex: "1 1 260px", minWidth: 0, overflowWrap: "anywhere", background: V.surface, border: `1px solid ${V.line}`, borderRadius: 18, padding: 18, boxShadow: V.shadow });
 const sectionTitle: CSSProperties = { margin: 0, fontSize: 20 };
 const rowButton = (): CSSProperties => ({ border: `1px solid ${V.line}`, background: V.surface, borderRadius: 12, padding: 12, display: "grid", gap: 4, textAlign: "left", cursor: "pointer", color: V.ink });
 const activeRow = (): CSSProperties => ({ ...rowButton(), borderColor: V.petrol, background: V.petrolSoft });
-const summary: CSSProperties = { display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" };
+const summary: CSSProperties = { display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" };
 const statusPill = (): CSSProperties => ({ border: `1px solid ${V.lineStrong}`, borderRadius: 999, padding: "8px 12px", fontWeight: 800, color: V.ink2 });
-const twoCol: CSSProperties = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 };
+const twoCol: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 14 };
 const box = (): CSSProperties => ({ border: `1px solid ${V.line}`, borderRadius: 14, padding: 14, background: V.surface2, display: "grid", gap: 10 });
 const smallTitle: CSSProperties = { margin: 0, fontSize: 15 };
 const docRow = (): CSSProperties => ({ display: "flex", justifyContent: "space-between", gap: 10, borderBottom: `1px solid ${V.line}`, padding: "8px 0" });
 const fillOnlineLink = (): CSSProperties => ({ background: "none", border: "none", color: V.petrol, fontSize: 12, fontWeight: 700, cursor: "pointer", padding: 0, textDecoration: "underline" });
-const fileRow = (): CSSProperties => ({ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 220px auto", gap: 8, alignItems: "center", border: `1px solid ${V.line}`, borderRadius: 10, padding: 8, background: V.surface });
+const fileRow = (): CSSProperties => ({ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8, alignItems: "center", border: `1px solid ${V.line}`, borderRadius: 10, padding: 8, background: V.surface });
 const primary = (): CSSProperties => ({ border: 0, borderRadius: 999, minHeight: 40, padding: "0 16px", background: V.ink, color: V.inverse, fontWeight: 900, cursor: "pointer" });
 const messagesBox: CSSProperties = { display: "flex", flexDirection: "column", gap: 8, maxHeight: 280, overflowY: "auto" };
 const assistant = (): CSSProperties => ({ alignSelf: "flex-start", maxWidth: "80%", border: `1px solid ${V.line}`, background: V.brandSoft, color: V.ink, borderRadius: 14, padding: 12, lineHeight: 1.4 });
 const userBubble = (): CSSProperties => ({ alignSelf: "flex-end", maxWidth: "80%", background: V.ink, color: V.inverse, borderRadius: 14, padding: 12, lineHeight: 1.4 });
-const composer: CSSProperties = { display: "grid", gridTemplateColumns: "1fr auto", gap: 8 };
+const composer: CSSProperties = { display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8 };
 const input = (): CSSProperties => ({ border: `1px solid ${V.lineStrong}`, borderRadius: 999, padding: "0 14px", minHeight: 40, outline: "none" });
 const noticeBox = (): CSSProperties => ({ border: `1px solid ${V.warn}`, background: V.warnBg, color: V.warn, borderRadius: 12, padding: 12, marginTop: 12 });
 const chatActions = (): CSSProperties => ({ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${V.line}` });

@@ -60,14 +60,15 @@ export type SectionDefinition = {
   activeTab: "conversation" | "workspace";
   workspaceSection?: "overview" | "documents" | "client" | "credit" | "contracts" | "package";
   evidenceTab?: "requirements" | "banking";
+  submissionStep?: number;
 };
 
 export const SECTION_DEFINITIONS: Record<FileSection, SectionDefinition> = {
   conversation: { key: "conversation", label: "Underwriter chat", hint: "Ask the AI about this file", view: "workspace", activeTab: "conversation" },
   overview: { key: "overview", label: "Overview", hint: "Who, what, and where it stands", view: "workspace", activeTab: "workspace", workspaceSection: "overview" },
   documents: { key: "documents", label: "Documents", hint: "The room, checklist and uploads", view: "workspace", activeTab: "workspace", workspaceSection: "documents" },
-  evidence: { key: "evidence", label: "Evidence & programs", hint: "Requirements, fit and readiness", view: "underwriting", activeTab: "workspace", evidenceTab: "requirements" },
-  banking: { key: "banking", label: "Banking", hint: "Statements and connected accounts", view: "underwriting", activeTab: "workspace", evidenceTab: "banking" },
+  evidence: { key: "evidence", label: "Evidence & programs", hint: "Requirements, fit and readiness", view: "workspace", activeTab: "workspace", submissionStep: 2, evidenceTab: "requirements" },
+  banking: { key: "banking", label: "Banking", hint: "Statements and connected accounts", view: "workspace", activeTab: "workspace", submissionStep: 2, evidenceTab: "banking" },
   financials: { key: "financials", label: "Financials", hint: "Coverage plan, earnings and debt", view: "financials", activeTab: "workspace" },
   communications: { key: "communications", label: "Communications", hint: "Client thread, email, SMS", view: "communications", activeTab: "workspace" },
   package: { key: "package", label: "Package", hint: "Summary, lender packet, delivery", view: "production", activeTab: "workspace" },

@@ -26,6 +26,33 @@ const metric: CapitalReadinessMetric = {
 };
 
 describe("numbers-first readiness presentation", () => {
+  it("shows Plaid observations beyond the first eight metrics with their month and no document or acceptance claims", () => {
+    const source = { kind: "plaid_assets", period: "2026-11", currency: "USD" };
+    const snapshot: ApplicationCapitalReadinessSnapshot = {
+      id: "snapshot", profile_id: "p", snapshot_version: 1, policy_key: "qc", policy_version: 1, formula_version: "score_v2",
+      evidence_fingerprint: "f", as_of: "2026-12-01", created_at: "2026-12-01", review_status: "provisional",
+      score: null, band: "insufficient_evidence", evidence_coverage_pct: 0, confidence_pct: 0,
+      metrics: [
+        ...Array.from({ length: 8 }, (_, i) => ({ ...metric, key: "extra_" + i })),
+        { key: "average_daily_balance", label: "Balance", status: "observed", value: 1376, unit: "currency", source },
+        { key: "low_balance", label: "Low", status: "observed", value: -17, unit: "currency", source },
+        { key: "deposit_frequency", label: "Count", status: "observed", value: 12, unit: "count_per_month", source },
+      ],
+      pillars: [], strengths: [], blockers: [], phases: [], program_opportunities: [], source_manifest: [],
+    };
+    for (const locale of ["en", "es"] as const) {
+      const html = renderToStaticMarkup(createElement(CapitalReadinessSnapshotView, { snapshot, locale, clientSafe: true }));
+      expect(html.match(/Plaid Assets · 2026-11/g)).toHaveLength(3);
+      expect(html).toContain("$1,376");
+      expect(html).toContain("-$17");
+      expect(html).toContain(locale === "es" ? "Depósitos al mes" : "Deposits per month");
+      expect(html).toContain(locale === "es" ? "Observado" : "Observed");
+    }
+    const staff = renderToStaticMarkup(createElement(MetricCard, { metric: snapshot.metrics[8], locale: "en", sourcePeriodLabel: "Source period" }));
+    expect(staff).toContain("Informational only");
+    expect(staff).not.toMatch(/accepted fact|Source reference needs review/);
+  });
+
   it("does not hide a server score or useful margins because identity has a warning", () => {
     const snapshot: ApplicationCapitalReadinessSnapshot = {
       id: "snapshot-1", profile_id: "profile-1", snapshot_version: 2,

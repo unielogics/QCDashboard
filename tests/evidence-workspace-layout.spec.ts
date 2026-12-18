@@ -22,7 +22,8 @@ test.beforeAll(async () => {
   };
   const mocks: Record<string, string> = {
     "@/hooks/useApi": hookNames.map(name => `export const ${name}=${hooks[name] ?? "()=>({isPending:false,isLoading:false,data:null,mutateAsync:async()=>({}),refetch:async()=>({})})"};`).join("\n"),
-    "@/lib/consoleAuth": "export const useConsoleAuth=()=>({isLoaded:true,isSignedIn:true,userId:'staff-one',sessionId:'session-one',getToken:async()=>null});export const isVisualQa=false;export const visualQaUser=()=>null;",
+    "@/lib/consoleAuth": "export const useConsoleAuth=()=>({isLoaded:true,isSignedIn:true,userId:'staff-one',sessionId:'session-one',getToken:async()=>'synthetic-session'});export const isVisualQa=false;export const visualQaUser=()=>null;",
+    "@/lib/api": "export * from './src/lib/api';export const api=(path,options)=>window.fixtureApi(path,options);",
     "@/lib/productionTrainingCall": "export const useProductionCall=()=>window.fixtureApi;",
     "@/components/design-system/ConfirmationProvider": "export const useConfirmAction=()=>async()=>true;",
     "@/hooks/useDebtScheduleReview": "export const useDebtScheduleReviewSummary=()=>({loading:false,read:0,onSchedule:0,missingAnswers:0,draftComplete:true,publishNeeded:false});export const useDebtScheduleWorkspace=()=>({data:null,isLoading:false});export const useEmailDebtScheduleLink=()=>({isPending:false,mutateAsync:async()=>({})});",
@@ -45,6 +46,13 @@ test.beforeAll(async () => {
     const verification={ownership_total:100,ownership_complete:true,owner_contact_complete:true,owner_count:1,required_credit_owner_count:1,completed_credit_owner_count:0,pending_credit_owner_ids:[],missing_credit_contact_owner_ids:[],bank_linked:false,bank_connection_count:0,bank_statement_months:6,credit_returned:false,owner_credit_complete:false,business_banking_complete:true,evidence_complete:false,ready_for_step_2:true,unlocked:false,ownership_blockers:[],credit_blockers:[],banking_blockers:[],blockers:[]};
     const banking={connections:[],asset_reports:[],manual_statement_files:[{...evidence('bank','Operating bank statements.pdf'),months,analysis_status:'completed',content_type:'application/pdf'}],manual_statement_months:months,manual_statement_file_count:1,manual_statement_accepted_count:1,manual_statement_pending_count:0,manual_statement_rejected_count:0,manual_statement_failed_count:0,evidence_processing_count:0,bank_connection_count:0,statements_enabled:false,assets_enabled:true,can_manage_plaid_settings:false,manual_override:false,manual_override_reason:null};
     window.fixtureAccounts={accounts:[{key:'checking-one',label:'Example operating account ••1234',members:['checking-one'],months,accepted_months:months,sub_accounts:[]}],counted:['checking-one'],aliases:{}};
+    Object.assign(banking,{enabled:true,environment:'sandbox',consent_product_scope:['assets'],available_products:['assets'],selected_products:['assets'],items:[]});
+    if(query.has('plaid-repair')){
+      verification.bank_connection_count=2;
+      const item={environment:'sandbox',accounts_label:'Operating account',products:['assets'],pending_products:[],unavailable_products:[],statement_months:[],authorization_state:'authorized',last_pulled_at:date,next_refresh_at:date,auto_refresh:true,status:'active'};
+      banking.items=[{...item,id:'a',institution_name:'Example Bank'},{...item,id:'b',institution_name:'Fictional Trust',status:'error',auto_refresh:false,update_mode_reason:'login_required'}];
+      banking.asset_reports=['ready','ingested','ingest_error'].map(status=>({id:status,status,environment:'sandbox',days_requested:210,created_at:date}));
+    }
     const workspace={profile_id:'profile-one',primary_bucket_id:'bucket-one',primary_bucket_name:'Example Fabrication evidence',program_readiness:readiness,verification,banking,bank_evidence:{source:'manual',connected_institutions:0,banking_access_complete:true,accepted_statement_months:months,required_statement_months:6,statement_coverage_complete:true,processing_files:1,needs_attention_files:1,reconnect_required:false,counted_accounts:['checking-one']},forms:{forms:[],packets:[]},evidence:{profile_id:'profile-one',sources:[],files,total_files:files.length,review_file_count:files.length,blockers:[]},supporting_group:{id:'supporting-one',name:'Supporting / Other',file_count:1},processing:{total_files:files.length,analyzing_files:1,accepted_files:1,needs_attention_files:1,failed_files:0,has_processing:true},can_manage_evidence:true,can_manage_plaid_settings:false,can_upload:!query.has('disabled')};
     if(query.has('pending-bank')){verification.business_banking_complete=false;verification.bank_statement_months=4;workspace.bank_evidence.statement_coverage_complete=false;workspace.bank_evidence.accepted_statement_months=months.slice(0,4);banking.manual_statement_months=months.slice(0,4);const bank=requirements[3];bank.status='received_unverified';bank.verified_coverage_complete=false;bank.coverage={current:4,required:6,unit:'months'};bank.verified_coverage={...bank.coverage};}
     window.fixtureActions=[];window.fixtureCalls=[];window.fixtureApi=async(p,o={})=>{window.fixtureCalls.push([o.method||'GET',p,o.body?JSON.parse(o.body):null]);if(p.endsWith('/evidence-workspace'))return structuredClone(workspace);if(p.endsWith('/document-associations'))return{profile_id:'profile-one',revision:1,expected_entity:'Example Fabrication',documents:[]};if(p.includes('/evidence/files/')&&p.includes('/url'))return{url:location.origin+'/sample.pdf',expires_in:600};if(p.endsWith('/banking/debt-payees'))return{obligations:[],payees:[],schedule_complete:true,available:true};if(p.endsWith('/room/deliveries'))return[];if(p.endsWith('/room/reminders'))return{room_url:'https://room.example.test/secure-bank',overall_status:'created',deliveries:[]};throw Error('Unexpected synthetic API: '+p)};
@@ -100,6 +108,38 @@ test("section keyboard navigation and file preview keep the original inventory a
   await page.getByRole("button", { name: "Preview Equipment vendor quote.pdf", exact: true }).click(); const reader = page.getByRole("dialog", { name: "Evidence review", exact: true }); await expect(reader).toContainText("Equipment vendor quote.pdf"); await reader.getByRole("button", { name: "Close review", exact: true }).click(); await expect(reader).toHaveCount(0);
   await capture(page, "files-light", info.project.name); await rail.getByRole("tab", { name: /^All files/ }).focus(); await page.keyboard.press("Home"); await expect(documents).toHaveAttribute("aria-selected", "true"); await page.keyboard.press("ArrowRight"); await expect(rail.getByRole("tab", { name: /^Banking/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "Business bank evidence", exact: true })).toBeVisible(); await noOverflow(page); expect(errors).toEqual([]);
+});
+
+test("accepted uploads retain an optional Plaid request without sending a reminder", async ({ page }) => {
+  const errors = await open(page);
+  await tabs(page).getByRole("tab", { name: /^Banking/ }).click();
+  const bar = page.getByRole("region", { name: "Plaid bank connection" });
+  await expect(bar).toContainText("Optional");
+  await bar.getByRole("button", { name: "Create banking link" }).click();
+  await expect(bar.getByRole("button", { name: "Copy banking link" })).toBeVisible();
+  const calls = await page.evaluate(() => (window as unknown as { fixtureCalls: Array<[string, string, unknown]> }).fixtureCalls);
+  expect(calls.filter(([method]) => method !== "GET")).toEqual([["POST", "/application-profiles/profile-one/room/reminders", { purpose: "bank_connect", email_room_link: false, sms_reminder: false }]]);
+  expect(errors).toEqual([]);
+});
+
+test("banking shows per-connection refresh and repair even on a completed file", async ({ page }) => {
+  const errors = await open(page, "?plaid-repair");
+  await tabs(page).getByRole("tab", { name: /^Banking/ }).click();
+  await expect(page.getByRole("region", { name: "Plaid bank connection" })).toContainText("Needs attention");
+  await expect(page.locator(".bank-connection-row").first()).toContainText("Next refresh");
+  await expect(page.locator(".bank-connection-row").last()).toContainText("Reconnect");
+  await expect(page.locator(".bank-connection-row").last()).toContainText("Automatic refresh off");
+  await page.getByRole("button", { name: "Asset reports" }).click();
+  const reports = page.locator(".bank-assets-workspace");
+  await expect(reports).toContainText("Saved");
+  await expect(reports).toContainText("Importing");
+  await expect(reports).toContainText("Import failed");
+  await expect(reports.getByRole("button", { name: "Refresh report" })).toBeDisabled();
+  await page.getByRole("button", { name: "Refresh banking status" }).click();
+  const calls = await page.evaluate(() => (window as unknown as { fixtureCalls: Array<[string, string, unknown]> }).fixtureCalls);
+  expect(calls.filter(([method]) => method !== "GET")).toEqual([]);
+  await noOverflow(page);
+  expect(errors).toEqual([]);
 });
 
 test("header tools, upload and no-send banking link remain usable", async ({ page }, info) => {

@@ -7,7 +7,7 @@ export type CapitalReadinessBand =
   | "six_to_twelve_months"
   | "one_plus_year"
   | "insufficient_evidence";
-export type CapitalReadinessMetricStatus = "concerning" | "acceptable" | "healthy" | "very_strong" | "unavailable";
+export type CapitalReadinessMetricStatus = "concerning" | "acceptable" | "healthy" | "very_strong" | "unavailable" | "observed" | "accepted";
 
 export type FinancialFactCitation = {
   file_id: string;
@@ -75,6 +75,9 @@ export type CapitalReadinessMetric = {
   confidence_pct?: number | null;
   target_value?: number | null;
   source?: {
+    kind?: string | null;
+    period?: string | null;
+    fact_status?: string | null;
     fact_citations?: FinancialFactCitation[];
     citation_status?: FinancialCitationStatus;
     citation_reason?: string | null;
@@ -305,6 +308,8 @@ const METRIC_LABELS: Record<CapitalReadinessMetricStatus, string> = {
   healthy: "Healthy",
   very_strong: "Very strong",
   unavailable: "Unavailable",
+  observed: "Observed",
+  accepted: "Accepted",
 };
 
 export function capitalReadinessBandLabel(band: CapitalReadinessBand, locale: "en" | "es" = "en"): string {
