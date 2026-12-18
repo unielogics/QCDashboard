@@ -36,6 +36,15 @@ export type UnifiedDocumentProgress = {
   bucket_progress_label: string;
 };
 
+export type PlaidMonitoring = {
+  status: "reconnect" | "error" | "overdue" | "paused" | "pending" | "active" | "disconnected";
+  connection_count: number;
+  auto_refresh_count: number;
+  last_evidence_at: string | null;
+  next_refresh_at: string | null;
+  latest_report_status: string | null;
+};
+
 export type UnifiedFileRow = {
   id: string;
   source_kind: UnifiedSourceKind;
@@ -91,6 +100,7 @@ export type UnifiedFileRow = {
   capital_readiness_critical_blocker_count?: number;
   capital_readiness_overdue_milestone_count?: number;
   capital_readiness_as_of?: string | null;
+  plaid_monitoring?: PlaidMonitoring | null;
   health: string;
   health_tone: UnifiedTone;
   coverage: string;

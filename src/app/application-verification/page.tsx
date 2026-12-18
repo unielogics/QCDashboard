@@ -66,6 +66,7 @@ async function publicCall<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 function bankUpdateMessage(item: BankConnection): string {
+  if (item.update_mode_reason === "no_bank_accounts") return "Plaid did not receive an account. Select a business checking account or connect a different bank.";
   if (item.update_mode_reason === "new_accounts_available") return "New business accounts are available to add.";
   if (item.update_mode_reason === "pending_expiration") return "This authorization is expiring and needs renewal.";
   if (item.update_mode_reason === "pending_disconnect") return "This connection is scheduled to disconnect unless renewed.";
@@ -77,9 +78,10 @@ export default function ApplicationVerificationPage() {
   const [token, setToken] = useState("");
   const [data, setData] = useState<Verification | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [linkToken, setLinkToken] = useState<string | null>(null);
+  const busy = working || Boolean(linkToken);
   const [linkMode, setLinkMode] = useState<"initial" | "update">("initial");
   const [linkItemId, setLinkItemId] = useState<string | null>(null);
   const [signer, setSigner] = useState("");
@@ -109,7 +111,12 @@ export default function ApplicationVerificationPage() {
 
   const onPlaidSuccess = useCallback(
     async (publicToken: string | null, metadata: { institution?: { name?: string } | null }) => {
-      if (!token || (linkMode === "initial" && !publicToken) || (linkMode === "update" && !linkItemId)) return;
+      clearRoomHandoff();
+      setLinkToken(null);
+      if (!token || (linkMode === "initial" && !publicToken) || (linkMode === "update" && !linkItemId)) {
+        setError("The bank returned an incomplete response. Please try again.");
+        return;
+      }
       setBusy(true);
       setError("");
       try {
@@ -126,13 +133,11 @@ export default function ApplicationVerificationPage() {
               body: JSON.stringify({
                 public_token: publicToken,
                 institution_name: metadata.institution?.name ?? null,
-                is_primary_operating: !data?.items.length,
+                is_primary_operating: !data?.items.some((item) => item.status !== "removed" && item.status !== "revoked"),
               }),
             },
           );
         }
-        clearRoomHandoff();
-        setLinkToken(null);
         setMessage(
           linkMode === "update"
             ? "Accounts updated. Verified bank evidence is refreshing now."
@@ -145,13 +150,17 @@ export default function ApplicationVerificationPage() {
         setBusy(false);
       }
     },
-    [data?.items.length, linkItemId, linkMode, load, token],
+    [data?.items, linkItemId, linkMode, load, token],
   );
 
   const { open, ready, error: plaidError } = usePlaidLink({
     token: linkToken,
     onSuccess: onPlaidSuccess,
-    onExit: () => setLinkToken(null),
+    onExit: (error) => {
+      clearRoomHandoff();
+      setLinkToken(null);
+      if (error) setError("The bank connection closed before it could finish. Please try again.");
+    },
   });
 
   useEffect(() => {
@@ -159,8 +168,12 @@ export default function ApplicationVerificationPage() {
   }, [linkToken, open, ready]);
 
   useEffect(() => {
-    if (plaidError) setError("The secure bank connection window could not load.");
-  }, [plaidError]);
+    if (linkToken && plaidError) {
+      clearRoomHandoff();
+      setLinkToken(null);
+      setError("The secure bank connection window could not load.");
+    }
+  }, [linkToken, plaidError]);
 
   async function authorize() {
     if (!token || !agreed || signer.trim().length < 2) return;
@@ -197,7 +210,7 @@ export default function ApplicationVerificationPage() {
         token,
         returnTo: window.location.href,
         mode: "initial",
-        isPrimaryOperating: !data?.items.length,
+        isPrimaryOperating: !data?.items.some((item) => item.status !== "removed" && item.status !== "revoked"),
       });
       setLinkMode("initial");
       setLinkItemId(null);
@@ -317,6 +330,7 @@ export default function ApplicationVerificationPage() {
     return <main className="application-verification-page"><div className="application-verification-state"><QCMark size={42} /><h1>Secure verification unavailable</h1><p>{error || "Request a new link from your Qualified Commercial advisor."}</p></div></main>;
   }
 
+  const connections = data.items.filter((item) => item.status !== "removed" && item.status !== "revoked");
   return (
     <main className="application-verification-page">
       <header className="application-verification-brand">
@@ -349,13 +363,14 @@ export default function ApplicationVerificationPage() {
             </div>
           ) : (
             <>
-              <button type="button" className="application-verification-primary" disabled={busy} onClick={() => void connectBank()}>{data.items.length ? "Add another institution" : "Connect business bank"}</button>
+              {!connections.length && data.items.some((item) => item.status === "revoked") ? <p>Bank access ended. Connect your bank again to share updated records.</p> : null}
+              <button type="button" className="application-verification-primary" disabled={busy} onClick={() => void connectBank()}>{connections.length ? "Add another institution" : "Connect business bank"}</button>
               <div className="application-verification-banks">
-                {data.items.map((item) => (
+                {connections.map((item) => (
                   <div key={item.id} className="application-verification-bank">
                     <div><strong>{item.institution_name || "Connected institution"}</strong><span>{item.accounts_label || "Business accounts"} | {item.statement_months.length ? `${item.statement_months.length} statement months` : "Evidence syncing"}</span>{item.unavailable_products.length ? <span>This institution cannot provide Statement PDFs through Plaid. Upload the requested bank PDFs instead.</span> : item.pending_products.length ? <span>Authorize {item.pending_products.map((product) => product === "assets" ? "Assets" : "Statement PDFs").join(" and ")} for this bank.</span> : item.update_mode_reason ? <span>{bankUpdateMessage(item)}</span> : null}</div>
-                    {item.pending_products.length ? <button type="button" disabled={busy} onClick={() => void updateBank(item, false)}>{item.pending_products.length === 1 ? `Enable ${item.pending_products[0] === "assets" ? "Assets" : "Statement PDFs"}` : "Authorize products"}</button> : item.update_mode_reason && !item.update_mode_account_selection ? <button type="button" disabled={busy} onClick={() => void updateBank(item, false)}>Repair connection</button> : null}
-                    <button type="button" disabled={busy} onClick={() => void updateBank(item, true)}>{item.update_mode_account_selection ? "Review new accounts" : "Add accounts"}</button>
+                    {item.pending_products.length ? <button type="button" disabled={busy} onClick={() => void updateBank(item, false)}>{item.pending_products.length === 1 ? `Enable ${item.pending_products[0] === "assets" ? "Assets" : "Statement PDFs"}` : "Authorize products"}</button> : item.update_mode_reason && item.update_mode_reason !== "statements_unavailable" && !item.update_mode_account_selection ? <button type="button" disabled={busy} onClick={() => void updateBank(item, false)}>Repair connection</button> : null}
+                    <button type="button" disabled={busy} onClick={() => void updateBank(item, true)}>{item.update_mode_reason === "no_bank_accounts" ? "Select accounts" : item.update_mode_account_selection ? "Review new accounts" : "Add accounts"}</button>
                     {item.is_primary_operating ? <b>Primary operating</b> : <button type="button" disabled={busy} onClick={() => void setPrimary(item.id)}>Make primary</button>}
                     <button type="button" disabled={busy} onClick={() => void disconnectBank(item.id)}>Disconnect</button>
                   </div>

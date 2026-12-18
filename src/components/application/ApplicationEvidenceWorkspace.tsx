@@ -203,7 +203,12 @@ export function ApplicationEvidenceWorkspace({
   const workspace = useQuery({
     queryKey,
     queryFn: () => apiCall<EvidenceWorkspace>(`/application-profiles/${profileId}/evidence-workspace`),
-    refetchInterval: (query) => query.state.data?.processing.has_processing ? 4000 : false,
+    refetchInterval: (query) => {
+      if (query.state.error) return false;
+      if (query.state.data?.processing.has_processing) return 4000;
+      if (tab !== "banking") return false;
+      return query.state.data?.banking.asset_reports?.some(report => ["pending", "ready"].includes(report.status)) ? 15_000 : 60_000;
+    },
     refetchOnWindowFocus: true,
   });
   const data = workspace.data;
@@ -549,7 +554,7 @@ export function ApplicationEvidenceWorkspace({
   const attaching = action?.kind === "reassign" && !assignments.length;
 
   if (workspace.isLoading && !data) return <div className="empty">Loading documents...</div>;
-  if (!data) return <Callout tone="bad">{workspace.error instanceof Error ? workspace.error.message : "Evidence and banking are unavailable."}</Callout>;
+  if (!data || (tab === "banking" && workspace.isError)) return <Callout tone="bad">Evidence and banking could not be refreshed. <Btn size="sm" disabled={workspace.isFetching} onClick={() => void workspace.refetch()}>Try again</Btn></Callout>;
 
   return <section className={cx("application-evidence-workspace", styles.workspace)} aria-label={documentsOnly ? "Merchant reports workspace" : "Evidence and banking workspace"}>
     <header className={styles.header}>
@@ -657,8 +662,11 @@ export function ApplicationEvidenceWorkspace({
 
     <div className={styles.panel} role="tabpanel" id={`${tabsId}-panel-banking`} aria-labelledby={`${tabsId}-tab-banking`} hidden={tab !== "banking"}>
     {/* Plaid first: the request sits above everything else on the Banking sub-tab. */}
-    {tab === "banking" ? <PlaidRequestBar profileId={profileId} state={data.verification} banks={data.banking} onSent={refresh} /> : null}
-    {tab === "banking" ? <BankAccountsCard profileId={profileId} canEdit={canCreatePrograms || true} onSaved={refresh} /> : null}
+    {tab === "banking" ? <>
+      <PlaidRequestBar profileId={profileId} state={data.verification} banks={data.banking} onSent={refresh} />
+      <div><Btn size="sm" disabled={workspace.isFetching} onClick={() => void workspace.refetch()}>Refresh banking status</Btn></div>
+    </> : null}
+    {tab === "banking" ? <BankAccountsCard profileId={profileId} canEdit={data.can_manage_evidence} onSaved={refresh} /> : null}
     {tab === "banking" ? <><BankingPanel
       profileId={profileId}
       sourceKind="intake"

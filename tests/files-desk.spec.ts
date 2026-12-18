@@ -78,7 +78,16 @@ window.__fx={
     {profile_id:'profile-e',intake_id:'e',business_name:'Sunrise Equipment Rental',full_name:'Omar Haddad',variant:'mca_refi_v1',workspace_state:'closed',workspace_state_reason:'denied',status:'soon',ready_since:null,is_new:false,computed_on:'2026-11-29',debts:1,tracked:1,as_of_earliest:'2026-10-15',stated_total:42000,estimated_total:36400,paid_since:5600,monthly_stated:4200,monthly_freed:0,headline:'Kestrel Funding finishes around Jan 12, 2027.',signals:[]},
   ]},
   refreshed:0,
-};`;
+};
+if (location.search.includes('plaid')) {
+  const rows=window.__fx.unifiedRows;
+  const bank={connection_count:2,auto_refresh_count:2,status:'active',last_evidence_at:'2026-12-01T16:00:00Z',next_refresh_at:'2026-12-31T16:00:00Z',latest_report_status:'ingested'};
+  Object.assign(rows[0],{title:'Harbor Autos',plaid_monitoring:bank});
+  Object.assign(rows[1],{title:'Former Applicant',plaid_monitoring:{...bank,status:'paused',auto_refresh_count:0,next_refresh_at:null}});
+  if (location.search.includes('dealer-only')) rows.push({id:'dealer:demo',source_kind:'dealer',source_id:'demo',dealer_id:'demo',title:'Dealer Only',plaid_monitoring:bank});
+  const added=(id,title,plaid_monitoring)=>({id,source_kind:'intake',source_id:id,profile_id:'profile-'+id,intake_id:id,title,pipeline_status:'submitted',plaid_monitoring});
+  rows.push({...rows[0],id:'another-source'},added('b','Brooklyn Hardware',{...bank,status:'reconnect',auto_refresh_count:1,latest_report_status:'ingest_error'}),added('c','City Studio',{...bank,status:'pending',latest_report_status:'ready'}),added('d','No Bank',null));
+}`;
 
 test.beforeAll(async () => {
   const root = process.cwd();
@@ -101,7 +110,7 @@ test.beforeAll(async () => {
     useUpdateAttentionItem: "()=>({isPending:false,variables:null,mutateAsync:async()=>({})})",
     useProposedActionItems: "(enabled,status,bucketId)=>{useVersion();return {data:enabled===false?undefined:window.__fx.suggestions.filter(item=>!bucketId||item.bucket_id===bucketId),isLoading:false,isError:false,refetch:async()=>{}}}",
     useDecideActionItem: "()=>({isPending:false,mutateAsync:async(args)=>{window.__fx.decided.push(args);window.__fx.suggestions=window.__fx.suggestions.filter(item=>item.id!==args.itemId);bump();return {}}})",
-    useUnifiedOperatorFiles: "()=>({data:{items:window.__fx.unifiedRows,rollup:{total:14,working:9,pipeline_economics:window.__fx.economics}},isLoading:false})",
+    useUnifiedOperatorFiles: "()=>{useVersion();return {data:{items:window.__fx.unifiedRows,rollup:{total:window.__fx.unifiedRows.length,working:9,pipeline_economics:window.__fx.economics}},isLoading:false,isError:location.search.includes('fail-refresh')&&!window.__fx.retried,refetch:()=>{window.__fx.retried=true;bump();}}}",
     useClients: "()=>({data:window.__fx.clients})",
     useFileActivity: "(group,options)=>{const all=window.__fx.activity.filter(item=>group==='all'||item.group===group);const limit=options?.limit??40;return {data:{items:all.slice(0,limit),next_before:all.length>limit?all[limit-1].occurred_at:null},isLoading:false,isFetching:false,isError:false,refetch:async()=>{}}}",
     useIntakeCommunicationUnreadBatch: "()=>({data:{items:window.__fx.unread},isLoading:false,isError:false})",
@@ -141,7 +150,7 @@ test.beforeAll(async () => {
   });
   script = await readFile(path.join(directory, "app.js"));
   moduleCss = await readFile(path.join(directory, "app.css"));
-  execFileSync(path.join(root, "node_modules/.bin/tailwindcss"), ["-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  execFileSync(process.execPath, [projectRequire.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   globalCss = await readFile(path.join(directory, "globals.css"));
   extrasCss = await readFile(path.join(root, "src/app/app-extras.css"));
 });
@@ -191,13 +200,69 @@ async function expectNoSpill(page: Page) {
 const shot = (page: Page, name: string, project: string) =>
   process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`), fullPage: true }) : Promise.resolve();
 
+test("Plaid monitoring reveals reconnects before scoring, supports closed profiles, and separates saved and pending reports", async ({ page }, info) => {
+  const errors = await open(page, "?view=desk&plaid");
+  const shortcut = page.getByRole("link", { name: "Readiness & Plaid" });
+  await expect(shortcut).toContainText("2");
+  await shortcut.click();
+  const monitor = page.getByRole("region", { name: "Plaid monitoring" });
+  const rows = monitor.getByRole("article");
+  await expect(rows).toHaveCount(4);
+  await expect(monitor).toContainText("1 active · 2 need attention · 1 pending");
+  await expect(rows.first()).toContainText("Readiness not calculated");
+  await expect(rows.first()).toContainText("Auto-refresh 1 / 2");
+  await expect(rows.first()).toContainText("Reconnect");
+  await expect(rows.first()).toContainText("Import failed");
+  await expect(rows.first().getByRole("link", { name: "Open banking for Brooklyn Hardware" })).toHaveAttribute("href", "/files/b?section=banking");
+  await expect(rows.nth(1)).toContainText("Closed file");
+  await expect(rows.nth(1)).toContainText("Paused");
+  await expect(rows.nth(2)).toContainText("Importing");
+  await expect(rows.last()).toContainText("Saved");
+  await expect(rows.last()).toContainText("Latest evidence · Dec 1, 2026");
+  await expect(rows.last()).toContainText("Next refresh · Dec 31, 2026");
+  await expect(rows.last().getByRole("link", { name: "Harbor Autos", exact: true })).toHaveAttribute("href", "/files/a?section=financials");
+  await expect(page.getByRole("region", { name: "Capital Readiness overview" })).toContainText("Critical blockers1");
+  await expectNoSpill(page);
+  await shot(page, "desk-plaid", info.project.name);
+  const filter = monitor.getByRole("combobox");
+  await filter.selectOption("attention");
+  await expect(rows).toHaveCount(2);
+  await filter.selectOption("ready_soon");
+  await expect(rows).toHaveCount(1);
+  await filter.selectOption("all");
+  await monitor.getByRole("searchbox").fill("no bank");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("No connection");
+  expect(errors).toEqual([]);
+});
+
+test("Plaid monitoring opens Capital OS banking before a dealer has a funding file", async ({ page }) => {
+  const errors = await open(page, "?view=desk&plaid&dealer-only");
+  const monitor = page.getByRole("region", { name: "Plaid monitoring" });
+  await monitor.getByRole("searchbox").fill("dealer only");
+  await expect(monitor.getByRole("article")).toContainText("Readiness not calculated");
+  await expect(monitor.getByRole("link", { name: "Open banking for Dealer Only" }))
+    .toHaveAttribute("href", "https://audit.qualifiedcommercial.com/dealers/demo/documents#plaid");
+  expect(errors).toEqual([]);
+});
+
+test("Plaid monitoring hides stale data after failed refresh and recovers on retry", async ({ page }) => {
+  const errors = await open(page, "?view=desk&plaid&fail-refresh");
+  const monitor = page.getByRole("region", { name: "Plaid monitoring" });
+  await expect(monitor).toContainText("Could not load readiness");
+  await expect(monitor.getByRole("article")).toHaveCount(0);
+  await monitor.getByRole("button", { name: "Refresh status" }).click();
+  await expect(monitor.getByRole("article")).toHaveCount(4);
+  expect(errors).toEqual([]);
+});
+
 test("the desk's home is the intake files and what happened on them", async ({ page }, info) => {
   const errors = await open(page, "?view=desk");
   await expect(page.getByRole("heading", { name: "Good morning, Franco." })).toBeVisible();
   await expect(page.getByText("14 files in flight · 3 need attention · 3 new this week")).toBeVisible();
 
   // Deal economics leads the page: straight under the greeting, above the file counts.
-  const economics = page.getByRole("region", { name: "Pipeline value and expected earnings" });
+  const economics = page.getByRole("region", { name: "Pipeline value and projected earnings" });
   await expect(economics).toContainText("Deal economics");
   await expect(economics).toContainText("Requested");
   const order = await page.evaluate(() => {
@@ -265,7 +330,7 @@ test("the desk's home is the intake files and what happened on them", async ({ p
 
   // Capital readiness counts the file being worked, not the lost one.
   const readiness = page.getByRole("region", { name: "Capital Readiness overview" });
-  await expect(readiness).toContainText("Across 1 loaded files");
+  await expect(readiness).toContainText("Across 1 loaded file");
   await expect(readiness).toContainText("Critical blockers1");
   await expect(readiness).toContainText("Overdue milestones0");
 

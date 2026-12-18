@@ -29,7 +29,7 @@ import { lastActivityAt, sinceLabel } from "@/components/client/ClientFilesAndMe
 import { intakeStatusPresentation, variantLabel, type LeadPage, type LeadRow } from "@/components/file/leadFile";
 import { AiSuggestionsPanel } from "@/components/operator/AiSuggestionsPanel";
 import { DebtPaydownPanel } from "@/components/operator/DebtPaydownPanel";
-import { CapitalReadinessOverview } from "@/components/operator/CapitalReadinessOverview";
+import { CapitalReadinessOverview, plaidAttentionCount } from "@/components/operator/CapitalReadinessOverview";
 import { DeskAttentionQueue } from "@/components/operator/DeskAttentionQueue";
 import { PipelineEconomicsStrip } from "@/components/operator/PipelineEconomicsStrip";
 import {
@@ -110,14 +110,18 @@ export function OperatorFilesDesk({
   locale: "en" | "es";
   events: CalendarEvent[];
 }) {
-  const { data: me } = useCurrentUser();
+  const { data: me, authScope, authReady } = useCurrentUser();
   const canCreate = me?.role === Role.SUPER_ADMIN;
   const summary = useIntakeDeskSummary();
   // Same arguments the queue panel below starts with, so the two share one request.
   const attention = useAttentionQueue(true, { limit: 5, offset: 0, view: "active" });
   const suggestions = useProposedActionItems(true);
-  const { data: unified, isLoading: unifiedLoading } = useUnifiedOperatorFiles({ limit: 500 });
+  const files = useUnifiedOperatorFiles({ limit: 500 }, {
+    enabled: authReady, cacheScope: `${authScope ?? ""}:${me?.role ?? ""}`, refetchInterval: 60_000,
+  });
+  const { data: unified, isLoading: unifiedLoading } = files;
   const unifiedRows = unified?.items ?? [];
+  const plaidAttention = files.isError ? 0 : plaidAttentionCount(unifiedRows);
   const now = new Date();
   const todayEvents = events.filter((event) => isSameDay(new Date(event.starts_at), now) && event.status !== "cancelled");
   const dateline = now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
@@ -139,6 +143,9 @@ export function OperatorFilesDesk({
           </div>
           <span className="sp" />
           {headline ? <span className="sub">{headline}</span> : null}
+          <a href="#capital-readiness" className="btn sm">{locale === "es" ? "Preparación y Plaid" : "Readiness & Plaid"}
+            {plaidAttention > 0 && <CellChip tone="warn">{plaidAttention}</CellChip>}
+          </a>
           {canCreate ? <BtnLink href={`${FILES_HREF}?new=1`} size="sm" className="pri"><Icon name="plus" size={13} /> New file</BtnLink> : null}
           <BtnLink href={FILES_HREF} size="sm"><Icon name="spark" size={13} /> All files</BtnLink>
           <PageActionMenu label="Dashboard actions" items={[
@@ -235,7 +242,10 @@ export function OperatorFilesDesk({
         </div>
       </div>
 
-      <CapitalReadinessOverview rows={unifiedRows} locale={locale} />
+      <CapitalReadinessOverview key={authScope} rows={files.isError ? [] : unifiedRows} locale={locale} desk={{
+        loading: unifiedLoading, failed: files.isError, refreshing: files.isFetching,
+        updatedAt: files.dataUpdatedAt, total: unified?.rollup?.total, refresh: () => void files.refetch(),
+      }} />
     </div>
   );
 }

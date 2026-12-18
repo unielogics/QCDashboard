@@ -1,4 +1,4 @@
-import { APP_ORIGIN, CAPITAL_APP_ORIGIN } from "./appUrl";
+import { safeRoomTabUrl } from "./appUrl";
 import { isResourceSourcePage } from "./resourceHandoff";
 
 export const MCA_ROOM_STORAGE_KEY = "qc.mcaFunding.room";
@@ -53,15 +53,7 @@ export function mcaIntakeRequest(answers: McaIntakeAnswers, pin: string, locale:
 }
 /** Only a QC PIN-room route may be opened; never retain a PIN from a pasted link. */
 export function safeMcaRoomUrl(value: unknown, currentOrigin: string): string | null {
-  if (typeof value !== "string" || !value.trim()) return null;
-  try {
-    const url = new URL(value, currentOrigin);
-    if (![currentOrigin, APP_ORIGIN, CAPITAL_APP_ORIGIN].includes(url.origin)
-      || !/^\/buckets\/request\/[^/]+\/?$/.test(url.pathname) || url.username || url.password) return null;
-    const result = new URL(url.pathname, url.origin);
-    result.searchParams.set("tab", "ai-review");
-    return result.toString();
-  } catch { return null; }
+  return safeRoomTabUrl(value, currentOrigin, "ai-review");
 }
 
 export type McaRoomReview = {

@@ -212,6 +212,8 @@ const METRIC_LABELS_ES: Record<string, string> = {
   current_dscr: "DSCR actual",
   projected_dscr: "DSCR proyectado",
   average_daily_balance: "Saldo diario promedio",
+  low_balance: "Saldo mínimo observado",
+  deposit_frequency: "Depósitos al mes",
   cash_runway_days: "Días de liquidez",
   monthly_debt_service: "Servicio de deuda mensual",
   debt_payment_pct: "Pagos de deuda / ingresos",
@@ -232,6 +234,8 @@ const METRIC_LABELS_EN: Record<string, string> = {
   current_dscr: "Current DSCR",
   projected_dscr: "Projected DSCR",
   average_daily_balance: "Average daily balance",
+  low_balance: "Lowest observed balance",
+  deposit_frequency: "Deposits per month",
   cash_runway_days: "Cash runway days",
   monthly_debt_service: "Monthly debt service",
   debt_payment_pct: "Debt payments / revenue",
@@ -264,7 +268,7 @@ const BAND_LABELS_ES: Record<string, string> = {
   insufficient_evidence: "Evidencia insuficiente",
 };
 const REVIEW_LABELS_ES: Record<string, string> = { provisional: "Provisional", awaiting_review: "Pendiente de revisión de QC", confirmed: "Revisado por QC", revised: "Revisado y ajustado por QC" };
-const METRIC_STATUS_ES: Record<string, string> = { concerning: "Preocupante", acceptable: "Aceptable", healthy: "Saludable", very_strong: "Muy sólido", unavailable: "No disponible" };
+const METRIC_STATUS_ES: Record<string, string> = { concerning: "Preocupante", acceptable: "Aceptable", healthy: "Saludable", very_strong: "Muy sólido", unavailable: "No disponible", observed: "Observado", accepted: "Aceptado" };
 const PHASE_STATUS_ES: Record<string, string> = { not_started: "No iniciado", in_progress: "En progreso", ready: "Listo", completed: "Completado" };
 const PILLAR_LABELS_ES: Record<string, string> = {
   revenue_earnings: "Ingresos y calidad de ganancias",
@@ -664,7 +668,7 @@ export function CapitalReadinessSnapshotView({
     const leftIndex = priorities.indexOf(left.key);
     const rightIndex = priorities.indexOf(right.key);
     return (leftIndex < 0 ? 999 : leftIndex) - (rightIndex < 0 ? 999 : rightIndex);
-    }).slice(0, 8);
+    }).filter((metric, index) => index < 8 || (metric.value != null && metric.source?.kind === "plaid_assets"));
   }, [snapshot.metrics]);
   const phases = useMemo(() => snapshot.phases ?? [], [snapshot.phases]);
   const snapshotPhases = useMemo(() => new Map(phases.map((phase) => [phase.key, phase])), [phases]);
@@ -1050,6 +1054,9 @@ function ReadinessSection({ title, className, children }: { title: string; class
 export function MetricCard({ metric, locale, sourcePeriodLabel, clientSafe = false, onPreviewSource }: { metric: CapitalReadinessMetric; locale: Locale; sourcePeriodLabel: string; clientSafe?: boolean; onPreviewSource?: FinancialSourcePreviewAction }) {
   const c = COPY[locale];
   const label = localizedKnownLabel(metric.key, locale, METRIC_LABELS_EN, METRIC_LABELS_ES, metric.label);
+  const plaid = metric.source?.kind === "plaid_assets";
+  const month = metric.source?.period;
+  const validMonth = typeof month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
   return (
     <article className={`capital-readiness-metric metric-${metric.status}`}>
       <div><span>{label}</span><CellChip tone={capitalReadinessMetricTone(metric.status)}>{locale === "es" ? METRIC_STATUS_ES[metric.status] : capitalReadinessMetricLabel(metric.status)}</CellChip></div>
@@ -1057,11 +1064,13 @@ export function MetricCard({ metric, locale, sourcePeriodLabel, clientSafe = fal
       {metric.source?.provisional || metric.source?.identity_warning ? <div className="capital-readiness-metric-review"><CellChip tone="warn">{locale === "es" ? "Cifras provisionales" : "Provisional figures"}</CellChip>{metric.source?.identity_warning ? <CellChip tone="warn">{locale === "es" ? "Identidad por revisar" : "Identity needs review"}</CellChip> : null}</div> : null}
       {metric.numerator != null && metric.denominator != null ? <p>{formatPart(metric.numerator, metric.source?.currency, locale)} ÷ {formatPart(metric.denominator, metric.source?.currency, locale)}{metric.unit === "percent" || metric.unit === "%" || metric.key.endsWith("_pct") ? " × 100" : ""}</p> : null}
       {metric.source?.trend_percentage_points != null ? <small>{metric.source.trend_percentage_points > 0 ? "+" : ""}{metric.source.trend_percentage_points.toFixed(1)} pp {c.trend}</small> : null}
-      {metric.source_period_id || metric.source?.period_start || metric.source?.source_period_ids?.length ? <small>{sourcePeriodLabel}: {metricSourceLabel(metric, locale)}</small> : null}
+      {plaid ? <small>Plaid Assets{validMonth ? ` · ${month}` : ""} · {locale === "es" ? "Solo informativo" : "Informational only"}</small> :
+        metric.source_period_id || metric.source?.period_start || metric.source?.source_period_ids?.length ? <small>{sourcePeriodLabel}: {metricSourceLabel(metric, locale)}</small> : null}
+      {!plaid && metric.source?.fact_status === "accepted" ? <small>{locale === "es" ? "Dato aceptado por QC" : "QC accepted fact"}</small> : null}
       <CapitalReadinessWarnings warnings={metric.source?.context_warnings} locale={locale} />
       {metric.source?.identity_warning ? <small className="capital-readiness-association-note">{locale === "es" ? "Las cifras siguen disponibles. Revise la vinculación; no combine negocios distintos." : "Figures remain available. Review the association; do not combine different businesses."}</small> : null}
       {metric.confidence_pct != null ? <small>{Math.round(metric.confidence_pct)}% {c.confidenceLower}</small> : null}
-      {!clientSafe ? <FinancialFactCitations citations={metric.source?.fact_citations} status={metric.source?.citation_status} reason={metric.source?.citation_reason} locale={locale} onPreviewSource={onPreviewSource} /> : null}
+      {!clientSafe && !plaid ? <FinancialFactCitations citations={metric.source?.fact_citations} status={metric.source?.citation_status} reason={metric.source?.citation_reason} locale={locale} onPreviewSource={onPreviewSource} /> : null}
     </article>
   );
 }

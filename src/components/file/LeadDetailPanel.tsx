@@ -1563,6 +1563,7 @@ export function LeadDetailPanel({
     setPrototypeView(view);
     setActiveTab(initialActiveTab);
     setWorkspaceSub(initialWorkspaceSection);
+    if (initialSubmissionStep === 2) setSubmissionStep(2);
     setEvidenceTab(initialEvidenceTab);
     setCommunicationChannel(initialCommunicationChannel);
     setContextRailOpen(false);
@@ -1570,7 +1571,7 @@ export function LeadDetailPanel({
       setPackageTab("summary");
       setPackageRequest(value => value + 1);
     }
-  }, [detail, initialPackageRequested, initialNavigationKey, initialView, initialActiveTab, initialWorkspaceSection, initialEvidenceTab, initialCommunicationChannel, canUnderwrite, canViewPayments]);
+  }, [detail, initialPackageRequested, initialNavigationKey, initialView, initialActiveTab, initialWorkspaceSection, initialSubmissionStep, initialEvidenceTab, initialCommunicationChannel, canUnderwrite, canViewPayments]);
 
   const handledFinancialAction = useRef<string | null>(null);
   useEffect(() => {

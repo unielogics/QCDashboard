@@ -23,6 +23,12 @@ describe("a file's sections", () => {
     expect(SECTION_DEFINITIONS.financials.view).toBe("financials");
   });
 
+  it("opens the workspace for bank connections and evidence instead of extended research", () => {
+    expect(fileHref("abc", "banking")).toBe("/files/abc?section=banking");
+    expect(SECTION_DEFINITIONS.banking).toMatchObject({ view: "workspace", submissionStep: 2, evidenceTab: "banking" });
+    expect(SECTION_DEFINITIONS.evidence).toMatchObject({ view: "workspace", submissionStep: 2, evidenceTab: "requirements" });
+  });
+
   it("still reads the older list-page addresses", () => {
     expect(sectionFromLegacyParams({ view: "communications" })).toBe("communications");
     expect(sectionFromLegacyParams({ view: "underwriting" })).toBe("evidence");

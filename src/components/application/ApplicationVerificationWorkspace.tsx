@@ -22,6 +22,7 @@ import { Btn, Callout, CellChip, IconBtn, Input, Row, Sub, TableWorkspace, cx } 
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { useAuthedApi, useCurrentUser, useDevUser } from "@/hooks/useApi";
 import { api } from "@/lib/api";
+import { assetReportStatus, requiresBankUpdate } from "@/lib/plaidStatus";
 import { isVisualQa, useConsoleAuth } from "@/lib/consoleAuth";
 import { requestScopedRoomLink, type ScopedRoomRequest } from "@/lib/scopedRoomRequest";
 import type {
@@ -737,7 +738,12 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
   }
 
   if (loading) return <div className="empty"><span className="spinner solo" />Loading business banking...</div>;
-  const connected = (banks?.items ?? []).filter((item) => item.status !== "removed");
+  const connections = (banks?.items ?? []).filter((item) => item.status !== "removed");
+  const connected = connections.filter(item => item.status === "active");
+  const reports = (banks?.asset_reports ?? []).filter(report => report.status !== "removed" && report.environment === banks?.environment);
+  const canRequestReport = banks?.enabled && banks.assets_enabled && banks.consent_product_scope?.includes("assets")
+    && connected.some(item => item.products.includes("assets") && item.update_mode_reason !== "no_bank_accounts")
+    && !["pending", "ready"].includes(reports[0]?.status);
   const evidenceSummary = banks?.evidence_summary;
   const manualMonths = evidenceSummary?.bank_statement_months ?? banks?.manual_statement_months ?? [];
   const requiredMonths = evidenceSummary?.bank_statement_required_months ?? 6;
@@ -777,7 +783,7 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
       <div><span className="lbl">Banking</span><h3>Business bank evidence</h3><Sub>AI-accepted uploaded statements and client-authorized Plaid data are alternative evidence sources. Staff only override exceptions.</Sub></div>
       <CellChip tone={state?.business_banking_complete ? "ok" : manualFailedCount || manualRejectedCount ? "bad" : manualAcceptedCount || manualPendingCount ? "acc" : "warn"}>{state?.business_banking_complete ? "Complete" : manualFailedCount ? "Analysis failed" : manualRejectedCount ? "Needs attention" : manualPendingCount ? "AI review in progress" : manualAcceptedCount ? `${manualMonths.length} of ${requiredMonths} months accepted` : manualUnassignedCount ? "Evidence needs mapping" : "Awaiting applicant"}</CellChip>
     </header>
-    <div className="bank-evidence-stats"><div><span>Connected institutions</span><b className="num">{connected.length}</b></div><div><span>Evidence source</span><b>{hasManualEvidence ? "Uploaded statements" : connected.length ? "Plaid" : "-"}</b></div><div><span>Accepted coverage</span><b className="num">{manualMonths.length ? `${manualMonths.length} / ${requiredMonths}` : state?.bank_statement_months || (manualPendingCount ? "Analyzing" : "-")}</b></div></div>
+    <div className="bank-evidence-stats"><div><span>Connected institutions</span><b className="num">{connected.length}</b></div><div><span>Evidence source</span><b>{hasManualEvidence ? connected.length ? "Plaid and uploads" : "Uploaded statements" : connected.length ? "Plaid" : "—"}</b></div><div><span>Accepted coverage</span><b className="num">{state?.bank_statement_months || manualMonths.length ? `${state?.bank_statement_months || manualMonths.length} / ${requiredMonths}` : manualPendingCount ? "Analyzing" : "—"}</b></div></div>
     <div className="plaid-product-policy">
       <div className="grow"><b>Plaid evidence products</b><Sub>Selected for this file. Existing evidence is retained when a product is disabled.</Sub></div>
       <div className="plaid-product-actions">
@@ -815,7 +821,7 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
     {needsClientBankRequest ? <div className="bank-request-toolbar">
       <div><b>{manualMonths.length ? `Request ${Math.max(0, requiredMonths - manualMonths.length)} missing statement month${requiredMonths - manualMonths.length === 1 ? "" : "s"}` : "Client bank request"}</b><Sub>{hasManualEvidence ? "Uploaded statements already count. Request only the missing periods; a Plaid connection also completes banking." : "Email the secure room: it opens on banking, where the client connects their bank through Plaid first or uploads statements. The PIN is shared separately."}</Sub></div>
       <div className="bank-request-actions"><Btn variant="pri" disabled={!authScope || invitePending} onClick={() => startRoomRequest("email")}><Icon name="send" size={14} />{latestEmail ? "Resend bank request" : "Send bank request"}</Btn><ActionIcon icon={secureLink ? "copy" : "link"} label={(secureLink ? "Copy room link" : "Create room link")} disabled={!authScope || invitePending} onClick={() => { if (!roomCurrent()) return; if (secureLink) void navigator.clipboard.writeText(secureLink); else startRoomRequest("none"); }} /></div>
-    </div> : hasManualEvidence ? <Callout tone="ok" icon={<Icon name="check" size={16} />}>Uploaded statements provide six accepted months. Business banking is complete and the client does not need to connect Plaid.</Callout> : null}
+    </div> : manualMonths.length >= requiredMonths ? <Callout tone="ok" icon={<Icon name="check" size={16} />}>Uploaded statements cover the required months. Only an authorized bank connection can provide automatic updates.</Callout> : null}
     {deliveryResult ? <div className="bank-delivery-result"><Callout tone={deliveryResult.overall_status === "success" ? "ok" : deliveryResult.overall_status === "created" ? "mut" : deliveryResult.overall_status === "partial" ? "warn" : "bad"} icon={<Icon name={deliveryResult.overall_status === "success" ? "check" : deliveryResult.overall_status === "created" ? "link" : "alert"} size={16} />}>{deliveryResult.overall_status === "created" ? "Room link created. No email or SMS was sent." : deliveryResult.deliveries.map((row) => row.detail).filter(Boolean).join(" ") || "The bank request was processed."}</Callout></div> : null}
     {visibleRoom?.error ? <Callout tone="bad">{visibleRoom.error}</Callout> : null}
     {(needsClientBankRequest || bankDeliveries.length) ? <div className="bank-delivery-strip" aria-live="polite">
@@ -824,7 +830,32 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
       {latestEmail ? <CellChip tone={latestEmail.provider_accepted ? "ok" : "bad"}>{latestEmail.provider_accepted ? "Provider accepted" : latestEmail.status}</CellChip> : null}
     </div> : null}
     <div className="bank-workspace-tabs" role="tablist" aria-label="Business banking workspace"><button type="button" className={bankTab === "connections" ? "on" : undefined} onClick={() => setBankTab("connections")}>Connections</button><button type="button" className={bankTab === "statements" ? "on" : undefined} onClick={() => setBankTab("statements")}>Uploaded statements</button><button type="button" className={bankTab === "assets" ? "on" : undefined} onClick={() => setBankTab("assets")}>Asset reports</button></div>
-    {bankTab === "connections" ? <div className="bank-connection-list">{connected.map((item) => <div key={item.id} className="bank-connection-row"><span className="bank-connection-icon"><Icon name="building" size={17} /></span><div className="grow trunc"><Row><b className="trunc">{item.institution_name || "Connected institution"}</b>{item.is_primary_operating ? <CellChip tone="acc">Primary operating</CellChip> : null}<CellChip tone={item.authorization_state === "authorized" ? "ok" : item.error ? "bad" : "warn"}>{item.authorization_state === "client_authorization_required" ? "Authorization needed" : item.authorization_state === "fallback_required" ? "PDF fallback" : item.status}</CellChip></Row><Sub>{item.accounts_label || "Accounts connected"} · {item.statement_months.length ? `${item.statement_months.length} months available` : "Evidence syncing"} · refreshed {when(item.last_pulled_at)}</Sub>{item.unavailable_products.length ? <Sub>Statement PDFs are unavailable from this institution. Request bank PDF upload instead; Assets continues when enabled.</Sub> : item.pending_products.length ? <Sub>Client action needed: authorize {item.pending_products.map((value) => value === "assets" ? "Assets" : "Statement PDFs").join(" and ")} from the secure room.</Sub> : item.update_mode_reason ? <Sub>Client action needed: {item.update_mode_account_selection ? "review newly available accounts" : item.error || "repair or renew the connection"}. Send the room link as a reminder.</Sub> : null}</div></div>)}{!connected.length ? <div className="empty">{hasManualEvidence ? "Uploaded statement evidence is already available. A Plaid connection is optional for this file." : "No bank connection has been authorized. The client completes this from their own device in the secure room."}</div> : null}</div> : null}
+    {bankTab === "connections" ? <div className="bank-connection-list">{connections.map(item => {
+      const reconnect = requiresBankUpdate(item);
+      const failed = item.status === "error" || item.error;
+      const status = reconnect ? "Reconnect" : failed ? "Needs attention"
+        : item.authorization_state === "client_authorization_required" ? "Authorization needed"
+        : item.authorization_state === "fallback_required" ? "PDF fallback"
+        : !item.auto_refresh ? "Paused" : item.authorization_state === "checking" ? "Checking" : item.status;
+      return <div key={item.id} className="bank-connection-row">
+        <span className="bank-connection-icon"><Icon name="building" size={17} /></span>
+        <div className="grow" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          <div className="row" style={{ flexWrap: "wrap" }}><b>{item.institution_name || "Bank connection"}</b>
+            {item.is_primary_operating ? <CellChip tone="acc">Primary operating</CellChip> : null}
+            <CellChip tone={failed || reconnect ? "bad" : status === "active" ? "ok" : "warn"}>{status}</CellChip>
+          </div>
+          <Sub>{item.accounts_label || "Bank accounts"} · {item.statement_months.length ? `${item.statement_months.length} statement months` : "No statement months yet"}</Sub>
+          <Sub>Last pull · {when(item.last_pulled_at)} · {item.auto_refresh
+            ? item.next_refresh_at ? `Next refresh · ${when(item.next_refresh_at)}` : "No refresh scheduled"
+            : "Automatic refresh off"}</Sub>
+          {item.unavailable_products.includes("statements") && <Sub>Statement PDFs are unavailable from this institution. Ask for a bank PDF upload if needed.</Sub>}
+          {item.pending_products.length > 0 && <Sub>Ask the client to authorize {item.pending_products.map(value => value === "assets" ? "Assets" : "Statement PDFs").join(" and ")} in the secure room.</Sub>}
+          {item.update_mode_reason === "no_bank_accounts"
+            ? <Sub>The report contained no bank accounts. Ask the client to select an eligible business account in the secure room.</Sub>
+            : reconnect && <Sub>Ask the client to {item.update_mode_account_selection ? "review their accounts" : "repair or renew the connection"} in the secure room.</Sub>}
+        </div>
+      </div>;
+    })}{!connections.length ? <div className="empty">{manualMonths.length >= requiredMonths ? "The uploads satisfy the evidence requirement. Plaid monitoring is optional." : "No bank connection has been authorized. The client completes this from their own device in the secure room."}</div> : null}</div> : null}
     {bankTab === "statements" ? <div className="bank-statements-workspace">
       <input ref={picker} type="file" hidden multiple accept=".pdf,.csv,.xlsx,.xls,.zip,image/*" onChange={(event) => void uploadFiles(Array.from(event.target.files ?? []))} />
       {showStatementUploader ? <button type="button" className={cx("bank-statement-dropzone", dragging && "dragging")} disabled={uploading || sourceKind !== "intake"} onClick={() => picker.current?.click()} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); void uploadFiles(Array.from(event.dataTransfer.files)); }}><Icon name="upload" size={22} /><b>{uploading ? uploadState : "Drop bank statements here or click to browse"}</b><span>Files are stored in the primary bucket, extracted, and reviewed by AI for entity and statement-month coverage.</span></button> : null}
@@ -854,7 +885,23 @@ export function BankingPanel({ profileId, sourceKind, sourceId, state, banks, lo
       {hasManualEvidence && !state?.business_banking_complete && !banks?.manual_override ? <div className="manual-bank-override"><Input value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} placeholder="Emergency override reason for incomplete AI-accepted coverage" /><Btn variant="pri" disabled={overrideReason.trim().length < 8 || override.isPending} onClick={() => override.mutate()}><Icon name="check" size={14} />Override coverage</Btn></div> : null}
       {banks?.manual_override ? <Callout tone="acc" icon={<Icon name="check" size={16} />}>Bank evidence was completed by a reviewed staff override. {banks.manual_override_reason}</Callout> : null}
     </div> : null}
-    {bankTab === "assets" ? <div className="bank-assets-workspace">{banks?.assets_enabled ? <div className="manual-bank-override"><div className="grow"><b>Plaid Asset Report</b><Sub>A 210-day report is queued automatically after the selected products are authorized. Manual refresh may be billable.</Sub></div>{assetReview ? <><Btn variant="pri" disabled={createAssetReport.isPending} onClick={() => createAssetReport.mutate()}>{createAssetReport.isPending ? "Requesting..." : "Confirm 210-day report"}</Btn><Btn onClick={() => setAssetReview(false)}>Cancel</Btn></> : <ActionIcon icon="refresh" label={"Refresh report"} disabled={!connected.length} onClick={() => setAssetReview(true)} />}</div> : <Callout tone="mut">Plaid Assets is disabled for this file.</Callout>}{(banks?.asset_reports ?? []).filter((report) => report.status !== "removed").map((report) => <div key={report.id} className="bank-connection-row"><span className="bank-connection-icon"><Icon name="file" size={17} /></span><div className="grow"><b>Asset Report · {report.days_requested} days</b><Sub>Requested {when(report.created_at)}{report.error ? ` · ${report.error}` : ""}</Sub></div><CellChip tone={report.status === "ready" ? "ok" : report.status === "error" ? "bad" : "acc"}>{report.status}</CellChip></div>)}</div> : null}
+    {bankTab === "assets" ? <div className="bank-assets-workspace">
+      {banks?.assets_enabled ? <div className="manual-bank-override">
+        <div className="grow"><b>Plaid Asset Report</b><Sub>A 210-day report requires an active connection and client authorization for Assets. Manual refresh may be billable.</Sub></div>
+        {assetReview ? <>
+          <Btn variant="pri" disabled={!canRequestReport || createAssetReport.isPending} onClick={() => createAssetReport.mutate()}>{createAssetReport.isPending ? "Requesting..." : "Confirm 210-day report"}</Btn>
+          <Btn onClick={() => setAssetReview(false)}>Cancel</Btn>
+        </> : <ActionIcon icon="refresh" label="Refresh report" disabled={!canRequestReport} onClick={() => setAssetReview(true)} />}
+      </div> : <Callout tone="mut">Plaid Assets is disabled for this file.</Callout>}
+      {reports.map(report => {
+        const status = assetReportStatus(report.status === "ingested" && report.error ? "ingest_error" : report.status);
+        return <div key={report.id} className="bank-connection-row">
+          <span className="bank-connection-icon"><Icon name="file" size={17} /></span>
+          <div className="grow"><b>Asset Report · {report.days_requested} days</b><Sub>Requested {when(report.created_at)}{report.error ? ` · ${report.error}` : ""}</Sub></div>
+          <CellChip tone={status.tone}>{status.label}</CellChip>
+        </div>;
+      })}
+    </div> : null}
     {error ? <Callout tone="bad" icon={<Icon name="alert" size={16} />}>{error}</Callout> : null}
   </section>
   {selectedStatementFile && selectedStatementReviewFile ? <BucketFileReviewPanel

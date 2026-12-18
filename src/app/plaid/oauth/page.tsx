@@ -24,8 +24,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePlaidLink } from "react-plaid-link";
 import { clearRoomHandoff, readPlaidHandoff } from "@/lib/roomPlaidHandoff";
-
-const apiBase = process.env.NEXT_PUBLIC_API_BASE ?? "";
+import { apiBase } from "@/lib/api";
 
 type Phase = "resuming" | "exchanging" | "done" | "error";
 
@@ -45,6 +44,7 @@ export default function RoomPlaidOAuthReturn() {
   useEffect(() => {
     const h = readPlaidHandoff();
     if (!h) {
+      clearRoomHandoff();
       // No stash means the tab was closed, the session expired, or someone
       // opened this URL directly. There is nothing to resume, and saying so is
       // better than a spinner that never resolves.
@@ -60,7 +60,12 @@ export default function RoomPlaidOAuthReturn() {
           ? { kind: h.kind, token: h.token, passcode: h.passcode, mode: "initial", itemId: null, isPrimaryOperating: true, paymentPurpose: h.paymentPurpose, paymentOwnerType: h.paymentOwnerType, paymentExchangeRequired: h.paymentExchangeRequired, paymentTransferId: h.paymentTransferId, paymentPlanId: h.paymentPlanId, paymentBusinessAccountAttested: h.paymentBusinessAccountAttested }
         : { kind: h.kind, token: h.token, passcode: h.passcode, mode: h.mode, itemId: h.itemId, isPrimaryOperating: h.isPrimaryOperating },
     );
-    setReturnTo(h.returnTo);
+    if (h.returnTo) {
+      try {
+        const target = new URL(h.returnTo, window.location.origin);
+        if (target.origin === window.location.origin) setReturnTo(target.href);
+      } catch { /* A missing return address does not invalidate the bank authorization. */ }
+    }
   }, []);
 
   const finish = useCallback(
@@ -68,6 +73,7 @@ export default function RoomPlaidOAuthReturn() {
       // Always clear — the stash holds a passcode and must not survive a
       // failed attempt any more than a successful one.
       clearRoomHandoff();
+      setLinkToken(null);
       setPhase(ok ? "done" : "error");
       setMessage(text);
       if (ok && returnTo) setTimeout(() => window.location.replace(returnTo), 1200);
@@ -79,7 +85,7 @@ export default function RoomPlaidOAuthReturn() {
     token: linkToken,
     // Carries oauth_state_id, which is how Plaid reattaches to the session the
     // bank interrupted.
-    receivedRedirectUri: typeof window === "undefined" ? undefined : window.location.href,
+    receivedRedirectUri: linkToken ? window.location.href : undefined,
     onSuccess: async (publicToken, metadata) => {
       if (!room) {
         finish("The bank returned an incomplete response. Please try connecting again.", false);
@@ -169,14 +175,14 @@ export default function RoomPlaidOAuthReturn() {
   });
 
   useEffect(() => {
-    if (linkToken && ready) open();
-  }, [linkToken, ready, open]);
+    if (phase === "resuming" && linkToken && ready) open();
+  }, [phase, linkToken, ready, open]);
 
   useEffect(() => {
-    if (sdkError) {
+    if (linkToken && sdkError) {
       finish("The bank connection window could not load. Please check your connection and try again.", false);
     }
-  }, [sdkError, finish]);
+  }, [linkToken, sdkError, finish]);
 
   return (
     <main
@@ -195,6 +201,7 @@ export default function RoomPlaidOAuthReturn() {
               ? "Saving your bank connection…"
               : "Finishing your bank connection…")}
         </p>
+        {phase === "error" && returnTo ? <a className="btn" href={returnTo}>Return to your secure link</a> : null}
       </div>
     </main>
   );

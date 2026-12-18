@@ -7790,7 +7790,7 @@ function operatorFileQueryString(filters: UnifiedOperatorFileFilters = {}): stri
   return qs ? `?${qs}` : "";
 }
 
-export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}, options: { enabled?: boolean; cacheScope?: string | null } = {}) {
+export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}, options: { enabled?: boolean; cacheScope?: string | null; refetchInterval?: number } = {}) {
   const devUser = useDevUser();
   const apiCall = useAuthedApi();
   const qs = operatorFileQueryString(filters);
@@ -7806,6 +7806,7 @@ export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}
     ],
     queryFn: ({ signal }) => apiCall<UnifiedFilePage>(`/operator-files${qs}`, { signal }),
     enabled: options.enabled !== false,
+    refetchInterval: options.refetchInterval,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
     retry: aiQueryRetry,

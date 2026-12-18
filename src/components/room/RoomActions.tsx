@@ -25,7 +25,8 @@ import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePlaidLink } from "react-plaid-link";
-import { stashApplicationRoomHandoff, stashRoomHandoff } from "@/lib/roomPlaidHandoff";
+import { clearRoomHandoff, stashApplicationRoomHandoff, stashRoomHandoff } from "@/lib/roomPlaidHandoff";
+import { clientApiError } from "@/lib/clientRoomDocuments";
 import { apiBase } from "@/lib/api";
 import { Btn, CellChip, Field, Input, StatusLine, WarnLine, cx } from "@/components/ds";
 import {
@@ -92,6 +93,7 @@ export type RoomKind = "dealer" | "application";
 
 function bankUpdateMessage(connection: BankConnection, locale: "en"|"es" = "en"): string {
   const t=(en:string,es:string)=>locale==="es"?es:en;
+  if (connection.update_mode_reason === "no_bank_accounts") return t("Plaid did not receive an account. Select a business checking account or connect a different bank.", "Plaid no recibió ninguna cuenta. Seleccione una cuenta corriente comercial o conecte otro banco.");
   if (connection.update_mode_reason === "new_accounts_available") return t("New business accounts are available to add.", "Hay nuevas cuentas comerciales disponibles para agregar.");
   if (connection.update_mode_reason === "pending_expiration") return t("This authorization is expiring and needs renewal.", "Esta autorización está por vencer y necesita renovarse.");
   if (connection.update_mode_reason === "pending_disconnect") return t("This connection is scheduled to disconnect unless renewed.", "Esta conexión se desconectará si no se renueva.");
@@ -104,7 +106,7 @@ function BankConnect({
   environment,
   consentGranted: initialConsent,
   disclosure,
-  connections,
+  connections: allConnections,
   selectedProducts,
   roomKind,
   onConnected,
@@ -126,10 +128,13 @@ function BankConnect({
   locale?: "en" | "es";
 }) {
   const t=useCallback((en:string,es:string)=>locale==="es"?es:en,[locale]);
+  const connections = allConnections.filter((item) => item.status !== "revoked" && item.status !== "removed");
+  const needsNewLink = !connections.length && allConnections.some((item) => item.status === "revoked");
   const [linkToken, setLinkToken] = useState<string | null>(null);
   const [linkMode, setLinkMode] = useState<"initial" | "update">("initial");
   const [linkItemId, setLinkItemId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const busy = working || Boolean(linkToken);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // Seeded from the server, then flipped locally once recorded, so the client
@@ -140,9 +145,12 @@ function BankConnect({
 
   const onSuccess = useCallback(
     async (publicToken: string | null, metadata: { institution?: { name?: string } | null }) => {
-      // react-plaid-link types the token as nullable; a null here means Link
-      // closed without a grant and there is nothing to exchange.
-      if ((linkMode === "initial" && !publicToken) || (linkMode === "update" && !linkItemId)) return;
+      clearRoomHandoff();
+      setLinkToken(null);
+      if ((linkMode === "initial" && !publicToken) || (linkMode === "update" && !linkItemId)) {
+        setError(t("The bank returned an incomplete response. Please try again.", "El banco devolvió una respuesta incompleta. Inténtelo de nuevo."));
+        return;
+      }
       setBusy(true);
       setError(null);
       try {
@@ -170,38 +178,44 @@ function BankConnect({
           },
         );
         if (!res.ok) {
-          const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-          throw new Error(body?.detail || "The connection could not be completed.");
+          throw clientApiError(await res.json().catch(() => null), "The connection could not be completed.");
         }
-        const out = (await res.json()) as { message?: string };
-        setDone(
-          out.message ||
-            (linkMode === "update"
-              ? t("Accounts updated. Verified bank evidence is refreshing now.","Cuentas actualizadas. Los registros bancarios se están actualizando.")
-              : t("Bank connected. Verified bank evidence is refreshing now.","Banco conectado. Los registros bancarios se están actualizando.")),
-        );
+        const out = (await res.json()) as { message?: string; status?: string; authorization_state?: string };
+        if (out.status === "error" || out.status === "revoked" || out.authorization_state === "client_authorization_required") {
+          setError(t("Your bank still needs attention. Review the connection above.", "Su banco aún requiere atención. Revise la conexión de arriba."));
+        } else {
+          setDone(out.message || (linkMode === "update" ? t("Accounts updated.","Cuentas actualizadas.") : t("Bank connected.","Banco conectado.")));
+        }
         onConnected();
       } catch (e) {
         setError(e instanceof Error ? e.message : "The connection could not be completed.");
       } finally {
         setBusy(false);
-        setLinkToken(null);
       }
     },
     [token, passcode, onConnected, connections.length, linkItemId, linkMode, roomKind, t],
   );
 
-  const { open, ready } = usePlaidLink({
+  const { open, ready, error: plaidError } = usePlaidLink({
     token: linkToken,
     onSuccess,
-    onExit: () => setLinkToken(null),
+    onExit: (error) => {
+      clearRoomHandoff();
+      setLinkToken(null);
+      if (error) setError(t("The connection closed before it could finish. Please try again.", "La conexión se cerró antes de terminar. Inténtelo de nuevo."));
+    },
   });
 
   // Plaid Link can only open once its token exists; minting happens on the
   // button press so a room view costs no Plaid API call.
   useEffect(() => {
-    if (linkToken && ready) open();
-  }, [linkToken, ready, open]);
+    if (!linkToken) return;
+    if (plaidError) {
+      clearRoomHandoff();
+      setLinkToken(null);
+      setError(t("The bank connection window could not load. Please try again.", "No se pudo abrir la ventana del banco. Inténtelo de nuevo."));
+    } else if (ready) open();
+  }, [linkToken, plaidError, ready, open, t]);
 
   useEffect(() => {
     setConsentGranted(initialConsent);
@@ -261,6 +275,7 @@ function BankConnect({
   async function start() {
     setBusy(true);
     setError(null);
+    setDone(null);
     try {
       const res = await fetch(`${apiBase}/api/v1/${roomKind === "application" ? "application-profiles" : "dealer-os"}/public/room/${token}/plaid/link-token`, {
         method: "POST",
@@ -268,8 +283,7 @@ function BankConnect({
         body: JSON.stringify({ passcode }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-        throw new Error(body?.detail || "Bank connection is not available right now.");
+        throw clientApiError(await res.json().catch(() => null), "Bank connection is not available right now.");
       }
       const out = (await res.json()) as { link_token: string };
       // An OAuth bank navigates away from this page entirely, so everything
@@ -278,7 +292,7 @@ function BankConnect({
         linkToken: out.link_token,
         token,
         passcode,
-        returnTo: window.location.href,
+        returnTo: bankingReturnUrl(),
         mode: "initial",
         isPrimaryOperating: connections.length === 0,
       } as const;
@@ -297,6 +311,7 @@ function BankConnect({
   async function startUpdate(connection: BankConnection, accountSelectionEnabled: boolean) {
     setBusy(true);
     setError(null);
+    setDone(null);
     try {
       const res = await fetch(
         roomKind === "application"
@@ -313,15 +328,14 @@ function BankConnect({
         },
       );
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-        throw new Error(body?.detail || "The bank connection could not be updated.");
+        throw clientApiError(await res.json().catch(() => null), "The bank connection could not be updated.");
       }
       const out = (await res.json()) as { link_token: string };
       const handoff = {
         linkToken: out.link_token,
         token,
         passcode,
-        returnTo: window.location.href,
+        returnTo: bankingReturnUrl(),
         mode: "update",
         itemId: connection.id,
       } as const;
@@ -383,6 +397,7 @@ function BankConnect({
         <div className="row mt" style={{ gap: 7, flexWrap: "wrap" }}>
           {selectedProducts.map((product) => <CellChip key={product} tone="acc">{product === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")}</CellChip>)}
         </div>
+        {needsNewLink ? <WarnLine className="mt">{t("Bank access ended. Connect your bank again to share updated records.", "El acceso bancario terminó. Vuelva a conectar su banco para compartir datos actualizados.")}</WarnLine> : null}
         {connections.length > 0 ? (
           <div className="mt" style={{ display: "grid", gap: 8 }}>
             {connections.map((connection) => (
@@ -396,8 +411,8 @@ function BankConnect({
                     ? t("This bank cannot share statement PDFs through Plaid. You can continue with your existing records or connect another operating account.","Este banco no puede compartir estados en PDF mediante Plaid. Puede continuar con sus registros actuales o conectar otra cuenta operativa.")
                     : t("This institution cannot provide Statement PDFs through Plaid. Upload the requested bank PDFs instead; Assets will continue when selected.","Esta institución no proporciona estados en PDF mediante Plaid. Cargue los PDF solicitados; los datos bancarios seguirán disponibles si se seleccionaron.")}</span> : connection.pending_products.length ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{t("Authorize products for this bank:","Autorice los productos para este banco:")} {connection.pending_products.map((product) => product === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")).join(t(" and "," y "))}</span> : connection.update_mode_reason ? <span className="sub" style={{ display: "block", marginTop: 3 }}>{bankUpdateMessage(connection,locale)}</span> : null}
                 </div>
-                <CellChip tone={connection.authorization_state === "authorized" ? "ok" : "warn"}>
-                  {connection.authorization_state === "client_authorization_required" ? t("Authorization needed","Se requiere autorización") : connection.authorization_state === "fallback_required" ? (playbookBanking ? t("Statement PDFs unavailable","Estados en PDF no disponibles") : t("PDF upload needed","Se requiere cargar PDF")) : connection.status}
+                <CellChip tone={consentGranted && connection.authorization_state === "authorized" && !connection.update_mode_reason ? "ok" : "warn"}>
+                  {!consentGranted || connection.authorization_state === "client_authorization_required" ? t("Authorization needed","Se requiere autorización") : connection.authorization_state === "fallback_required" ? (playbookBanking ? t("Statement PDFs unavailable","Estados en PDF no disponibles") : t("PDF upload needed","Se requiere cargar PDF")) : connection.authorization_state === "checking" ? t("Checking connection", "Revisando conexión") : connection.update_mode_reason ? t("Action needed", "Acción necesaria") : connection.status}
                 </CellChip>
                 {connection.is_primary_operating ? (
                   <CellChip tone="acc">{t("Main operating bank","Banco operativo principal")}</CellChip>
@@ -412,7 +427,7 @@ function BankConnect({
                       ? `${t("Enable","Habilitar")} ${connection.pending_products[0] === "assets" ? t("Assets","Datos bancarios") : t("Statement PDFs","Estados en PDF")}`
                       : t("Authorize products","Autorizar productos")}
                   </Btn>
-                ) : consentGranted && connection.update_mode_reason && !connection.update_mode_account_selection ? (
+                ) : consentGranted && connection.update_mode_reason && connection.update_mode_reason !== "statements_unavailable" && !connection.update_mode_account_selection ? (
                   <Btn variant="pri" disabled={busy} onClick={() => startUpdate(connection, false)}>
                     {t("Repair connection","Reparar conexión")}
                   </Btn>
@@ -422,7 +437,7 @@ function BankConnect({
                   disabled={busy || !consentGranted}
                   onClick={() => startUpdate(connection, true)}
                 >
-                  {connection.update_mode_account_selection ? t("Review new accounts","Revisar cuentas nuevas") : t("Add accounts","Agregar cuentas")}
+                  {connection.update_mode_reason === "no_bank_accounts" ? t("Select accounts", "Seleccionar cuentas") : connection.update_mode_account_selection ? t("Review new accounts","Revisar cuentas nuevas") : t("Add accounts","Agregar cuentas")}
                 </Btn>
                 <Btn disabled={busy} onClick={() => disconnect(connection)}>{t("Disconnect","Desconectar")}</Btn>
               </div>
@@ -495,6 +510,15 @@ function BankConnect({
   );
 }
 
+function bankingReturnUrl() {
+  // An in-room tab change does not update the URL. An OAuth return must land
+  // on banking even when the client arrived on another tab first.
+  const url = new URL(window.location.href);
+  url.hash = "";
+  url.searchParams.set("tab", "banking");
+  return url.href;
+}
+
 export function RoomActions({
   token,
   passcode,
@@ -519,6 +543,7 @@ export function RoomActions({
   locale?: "en" | "es";
 }) {
   const [features, setFeatures] = useState<Features | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [signing, setSigning] = useState<Signable | null>(null);
   const [signingContract, setSigningContract] = useState<RoomContract | null>(null);
   const [signingEnvelope, setSigningEnvelope] = useState<RoomEnvelope | null>(null);
@@ -527,16 +552,14 @@ export function RoomActions({
   const autoOpenedRequestRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoadFailed(false);
     try {
       const res = await fetch(`${apiBase}/api/v1/${roomKind === "dealer" ? "dealer-os" : "application-profiles"}/public/room/${token}/${roomKind === "dealer" ? "features" : "state"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passcode }),
       });
-      if (!res.ok) {
-        setFeatures(null);
-        return;
-      }
+      if (!res.ok) throw new Error("Room features unavailable");
       if (roomKind === "dealer") {
         setFeatures((await res.json()) as Features);
         return;
@@ -572,7 +595,7 @@ export function RoomActions({
         envelopes: [],
       });
     } catch {
-      /* capabilities are additive; failure to load them is not a room failure */
+      setLoadFailed(true);
       setFeatures(null);
     }
   }, [token, passcode, roomKind]);
@@ -641,7 +664,12 @@ export function RoomActions({
     }
   }
 
-  if (!features) return null;
+  if (!features) return view === "banking" && loadFailed ? (
+    <div role="alert" className="panel-b">
+      <WarnLine>{locale === "es" ? "No se pudo cargar la conexión bancaria." : "Your bank connection details could not load."}</WarnLine>
+      <Btn onClick={() => void load()}>{locale === "es" ? "Volver a intentar" : "Retry bank connection"}</Btn>
+    </div>
+  ) : null;
 
   const pending = features.signable.filter((d) => !d.signed && d.signable);
   const signed = features.signable.filter((d) => d.signed);
@@ -713,6 +741,7 @@ export function RoomActions({
           </div>
         </section>
       ) : null}
+      {view === "banking" && !features.bank_connect_available ? <WarnLine>{locale === "es" ? "Plaid no está disponible en este momento. Comuníquese con su equipo de QC." : "Plaid is unavailable right now. Contact your QC team for help."}</WarnLine> : null}
       {(view === "all" || view === "banking") && features.bank_connect_available ? (
         <BankConnect
           token={token}
