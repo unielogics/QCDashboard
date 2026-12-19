@@ -1,4 +1,5 @@
 import { clientSignInTarget } from "@/lib/clientWorkspaces";
+import { APP_ORIGIN } from "@/lib/appUrl";
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { isAgreementPortalHost } from "@/lib/agreementPortal";
@@ -135,6 +136,9 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
   }
 
   const { userId, sessionClaims, redirectToSignIn } = await auth();
+  // The Amplify SSR worker can expose its internal localhost:3000 origin
+  // even via nextUrl. Resolve and validate both legs against the public app.
+  const origin = process.env.NODE_ENV === "development" ? req.nextUrl.origin : new URL(APP_ORIGIN).origin;
 
   // Already signed in? Don't show them the sign-in / sign-up pages — bounce
   // to the dashboard. Clerk's <SignIn> component renders nothing for signed-in
@@ -147,11 +151,9 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
       if (req.nextUrl.pathname === "/sign-up" &&
           req.nextUrl.searchParams.get("campaign") === "capital-readiness" &&
           req.nextUrl.searchParams.get("cta") === "build_readiness_plan") return;
-      // Use req.nextUrl.origin (public host) — req.url leaks Lambda's
-      // localhost:3000.
       const target = req.nextUrl.pathname === "/sign-in"
-        ? clientSignInTarget(req.nextUrl.searchParams.get("redirect_url"), req.nextUrl.origin) : null;
-      return NextResponse.redirect(new URL(target ?? "/", req.nextUrl.origin));
+        ? clientSignInTarget(req.nextUrl.searchParams.get("redirect_url"), origin) : null;
+      return NextResponse.redirect(new URL(target ?? "/", origin));
     }
     return; // unauthenticated visitors — let them through to /sign-in
   }
@@ -162,9 +164,9 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
   }
 
   // Preserve the selected client destination across a fresh login. Use the
-  // public origin from nextUrl and only the approved route parameters.
+  // public origin and only the approved route parameters.
   if (!userId) {
-    const { pathname, search, origin } = req.nextUrl;
+    const { pathname, search } = req.nextUrl;
     const target = clientSignInTarget(pathname + search, origin);
     if (target) return redirectToSignIn({ returnBackUrl: new URL(target, origin).href });
     return redirectToSignIn();
@@ -176,7 +178,7 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
   if (isSuperAdminOnlyPage(req)) {
     const role = getRoleFromClaims(sessionClaims as Record<string, unknown>);
     if (role && role !== "super_admin") {
-      return NextResponse.redirect(new URL("/", req.nextUrl.origin));
+      return NextResponse.redirect(new URL("/", origin));
     }
   } else if (isOperatorOnlyPage(req)) {
     // Any other /admin/* page: operators only. (Same soft-degrade as above —
@@ -184,7 +186,7 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
     // per-page guard. See the PRODUCTION BLOCKER note above.)
     const role = getRoleFromClaims(sessionClaims as Record<string, unknown>);
     if (role && !OPERATOR_ROLES.has(role)) {
-      return NextResponse.redirect(new URL("/", req.nextUrl.origin));
+      return NextResponse.redirect(new URL("/", origin));
     }
   }
 });
@@ -192,12 +194,13 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
   // Clerk's development-browser handshake runs before its callback. The QA
   // bypass therefore has to wrap clerkMiddleware itself. It is limited to a
-  // loopback host plus an explicit QA flag or seeded-user cookie. Production
-  // domains can never enter this branch, including when a cookie is copied.
+  // loopback host and explicit QA builds or development-only seeded sessions.
+  // A proxy's loopback origin must never turn a cookie into a production exemption.
   const isLoopback = req.nextUrl.hostname === "localhost" || req.nextUrl.hostname === "127.0.0.1";
   if (
     isLoopback &&
-    (process.env.NEXT_PUBLIC_QC_VISUAL_QA === "1" || req.cookies.has("qc_visual_qa_user"))
+    (process.env.NEXT_PUBLIC_QC_VISUAL_QA === "1" ||
+      (process.env.NODE_ENV === "development" && req.cookies.has("qc_visual_qa_user")))
   ) {
     return NextResponse.next();
   }
