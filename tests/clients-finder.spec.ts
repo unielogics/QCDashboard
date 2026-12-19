@@ -45,7 +45,7 @@ const files=[
   ...more.slice(0,8).map((first,index)=>file(20+index,'c-more-'+index,first+' Sample Works','main_street',{amount:40000+index*1000})),
 ];
 window.__fx={
-  me:{id:'user-1',role:flags.get('role')||'super_admin',name:'Franco',ui_locale:'en'},
+  me:{id:'user-1',role:flags.get('role')||'super_admin',account_status:'active',name:'Franco',ui_locale:'en'},
   clients:flags.has('none')?[]:clients,
   failed:flags.has('failed'),
   loading:flags.has('loading'),
@@ -72,7 +72,7 @@ test.beforeAll(async () => {
     useLoans: "()=>({data:[]})",
     useUnifiedOperatorFiles: "()=>({data:{items:window.__fx.files}})",
     useClientPaymentAuthorizationSummaries: "(options)=>({data:options?.enabled===false?undefined:window.__fx.auth})",
-    useClientAccessDirectory: "(filters,options)=>({data:options?.enabled===false?undefined:{items:window.__fx.access,total:window.__fx.access.length,page:1,page_size:200,sources:[]}})",
+    useClientRights: "(enabled)=>({data:enabled?window.__fx.access:undefined})",
     useBrokers: "()=>({data:window.__fx.brokers,isLoading:false})",
     useUpdateClient: "()=>({isPending:false,mutateAsync:async()=>({})})",
   };
@@ -101,7 +101,7 @@ test.beforeAll(async () => {
   });
   script = await readFile(path.join(directory, "app.js"));
   moduleCss = await readFile(path.join(directory, "app.css")).catch(() => Buffer.from(""));
-  execFileSync(path.join(root, "node_modules/.bin/tailwindcss"), ["-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
+  execFileSync(process.execPath, [projectRequire.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   globalCss = await readFile(path.join(directory, "globals.css"));
   extrasCss = await readFile(path.join(root, "src/app/app-extras.css"));
 });

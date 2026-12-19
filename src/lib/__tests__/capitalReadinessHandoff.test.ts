@@ -88,6 +88,11 @@ describe("Capital Readiness diagnostic handoff", () => {
     expect(storePendingCapitalReadinessHandoff(payload)).toBe(true);
     expect(readPendingCapitalReadinessHandoff()).toEqual(toCapitalReadinessIntakePrefill(payload));
     expect(readPendingCapitalReadinessHandoff()).not.toBeNull();
+    expect(readPendingCapitalReadinessHandoff("client-a")).toEqual(toCapitalReadinessIntakePrefill(payload));
+    expect(readPendingCapitalReadinessHandoff("client-b")).toBeNull();
+    expect(values.size).toBe(0);
+    expect(storePendingCapitalReadinessHandoff(payload)).toBe(true);
+    expect(readPendingCapitalReadinessHandoff("client-b")).not.toBeNull();
     clearPendingCapitalReadinessHandoff();
     expect(readPendingCapitalReadinessHandoff()).toBeNull();
   });

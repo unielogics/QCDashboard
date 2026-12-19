@@ -43,6 +43,7 @@ import { RealtorReadinessCard } from "@/components/RealtorReadinessCard";
 import { ClientAIPlanCard } from "@/components/ClientAIPlanCard";
 import { CreditReportDetail } from "@/components/CreditReportDetail";
 import { ActiveAgentStrip } from "@/components/ActiveAgentStrip";
+import { ClientAccessDrawer } from "@/components/settings/ClientAccessDrawer";
 import { useActiveProfile } from "@/store/role";
 import { QC_FMT } from "@/lib/fmt";
 import { parseIntStrict } from "@/lib/formCoerce";
@@ -59,7 +60,9 @@ export default function ClientDetailPage() {
   const profile = useActiveProfile();
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
-  const canManageAccess = profile.role === "super_admin";
+  const { data: actor } = useCurrentUser();
+  const canManageAccess = actor?.role === "super_admin" && actor.account_status === "active";
+  const [accessId, setAccessId] = useState<string | null>(null);
   // The desk reads a client as its files and its messages; an agent keeps the
   // relationship view of their own book.
   const deskView = profile.role === "super_admin" || profile.role === "loan_exec";
@@ -211,6 +214,7 @@ export default function ClientDetailPage() {
   return (
     <div className="grid">
       <ActiveAgentStrip clientId={client.id} />
+      {canManageAccess && accessId === client.id && <ClientAccessDrawer key={actor.id} row={{ subject_kind: "client", subject_id: client.id }} onClose={() => setAccessId(null)} />}
       <Card>
         <Row>
           {/* Identity colour comes from the row, so it stays inline. */}
@@ -235,9 +239,9 @@ export default function ClientDetailPage() {
             </CellChip>
           ))}
           {canManageAccess ? (
-            <Link href={`/settings?section=client_access&client_id=${client.id}`} className="btn">
+            <Btn onClick={() => setAccessId(client.id)}>
               <Icon name="shield" size={12} /> Manage access
-            </Link>
+            </Btn>
           ) : null}
           {canEdit && (
             <Btn

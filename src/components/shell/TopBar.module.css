@@ -3,12 +3,18 @@
 .search > :global(.grow) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .alerts, .views { flex-shrink: 0; }
 .views:empty { display: none; }
+.clientViews { min-width: 0; max-width: min(255px, 65vw); }
+.clientViews :global(.btn) { font-size: 13px; white-space: nowrap; }
+@media (max-width: 1250px) {
+  .bar > .borrowerBadge { display: none; }
+}
 @media (min-width: 761px) and (max-width: 1100px) {
   .bar { flex-wrap: wrap; }
   .search { flex-basis: 160px; }
 }
 @media (max-width: 760px) {
   .bar:global(.top) { display: flex; min-height: 54px; padding: 10px 14px; }
-  .bar > :not(.alerts):not(.adminViews) { display: none; }
+  .bar > :not(.alerts):not(.adminViews):not(.clientViews) { display: none; }
+  .bar > .clientViews { display: flex; }
   .alerts { margin-left: auto; }
 }

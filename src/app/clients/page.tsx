@@ -28,7 +28,8 @@ import { Icon } from "@/components/design-system/Icon";
 import {
   useBrokers,
   useClientPaymentAuthorizationSummaries,
-  useClientAccessDirectory,
+  useClientRights,
+  type ClientRights,
   useClients,
   useCurrentUser,
   useLoans,
@@ -37,7 +38,8 @@ import {
 } from "@/hooks/useApi";
 import { MultiLoanReassignModal } from "@/components/MultiLoanReassignModal";
 import { Role } from "@/lib/enums.generated";
-import type { Broker, Client, ClientAccessDirectoryRow, ClientStage, PaymentAuthorizationClientSummaryRead } from "@/lib/types";
+import type { Broker, Client, ClientStage, PaymentAuthorizationClientSummaryRead } from "@/lib/types";
+import { ClientAccessDrawer } from "@/components/settings/ClientAccessDrawer";
 import { QC_FMT } from "@/lib/fmt";
 import { AgentLeadModal } from "@/app/pipeline/components/AgentLeadModal";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
@@ -177,8 +179,10 @@ function authorizationState(row: PaymentAuthorizationClientSummaryRead | null): 
 }
 
 /** What the Access column says for a client; also what that column sorts by. */
-function accessLabel(row: ClientAccessDirectoryRow | null): string {
-  if (!row) return "No login";
+function accessLabel(row: ClientRights | null): string {
+  if (!row) return "Check rights";
+  if (row.login_state === "suspended") return "Suspended";
+  if (row.login_state === "no_login") return "No login";
   const products = row.account_types.map((item) => (item === "funding" ? "Funding" : "Audit"));
   return products.length ? products.join(" + ") : "No access";
 }
@@ -204,15 +208,14 @@ export default function ClientsPage() {
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const canCreate = user?.role !== Role.CLIENT;
-  const isSuperAdmin = user?.role === Role.SUPER_ADMIN;
+  const isSuperAdmin = user?.role === Role.SUPER_ADMIN && user.account_status === "active";
   // Only super_admin / loan_exec see the Agent column + assign picker.
   // Brokers operate within their own scope; clients are read-only.
   const isInternal = user?.role === Role.SUPER_ADMIN || user?.role === Role.LOAN_EXEC;
   const { data: authRows = [] } = useClientPaymentAuthorizationSummaries({ enabled: isInternal });
-  const { data: accessDirectory } = useClientAccessDirectory(
-    { page_size: 200 },
-    { enabled: isSuperAdmin },
-  );
+  const [accessClientId, setAccessClientId] = useState<string | null>(null);
+  const rights = useClientRights(isSuperAdmin);
+  const hasRightsSummary = isSuperAdmin && !!rights.data && !rights.isError;
 
   // The search and filters ride in the page address, so opening a client and
   // coming back returns to the same list. Read them once on arrival…
@@ -249,20 +252,20 @@ export default function ClientsPage() {
     () => ({
       ...finder,
       desk: isInternal ? finder.desk : "all",
-      access: isSuperAdmin ? finder.access : "all",
+      access: hasRightsSummary ? finder.access : "all",
       authorization: isInternal ? finder.authorization : "all",
     }),
-    [finder, isInternal, isSuperAdmin],
+    [finder, isInternal, hasRightsSummary],
   );
   const finderActive = isFinderActive(applied);
 
   const accessByClient = useMemo(() => {
-    const map = new Map<string, NonNullable<typeof accessDirectory>["items"][number]>();
-    for (const row of accessDirectory?.items ?? []) {
+    const map = new Map<string, ClientRights>();
+    for (const row of hasRightsSummary ? rights.data ?? [] : []) {
       if (row.client_id) map.set(row.client_id, row);
     }
     return map;
-  }, [accessDirectory]);
+  }, [hasRightsSummary, rights.data]);
 
   const authByClient = useMemo(() => {
     const map = new Map<string, PaymentAuthorizationClientSummaryRead>();
@@ -321,7 +324,7 @@ export default function ClientsPage() {
           ...files.map((file) => file.principal),
         ]),
         _phones: [c.phone, access?.phone, ...files.map((file) => file.phone)].map(digitsOf).filter(Boolean),
-        _access: access?.account_types ?? [],
+        _access: access?.login_state === "suspended" ? [] : access?.account_types ?? [],
         _access_label: accessLabel(access),
         _authorization: authorization,
         _authorization_rank: AUTHORIZATION_RANK[authorization],
@@ -408,10 +411,12 @@ export default function ClientsPage() {
           {canCreate ? <Btn variant="pri" size="sm" onClick={() => setIntakeOpen(true)}><Icon name="plus" size={14} /> New client</Btn> : null}
           {pinnedIds.length ? <Btn size="sm" onClick={clearPins}>Clear pinned ({pinnedIds.length})</Btn> : null}
           <PageActionMenu items={[
+            { label: "People & access", href: "/settings?section=access", hidden: !isSuperAdmin },
             { label: "Open pipeline", href: "/pipeline" },
             { label: "Open prequalifications", href: "/admin/prequal-requests" },
           ]} label="Client book actions" />
         </div>
+        {isSuperAdmin && rights.isError && <div role="alert">Rights summaries are unavailable. Open a client to check access. <Btn size="sm" onClick={() => void rights.refetch()}>Retry</Btn></div>}
         <div className="client-finder" role="search" aria-label="Find a client">
           <label className="field box client-finder__search">
             <Icon name="search" size={15} />
@@ -451,7 +456,7 @@ export default function ClientsPage() {
           <div className="client-finder__filters">
             <FinderSelect label="Vertical" value={applied.vertical} onChange={(value) => setFacet("vertical", value)} options={verticalChoices} />
             {isInternal ? <FinderSelect label="Desk" value={applied.desk} onChange={(value) => setFacet("desk", value)} options={deskChoices} /> : null}
-            {isSuperAdmin ? <FinderSelect label="Access" value={applied.access} onChange={(value) => setFacet("access", value)} options={accessChoices} /> : null}
+            {hasRightsSummary ? <FinderSelect label="Access" value={applied.access} onChange={(value) => setFacet("access", value)} options={accessChoices} /> : null}
             {isInternal ? <FinderSelect label="Authorizations" value={applied.authorization} onChange={(value) => setFacet("authorization", value)} options={authorizationChoices} /> : null}
             <Btn onClick={clearFinder} disabled={!finderActive} title="Clear the search and every filter">Clear</Btn>
           </div>
@@ -518,10 +523,8 @@ export default function ClientsPage() {
                   <button
                     type="button"
                     className="linky"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      window.location.href = `/settings?section=client_access&client_id=${c.id}`;
-                    }}
+                    aria-label={`Manage access for ${c.name} · ${c._access_label}`}
+                    onClick={(event) => { event.stopPropagation(); setAccessClientId(c.id); }}
                   >
                     <ClientAccessPill row={accessByClient.get(c.id) ?? null} />
                   </button>
@@ -581,6 +584,7 @@ export default function ClientsPage() {
         </Table>
       </Panel>
       <AgentLeadModal open={intakeOpen} onClose={() => setIntakeOpen(false)} />
+      {isSuperAdmin && accessClientId && <ClientAccessDrawer key={user.id} row={{ subject_kind: "client", subject_id: accessClientId }} onClose={() => setAccessClientId(null)} />}
     </div>
   );
 }
@@ -808,7 +812,7 @@ function BillingAuthPill({ row }: { row: PaymentAuthorizationClientSummaryRead |
   );
 }
 
-function ClientAccessPill({ row }: { row: ClientAccessDirectoryRow | null }) {
+function ClientAccessPill({ row }: { row: ClientRights | null }) {
   if (!row) return <CellChip tone="mut">{accessLabel(null)}</CellChip>;
   const tone: ChipTone = row.login_state === "suspended" || row.login_state === "invite_failed"
     ? "bad"

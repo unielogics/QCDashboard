@@ -242,10 +242,11 @@ test("team directory separates industry workspaces and exposes safe row actions"
   const { mutations } = await mockTeam(page);
   await page.goto("/settings?section=team", { waitUntil: "domcontentloaded" });
 
-  await expect(page.getByRole("heading", { name: "Operator team" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "People & access" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Person type" })).toHaveValue("team");
   await expect(page.getByRole("columnheader", { name: "Contact" })).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Role & workspace" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Joined & acknowledgment" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Activity & agreements" })).toBeVisible();
 
   const realEstateRow = page.getByRole("row", { name: /Robin Realty/ });
   await expect(realEstateRow).toContainText("realestate@example.com");

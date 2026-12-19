@@ -65,6 +65,7 @@ async function mockClientAccess(page: Page) {
       }),
     });
   });
+  await page.route(/\/api\/v1\/users(\/referral-companies)?$/, route => route.fulfill({ json: [] }));
   await page.route(/\/api\/v1\/ai-tasks$/, async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
   });
@@ -164,22 +165,45 @@ test.beforeEach(async ({ context }) => {
   await context.addCookies([{ name: "qc_visual_qa_user", value: "admin@qualifiedcommercial.com", url: BASE_URL }]);
 });
 
+test("old client access links and Audit links reach the same editor and close cleanly", async ({ page }) => {
+  const mutations = await mockClientAccess(page);
+  await page.route(new RegExp(`/api/v1/admin/client-access/subjects/user/${USER_ID}$`), route =>
+    route.fulfill({ json: { subject: clientRow, audit_scopes: [], entitlements: [], access_history: [] } }));
+  for (const link of [`client_access&client_id=${CLIENT_ID}`, `access&login_id=${USER_ID}`]) {
+    await page.goto("/settings?section=" + link, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("tab", { name: "People & access" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: /^(Team|Client access)$/ })).toHaveCount(0);
+    const editor = page.getByRole("dialog", { name: "Manage client access" });
+    await expect(editor.getByRole("button", {name: "Funding", exact: true})).toHaveAttribute("aria-pressed", "true");
+    await editor.getByRole("button", { name: "Cancel" }).click();
+    await expect(editor).toHaveCount(0);
+    await page.getByRole("searchbox", { name: "Search people" }).fill("Morgan");
+    await expect(editor).toHaveCount(0);
+  }
+  expect(mutations).toHaveLength(0);
+});
+
 test("client access directory and review drawer stay usable at every viewport", async ({ page }, testInfo: TestInfo) => {
   await mockClientAccess(page);
   await page.goto("/settings?section=client_access", { waitUntil: "domcontentloaded" });
 
-  await expect(page.getByRole("heading", { name: "Client access" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "People & access" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Person type" })).toHaveValue("client");
   await expect(page.getByText("Morgan Logistics LLC", { exact: true })).toBeVisible();
   await expect(page.getByText("Reed Auto Group", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Manage access" }).first().click();
+  await page.getByRole("button", { name: "Manage Alex Morgan" }).click();
 
   const drawer = page.getByRole("dialog", { name: "Manage client access" });
   await expect(drawer).toBeVisible();
-  await drawer.locator(".client-access-product").filter({ hasText: "Audit" }).getByRole("checkbox").check();
+  await drawer.getByRole("button", { name: "Audit", exact: true }).click();
   await drawer.locator(".client-access-scope-list").getByRole("checkbox").check();
-  await drawer.getByLabel("Reason for change").fill("Enable Audit for the selected business");
   await drawer.getByRole("button", { name: "Review changes" }).click();
-  await expect(page.getByRole("dialog", { name: "Review before running" })).toContainText("1 explicitly selected");
+  const review = page.getByRole("dialog", { name: "Review before running" });
+  await expect(review).toContainText("1 explicitly selected");
+  await expect(review.getByLabel("Reason for change")).toBeInViewport({ ratio: 1 });
+  await expect(review.getByRole("button", { name: "Apply changes" })).toBeDisabled();
+  await review.getByLabel("Reason for change").fill("Enable Audit for the selected business");
+  await expect(review.getByRole("button", { name: "Apply changes" })).toBeEnabled();
 
   const geometry = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -200,9 +224,9 @@ test("super admin can grant dual access and invite a no-login intake", async ({ 
   const mutations = await mockClientAccess(page);
   await page.goto("/settings?section=client_access", { waitUntil: "domcontentloaded" });
 
-  await page.getByRole("button", { name: "Manage access" }).first().click();
+  await page.getByRole("button", { name: "Manage Alex Morgan" }).click();
   let drawer = page.getByRole("dialog", { name: "Manage client access" });
-  await drawer.locator(".client-access-product").filter({ hasText: "Audit" }).getByRole("checkbox").check();
+  await drawer.getByRole("button", { name: "Audit", exact: true }).click();
   await drawer.locator(".client-access-scope-list").getByRole("checkbox").check();
   await drawer.getByLabel("Reason for change").fill("Client purchased both products");
   await drawer.getByRole("button", { name: "Review changes" }).click();
@@ -211,9 +235,9 @@ test("super admin can grant dual access and invite a no-login intake", async ({ 
   await expect(page.getByRole("dialog", { name: "Access updated" })).toContainText("Funding + Audit");
   await page.getByRole("button", { name: "Done" }).click();
 
-  await page.getByRole("button", { name: "Manage access" }).nth(1).click();
+  await page.getByRole("button", { name: "Manage Taylor Reed" }).click();
   drawer = page.getByRole("dialog", { name: "Manage client access" });
-  await drawer.locator(".client-access-product").filter({ hasText: "Funding" }).getByRole("checkbox").check();
+  await drawer.getByRole("button", { name: "Funding", exact: true }).click();
   await drawer.getByLabel("Reason for change").fill("Invite from public intake");
   await drawer.getByRole("button", { name: "Review changes" }).click();
   drawer = page.getByRole("dialog", { name: "Review before running" });

@@ -47,14 +47,11 @@ import {
   useSettings,
   useUpdateProviderSettings,
   useUpdateSettings,
-  useUsers,
-  useReferralCompanies,
 } from "@/hooks/useApi";
 import { useActiveProfile } from "@/store/role";
 import { Role } from "@/lib/enums.generated";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { parseIntStrict } from "@/lib/formCoerce";
-import { InviteMemberDialog } from "@/components/InviteMemberDialog";
 import { AddressInput } from "@/components/property/GoogleAddressInput";
 import type {
   AICadenceSettings,
@@ -67,17 +64,13 @@ import type {
   ReferralSettings,
   SecuritySettings,
   SimulatorSettings,
-  OperatorAccountAccessType,
 } from "@/lib/types";
 import { useAuthedApi, useInitSignatureUpload } from "@/hooks/useApi";
-import { TeamMemberDrawer } from "@/components/settings/TeamMemberDrawer";
-import { isReferralPartner, roleAccessProfile } from "@/lib/roleAccess";
-import { teamPartnerWorkspace } from "@/lib/teamPartnerAccess";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { DealAnalyzerSection } from "./DealAnalyzerSection";
 import { BookingPageSettingsSection } from "@/components/settings/BookingPageSettingsSection";
-import { ClientAccessSection } from "@/components/settings/ClientAccessSection";
+import { PeopleAccessSection } from "@/components/settings/PeopleAccessSection";
 import { FundingProgramsSection } from "@/components/settings/FundingProgramsSection";
 import { BlueprintConfigurationHealth } from "@/components/settings/FundingProgramBlueprintSettings";
 import { BlueprintBrandingSection, defaultBlueprintBranding } from "@/components/settings/BlueprintBrandingSection";
@@ -94,7 +87,7 @@ const SECTIONS = [
   { id: "checklists", label: "Doc checklists", icon: "vault" as const, hidden: true },
   { id: "cadence", label: "AI cadence", icon: "ai" as const, hidden: true },
   { id: "booking", label: "Booking page", icon: "cal" as const, hidden: false },
-  { id: "client_access", label: "Client access", icon: "shield" as const, hidden: false },
+  { id: "access", label: "People & access", icon: "clients" as const, hidden: false },
   { id: "funding_programs", label: "Funding programs", icon: "vault" as const, hidden: false },
   { id: "blueprint_branding", label: "Blueprint PDFs", icon: "doc" as const, hidden: false },
   { id: "chatgpt_product_feed", label: "ChatGPT product feed", icon: "link" as const, hidden: false },
@@ -112,7 +105,6 @@ const SECTIONS = [
   { id: "email_footer", label: "Email sign-off", icon: "mail" as const, hidden: false },
   { id: "security", label: "Security", icon: "shield" as const, hidden: false },
   { id: "regional_managers", label: "Regional Managers", icon: "clients" as const, hidden: false },
-  { id: "team", label: "Team", icon: "clients" as const, hidden: false },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -164,12 +156,19 @@ export default function SettingsPage() {
   const canManageFeed = canManageChatgptFeed(signedInUser.data);
   const router = useRouter();
   const searchParams = useSearchParams();
+  // Existing links into either directory still open the matching rows.
+  const requested = searchParams.get("section");
+  const requestedSection = requested === "team" || requested === "client_access" ? "access" : requested;
+  const initialClientId = searchParams.get("client_id");
+  const initialLoginId = searchParams.get("login_id");
+  const initialType = requested === "client_access" || initialClientId || initialLoginId ? "client" : requested === "team" ? "team" : "all";
+  const canManagePeople = signedInUser.data?.role === Role.SUPER_ADMIN && signedInUser.data.account_status === "active";
   // Deep-link: /settings?section=cadence opens that section directly.
   // Used by /admin/lending-ai legacy tiles to route into the right
   // form. Defaults to first visible (non-hidden) section so people
   // hitting plain /settings don't land on a now-hidden legacy.
   const initialSection = (() => {
-    const fromUrl = searchParams.get("section");
+    const fromUrl = requestedSection;
     if (fromUrl && SECTIONS.some(s => s.id === fromUrl)) {
       return fromUrl as SectionId;
     }
@@ -288,21 +287,21 @@ export default function SettingsPage() {
   const canEdit = profile.role === Role.SUPER_ADMIN;
 
   useEffect(() => {
-    const requested = searchParams.get("section");
-    if (requested && SECTIONS.some((item) => item.id === requested) && requested !== section) {
-      setSection(requested as SectionId);
+    if (requestedSection && SECTIONS.some((item) => item.id === requestedSection)) {
+      setSection(requestedSection as SectionId);
     }
-  }, [searchParams, section]);
+  }, [requestedSection]);
+
 
   const selectSection = (next: SectionId) => {
     setSection(next);
-    // Rewrite only `section` and keep every other param. Two of them are
-    // load-bearing: `client_id` deep-links Client access at a single client,
-    // and `from=lending-ai` draws the breadcrumb back to the portal. A bare
-    // `?section=` dropped both on the first tab click, which mattered far
-    // less when switching meant walking over to a rail.
+    // Keep unrelated parameters such as the Lending AI breadcrumb.
     const params = new URLSearchParams(searchParams.toString());
     params.set("section", next);
+    if (next !== "access") {
+      params.delete("client_id");
+      params.delete("login_id");
+    }
     router.replace(`/settings?${params.toString()}`, { scroll: false });
   };
 
@@ -331,10 +330,7 @@ export default function SettingsPage() {
 
   const currentSettingsKey: keyof AppSettingsData | null = SECTION_SETTINGS_KEY[section] ?? null;
 
-  // Nav model for the strip. `client_access` stays out of it for anyone who
-  // is not a super-admin, exactly as the rail had it: still reachable by URL,
-  // where the body answers with its own warn line.
-  const visibleSections = SECTIONS.filter((s) => !s.hidden && (s.id !== "client_access" || canEdit) && (s.id !== "chatgpt_product_feed" || canManageFeed));
+  const visibleSections = SECTIONS.filter((s) => !s.hidden && (s.id !== "access" || canManagePeople) && (s.id !== "chatgpt_product_feed" || canManageFeed));
   // Doc checklists and AI cadence are deliberately not in the strip, but they
   // still render when deep-linked. One earns a tab while it is open, so the
   // strip never reads as "nothing is selected", and keeps it while it holds
@@ -457,8 +453,10 @@ export default function SettingsPage() {
         ) : null}
 
         {section === "booking" && <BookingPageSettingsSection embedded />}
-        {section === "client_access" && canEdit ? <ClientAccessSection initialClientId={searchParams.get("client_id")} /> : null}
-        {section === "client_access" && !canEdit ? <WarnLine>Super-admin access is required to manage client logins.</WarnLine> : null}
+        {section === "access" && (canManagePeople
+          ? <PeopleAccessSection key={[signedInUser.data?.id, initialType, initialClientId, initialLoginId].join("/")}
+              initialType={initialType} initialClientId={initialClientId} initialLoginId={initialLoginId} />
+          : <WarnLine>Super-admin access is required to manage people and permissions.</WarnLine>)}
         {section === "funding_programs" && canEdit ? <FundingProgramsSection /> : null}
         {section === "funding_programs" && !canEdit ? <WarnLine>Super-admin access is required to publish funding criteria.</WarnLine> : null}
         {section === "blueprint_branding" ? <BlueprintBrandingSection value={draft.blueprint_branding || defaultBlueprintBranding()} onChange={(value) => setDraft((current) => current ? { ...current, blueprint_branding: value } : current)} canEdit={canEdit} dirty={isDirty("blueprint_branding")} onSave={() => void handleSaveSection("blueprint_branding")} saving={update.isPending} /> : null}
@@ -577,7 +575,6 @@ export default function SettingsPage() {
             saving={update.isPending}
           />
         )}
-        {section === "team" && <TeamSection canEdit={canEdit} />}
       </div>
     </div>
   );
@@ -1444,16 +1441,6 @@ function SecretField({
   );
 }
 
-// ── Section: Team ───────────────────────────────────────────────────────
-
-const ACCOUNT_TYPE_OPTIONS: Array<{ value: OperatorAccountAccessType; label: string }> = [
-  { value: "funding", label: "Funding" },
-  { value: "field_desk", label: "Field Desk" },
-  { value: "audit", label: "Audit" },
-];
-
-const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
-
 function RegionalManagersSection({ canEdit }: { canEdit: boolean }) {
   const { data: currentUser } = useCurrentUser();
   const { data: managers = [], isLoading, error } = useRegionalManagers();
@@ -1641,139 +1628,6 @@ function RegionalMetrics({ metrics }: { metrics: import("@/lib/types").Portfolio
         <Kpi key={label} label={label} value={value} />
       ))}
     </KpiRow>
-  );
-}
-
-function TeamSection({ canEdit }: { canEdit: boolean }) {
-  const { data: users, isLoading, error } = useUsers();
-  const { data: companies = [] } = useReferralCompanies();
-  const { data: me } = useCurrentUser();
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const selectedUser = users?.find((user) => user.id === selectedUserId) ?? null;
-  const companyById = useMemo(() => new Map(companies.map(company => [company.id, company])), [companies]);
-  const teamMembers = useMemo(() => users ?? [], [users]);
-  const { rows: orderedTeamMembers, isPinned, togglePin } = usePinnedRows({
-    rows: teamMembers,
-    getId: (user) => user.id,
-    storageKey: me?.id ? `settings:operator-team:${me.id}` : null,
-  });
-
-  if (!canEdit) {
-    return (
-      <Panel>
-        <div className="sub">Team management is super-admin only.</div>
-      </Panel>
-    );
-  }
-
-  return (
-    <>
-      <Panel
-        title="Operator team"
-        sub={`${users?.length ?? 0} members`}
-        actions={
-          <Btn variant="pri" onClick={() => setInviteOpen(true)}>
-            <Icon name="plus" size={13} stroke={2.4} /> Invite member
-          </Btn>
-        }
-        noPad
-      >
-        {isLoading && <div className="panel-b sub">Loading…</div>}
-        {error && (
-          <div className="panel-b">
-            <StatusLine kind="err">Failed to load: {error instanceof Error ? error.message : String(error)}</StatusLine>
-          </div>
-        )}
-        {users && users.length > 0 && (
-          <Table
-            caption="Operator team members"
-            cols={[
-              { label: "Member" },
-              { label: "Contact" },
-              { label: "Role & workspace" },
-              { label: "Consoles", width: 180 },
-              { label: "Company / agreement" },
-              { label: "Joined & acknowledgment" },
-              { label: "", width: 44 },
-            ]}
-          >
-            {orderedTeamMembers.map((u) => {
-              const isSelf = me?.id === u.id;
-              const access = roleAccessProfile(u.role);
-              const company = u.referral_partner_company_id ? companyById.get(u.referral_partner_company_id) : undefined;
-              const firmWorkspace = teamPartnerWorkspace(u.role, u.partner_portal_type ?? company?.portal_type);
-              const loginTone = u.account_status === "suspended"
-                ? "bad"
-                : u.login_state === "active" ? "ok" : u.login_state === "invite_failed" ? "bad" : "warn";
-              return (
-                <Tr key={u.id} onClick={() => setSelectedUserId(u.id)} className={isPinned(u.id) ? "table-row-pinned" : undefined}>
-                  <Td>
-                    <div className="grid g2">
-                      <span><b>{u.name}</b> {isSelf && <CellChip>You</CellChip>}</span>
-                      <span><CellChip tone={loginTone}>{(u.login_state || "not invited").replaceAll("_", " ")}</CellChip></span>
-                    </div>
-                  </Td>
-                  <Td>
-                    <div className="grid g2"><span>{u.email}</span><span className="sub">{u.phone || "No phone on file"}</span></div>
-                  </Td>
-                  <Td>
-                    <div className="grid g2">
-                      <b>{firmWorkspace?.label ?? access.label}</b>
-                      <span className="sub">{firmWorkspace?.workspace ?? access.workspace}</span>
-                      {u.partner_seat ? <span className="sub">{u.partner_seat === "owner" ? "Firm owner" : "Firm staff"}</span> : null}
-                    </div>
-                  </Td>
-                  <Td>
-                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                      {u.account_types.length
-                        ? ACCOUNT_TYPE_OPTIONS.filter((option) => u.account_types.includes(option.value)).map((option) => <CellChip key={option.value} tone="acc">{option.label}</CellChip>)
-                        : <span className="sub">Role portal only</span>}
-                    </div>
-                  </Td>
-                  <Td>
-                    <div className="grid g2">
-                      <span>{u.referral_partner_company_name || "No linked profile"}</span>
-                      {u.referral_partner_company_id
-                        ? u.company_kind === "house" ? <CellChip>House</CellChip>
-                          : u.company_agreement_signed ? <CellChip tone="ok">Signed</CellChip>
-                          : <CellChip tone="warn">Unsigned</CellChip>
-                        : null}
-                    </div>
-                  </Td>
-                  <Td>
-                    <div className="grid g2">
-                      <span className="sub">Joined {fmtDate(u.created_at) || "unknown"}</span>
-                      <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                      {isReferralPartner(u.role) || firmWorkspace ? (
-                        u.platform_access_signed_at
-                          ? <CellChip tone="ok">PAA signed {fmtDate(u.platform_access_signed_at)}</CellChip>
-                          : <CellChip tone="warn" title="Signed at first sign-in through the Platform Access gate">PAA missing</CellChip>
-                      ) : null}
-                      {u.acknowledgment_status === "current" ? <CellChip tone="ok" title="Terms, Privacy and Disclosure acknowledged at the current versions">Accepted {fmtDate(u.acknowledged_at)} · current</CellChip>
-                        : u.acknowledgment_status === "out_of_date" ? <CellChip tone="warn" title="Acknowledged an earlier version; asked again at next sign-in">Accepted {fmtDate(u.acknowledged_at)} · out of date</CellChip>
-                        : u.acknowledgment_status === "missing" ? <CellChip tone="warn" title="Asked at next sign-in">Missing</CellChip>
-                        : u.acknowledgment_status === "not_asked" ? <CellChip title="This role signs a contract instead of clicking through the platform documents">Not asked</CellChip>
-                        : null}
-                      </div>
-                    </div>
-                  </Td>
-                  <Td align="r">
-                    <span className="row" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 4 }}>
-                      <PinRowButton pinned={isPinned(u.id)} onToggle={() => togglePin(u.id)} label={u.name} />
-                      <IconBtn aria-label={`Manage ${u.name}`} title={`Manage ${u.name}`} onClick={() => setSelectedUserId(u.id)}><Icon name="chevR" size={13} /></IconBtn>
-                    </span>
-                  </Td>
-                </Tr>
-              );
-            })}
-          </Table>
-        )}
-        {users && users.length === 0 && <div className="panel-b sub">No team members yet.</div>}
-      </Panel>
-      <InviteMemberDialog open={inviteOpen} onClose={() => setInviteOpen(false)} />
-      <TeamMemberDrawer user={selectedUser} companies={companies} currentUserId={me?.id} onClose={() => setSelectedUserId(null)} />
-    </>
   );
 }
 

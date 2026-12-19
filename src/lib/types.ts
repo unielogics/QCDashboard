@@ -366,7 +366,9 @@ export interface ProductEntitlement {
 }
 
 export interface AuditBusinessScope {
-  profile_id: string;
+  // A linked Capital OS business can predate its first funding application.
+  // Only these standalone businesses use dealer_id in the grant request.
+  profile_id: string | null;
   dealer_id: string | null;
   business_name: string;
   vertical: string;
@@ -405,6 +407,7 @@ export interface AccessMutationResult {
   clerk_synced: boolean;
   sessions_revoked: boolean;
   audit_scope_ids: string[];
+  audit_dealer_ids?: string[];
 }
 
 export interface VaultTotals {

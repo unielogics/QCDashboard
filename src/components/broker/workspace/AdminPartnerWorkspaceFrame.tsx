@@ -110,7 +110,7 @@ export function AdminPartnerWorkspaceFrame({
             ) : companies.isPending ? <p role="status">Loading firms…</p>
               : firms.length === 0 ? <div className={styles.selectFirm}>
                 <p>No firms are available for this account type.</p>
-                <Link className={portalStyles.primary} href="/settings?section=team">Set up a firm in Teams</Link>
+                <Link className={portalStyles.primary} href="/settings?section=access">Set up a firm in People &amp; access</Link>
               </div>
               : (
                 <form className={styles.selectFirm} onSubmit={event => {

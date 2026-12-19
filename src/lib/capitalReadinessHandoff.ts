@@ -44,6 +44,7 @@ const FRAGMENT_PREFIX = "#capital-readiness=";
 const MAX_FRAGMENT_CHARACTERS = 64_000;
 export const PENDING_CAPITAL_READINESS_HANDOFF_KEY = "qc.pendingCapitalReadinessDiagnostic";
 const PENDING_CAPITAL_READINESS_IDEMPOTENCY_KEY = "qc.pendingCapitalReadinessDiagnostic.idempotencyKey";
+const PENDING_OWNER_KEY = "qc.pendingCapitalReadinessDiagnostic.owner";
 
 /**
  * Read the consented public diagnostic without putting financial answers in a
@@ -72,6 +73,7 @@ export function storePendingCapitalReadinessHandoff(handoff: CapitalReadinessDia
   if (typeof window === "undefined") return false;
   try {
     window.sessionStorage.removeItem(PENDING_CAPITAL_READINESS_IDEMPOTENCY_KEY);
+    window.sessionStorage.removeItem(PENDING_OWNER_KEY);
     window.sessionStorage.setItem(
       PENDING_CAPITAL_READINESS_HANDOFF_KEY,
       JSON.stringify(toCapitalReadinessIntakePrefill(handoff)),
@@ -82,13 +84,23 @@ export function storePendingCapitalReadinessHandoff(handoff: CapitalReadinessDia
   }
 }
 
-export function readPendingCapitalReadinessHandoff(): CapitalReadinessIntakePrefill | null {
+export function readPendingCapitalReadinessHandoff(userId?: string): CapitalReadinessIntakePrefill | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.sessionStorage.getItem(PENDING_CAPITAL_READINESS_HANDOFF_KEY);
     if (!raw) return null;
     const value = JSON.parse(raw) as unknown;
     if (isDiagnosticHandoff(value) && (value as Record<string, unknown>).verification_status === "self_reported_unverified") {
+      // The diagnostic arrives before login. Once shown, keep it with the
+      // first authenticated client, even on a shared device in the same tab.
+      if (userId) {
+        const owner = window.sessionStorage.getItem(PENDING_OWNER_KEY);
+        if (owner && owner !== userId) {
+          clearPendingCapitalReadinessHandoff();
+          return null;
+        }
+        if (!owner) window.sessionStorage.setItem(PENDING_OWNER_KEY, userId);
+      }
       return value as CapitalReadinessIntakePrefill;
     }
     window.sessionStorage.removeItem(PENDING_CAPITAL_READINESS_HANDOFF_KEY);
@@ -104,6 +116,7 @@ export function clearPendingCapitalReadinessHandoff(): void {
   try {
     window.sessionStorage.removeItem(PENDING_CAPITAL_READINESS_HANDOFF_KEY);
     window.sessionStorage.removeItem(PENDING_CAPITAL_READINESS_IDEMPOTENCY_KEY);
+    window.sessionStorage.removeItem(PENDING_OWNER_KEY);
   } catch { /* blocked storage */ }
 }
 

@@ -47,7 +47,7 @@ test.beforeAll(async () => {
     function render() {
       const path=location.pathname;
       root.render(path==="/sign-up"?<SignUp/>:path==="/plaid/oauth"?<Callback/>:path==="/application-verification"?<Verification/>:
-        path.startsWith("/buckets/request/")?<Room/>:<><CapitalReadinessClaimGate user={{phone:"4045550199",name:"Alex Sample"}}/>{path==="/client/dealer-intakes" && <Client/>}</>);
+        path.startsWith("/buckets/request/")?<Room/>:<><CapitalReadinessClaimGate user={{id:"client",phone:"4045550199",name:"Alex Sample"}}/>{path==="/client/dealer-intakes" && <Client/>}</>);
     }
     window.router={replace:url=>{history.replaceState(null,"",url);render()}};
     render();
@@ -107,6 +107,7 @@ async function fixture(page: Page, options: { existing?: boolean; dealer?: boole
       json = options.existing ? {detail:{message:"Existing", intake_id:intake.id}} : {intake_id:intake.id};
     } else if (path === "/buckets/client/intakes") json = [{...intake,id:"other",business_name:"Other company"},intake];
     else if (path.endsWith("/intakes/correct")) json = {intake,upload_url:roomPath+"?pin=638274#p=638274",files:[],requested_documents:[],messages:[],capital_readiness:{}};
+    else if (path.endsWith("/intakes/other")) json = {intake:{...intake,id:"other",business_name:"Other company"},upload_url:"/buckets/request/second",files:[],requested_documents:[],messages:[],capital_readiness:{}};
     else if (path.startsWith(roomPath)) json = session;
     else if (path.endsWith("/state") || path.endsWith("/features") || path.endsWith("/bank-verification/fixture")) {
       if (options.failLoad && posts.filter(p => p.path === path).length === 2) return route.fulfill({status:503,headers,json:{}});
@@ -123,6 +124,19 @@ async function fixture(page: Page, options: { existing?: boolean; dealer?: boole
   });
   return posts;
 }
+
+test("changing applications and reloading keeps the selected banking room", async ({ page }) => {
+  const posts = await fixture(page);
+  await page.goto(origin + "/client/dealer-intakes?intake=correct");
+  const banking = page.getByRole("link", { name: "Connect or manage banks" });
+  await expect(banking).toHaveAttribute("href", origin + roomPath + "?tab=banking");
+  await page.getByRole("button", { name: /Other company/ }).click();
+  await expect(page).toHaveURL(origin + "/client/dealer-intakes?intake=other");
+  await expect(banking).toHaveAttribute("href", origin + "/buckets/request/second?tab=banking");
+  await page.reload();
+  await expect(banking).toHaveAttribute("href", origin + "/buckets/request/second?tab=banking");
+  expect(posts).toEqual([]);
+});
 
 async function enterPin(page: Page) {
   await page.getByLabel("Room PIN", {exact:true}).fill("638274");
