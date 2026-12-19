@@ -197,9 +197,13 @@ test("client access directory and review drawer stay usable at every viewport", 
   await expect(drawer).toBeVisible();
   await drawer.getByRole("button", { name: "Audit", exact: true }).click();
   await drawer.locator(".client-access-scope-list").getByRole("checkbox").check();
-  await drawer.getByLabel("Reason for change").fill("Enable Audit for the selected business");
   await drawer.getByRole("button", { name: "Review changes" }).click();
-  await expect(page.getByRole("dialog", { name: "Review before running" })).toContainText("1 explicitly selected");
+  const review = page.getByRole("dialog", { name: "Review before running" });
+  await expect(review).toContainText("1 explicitly selected");
+  await expect(review.getByLabel("Reason for change")).toBeInViewport({ ratio: 1 });
+  await expect(review.getByRole("button", { name: "Apply changes" })).toBeDisabled();
+  await review.getByLabel("Reason for change").fill("Enable Audit for the selected business");
+  await expect(review.getByRole("button", { name: "Apply changes" })).toBeEnabled();
 
   const geometry = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,

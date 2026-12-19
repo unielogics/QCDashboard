@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { ClientAccessDirectoryRow } from "../src/lib/types";
+import type { AuditBusinessScope, ClientAccessDirectoryRow } from "../src/lib/types";
 
 // Render the real Settings directory, drawers, query hooks and styles. All
 // requests stay on a synthetic origin, including invitations and account edits.
@@ -89,6 +89,11 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
     account, reads: [] as string[],
     mutations: [] as { method: string; path: string; body: Record<string, unknown> }[],
     scopeIds: [] as string[],
+    scopes: [
+      { profile_id: "profile-1", dealer_id: null, business_name: "North Valley Logistics LLC", source_kind: "intake", vertical: "mca" },
+      { profile_id: "profile-2", dealer_id: "dealer-2", business_name: "North Valley Leasing", source_kind: "intake", vertical: "main_street" },
+      { profile_id: null, dealer_id: "dealer-3", business_name: "Valley Motors", source_kind: "dealer", vertical: "main_street" },
+    ] as Pick<AuditBusinessScope, "profile_id" | "dealer_id" | "business_name" | "source_kind" | "vertical">[],
     failLoad: false, failSave: false,
   };
   await page.route("**/*", async route => {
@@ -109,6 +114,7 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
       state.reads.push(path);
       if (path === "/auth/me") return route.fulfill({ json: {
         id: "admin", email: "admin@example.test", role, account_status: status,
+        consoles: [{ key: "audit", url: "https://audit.example.test/?private=not-forwarded" }],
       } });
       if (path === "/users") return route.fulfill({ json: [member,
         { ...member, role: "client", id: account.user_id, name: account.client_name, email: account.email },
@@ -134,15 +140,10 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
       const subject = applicants.find(row => path === `${clientPath}/subjects/${row.subject_kind}/${row.subject_id}`);
       if (subject) {
         if (state.failLoad) return route.fulfill({ status: 403, json: { detail: "Access record unavailable" } });
-        const scopes = [
-          { profile_id: "profile-1", dealer_id: null, business_name: "North Valley Logistics LLC", source_kind: "intake" },
-          { profile_id: "profile-2", dealer_id: "dealer-2", business_name: "North Valley Leasing", source_kind: "intake" },
-          { profile_id: null, dealer_id: "dealer-3", business_name: "Valley Motors", source_kind: "dealer" },
-        ];
         return route.fulfill({ json: {
           subject, entitlements: subject.account_types.map(product => ({ product, enabled: true })),
-          audit_scopes: !subject.user_id ? [] : scopes.map(scope => ({
-            ...scope, vertical: "main_street", source_id: scope.dealer_id, bucket_id: null,
+          audit_scopes: !subject.user_id ? [] : state.scopes.map(scope => ({
+            ...scope, source_id: scope.dealer_id, bucket_id: null,
             enabled_for_user: state.scopeIds.includes(scope.profile_id ?? scope.dealer_id!),
           })),
           invitation_status: null, invitation_error: null, access_history: [],
@@ -168,7 +169,7 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
         if (!revoke) row.account_types = body.account_types;
         return route.fulfill({ json: {
           ...row, invitation_sent: invite, clerk_synced: true, sessions_revoked: revoke || row.account_status === "suspended",
-          audit_scope_ids: state.scopeIds.filter(id => id.startsWith("profile-")),
+          audit_scope_ids: state.scopeIds.filter(id => !id.startsWith("dealer-")),
           audit_dealer_ids: state.scopeIds.filter(id => id.startsWith("dealer-")),
         } });
       }
@@ -309,36 +310,48 @@ test("only reviewed businesses are granted, retained after refetch and then revo
   await product(page, "Audit").click();
   await page.screenshot({ path: info.outputPath("client-products.png"), animations: "disabled" });
   const review = drawer.getByRole("button", { name: "Review changes" });
-  await drawer.getByLabel("Reason for change").fill("Enable two businesses");
   await expect(review).toBeDisabled();
+  await expect(drawer.getByText("Choose at least one business to enable Audit.", { exact: false })).toBeVisible();
   const profile = drawer.getByRole("checkbox", { name: /North Valley Logistics/ });
-  const dealer = drawer.getByRole("checkbox", { name: /Valley Motors/ });
+  const other = drawer.getByRole("checkbox", { name: /North Valley Leasing/ });
+  await expect(drawer.getByRole("checkbox", { name: /Valley Motors/ })).toBeDisabled();
   await profile.check();
-  await dealer.check();
+  await expect(review).toBeEnabled();
+  await other.check();
   await checkWidth(page);
   await page.screenshot({ path: info.outputPath("client-drawer.png"), animations: "disabled" });
   await review.click();
-  await expect(reviewDialog(page)).toContainText("Enable two businesses");
   await expect(reviewDialog(page)).toContainText("2 explicitly selected");
-  await expect(reviewDialog(page)).not.toContainText("North Valley Leasing");
+  await expect(reviewDialog(page)).not.toContainText("Valley Motors");
   await checkWidth(page);
   await page.screenshot({ path: info.outputPath("client-review.png"), animations: "disabled" });
   expect(mutations).toEqual([]);
   const apply = reviewDialog(page).getByRole("button", { name: "Apply changes" });
+  const reason = reviewDialog(page).getByLabel("Reason for change");
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  await expect(apply).toBeDisabled();
+  await reason.fill("  OK ");
+  await expect(apply).toBeDisabled();
+  await reason.fill("Enable two businesses");
+  await reviewDialog(page).getByRole("button", { name: "Back" }).click();
+  await expect(drawer.getByLabel("Reason for change")).toHaveValue("Enable two businesses");
+  await review.click();
+  await expect(reason).toHaveValue("Enable two businesses");
   await apply.click();
   const done = page.getByRole("dialog", { name: "Access updated" }).getByRole("button", { name: "Done" });
   await done.click();
   expect(mutations).toEqual([{
     method: "PATCH", path: clientPath + "/users/login-1",
-    body: { account_types: ["funding", "audit"], account_status: "active", audit_profile_ids: ["profile-1"],
-      audit_dealer_ids: ["dealer-3"], reason: "Enable two businesses" },
+    body: { account_types: ["funding", "audit"], account_status: "active", audit_profile_ids: ["profile-1", "profile-2"],
+      audit_dealer_ids: [], reason: "Enable two businesses" },
   }]);
   await manage(page, client.client_name).click();
   await expect(profile).toBeChecked();
-  await expect(dealer).toBeChecked();
-  await expect(drawer.getByRole("checkbox", { name: /North Valley Leasing/ })).not.toBeChecked();
-  await product(page, "Audit").click();
+  await expect(other).toBeChecked();
+  await expect(drawer).toContainText("already enabled");
   await expect(review).toBeDisabled();
+  await product(page, "Audit").click();
+  await expect(review).toBeEnabled();
   await drawer.getByLabel("Reason for change").fill("Keep Funding only");
   await review.click();
   await expect(reviewDialog(page)).toContainText("Assignments retained");
@@ -350,6 +363,105 @@ test("only reviewed businesses are granted, retained after refetch and then revo
     body: { account_types: ["funding"], account_status: "active", audit_profile_ids: [],
       audit_dealer_ids: [], reason: "Keep Funding only" },
   });
+});
+
+test("the MCA drawer opens Review without hunting for a reason and keeps confirmation visible", async ({ page }, info) => {
+  if (info.project.name === "desktop-1440") await page.setViewportSize({ width: 1868, height: 1203 });
+  const state = await fixture(page);
+  state.scopes = [{ ...state.scopes[0], business_name: "Example Diagnostic Imaging and Therapy Services LLC" }];
+  await manage(page, client.client_name).click();
+  const drawer = clientDialog(page);
+  await product(page, "Audit").click();
+  const business = drawer.getByRole("checkbox", { name: /Example Diagnostic/ });
+  await drawer.getByRole("button", { name: "Choose businesses" }).click();
+  await expect(business).toBeFocused();
+  await business.check();
+  const review = drawer.getByRole("button", { name: "Review changes" });
+  await expect(review).toBeEnabled();
+  await expect(review).toBeInViewport({ ratio: 1 });
+  for (const title of [drawer.getByText(/Example Diagnostic/).first(), drawer.getByText("Suspend login", { exact: true })]) {
+    expect(await title.evaluate(el => el.nextElementSibling!.getBoundingClientRect().top >= el.getBoundingClientRect().bottom)).toBe(true);
+  }
+  await page.screenshot({ path: info.outputPath("enable-audit.png"), animations: "disabled" });
+  await review.click();
+  const panel = reviewDialog(page);
+  const reason = panel.getByLabel("Reason for change");
+  const apply = panel.getByRole("button", { name: "Apply changes" });
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await expect(apply).toBeDisabled();
+  await expect(panel.locator(".drawer-b")).toHaveJSProperty("scrollTop", 0);
+  await panel.getByText("1 explicitly selected").scrollIntoViewIfNeeded();
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  await checkWidth(page);
+  await page.screenshot({ path: info.outputPath("review-audit.png"), animations: "disabled" });
+  await reason.fill("Enable banking for the approved company");
+  await apply.click();
+  await expect(page.getByRole("dialog", { name: "Access updated" })).toBeVisible();
+  expect(state.mutations).toHaveLength(1);
+  expect(state.mutations[0].body).toMatchObject({ account_types: ["funding", "audit"], audit_profile_ids: ["profile-1"] });
+});
+
+test("one owner can search and grant many businesses while unrelated identical names stay separate", async ({ page }, info) => {
+  const state = await fixture(page);
+  state.account.account_types = ["funding", "audit"];
+  state.scopes = Array.from({ length: 18 }, (_, i) => ({
+    ...state.scopes[0],
+    business_name: i < 3 ? "Example Trucking LLC" : i === 17 ? "Extended " + "Business".repeat(20) : "Store " + i,
+    profile_id: "file-" + i, dealer_id: i < 2 ? "dealer-shared" : null,
+  }));
+  const previous = Array.from({ length: 13 }, (_, i) => "file-" + (i + 3));
+  state.scopeIds = previous;
+  await manage(page, client.client_name).click();
+  const drawer = clientDialog(page);
+  const search = drawer.getByRole("searchbox", { name: "Find a business" });
+  await search.fill("trucking");
+  const list = drawer.getByRole("group", { name: "Audit businesses" });
+  await expect(list.getByRole("checkbox")).toHaveCount(2);
+  await list.getByRole("checkbox", { name: /FILE-0.*FILE-1/ }).check();
+  await expect(list.getByRole("checkbox", { name: /FILE-2/ })).not.toBeChecked();
+  await search.fill("extended");
+  await list.getByRole("checkbox", { name: /Extended/ }).check();
+  await checkWidth(page);
+  await search.clear();
+  await drawer.getByRole("button", { name: "Selected only" }).click();
+  await expect(list.getByRole("checkbox")).toHaveCount(15);
+  await page.screenshot({ path: info.outputPath("many-businesses.png"), animations: "disabled" });
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  const review = reviewDialog(page);
+  await expect(review).toContainText("15 explicitly selected");
+  await expect(review).not.toContainText("FILE-2");
+  await expect(review.locator(".drawer-b")).toHaveJSProperty("scrollTop", 0);
+  await review.getByText(/Extended/).scrollIntoViewIfNeeded();
+  await checkWidth(page);
+  const reason = review.getByLabel("Reason for change");
+  const apply = review.getByRole("button", { name: "Apply changes" });
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  await reason.fill("Owner approved two additional companies");
+  await apply.click();
+  await expect(page.getByRole("dialog", { name: "Access updated" })).toContainText("15 businesses");
+  expect(state.mutations[0].body.audit_profile_ids).toEqual(["file-0", "file-1", ...previous, "file-17"]);
+});
+
+test("missing workspaces and missing business files have visible next steps without inferred grants", async ({ page }) => {
+  const state = await fixture(page);
+  state.scopes = [];
+  await manage(page, client.client_name).click();
+  const drawer = clientDialog(page);
+  const review = drawer.getByRole("button", { name: "Review changes" });
+  await product(page, "Funding").click();
+  await expect(drawer).toContainText("Select Funding, Audit or both");
+  await expect(review).toBeDisabled();
+  await product(page, "Audit").click();
+  await expect(drawer).toContainText("Link a business file first or turn off Audit.");
+  await expect(review).toBeDisabled();
+  await drawer.getByRole("button", { name: "Business options" }).click();
+  const link = drawer.getByRole("link", { name: "Add a business" });
+  await expect(link).toBeFocused();
+  await expect(link).toHaveAttribute("href", "https://audit.example.test/?addBusiness=1");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(state.mutations).toEqual([]);
 });
 
 test("suspending and restoring a login preserves its assigned business", async ({ page }) => {

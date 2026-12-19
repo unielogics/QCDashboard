@@ -6,6 +6,7 @@ import { Drawer } from "@/components/ds/Drawer";
 import { Icon } from "@/components/design-system/Icon";
 import {
   useClientAccessDetail,
+  useCurrentUser,
   useInviteClientAccess,
   useResendClientInvite,
   useRevokeClientSessions,
@@ -21,8 +22,43 @@ type Action = "save" | "resend" | "sessions";
 const PRODUCTS: ProductAccountType[] = ["funding", "audit"];
 const productLabel = (products: ProductAccountType[]) => PRODUCTS.filter(p => products.includes(p)).map(labelize).join(" + ") || "None";
 const scopeKey = (scope: AuditBusinessScope) => scope.profile_id ? "profile:" + scope.profile_id : "dealer:" + scope.dealer_id;
-const scopeLabel = (scope: AuditBusinessScope) => scope.business_name + " · " + shortId(scope.profile_id ?? scope.dealer_id ?? "");
 const toggle = <T,>(items: T[], value: T) => items.includes(value) ? items.filter(item => item !== value) : [...items, value];
+
+// Access to a Capital OS business covers all files under its dealer ID.
+// Unlinked application files stay separate, including identically named ones.
+function byBusiness(scopes: AuditBusinessScope[]) {
+  const groups = new Map<string, AuditBusinessScope[]>();
+  for (const scope of scopes) {
+    const key = scope.dealer_id ? "dealer:" + scope.dealer_id : scopeKey(scope);
+    const business = groups.get(key);
+    if (business) business.push(scope);
+    else groups.set(key, [scope]);
+  }
+  return [...groups.values()];
+}
+
+function businessCount(scopes: AuditBusinessScope[]) {
+  const count = byBusiness(scopes).length;
+  return count + (count === 1 ? " business" : " businesses");
+}
+
+function fileLabel(scope: AuditBusinessScope) {
+  const vertical = scope.vertical.toLowerCase() === "mca" ? "MCA" : labelize(scope.vertical);
+  const source = scope.profile_id ? labelize(scope.source_kind) : "Capital OS business";
+  return [vertical, source, shortId(scope.profile_id ?? scope.dealer_id ?? "")].filter(Boolean).join(" · ");
+}
+
+function addBusinessLink(url: string | undefined) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    const local = parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname);
+    if (parsed.username || parsed.password || (parsed.protocol !== "https:" && !local)) return null;
+    return parsed.origin + "/?addBusiness=1";
+  } catch {
+    return null;
+  }
+}
 
 function matchesTarget(row: Target, subject: ClientAccessDirectoryRow) {
   if (!subject) return false;
@@ -40,7 +76,8 @@ function accessVersion(detail: ClientAccessDetail) {
   return JSON.stringify([
     clientAccessRowId(s), s.user_id, s.client_id, s.email, s.client_name, s.account_status,
     s.login_state, productLabel(s.account_types),
-    detail.audit_scopes.map(scope => [scopeKey(scope), scope.dealer_id, scope.business_name, scope.enabled_for_user]).sort(),
+    detail.audit_scopes.map(scope => [scopeKey(scope), scope.dealer_id, scope.business_name, scope.enabled_for_user,
+      scope.source_kind, scope.source_id, scope.bucket_id, scope.vertical]).sort(),
   ]);
 }
 
@@ -94,6 +131,9 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
   const update = useUpdateClientAccess();
   const resend = useResendClientInvite();
   const revokeSessions = useRevokeClientSessions();
+  const { data: operator } = useCurrentUser();
+  const addBusiness = operator?.role === "super_admin" && operator.account_status === "active"
+    ? addBusinessLink(operator.consoles?.find(console => console.key === "audit")?.url) : null;
   const subject = initial.subject;
   const isNew = !subject.user_id;
   const assigned = initial.audit_scopes.filter(scope => scope.enabled_for_user);
@@ -111,6 +151,16 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
   const running = useRef(false);
   const mounted = useRef(true);
   const descriptionId = useId();
+  const hintId = useId();
+  const step = useRef<HTMLDivElement>(null);
+  // The same drawer hosts all three steps. Starting review at the editor's
+  // previous scroll position could hide the very changes being confirmed.
+  useEffect(() => {
+    const panel = step.current;
+    if (!panel) return;
+    panel.parentElement?.scrollTo({ top: 0 });
+    panel.focus({ preventScroll: true });
+  }, [action, result, error]);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -126,14 +176,43 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
     || removed.length > 0 || selected.some(scope => !scope.enabled_for_user);
   const reasonValid = reason.trim().length >= 3 && reason.trim().length <= 500;
   const identityValid = !isNew || (subject.subject_kind !== "user" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && !!name.trim());
-  const scopeValid = !editingScopes || (selected.length > 0 && selected.every(scope => scope.profile_id || (!isNew && scope.dealer_id)));
-  const canReview = reasonValid && identityValid && scopeValid && (suspended || products.length > 0) && (isNew || changed);
+  const selectable = (scope: AuditBusinessScope) => Boolean(scope.profile_id || (!isNew && scope.dealer_id && scope.enabled_for_user));
+  const scopeValid = !editingScopes || (selected.length > 0 && selected.every(selectable));
+  const unchanged = !isNew && !changed;
+  const canReview = identityValid && scopeValid && (suspended || products.length > 0) && !unchanged;
   const stale = !detail.data || !matchesTarget(row, detail.data.subject) || accessVersion(initial) !== accessVersion(detail.data);
   const locked = busy || stale || Boolean(detail.error);
   const canResend = subject.login_state === "invited" || subject.login_state === "invite_failed";
-  const canConfirm = action === "save" ? canReview : reasonValid && !isNew && (action === "sessions" || (action === "resend" && canResend));
+  const canConfirm = reasonValid && (action === "save" ? canReview : !isNew && (action === "sessions" || (action === "resend" && canResend)));
   const actionText = action === "sessions" ? "Revoke sessions" : action === "resend" ? "Resend invitation"
     : isNew ? "Create and invite" : suspended && !initiallySuspended ? "Suspend login" : "Apply changes";
+
+  const currentAccess = initiallySuspended ? "Sign-in suspended" : isNew ? "No login"
+    : [productLabel(subject.account_types), subject.account_types.includes("audit") ? businessCount(assigned) : ""].filter(Boolean).join(" · ");
+  function reviewGuidance() {
+    if (!identityValid) return { text: "Enter the client’s name and a valid invitation email.", target: "identity", link: "Edit details" };
+    if (!suspended && !products.length) return { text: "Select Funding, Audit or both to enable sign-in.", target: "products", link: "Choose access" };
+    if (!scopeValid) return initial.audit_scopes.some(selectable)
+      ? { text: "Choose at least one business to enable Audit.", target: "businesses", link: "Choose businesses" }
+      : { text: "Link a business file first or turn off Audit.", target: "businesses", link: "Business options" };
+    if (unchanged) {
+      if (initiallySuspended) return { text: "Sign-in is suspended. Clear Suspend login to restore access.", target: "login", link: "Edit sign-in" };
+      const text = subject.login_state === "active"
+        ? currentAccess + " already enabled. No pending changes."
+        : "No pending changes. Check the invitation status.";
+      return { text, target: "products", link: "Edit access" };
+    }
+    return { text: reasonValid ? "Ready to review." : "Ready to review. Add a reason before confirming.", target: "", link: "" };
+  }
+  const guidance = reviewGuidance();
+
+  function jumpTo(target: string) {
+    const section = step.current?.querySelector<HTMLElement>(`[data-access="${target}"]`);
+    if (!section) return;
+    section.scrollIntoView({ block: "nearest" });
+    const control = section.querySelector<HTMLElement>("input:enabled, button:enabled") ?? section.querySelector<HTMLElement>("a[href]");
+    control?.focus();
+  }
 
   function review(next: Action | null) {
     setError("");
@@ -183,15 +262,42 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
     }
   }
 
-  const footer = result ? <><span className="sp" /><Btn variant="pri" onClick={onClose}>Done</Btn></> : action ? <>
-    <Btn onClick={() => review(null)} disabled={busy}>Back</Btn>
-    <span className="sp" />
-    <Btn variant="pri" onClick={event => { if (event.detail <= 1) void confirm(); }} disabled={locked || !canConfirm}>{busy ? "Saving…" : actionText}</Btn>
-  </> : <>
-    <Btn onClick={onClose}>Cancel</Btn>
-    <span className="sp" />
-    <Btn variant="pri" onClick={() => review("save")} disabled={locked || !canReview}>Review changes</Btn>
-  </>;
+  const reasonField = (
+    <label className={styles.reason}>
+      <span>
+        <b>Reason for change</b>
+        <span className={cx("sub", action && !reasonValid && styles.required)}>
+          {action ? reasonValid ? "Recorded in access history" : "Required · 3–500 characters" : "Optional until review"}
+        </span>
+      </span>
+      <Input aria-label="Reason for change" required={!!action} disabled={busy} minLength={3} maxLength={500}
+        value={reason} onChange={e => setReason(e.target.value)} placeholder="Why is access changing?" />
+    </label>
+  );
+  const footer = result ? <><span className="sp" /><Btn variant="pri" onClick={onClose}>Done</Btn></> : (
+    <div className={styles.footer}>
+      <Btn onClick={action ? () => review(null) : onClose} disabled={busy}>{action ? "Back" : "Cancel"}</Btn>
+      <div className={styles.notice} id={hintId}>
+        {!busy && (detail.error || stale) ? (
+          <div role="alert" className={styles.required}>
+            {detail.error ? "Unable to verify the latest access record." : "Access changed while you were editing."}{" "}
+            <button type="button" disabled={detail.isFetching} onClick={() => { setError(""); reload(); }}>
+              {detail.error ? "Retry" : "Reload access"}
+            </button>
+          </div>
+        ) : action ? reasonField : (
+          <div role="status" className={!canReview && !unchanged ? styles.required : undefined}>
+            {guidance.text}{" "}
+            {guidance.target && <button type="button" onClick={() => jumpTo(guidance.target)}>{guidance.link}</button>}
+          </div>
+        )}
+      </div>
+      {action
+        ? <Btn variant="pri" aria-describedby={hintId} onClick={event => { if (event.detail <= 1) void confirm(); }}
+            disabled={locked || !canConfirm}>{busy ? "Saving…" : actionText}</Btn>
+        : <Btn variant="pri" aria-describedby={hintId} onClick={() => review("save")} disabled={locked || !canReview}>Review changes</Btn>}
+    </div>
+  );
 
   const showDraft = action === "save";
   const reviewedProducts = showDraft ? products : subject.account_types;
@@ -205,23 +311,23 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
     sub={[subject.client_name, subject.email || "No email"].join(" · ")}
     onClose={() => { if (!running.current) onClose(); }} closeOnBackdrop={!busy} width="lg"
     headerClass={styles.header} bodyClass={styles.body} footer={footer}>
-    <div className={styles.stack}>
+    <div className={styles.stack} tabIndex={-1} ref={step}>
       {!result && !busy && (detail.error || stale) && <div className={styles.feedback} role="alert">
-        <b>{detail.error ? "Unable to verify the latest access record." : "Access changed while you were editing."}</b>
         <span>{detail.error ? detail.error.message : "Reload the record to review the current login and assignments. Your pending edits will be discarded."}</span>
-        <Btn size="sm" disabled={detail.isFetching} onClick={() => { setError(""); reload(); }}>{detail.error ? "Retry" : "Reload access"}</Btn>
       </div>}
-      {result && action ? <AccessResult result={result} action={action} isNew={isNew} /> : action ? <>
+      {result && action ? <AccessResult result={result} action={action} isNew={isNew} scopes={initial.audit_scopes} /> : action ? <>
+        {error && !detail.error && !stale && <div role="alert" className={styles.error}>{error}</div>}
         <Callout tone="warn"><b>{actionText}</b> · The change takes effect when you confirm.</Callout>
         <Panel title="Effects" bodyClass={styles.details}>
           <ReviewRow label="Client" value={name.trim()} />
           <ReviewRow label={isNew ? "Invite to" : "Login email"} value={email.trim() || "No email"} />
-          <ReviewRow label="Account" value={productLabel(reviewedProducts)} />
+          {showDraft && <ReviewRow label="Current access" value={currentAccess} />}
+          <ReviewRow label={showDraft ? "After confirmation" : "Account"} value={reviewedSuspension ? "Sign-in blocked" : productLabel(reviewedProducts)} />
           <ReviewRow label="Opens in" value={opensIn(reviewedProducts, reviewedSuspension)} />
           {reviewedProducts.includes("audit") && !reviewedSuspension
-            ? <ReviewRow label="Audit files" value={reviewedScopes.length + " explicitly selected · " + reviewedScopes.map(scopeLabel).join(", ")} />
-            : reviewedScopes.length > 0 && <ReviewRow label="Audit files" value={"Access off. Assignments retained for " + reviewedScopes.map(scopeLabel).join(", ")} />}
-          {showDraft && removed.length > 0 && <ReviewRow label="Remove access" value={removed.map(scopeLabel).join(", ")} />}
+            ? <ScopeReview label="Audit businesses" scopes={reviewedScopes} />
+            : reviewedScopes.length > 0 && <ScopeReview label="Assignments retained" scopes={reviewedScopes} />}
+          {showDraft && removed.length > 0 && <ScopeReview label="Remove access" scopes={removed} />}
           {showDraft && removed.some(scope => !scope.profile_id) && <Callout tone="warn">
             To reconnect a standalone business after removing it, a super admin must confirm the login from that business in Capital OS.
           </Callout>}
@@ -231,37 +337,28 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
             : suspended ? "Suspend sign-in and request session revocation."
             : initiallySuspended ? "Restore sign-in." : "Keep current sign-in status."} />
           <ReviewRow label="Data" value="Files, evidence, messages, room PINs and access history remain intact." />
-          <ReviewRow label="Reason" value={reason.trim()} />
         </Panel>
         {!showDraft && changed && <Callout tone="mut">Only this action will run. The unsaved workspace and status changes will not be applied.</Callout>}
-        {error && !detail.error && !stale && <div role="alert" className={styles.error}>{error}</div>}
       </> : <>
-        <div className="client-access-summary client-access-summary--five">
-          <div><span className="lbl">Login</span><CellChip tone={LOGIN_TONE[subject.login_state]}>{accessLabel(subject)}</CellChip></div>
-          <div><span className="lbl">Last PIN/code sign-in</span><b>{formatDate(current.subject.last_passcode_signin_at ?? null, true)}</b>
-            <span className="sub">{passcodeSummary(current.subject, true)}</span></div>
-          <div><span className="lbl">Last active</span><b>{formatDate(current.subject.last_active_at)}</b></div>
-          <div><span className="lbl">Files</span><b className="num">{current.subject.file_count}</b></div>
-          <div><span className="lbl">Origin</span><b>{labelize(subject.origin)}</b></div>
-        </div>
-
-        <Panel title={isNew ? "Create a client login" : "Existing client login"}
-          sub={isNew ? "Confirm the recipient before inviting." : "This account already has a login."}>
+        {isNew && <div data-access="identity"><Panel title="Create a client login" sub="Confirm the recipient before inviting.">
           <div className="client-access-form-grid">
-            <label><span className="lbl">Name</span><Input maxLength={160} value={name} onChange={e => setName(e.target.value)} disabled={!isNew} /></label>
-            <label><span className="lbl">Email</span><Input type="email" maxLength={320} value={email} onChange={e => setEmail(e.target.value)} disabled={!isNew} /></label>
+            <label><span className="lbl">Name</span><Input maxLength={160} value={name} onChange={e => setName(e.target.value)} /></label>
+            <label><span className="lbl">Email</span><Input type="email" maxLength={320} value={email} onChange={e => setEmail(e.target.value)} /></label>
           </div>
           {!identityValid && <p className="sub">Enter the client’s name and a valid invitation email.</p>}
-          {current.invitation_error && <p role="alert" className={styles.error}>{current.invitation_error}</p>}
-        </Panel>
+        </Panel></div>}
+        {current.invitation_error && <p role="alert" className={styles.error}>{current.invitation_error}</p>}
 
-        <Panel title="Workspace access" sub="Choose one or both." bodyClass={styles.details}>
+        <div data-access="products"><Panel title="Workspace access" sub={"Current · " + currentAccess} bodyClass={styles.details}
+          actions={<CellChip tone={LOGIN_TONE[subject.login_state]}>{accessLabel(subject)}</CellChip>}>
           <div className="row" role="group" aria-label="Account types">
             {PRODUCTS.map(product => {
               const active = products.includes(product);
-              return <button type="button" key={product} className={cx("cellchip", active ? "c-acc" : "c-mut", styles.chip)}
+              const modified = active !== subject.account_types.includes(product);
+              return <button type="button" key={product} aria-label={labelize(product)} className={cx("cellchip", active ? "c-acc" : "c-mut", styles.chip)}
                 aria-pressed={active} aria-describedby={descriptionId} onClick={() => setProducts(values => toggle(values, product))}>
                 <Icon name={active ? "check" : "plus"} size={14} aria-hidden />{labelize(product)}
+                {modified && <span>{active ? "· Adding" : "· Removing"}</span>}
               </button>;
             })}
           </div>
@@ -269,48 +366,46 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
             <span><b>Funding</b> opens this client’s loan files, applications and documents.</span>
             <span><b>Audit (Capital OS)</b> opens banking and readiness monitoring for selected businesses.</span>
           </div>
-          <Callout tone={suspended ? "warn" : "acc"}>{opensIn(products, suspended)}</Callout>
-        </Panel>
+          <Callout tone={suspended || !scopeValid ? "warn" : "acc"}>
+            {changed && <b>Proposed access · </b>}{scopeValid ? opensIn(products, suspended) : "Choose the businesses this login can open in Capital OS."}
+          </Callout>
+        </Panel></div>
 
-        {hasAudit && <Panel title="Audit business access" sub={selected.length + (suspended ? " retained" : " selected")}>
-          {suspended && <p className="sub">Assignments stay on file during suspension. Restore sign-in to edit them.</p>}
-          <div className="client-access-scope-list">
-            {initial.audit_scopes.map(scope => {
-              const key = scopeKey(scope);
-              const checked = suspended ? scope.enabled_for_user : selection.includes(key);
-              const unavailable = suspended || (!scope.profile_id && (isNew || !scope.dealer_id));
-              return <label key={key} className={cx("itemrow", styles.scope, checked && "tone-acc")}>
-                <input type="checkbox" checked={checked} disabled={unavailable}
-                  onChange={() => setSelection(values => toggle(values, key))} />
-                <span className="grow"><b>{scope.business_name}</b>
-                  <span className="sub">{labelize(scope.vertical)} · {scope.profile_id ? labelize(scope.source_kind) : "Capital OS business"} · {shortId(scope.profile_id ?? scope.dealer_id ?? "")}</span>
-                </span>
-                {scope.enabled_for_user && <CellChip tone={checked ? "ok" : "warn"}>{checked ? "Assigned" : "Remove"}</CellChip>}
-              </label>;
-            })}
-          </div>
-          {!scopeValid && <div role="status" className="sub">{initial.audit_scopes.length
-            ? "Select at least one business for Audit access."
-            : "No business files are available. Link a business before granting Audit access."}</div>}
-        </Panel>}
+        {hasAudit && <BusinessPicker scopes={initial.audit_scopes} selected={selected}
+          suspended={suspended} selectable={selectable} addBusiness={addBusiness}
+          onChange={(files, checked) => setSelection(previous => {
+            const ids = files.map(scopeKey);
+            return checked ? [...new Set([...previous, ...ids])] : previous.filter(id => !ids.includes(id));
+          })} />}
         {!hasAudit && assigned.length > 0 && <Callout tone="mut">
-          Audit access is off. Retained assignments · {assigned.map(scopeLabel).join(", ")}
+          Audit access {subject.account_types.includes("audit") ? "will be" : "is"} off. Saved assignments for {businessCount(assigned)} stay on file.
         </Callout>}
 
-        {!isNew && <label className={cx("itemrow", styles.scope)}>
+        {!isNew && <label data-access="login" className={cx("itemrow", styles.scope)}>
           <input type="checkbox" aria-label="Suspend login" checked={suspended} onChange={e => setSuspended(e.target.checked)} />
           <span className="grow"><b>Suspend login</b><span className="sub">Blocks account sign-in and requests sign-out on all devices. Room PINs remain separate.</span></span>
           <CellChip tone={suspended ? "bad" : "mut"}>{suspended === initiallySuspended ? accessLabel(subject) : suspended ? "Will suspend" : "Will restore"}</CellChip>
         </label>}
 
-        <label className={styles.reason}><span className="lbl">Reason for change</span>
-          <Input required minLength={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} placeholder="Required for access history (at least 3 characters)" />
-        </label>
+        {reasonField}
         {!isNew && <div className="row">
-          {canResend && <Btn size="sm" disabled={!reasonValid || locked} onClick={() => review("resend")}><Icon name="mail" size={13} />Resend invite</Btn>}
-          <Btn size="sm" disabled={!reasonValid || locked} onClick={() => review("sessions")}><Icon name="shield" size={13} />Revoke sessions</Btn>
+          {canResend && <Btn size="sm" disabled={locked} onClick={() => review("resend")}><Icon name="mail" size={13} />Resend invite</Btn>}
+          <Btn size="sm" disabled={locked} onClick={() => review("sessions")}><Icon name="shield" size={13} />Revoke sessions</Btn>
         </div>}
 
+        {!isNew && <Panel title="Existing client login">
+          <div className="client-access-form-grid">
+            <label><span className="lbl">Name</span><Input value={name} disabled /></label>
+            <label><span className="lbl">Email</span><Input value={email} disabled /></label>
+          </div>
+        </Panel>}
+        <div className="client-access-summary">
+          <div><span className="lbl">Last PIN/code sign-in</span><b>{formatDate(current.subject.last_passcode_signin_at ?? null, true)}</b>
+            <span className="sub">{passcodeSummary(current.subject, true)}</span></div>
+          <div><span className="lbl">Last active</span><b>{formatDate(current.subject.last_active_at)}</b></div>
+          <div><span className="lbl">Files</span><b className="num">{current.subject.file_count}</b></div>
+          <div><span className="lbl">Origin</span><b>{labelize(subject.origin)}</b></div>
+        </div>
         <Panel title="Access history" sub={current.access_history.length + " events"}>
           <div className="client-access-history">
             {current.access_history.map(event => <div className={cx("itemrow", styles.event)} key={event.id}>
@@ -328,11 +423,100 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
   </Drawer>;
 }
 
+function BusinessFiles({ files }: { files: AuditBusinessScope[] }) {
+  return <span className={styles.files}>
+    <b>{files[0].business_name}</b>
+    {files.map(file => <span key={scopeKey(file)} className="sub" title={file.profile_id ?? file.dealer_id ?? undefined}>
+      {fileLabel(file)}
+    </span>)}
+  </span>;
+}
+
+function BusinessPicker({ scopes, selected, suspended, selectable, onChange, addBusiness }: {
+  scopes: AuditBusinessScope[];
+  selected: AuditBusinessScope[];
+  suspended: boolean;
+  selectable: (scope: AuditBusinessScope) => boolean;
+  onChange: (files: AuditBusinessScope[], checked: boolean) => void;
+  addBusiness: string | null;
+}) {
+  const [search, setSearch] = useState("");
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const businesses = byBusiness(scopes);
+  const q = search.trim().toLowerCase();
+  const matches = businesses.filter(files => (!selectedOnly || files.some(file => selected.includes(file))) &&
+    files.some(file => [file.business_name, fileLabel(file), file.profile_id, file.dealer_id].join(" ").toLowerCase().includes(q)));
+  return <div data-access="businesses">
+    <Panel title="Audit business access" sub={businessCount(selected) + (suspended ? " retained" : " selected")}
+      bodyClass={styles.details} actions={addBusiness ?
+        <a className="btn sm" target="_blank" rel="noopener noreferrer" href={addBusiness}>
+          <Icon name="plus" size={13} /> Add a business
+        </a> : undefined}>
+      <p className="sub">{suspended ? "Assignments stay on file during suspension. Restore sign-in to edit them."
+        : "Choose one or more linked businesses for this login. Each business opens separately in Capital OS."}</p>
+      {businesses.some(files => files.length > 1) && <p className="sub">
+        Files linked to the same Capital OS business share access.
+      </p>}
+      {businesses.length > 4 && <div className={styles.filters}>
+        <Input type="search" aria-label="Find a business" placeholder="Search businesses or file IDs"
+          value={search} onChange={event => setSearch(event.target.value)} />
+        <Btn size="sm" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(!selectedOnly)}>
+          {selectedOnly ? "Show all" : "Selected only"}
+        </Btn>
+      </div>}
+      {matches.length > 0 ? (
+        <div className={cx("client-access-scope-list", styles.list)} role="group" aria-label="Audit businesses">
+          {matches.map(files => {
+            const checked = files.every(file => selected.includes(file));
+            const assigned = files.every(file => file.enabled_for_user);
+            const unavailable = files.some(file => !selectable(file));
+            return <label key={scopeKey(files[0])} className={cx("itemrow", styles.scope, checked && "tone-acc")}>
+              <input type="checkbox" checked={checked} disabled={suspended || unavailable}
+                onChange={event => onChange(files, event.target.checked)} />
+              <BusinessFiles files={files} />
+              {unavailable ? <CellChip tone="mut">Link required</CellChip>
+                : checked !== assigned ? <CellChip tone={checked ? "acc" : "warn"}>{checked ? "Adding" : "Removing"}</CellChip>
+                  : assigned ? <CellChip tone="ok">Assigned</CellChip> : null}
+            </label>;
+          })}
+        </div>
+      ) : businesses.length ? (
+        <div className="row"><span role="status">No matching businesses.</span>
+          <Btn size="sm" onClick={() => { setSearch(""); setSelectedOnly(false); }}>Clear search</Btn>
+        </div>
+      ) : <p className={styles.required}>No eligible business files are linked to this client.</p>}
+      {addBusiness && <div className="sub">
+        Missing a company? Add it in Capital OS and verify the owner’s login there. Reopen this record to load new assignments.
+      </div>}
+    </Panel>
+  </div>;
+}
+
+function ScopeReview({ label, scopes }: { label: string; scopes: AuditBusinessScope[] }) {
+  const businesses = byBusiness(scopes);
+  return <div className="client-access-review-row">
+    <span className="sub">{label}</span>
+    <div className={styles.reviewList}>
+      {label === "Audit businesses" && <b>{businesses.length} explicitly selected</b>}
+      {businesses.map(files => <BusinessFiles key={scopeKey(files[0])} files={files} />)}
+    </div>
+  </div>;
+}
+
 function ReviewRow({ label, value }: { label: string; value: string }) {
   return <div className="client-access-review-row"><span className="sub">{label}</span><b>{value}</b></div>;
 }
 
-function AccessResult({ result, action, isNew }: { result: AccessMutationResult; action: Action; isNew: boolean }) {
+function AccessResult({ result, action, isNew, scopes }: {
+  result: AccessMutationResult;
+  action: Action;
+  isNew: boolean;
+  scopes: AuditBusinessScope[];
+}) {
+  const assignments = scopes.filter(file => file.profile_id
+    ? result.audit_scope_ids.includes(file.profile_id)
+    : file.dealer_id && result.audit_dealer_ids?.includes(file.dealer_id));
+  const files = result.audit_scope_ids.length + (result.audit_dealer_ids?.length ?? 0);
   const inviteExpected = action === "resend" || (action === "save" && isNew && result.login_state !== "active");
   const revokeExpected = action === "sessions" || (action === "save" && result.account_status === "suspended");
   const warning = inviteExpected && !result.invitation_sent ? "The invitation was not accepted. Reopen this login to resend it."
@@ -346,7 +530,7 @@ function AccessResult({ result, action, isNew }: { result: AccessMutationResult;
       <ReviewRow label="Status" value={labelize(result.account_status)} />
       <ReviewRow label="Login" value={labelize(result.login_state)} />
       {action === "save" && result.account_types.includes("audit") &&
-        <ReviewRow label="Audit files" value={(result.audit_scope_ids.length + (result.audit_dealer_ids?.length ?? 0)) + " assigned"} />}
+        <ReviewRow label="Audit assignments" value={assignments.length === files ? businessCount(assignments) : files + " files"} />}
       <ReviewRow label="Invitation" value={result.invitation_sent ? "Accepted by provider" : inviteExpected ? "Not confirmed" : "No new invitation sent"} />
       <ReviewRow label="Sessions" value={result.sessions_revoked ? "Revoked" : revokeExpected ? "Not confirmed" : "No session change"} />
     </Panel>
