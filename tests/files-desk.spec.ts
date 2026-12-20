@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { BankChange, BankConnection, ConnectionActivityPage } from "../src/lib/connectionActivity";
 
 // The desk's home, a client's page and a file's suggestions, in a real browser:
 // the real components with the app's own stylesheets, fed fictional files.
@@ -44,7 +45,8 @@ const attentionItem=(key,kind,title,days,extra={})=>({item_key:key,queue_status:
 const unlinked=location.search.includes('unlinked');
 const quiet=location.search.includes('quiet');
 window.__fx={
-  me:{id:'user-1',role:location.search.includes('underwriter')?'loan_exec':'super_admin',name:'Franco',ui_locale:'en'},
+  me:{id:'user-1',role:location.search.includes('underwriter')?'loan_exec':'super_admin',name:'Franco',ui_locale:'en',
+    account_status:location.search.includes('suspended')?'suspended':location.search.includes('unknown-status')?undefined:'active'},
   summary:{generated_at:at(0),active:quiet?0:14,new_7d:quiet?0:3,no_documents:quiet?0:5,without_client:unlinked?2:0,stages:[['submitted',2],['collecting_docs',6],['in_underwriting',3],['term_sheet_provided',2],['approved',1],['closed_won',0]].map(([key,count])=>({key,count:quiet?0:count}))},
   attention:quiet?[]:[attentionItem('k1','intake_no_files','Sunrise Equipment Rental',16),attentionItem('k2','request_overdue','Northside Bakery & Catering Company of Greater Las Vegas',34,{detail:'4 checklist items have been open for more than 30 days.',count:4,intake_id:'b',href:'/admin/ai-underwriter-leads?lead=b'}),attentionItem('k3','action_items_stale','Harbor Auto Detail LLC',9,{detail:'2 AI suggestions have waited more than 7 days.',count:2,intake_id:'a',href:'/admin/ai-underwriter-leads?lead=a'})],
   leads:quiet?[]:leads,
@@ -100,7 +102,7 @@ test.beforeAll(async () => {
   const hookNames = [...hooksSource.matchAll(/export (?:async )?(?:function|const|class) (\w+)/g)].map((match) => match[1]);
   // Stand-ins that answer from the fixture, and re-render when it changes.
   const standIns: Record<string, string> = {
-    useCurrentUser: "()=>({data:window.__fx.me,isLoading:false})",
+    useCurrentUser: "()=>({data:window.__fx.me,isLoading:false,authScope:location.search.includes('no-session')?null:'fixture',authReady:!location.search.includes('no-session')})",
     useDevUser: "()=>'fixture'",
     useAuthedApi: "()=>call",
     useIntakeDeskSummary: "()=>({data:window.__fx.summary,isError:false,refetch:async()=>{}})",
@@ -123,7 +125,11 @@ test.beforeAll(async () => {
       let version=0;const listeners=new Set();const bump=()=>{version+=1;listeners.forEach(fn=>fn())};
       const queuePages=new Map();
       const useVersion=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>version);
-      const call=async(path)=>{if(String(path).startsWith('/admin/ai-underwriter-leads?'))return {items:window.__fx.leads,total:window.__fx.summary.active,limit:10,offset:0};if(String(path)==='/operator-files/debt-paydowns')return window.__fx.paydowns;if(String(path)==='/operator-files/debt-paydowns/refresh'){window.__fx.refreshed+=1;return {...window.__fx.paydowns,computed_at:'2026-12-01T15:00:00Z'}};throw new Error('Unexpected API request '+path)};
+      const call=async(path)=>{
+        if(String(path).startsWith('/admin/connection-activity'))return window.fixtureConnectionActivity
+          ?window.fixtureConnectionActivity(path)
+          :{checked_at:'2026-12-20T09:31:00Z',environment:'sandbox',plaid_enabled:true,email_recipient:null,email_ready:false,connections:[],events:[],has_more_events:false};
+        if(String(path).startsWith('/admin/ai-underwriter-leads?'))return {items:window.__fx.leads,total:window.__fx.summary.active,limit:10,offset:0};if(String(path)==='/operator-files/debt-paydowns')return window.__fx.paydowns;if(String(path)==='/operator-files/debt-paydowns/refresh'){window.__fx.refreshed+=1;return {...window.__fx.paydowns,computed_at:'2026-12-01T15:00:00Z'}};throw new Error('Unexpected API request '+path)};
       ${hookNames.map((name) => `export const ${name}=${standIns[name] ?? "()=>({})"};`).join("\n")}`,
     "next/link": "export default function Link({href,children,prefetch,...props}){return <a href={href} {...props}>{children}</a>}",
     "next/navigation": "const router={push:url=>{window.__navigated=url},replace:url=>{window.__navigated=url}};export const useRouter=()=>router;export const useSearchParams=()=>new URLSearchParams(location.search);export const usePathname=()=>'/';export const useParams=()=>({});",
@@ -137,7 +143,7 @@ test.beforeAll(async () => {
       function App(){
         if(view==='client')return <div className="grid"><ClientFilesPanel clientId="client-a" clientName="Dana Ruiz"/><ClientMessagesPanel clientId="client-a" clientName="Dana Ruiz"/></div>;
         if(view==='file')return <AiSuggestionsPanel bucketId="bucket-a"/>;
-        return <OperatorFilesDesk firstName="Franco" greeting="Good morning" locale="en" events={window.__fx.events}/>;
+        return <OperatorFilesDesk firstName="Franco" greeting="Good morning" locale={location.search.includes("spanish")?"es":"en"} events={window.__fx.events}/>;
       }
       createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, format: "iife", platform: "browser", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
@@ -199,6 +205,217 @@ async function expectNoSpill(page: Page) {
 
 const shot = (page: Page, name: string, project: string) =>
   process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`), fullPage: true }) : Promise.resolve();
+
+const activityPath = "/admin/connection-activity";
+const activityPanel = (page: Page) => page.getByRole("region", { name: "Connection activity" });
+
+async function mockActivity(page: Page) {
+  const bank: BankConnection = {
+    owner_kind: "application", owner_id: "profile-1", item_id: "a1234567-1111-2222-3333-444444444444",
+    business_name: "Northside Bakery", institution_name: "Orchard Bank",
+    banking_url: "https://app.qualifiedcommercial.com/files/intake-1?section=banking",
+    status: "active", auto_refresh: true, reason: null,
+    connected_at: "2026-11-01T01:00:00Z", last_change_at: "2026-12-09T14:02:00Z",
+    last_sync_at: "2026-12-17T15:15:00Z", last_evidence_at: "2026-12-15T14:20:00Z",
+    last_updated_at: "2026-12-20T08:30:00Z", last_webhook_at: "2026-12-20T08:20:00Z",
+    next_refresh_at: "2026-12-30T17:00:00Z", latest_report_status: "ingested",
+  };
+  const second: BankConnection = { ...bank, item_id: "b1234567-1111-2222-3333-444444444444",
+    institution_name: "Prairie Credit Union", status: "reconnect", reason: "Bank consent expired.",
+    last_change_at: "2026-12-20T09:00:00Z", last_evidence_at: null, latest_report_status: "ingest_error", next_refresh_at: null };
+  const audit: BankConnection = { ...bank, owner_kind: "dealer", owner_id: "dealer-2", item_id: "c1234567-1111-2222-3333-444444444444",
+    business_name: "Northside Bakery Wholesale Operations LLC", institution_name: "Acorn Local",
+    banking_url: "https://audit.qualifiedcommercial.com/dealers/dealer-2/documents#plaid",
+    status: "paused", auto_refresh: false, reason: "Automatic refresh paused." };
+  const start: BankConnection = { ...bank, item_id: null, owner_id: "profile-5", business_name: "New Owner LLC",
+    institution_name: null, banking_url: null, status: "not_connected", connected_at: null, last_updated_at: null,
+    last_sync_at: null, last_webhook_at: null, last_change_at: null, last_evidence_at: null, next_refresh_at: null,
+    auto_refresh: false, latest_report_status: null };
+  const older: BankChange = { ...second, id: "event-1", event_type: "connected", occurred_at: "2026-11-01T02:00:00Z",
+    reason: null, email_state: "sent", emailed_at: "2026-11-01T02:00:01Z" };
+  const snapshot: ConnectionActivityPage = {
+    checked_at: "2026-12-20T11:10:00Z", environment: "production", plaid_enabled: true,
+    email_ready: true, email_recipient: "alerts@example.test",
+    connections: [bank, second, audit, start, { ...audit, item_id: "detached", status: "disconnected",
+      reason: "Connection removed.", institution_name: "River Bank", banking_url: "https://audit.qualifiedcommercial.com/dealers/other/documents#plaid" }],
+    events: [
+      { ...second, id: "event-3", event_type: "reconnect_required", occurred_at: "2026-12-20T09:00:00Z", email_state: "retry", emailed_at: null },
+      { ...audit, id: "event-2", event_type: "paused", occurred_at: "2026-12-09T14:02:00Z", email_state: "uncertain", emailed_at: null },
+    ],
+    has_more_events: true,
+  };
+  const state = { snapshot, calls: [] as string[], fail: false };
+  await page.exposeFunction("fixtureConnectionActivity", (path: string) => {
+    state.calls.push(path);
+    if (state.fail) throw new Error("Test request failed");
+    const params = new URL(path, "https://example.test").searchParams;
+    const before = params.get("before");
+    const item = params.get("item_id");
+    return {
+      ...snapshot, has_more_events: !before && snapshot.has_more_events,
+      events: (before ? [older] : snapshot.events).filter(event => !item || item === event.item_id),
+    };
+  });
+  return state;
+}
+
+test("connection activity deep link shows each bank's sync, evidence, refresh and correct business", async ({ page }, info) => {
+  const state = await mockActivity(page);
+  const errors = await open(page, "?view=desk&plaid#connection-activity");
+  const panel = activityPanel(page);
+  await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  await expect(panel).toContainText("Plaid enabled");
+  await expect(panel).toContainText("Email alerts enabled");
+  await expect(panel).toContainText("alerts@example.test");
+  await expect(panel).toContainText("History and alerts start at activation");
+  await expect(panel).toContainText("Latest change");
+  await expect(panel).toContainText("Email retry pending");
+  const rows = panel.getByRole("article");
+  await expect(rows).toHaveCount(5);
+  const reconnect = rows.first();
+  await expect(reconnect).toContainText("Prairie Credit Union");
+  await expect(reconnect).toContainText("Bank consent expired.");
+  await expect(reconnect).toContainText("Import failed");
+  await expect(reconnect).toContainText("Latest evidence—");
+  await expect(reconnect).toContainText("Next refresh—");
+  const paused = rows.filter({ hasText: "Acorn Local" });
+  await expect(paused).toContainText("Auto-refresh off");
+  await expect(paused).toContainText("Next refresh—");
+  await expect(paused.getByRole("link")).toHaveAttribute("href", "https://audit.qualifiedcommercial.com/dealers/dealer-2/documents#plaid");
+  await expect(rows.filter({ hasText: "River Bank" }).getByRole("link")).toHaveCount(0);
+  const active = rows.filter({ hasText: "Orchard Bank" });
+  await expect(active.getByRole("link")).toHaveAttribute("href", "https://app.qualifiedcommercial.com/files/intake-1?section=banking");
+  for (const [label, expected] of [["Last sync", "last_sync_at"], ["Latest evidence", "last_evidence_at"], ["Next refresh", "next_refresh_at"], ["Last change", "last_change_at"]] as const) {
+    await expect(active.locator("dt", { hasText: label }).locator("..").locator("time")).toHaveAttribute("datetime", state.snapshot.connections[0][expected]!);
+  }
+  await expect(rows.last()).toContainText("Not connected");
+  await expect(rows.last().getByRole("button")).toHaveCount(0);
+  await expectNoSpill(page);
+  await page.screenshot({ path: info.outputPath("connection-activity.png"), animations: "disabled" });
+  await active.getByText("Details").click();
+  await expect(active).toContainText("Record updated");
+  await expect(active.locator("time[datetime='2026-12-20T08:30:00Z']")).toBeVisible();
+  await panel.getByRole("combobox", { name: "Connection status" }).selectOption("attention");
+  await expect(rows).toHaveCount(3);
+  await panel.getByRole("searchbox").fill("LOCAL");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Acorn Local");
+  expect(state.calls).toEqual([activityPath]);
+  expect(errors).toEqual([]);
+});
+
+test("connection activity opens from the shortcut, filters history by bank and paginates email states", async ({ page }, info) => {
+  const state = await mockActivity(page);
+  const errors = await open(page, "?view=desk&plaid");
+  await page.getByRole("link", { name: "Connection activity" }).click();
+  const panel = activityPanel(page);
+  await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  const rows = panel.getByRole("article");
+  await panel.getByRole("button", { name: /History for Northside Bakery · Prairie/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Reconnect required");
+  const itemPath = activityPath + "?item_id=" + state.snapshot.connections[1].item_id;
+  expect(state.calls.at(-1)).toBe(itemPath);
+  await panel.getByRole("combobox", { name: "Email status" }).selectOption("sent");
+  await expect(panel).toContainText("No matches in loaded records");
+  await panel.getByRole("button", { name: "Load older events" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Email accepted by provider");
+  await expect(rows.first().locator("time").last()).toHaveAttribute("datetime", "2026-11-01T02:00:01Z");
+  expect(state.calls.at(-1)).toBe(itemPath + "&before=event-3");
+  await panel.getByRole("button", { name: "All connections" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.last()).toContainText("Email unconfirmed");
+  await expectNoSpill(page);
+  await page.screenshot({ path: info.outputPath("connection-history.png"), animations: "disabled" });
+  await panel.getByRole("combobox", { name: "Change type" }).selectOption("paused");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Acorn Local");
+  await panel.getByRole("button", { name: "Connections", exact: true }).click();
+  await expect(rows).toHaveCount(5);
+  expect(errors).toEqual([]);
+});
+
+test("connection activity drops stale state on refresh failure and distinguishes disabled services", async ({ page }) => {
+  const state = await mockActivity(page);
+  const errors = await open(page, "?view=desk&plaid#connection-activity");
+  const panel = activityPanel(page);
+  const refresh = panel.getByRole("button", { name: "Refresh activity" });
+  await expect(panel).toContainText("Orchard Bank");
+  state.fail = true;
+  await refresh.click();
+  await expect(panel.getByRole("alert")).toContainText("Could not load connection activity");
+  await expect(panel).not.toContainText("Orchard Bank");
+  await expect(panel).not.toContainText("alerts@example.test");
+  state.fail = false;
+  Object.assign(state.snapshot, { plaid_enabled: false, email_ready: false, email_recipient: null, events: [], has_more_events: false });
+  await refresh.click();
+  await expect(panel).toContainText("Plaid disabled");
+  await expect(panel).toContainText("Email alerts unavailable");
+  await expect(panel).not.toContainText("Auto-refresh on");
+  await panel.getByRole("button", { name: "Event history" }).click();
+  await expect(panel).toContainText("No changes recorded yet");
+  expect(errors).toEqual([]);
+});
+
+test("connection activity stays private outside an active authenticated super admin session", async ({ page }) => {
+  const state = await mockActivity(page);
+  const errors = await open(page, "?view=desk&plaid&underwriter#connection-activity");
+  for (const mode of ["underwriter", "suspended", "unknown-status", "no-session"]) {
+    if (mode !== "underwriter") await page.goto("http://files-desk.test/?view=desk&plaid&" + mode + "#connection-activity");
+    const monitor = page.getByRole("region", { name: "Plaid monitoring" });
+    await expect(monitor.getByRole("article")).toHaveCount(4);
+    await expect(activityPanel(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Connection activity" })).toHaveCount(0);
+  }
+  expect(state.calls).toEqual([]);
+  await page.goto("http://files-desk.test/?view=desk&plaid#connection-activity");
+  await expect(activityPanel(page)).toContainText("Orchard Bank");
+  await page.evaluate(() => {
+    const fixture = window as typeof window & { __fx: { me: { role: string } } };
+    fixture.__fx.me.role = "loan_exec";
+  });
+  await page.getByRole("button", { name: "Refresh status", exact: true }).click();
+  await expect(activityPanel(page)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Connection activity" })).toHaveCount(0);
+  expect(state.calls).toEqual([activityPath]);
+  expect(errors).toEqual([]);
+});
+
+test("connection activity distinguishes deleted links, never-linked companies and remaining authorized refreshes", async ({ page }) => {
+  const { snapshot } = await mockActivity(page);
+  snapshot.connections[1].next_refresh_at = "2026-12-24T09:00:00Z";
+  snapshot.connections.push({ ...snapshot.connections[3], owner_id: "old", status: "disconnected",
+    business_name: "Former customer", last_change_at: "2026-12-10T14:00:00Z" });
+  const errors = await open(page, "?view=desk&plaid#connection-activity");
+  const panel = activityPanel(page);
+  const reconnect = panel.getByRole("article").filter({ hasText: "Prairie" });
+  await expect(reconnect).toContainText("Refresh scheduled");
+  await expect(reconnect.locator('time[datetime="2026-12-24T09:00:00Z"]')).toBeVisible();
+  await panel.getByRole("button", { name: "Show more" }).click();
+  const former = panel.getByRole("article").filter({ hasText: "Former customer" });
+  await expect(former).toContainText("Disconnected");
+  await expect(former).not.toContainText("No bank linked yet");
+  await expect(former.locator("time")).toHaveAttribute("datetime", "2026-12-10T14:00:00Z");
+  await expect(panel.getByRole("article").filter({ hasText: "New Owner" })).toContainText("No bank linked yet");
+  expect(errors).toEqual([]);
+});
+
+test("Spanish connection activity fits long labels and suppresses foreign banking destinations", async ({ page }) => {
+  const { snapshot } = await mockActivity(page);
+  const bank = snapshot.connections[0];
+  bank.business_name = "Taller".repeat(25);
+  bank.banking_url = "https://app.qualifiedcommercial.com.example.test/files/intake-1?section=banking";
+  const errors = await open(page, "?view=desk&plaid&spanish#connection-activity");
+  const panel = page.getByRole("region", { name: "Actividad de conexiones" });
+  await expect(panel.getByRole("article").filter({ hasText: "Orchard Bank" })).toContainText("Sin enlace de banca");
+  await expect(panel).toContainText("Próxima actualización");
+  await expectNoSpill(page);
+  await panel.getByRole("button", { name: "Historial", exact: true }).click();
+  await expect(panel).toContainText("Correo sin confirmar");
+  await expectNoSpill(page);
+  expect(errors).toEqual([]);
+});
 
 test("Plaid monitoring reveals reconnects before scoring, supports closed profiles, and separates saved and pending reports", async ({ page }, info) => {
   const errors = await open(page, "?view=desk&plaid");

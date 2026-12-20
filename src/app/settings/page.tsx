@@ -551,6 +551,13 @@ export default function SettingsPage() {
         {section === "property_intelligence" && <PropertyIntelligenceSection canEdit={canEdit} />}
         {section === "connections" && (
           <>
+            {canManagePeople && signedInUser.authReady && (
+              <Panel title="Plaid" actions={<Link href="/#connection-activity" prefetch={false} className="btn sm">
+                Connection activity <Icon name="arrowR" size={13} />
+              </Link>}>
+                <p className="sub">Check each business’s bank connections, saved evidence and email alerts in the management cockpit.</p>
+              </Panel>
+            )}
             {canEdit ? <BlueprintConfigurationHealth call={call} publicPlaybookOnly /> : null}
             <ConnectionsSection />
           </>

@@ -112,6 +112,8 @@ export function OperatorFilesDesk({
 }) {
   const { data: me, authScope, authReady } = useCurrentUser();
   const canCreate = me?.role === Role.SUPER_ADMIN;
+  const activityScope = authReady && authScope && canCreate && me.account_status === "active"
+    ? authScope : undefined;
   const summary = useIntakeDeskSummary();
   // Same arguments the queue panel below starts with, so the two share one request.
   const attention = useAttentionQueue(true, { limit: 5, offset: 0, view: "active" });
@@ -146,6 +148,9 @@ export function OperatorFilesDesk({
           <a href="#capital-readiness" className="btn sm">{locale === "es" ? "Preparación y Plaid" : "Readiness & Plaid"}
             {plaidAttention > 0 && <CellChip tone="warn">{plaidAttention}</CellChip>}
           </a>
+          {activityScope && <a href="#connection-activity" className="btn sm"><Icon name="history" size={13} />
+            {locale === "es" ? "Actividad de conexiones" : "Connection activity"}
+          </a>}
           {canCreate ? <BtnLink href={`${FILES_HREF}?new=1`} size="sm" className="pri"><Icon name="plus" size={13} /> New file</BtnLink> : null}
           <BtnLink href={FILES_HREF} size="sm"><Icon name="spark" size={13} /> All files</BtnLink>
           <PageActionMenu label="Dashboard actions" items={[
@@ -242,7 +247,7 @@ export function OperatorFilesDesk({
         </div>
       </div>
 
-      <CapitalReadinessOverview key={authScope} rows={files.isError ? [] : unifiedRows} locale={locale} desk={{
+      <CapitalReadinessOverview key={authScope} rows={files.isError ? [] : unifiedRows} locale={locale} activityScope={activityScope} desk={{
         loading: unifiedLoading, failed: files.isError, refreshing: files.isFetching,
         updatedAt: files.dataUpdatedAt, total: unified?.rollup?.total, refresh: () => void files.refetch(),
       }} />

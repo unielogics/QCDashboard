@@ -1,0 +1,64 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+  padding: 16px;
+  scroll-margin-block-start: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.panel h3 { font-size: 16px; font-weight: 700; }
+.panel > button { justify-self: start; }
+.panel :global(.cellchip) { max-width: 100%; white-space: normal; }
+.top, .line, .controls, .latest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.top { justify-content: space-between; }
+.top > b { font-size: 12px; }
+.line { min-width: 0; }
+.controls input { flex: 1 1 180px; min-width: 0; }
+.controls select { width: auto; max-width: 100%; min-width: 0; }
+.controls > div button { min-height: 31px; }
+.latest, .warning { padding: 10px 12px; background: var(--sunken2); border: 1px solid var(--line); border-radius: 8px; }
+.latest b { flex: 1 1 220px; }
+.warning { color: var(--warn); background: var(--warn-tint); }
+.connection, .change {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.9fr) minmax(110px, .7fr);
+  align-items: start;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0 2px;
+}
+.change { grid-template-columns: 1.2fr 1fr 1fr; }
+.identity, .state, .tools { display: grid; min-width: 0; gap: 4px; justify-items: start; }
+.identity a { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; }
+.tools { gap: 8px; justify-items: end; }
+.tools details { font-size: 12px; }
+.tools summary { cursor: pointer; text-align: end; color: var(--accent); font-weight: 650; }
+.dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dates dt { font-size: 11.5px; color: var(--muted); }
+.dates dd, .latest time, .change time { font-size: 12px; font-weight: 550; }
+.tools .dates { grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
+
+@container (max-width: 870px) {
+  .connection { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .connection > .dates { grid-column: 1 / -1; }
+  .tools { grid-column: 1 / -1; display: flex; gap: 16px; align-items: baseline; }
+  .tools summary { text-align: start; }
+  .tools .dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 540px) {
+  .connection, .change { grid-template-columns: minmax(0, 1fr); }
+  .controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .controls > div button { flex: 1; min-height: 36px; }
+  .controls input, .controls select { width: 100%; font-size: 16px; }
+  .tools .dates { grid-template-columns: minmax(0, 1fr); }
+  .panel :global(.btn) { min-height: 36px; }
+  .tools summary, .identity a { padding-block: 6px; }
+  .latest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; }
+  .state { gap: 5px; }
+}

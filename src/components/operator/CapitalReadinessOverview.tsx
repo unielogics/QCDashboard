@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Btn, CellChip, Input, Select, WarnLine, type ChipTone } from "@/components/ds";
+import { Btn, CellChip, Input, Select, WarnLine } from "@/components/ds";
 import { capitalReadinessBandLabel, capitalReadinessBandTone, listReadinessSummary } from "@/lib/capitalReadiness";
 import { fileHref } from "@/lib/fileRoutes";
-import { formatUnifiedAmount, isOpenFileRow, operatorFileHref, type PlaidMonitoring, type UnifiedFileRow } from "@/lib/unifiedOperator";
-import { assetReportStatus } from "@/lib/plaidStatus";
+import { formatUnifiedAmount, isOpenFileRow, operatorFileHref, type UnifiedFileRow } from "@/lib/unifiedOperator";
+import { assetReportStatus, plaidStatusLabels as statusLabels } from "@/lib/plaidStatus";
+import { ConnectionActivity } from "./ConnectionActivity";
 import styles from "./CapitalReadinessOverview.module.css";
 
 type Locale = "en" | "es";
@@ -21,15 +22,6 @@ type Desk = {
 
 const bands = ["ready_soon", "three_to_six_months", "six_to_twelve_months", "one_plus_year", "insufficient_evidence"] as const;
 const auditOrigin = (process.env.NEXT_PUBLIC_AUDIT_APP_URL || "https://audit.qualifiedcommercial.com").replace(/\/+$/, "");
-const statusLabels: Record<PlaidMonitoring["status"], { en: string; es: string; tone: ChipTone; priority: number }> = {
-  reconnect: { en: "Reconnect", es: "Reconectar", tone: "bad", priority: 0 },
-  error: { en: "Sync failed", es: "Error de sincronización", tone: "bad", priority: 1 },
-  overdue: { en: "Refresh overdue", es: "Actualización vencida", tone: "warn", priority: 2 },
-  disconnected: { en: "Disconnected", es: "Desconectado", tone: "warn", priority: 3 },
-  paused: { en: "Paused", es: "En pausa", tone: "warn", priority: 4 },
-  pending: { en: "Pending", es: "Pendiente", tone: "acc", priority: 5 },
-  active: { en: "Active", es: "Activo", tone: "ok", priority: 6 },
-};
 
 // One row per profile. A bank can be linked before the first readiness run.
 function fileEntries(rows: UnifiedFileRow[]) {
@@ -147,7 +139,9 @@ function MonitoringList({ entries, locale, desk, loaded }: { entries: Entry[]; l
   </section>;
 }
 
-export function CapitalReadinessOverview({ rows, locale, desk }: { rows: UnifiedFileRow[]; locale: Locale; desk?: Desk }) {
+export function CapitalReadinessOverview({ rows, locale, desk, activityScope }: {
+  rows: UnifiedFileRow[]; locale: Locale; desk?: Desk; activityScope?: string;
+}) {
   const all = fileEntries(rows);
   const entries = all.filter((entry): entry is Entry & { summary: NonNullable<Entry["summary"]> } => isOpenFileRow(entry.row) && !!entry.summary);
   if (!entries.length && !desk) return null;
@@ -169,6 +163,7 @@ export function CapitalReadinessOverview({ rows, locale, desk }: { rows: Unified
     <section id="capital-readiness" className="capital-readiness-dashboard" aria-label={es ? "Resumen de preparación de capital" : "Capital Readiness overview"}>
       <div className="dashboard-secondary-heading"><span className="lbl">{es ? "Preparación de capital" : "Capital Readiness"}</span><span className="sub">{es ? "Preparación financiera orientativa · separada de la documentación y las decisiones de crédito." : "Advisory financial preparation · separate from evidence completion and underwriting decisions."}</span></div>
       {desk && <MonitoringList entries={all} locale={locale} desk={desk} loaded={rows.length} />}
+      {activityScope && <ConnectionActivity key={activityScope} scope={activityScope} locale={locale} />}
       {entries.length > 0 && <div className="capital-readiness-dashboard-grid">
         {bands.slice(0, 4).map((band) => <div key={band}><CellChip tone={capitalReadinessBandTone(band)}>{capitalReadinessBandLabel(band, locale)}</CellChip><strong>{counts.get(band) ?? 0}</strong><span className="sub">{formatUnifiedAmount(values.get(band) ?? 0)} {es ? "solicitado" : "requested"}</span></div>)}
         <div><span className="lbl">{es ? "Puntaje mediano" : "Median score"}</span><strong>{median == null ? "—" : Math.round(median)}</strong><span className="sub">{scores.length} {es ? "con puntaje" : "scored"} · {counts.get("insufficient_evidence") ?? 0} {es ? "requieren evidencia" : "need evidence"}</span></div>
