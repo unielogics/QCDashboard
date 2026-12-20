@@ -165,7 +165,10 @@ export function ConnectionActivity({ scope, locale }: { scope: string; locale: L
   const panel = useRef<HTMLElement>(null);
   const [linked, setLinked] = useState(false);
   useEffect(() => {
-    const check = () => setLinked(window.location.hash === "#connection-activity");
+    const check = () => {
+      const { hash, search } = window.location;
+      setLinked(hash ? hash === "#connection-activity" : new URLSearchParams(search).get("workspace") === "connection-activity");
+    };
     check();
     window.addEventListener("hashchange", check);
     return () => window.removeEventListener("hashchange", check);

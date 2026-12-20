@@ -29,7 +29,7 @@ export function clientWorkspaces(user: ClientAccess | undefined) {
   return { funding, auditUrl };
 }
 
-// Keep an explicit client selection if the shared session needs a fresh
+// Keep an explicit workspace selection if the shared session needs a fresh
 // sign-in. Never accept arbitrary return URLs or forward query secrets.
 export function clientSignInTarget(value: string | null, origin: string): string | null {
   if (!value) return null;
@@ -49,6 +49,9 @@ export function clientSignInTarget(value: string | null, origin: string): string
     }
     if (url.pathname === NEW_APPLICATION_PATH) return NEW_APPLICATION_PATH;
     if (url.pathname === "/" && url.searchParams.get("workspace") === "loans") return "/?workspace=loans";
+    // Email fragments never reach the sign-in middleware. Preserve only this
+    // destination. The desk still verifies the active Super Admin session.
+    if (url.pathname === "/" && url.searchParams.get("workspace") === "connection-activity") return "/?workspace=connection-activity";
   } catch { /* Fall through to the default home. */ }
   return null;
 }

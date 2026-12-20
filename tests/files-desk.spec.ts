@@ -304,6 +304,18 @@ test("connection activity deep link shows each bank's sync, evidence, refresh an
   expect(errors).toEqual([]);
 });
 
+test("connection activity opens after email sign-in without a fragment and respects other anchors", async ({ page }) => {
+  const state = await mockActivity(page);
+  const errors = await open(page, "?workspace=connection-activity");
+  const heading = activityPanel(page).getByRole("heading");
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(activityPanel(page)).toContainText("Orchard Bank");
+  expect(state.calls).toEqual([activityPath]);
+  await page.getByRole("link", { name: "Readiness & Plaid" }).click();
+  await expect(page.getByRole("heading", { name: "Plaid monitoring" })).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
+
 test("connection activity opens from the shortcut, filters history by bank and paginates email states", async ({ page }, info) => {
   const state = await mockActivity(page);
   const errors = await open(page, "?view=desk&plaid");
