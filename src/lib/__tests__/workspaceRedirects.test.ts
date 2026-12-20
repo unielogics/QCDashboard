@@ -46,6 +46,18 @@ describe("workspace sign-in through the production SSR proxy", () => {
     expect(await locationFor(signIn.pathname + signIn.search)).toBe(destination);
   });
 
+  it("keeps the admin activity destination across sign-in without forwarding email parameters", async () => {
+    const target = "https://app.example.test/?workspace=connection-activity";
+    const signIn = new URL((await locationFor("/?workspace=connection-activity&item_id=discard&token=discard"))!);
+    expect(signIn.searchParams.get("redirect_url")).toBe(target);
+    session.userId = "super-admin";
+    expect(await locationFor(signIn.pathname + signIn.search)).toBe(target);
+    signIn.searchParams.set("redirect_url", target + "&pin=discard#another-section");
+    expect(await locationFor(signIn.pathname + signIn.search)).toBe(target);
+    signIn.searchParams.set("redirect_url", "https://outside.example.test/?workspace=connection-activity");
+    expect(await locationFor(signIn.pathname + signIn.search)).toBe("https://app.example.test/");
+  });
+
   it("rejects a return URL pointing to the worker itself", async () => {
     session.userId = "client";
     expect(await locationFor("/sign-in?redirect_url=https%3A%2F%2Flocalhost%3A3000%2Fpipeline"))
