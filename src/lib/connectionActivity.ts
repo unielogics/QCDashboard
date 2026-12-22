@@ -14,6 +14,9 @@ export type BankFile = {
 export type BankConnection = BankFile & {
   status: BankStatus;
   auto_refresh: boolean;
+  refresh_cadence?: "daily" | "every_3_days" | "every_5_days" | "weekly" | "biweekly" | "monthly" | null;
+  next_activity_at?: string | null;
+  next_statement_at?: string | null;
   connected_at: string | null;
   last_change_at: string | null;
   last_updated_at: string | null;

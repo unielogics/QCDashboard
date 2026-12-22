@@ -32,6 +32,14 @@ const mail: Record<BankChange["email_state"], Label> = {
   skipped: { en: "Email skipped", es: "Correo omitido", tone: "mut" },
 };
 const attention = new Set(["reconnect", "error", "overdue", "paused", "disconnected"]);
+const intervals: Record<NonNullable<BankConnection["refresh_cadence"]>, Record<Locale, string>> = {
+  daily: { en: "Daily", es: "Cada día" },
+  every_3_days: { en: "Every 3 days", es: "Cada 3 días" },
+  every_5_days: { en: "Every 5 days", es: "Cada 5 días" },
+  weekly: { en: "Weekly", es: "Cada semana" },
+  biweekly: { en: "Every 2 weeks", es: "Cada 2 semanas" },
+  monthly: { en: "Monthly", es: "Cada mes" },
+};
 const PAGE_SIZE = 5;
 const timestamp = (locale: string) => new Intl.DateTimeFormat(locale, {
   month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
@@ -75,6 +83,8 @@ function ConnectionRow({ bank, enabled, locale, onHistory }: {
   // The service computes the actual due date for authorized products only.
   const automatic = bank.auto_refresh && bank.status !== "disconnected" && bank.status !== "paused";
   const next = enabled && automatic ? bank.next_refresh_at : null;
+  const interval = bank.owner_kind === "dealer" && bank.item_id && bank.status !== "disconnected" &&
+    bank.refresh_cadence && intervals[bank.refresh_cadence]?.[locale];
   const refreshStatus = !automatic ? (es ? "Actualización automática inactiva" : "Auto-refresh off")
     : !next ? (es ? "Sin actualización programada" : "Auto-refresh not scheduled")
     : bank.status === "reconnect" ? (es ? "Actualización programada" : "Refresh scheduled")
@@ -84,6 +94,7 @@ function ConnectionRow({ bank, enabled, locale, onHistory }: {
     <div className={styles.state}>
       <LabelChip label={plaidStatusLabels[bank.status]} locale={locale} />
       {bank.item_id && <span className="sub">{refreshStatus}</span>}
+      {interval && <span>{es ? "Frecuencia de actividad" : "Activity frequency"} · {interval}</span>}
       {bank.reason && <span>{bank.reason}</span>}
       {report && <span className="sub">{es ? "Informe de activos" : "Asset report"} · {report.label}</span>}
     </div>
@@ -102,6 +113,12 @@ function ConnectionRow({ bank, enabled, locale, onHistory }: {
         <details>
           <summary>{es ? "Detalles" : "Details"}</summary>
           <dl className={styles.dates}>
+            {next && interval && bank.next_activity_at && (
+              <div><dt>{es ? "Próxima consulta de actividad" : "Next activity check"}</dt><dd><Time value={bank.next_activity_at} locale={locale} /></dd></div>
+            )}
+            {next && bank.owner_kind === "dealer" && bank.next_statement_at && (
+              <div><dt>{es ? "Próxima consulta de PDF bancarios" : "Next statement PDF check"}</dt><dd><Time value={bank.next_statement_at} locale={locale} /></dd></div>
+            )}
             <div><dt>{es ? "Conectado" : "Connected"}</dt><dd><Time value={bank.connected_at} locale={locale} /></dd></div>
             <div><dt>{es ? "Registro actualizado" : "Record updated"}</dt><dd><Time value={bank.last_updated_at} locale={locale} /></dd></div>
             <div><dt>{es ? "Último webhook" : "Last webhook"}</dt><dd><Time value={bank.last_webhook_at} locale={locale} /></dd></div>
