@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearPendingCapitalReadinessHandoff,
+  PENDING_CAPITAL_READINESS_HANDOFF_KEY,
   readCapitalReadinessHandoffFragment,
   readPendingCapitalReadinessHandoff,
   storePendingCapitalReadinessHandoff,
@@ -40,6 +41,25 @@ const payload = {
 } as const;
 
 afterEach(() => vi.unstubAllGlobals());
+
+function browserWithHandoff(handoff: unknown) {
+  const values = new Map<string, string>();
+  const replaceState = vi.fn();
+  vi.stubGlobal("window", {
+    location: {
+      hash: `#capital-readiness=${encodeURIComponent(JSON.stringify(handoff))}`,
+      pathname: "/funding-review",
+      search: "?source=public_site",
+    },
+    history: { state: null, replaceState },
+    sessionStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key),
+    },
+  });
+  return { values, replaceState };
+}
 
 describe("Capital Readiness diagnostic handoff", () => {
   it("removes the fragment immediately and returns a validated self-reported payload", () => {
@@ -110,4 +130,56 @@ describe("Capital Readiness diagnostic handoff", () => {
     expect(readPendingCapitalReadinessHandoff()).toBeNull();
     expect(values.size).toBe(0);
   });
+
+  it("round-trips an older v1 handoff without adding a legal structure or changing its facts", () => {
+    browserWithHandoff(payload);
+
+    const handoff = readCapitalReadinessHandoffFragment();
+    expect(handoff).toEqual(payload);
+    expect(storePendingCapitalReadinessHandoff(handoff!)).toBe(true);
+    const pending = readPendingCapitalReadinessHandoff("client-a");
+
+    expect(pending).toEqual({ ...payload, verification_status: "self_reported_unverified" });
+    expect(pending?.answers).not.toHaveProperty("legalStructure");
+    expect(pending?.answers.businessType).toBe("dealer");
+  });
+
+  it.each(["llc", "s_corp", "c_corp", "sole_proprietor", "partnership", "nonprofit", "other", "unknown", ""] as const)(
+    "preserves the optional legal structure %j through fragment, tab storage and unverified intake prefill",
+    (legalStructure) => {
+      const withLegalStructure = { ...payload, answers: { ...payload.answers, legalStructure } };
+      const { replaceState } = browserWithHandoff(withLegalStructure);
+
+      const handoff = readCapitalReadinessHandoffFragment();
+      expect(handoff).toEqual(withLegalStructure);
+      expect(replaceState).toHaveBeenCalledWith(null, "", "/funding-review?source=public_site");
+      expect(storePendingCapitalReadinessHandoff(handoff!)).toBe(true);
+      const pending = readPendingCapitalReadinessHandoff("client-a");
+      expect(pending).toEqual({ ...withLegalStructure, verification_status: "self_reported_unverified" });
+      expect(toCapitalReadinessIntakePrefill(pending!)).toEqual(pending);
+      expect(pending?.answers.businessType).toBe("dealer");
+      expect(pending?.answers.revenue).toBe(payload.answers.revenue);
+      expect(pending?.result).toEqual(payload.result);
+      expect(withLegalStructure.answers).toEqual({ ...payload.answers, legalStructure });
+      expect(pending).not.toHaveProperty("entity_type");
+      expect(pending).not.toHaveProperty("business_entity_type");
+    },
+  );
+
+  it.each(["corporation", "LLC", null, 42, {}, []])(
+    "erases the fragment and rejects a present invalid legal structure %j",
+    (legalStructure) => {
+      const invalid = { ...payload, answers: { ...payload.answers, legalStructure } };
+      const { replaceState, values } = browserWithHandoff(invalid);
+
+      expect(readCapitalReadinessHandoffFragment()).toBeNull();
+      expect(replaceState).toHaveBeenCalledOnce();
+      values.set(PENDING_CAPITAL_READINESS_HANDOFF_KEY, JSON.stringify({
+        ...invalid,
+        verification_status: "self_reported_unverified",
+      }));
+      expect(readPendingCapitalReadinessHandoff("client-a")).toBeNull();
+      expect(values.has(PENDING_CAPITAL_READINESS_HANDOFF_KEY)).toBe(false);
+    },
+  );
 });

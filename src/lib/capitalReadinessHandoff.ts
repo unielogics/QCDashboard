@@ -1,6 +1,7 @@
 import type { Lang } from "@/lib/intakeCopy";
 
 export type CapitalReadinessDiagnosticAnswers = {
+  legalStructure?: "llc" | "s_corp" | "c_corp" | "sole_proprietor" | "partnership" | "nonprofit" | "other" | "unknown" | "";
   businessType: "dealer" | "main_street" | "real_estate" | "";
   years: "under_1" | "one_two" | "over_2" | "";
   revenue: string;
@@ -153,6 +154,7 @@ function isDiagnosticHandoff(value: unknown): value is CapitalReadinessDiagnosti
   const answers = value.answers;
   const result = value.result;
   return isOneOf(answers.businessType, ["dealer", "main_street", "real_estate", ""])
+    && (!("legalStructure" in answers) || isOneOf(answers.legalStructure, ["llc", "s_corp", "c_corp", "sole_proprietor", "partnership", "nonprofit", "other", "unknown", ""]))
     && isOneOf(answers.years, ["under_1", "one_two", "over_2", ""])
     && areStrings(answers, ["revenue", "grossProfit", "netIncome", "propertyDebtService", "occupancy"])
     && isOneOf(answers.revenueTrend, ["growing", "stable", "uneven", "declining", ""])
