@@ -226,7 +226,8 @@ async function mockActivity(page: Page) {
   const audit: BankConnection = { ...bank, owner_kind: "dealer", owner_id: "dealer-2", item_id: "c1234567-1111-2222-3333-444444444444",
     business_name: "Northside Bakery Wholesale Operations LLC", institution_name: "Acorn Local",
     banking_url: "https://audit.qualifiedcommercial.com/dealers/dealer-2/documents#plaid",
-    status: "paused", auto_refresh: false, reason: "Automatic refresh paused." };
+    status: "paused", auto_refresh: false, refresh_cadence: "every_3_days", reason: "Automatic refresh paused.",
+    next_activity_at: "2026-12-30T17:00:00Z", next_statement_at: "2027-01-16T17:00:00Z" };
   const start: BankConnection = { ...bank, item_id: null, owner_id: "profile-5", business_name: "New Owner LLC",
     institution_name: null, banking_url: null, status: "not_connected", connected_at: null, last_updated_at: null,
     last_sync_at: null, last_webhook_at: null, last_change_at: null, last_evidence_at: null, next_refresh_at: null,
@@ -280,6 +281,10 @@ test("connection activity deep link shows each bank's sync, evidence, refresh an
   await expect(reconnect).toContainText("Next refresh—");
   const paused = rows.filter({ hasText: "Acorn Local" });
   await expect(paused).toContainText("Auto-refresh off");
+  await expect(paused).toContainText("Activity frequency · Every 3 days");
+  await expect(rows.filter({ hasText: "Activity frequency" })).toHaveCount(1);
+  await expect(paused.locator("dt", { hasText: "Next activity check" })).toHaveCount(0);
+  await expect(paused.locator("dt", { hasText: "Next statement PDF check" })).toHaveCount(0);
   await expect(paused).toContainText("Next refresh—");
   await expect(paused.getByRole("link")).toHaveAttribute("href", "https://audit.qualifiedcommercial.com/dealers/dealer-2/documents#plaid");
   await expect(rows.filter({ hasText: "River Bank" }).getByRole("link")).toHaveCount(0);
@@ -301,6 +306,21 @@ test("connection activity deep link shows each bank's sync, evidence, refresh an
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("Acorn Local");
   expect(state.calls).toEqual([activityPath]);
+  expect(errors).toEqual([]);
+});
+
+test("Audit connection activity separates transaction checks from bank PDF checks", async ({ page }) => {
+  const { snapshot } = await mockActivity(page);
+  const audit = snapshot.connections[2];
+  Object.assign(audit, { status: "active", auto_refresh: true, reason: null, refresh_cadence: "biweekly" });
+  const errors = await open(page, "?view=desk&plaid#connection-activity");
+  const row = activityPanel(page).getByRole("article").filter({ hasText: "Acorn Local" });
+  await expect(row).toContainText("Activity frequency · Every 2 weeks");
+  await row.getByText("Details").click();
+  for (const [label, value] of [["Next activity check", audit.next_activity_at], ["Next statement PDF check", audit.next_statement_at]] as const) {
+    await expect(row.locator("dt", { hasText: label }).locator("..").locator("time")).toHaveAttribute("datetime", value!);
+  }
+  await expectNoSpill(page);
   expect(errors).toEqual([]);
 });
 
@@ -422,6 +442,7 @@ test("Spanish connection activity fits long labels and suppresses foreign bankin
   const panel = page.getByRole("region", { name: "Actividad de conexiones" });
   await expect(panel.getByRole("article").filter({ hasText: "Orchard Bank" })).toContainText("Sin enlace de banca");
   await expect(panel).toContainText("Próxima actualización");
+  await expect(panel).toContainText("Frecuencia de actividad · Cada 3 días");
   await expectNoSpill(page);
   await panel.getByRole("button", { name: "Historial", exact: true }).click();
   await expect(panel).toContainText("Correo sin confirmar");
