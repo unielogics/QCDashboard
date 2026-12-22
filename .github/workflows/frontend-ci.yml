@@ -50,6 +50,7 @@ jobs:
       - name: Run financing and catalog helper tests
         run: >-
           pnpm exec vitest run
+          src/lib/__tests__/capitalReadinessHandoff.test.ts
           src/components/application/__tests__/financialSourceCitations.test.ts
           src/components/file/__tests__/ObligationPlanRow.test.ts
           src/lib/__tests__/partnerApplicationDraft.test.ts
