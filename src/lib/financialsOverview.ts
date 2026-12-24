@@ -3,13 +3,15 @@
  * the cockpit into what one card prints, so the cards hold no arithmetic and
  * the same figures can be checked without a browser.
  *
- * "Before" is always the cockpit baseline: the selected earnings source read
- * as one ladder (app/services/financial_baseline.py). "After" is the saved
+ * "Before" uses the selected earnings source and the working schedule when
+ * present. A working schedule never mutates the saved baseline. "After" is the saved
  * earnings plan where it has changes, and the saved loan terms for what only
  * the terms move. A side that cannot be computed says why; it is never blank.
  */
 
 import { balanceRiskMonths, riskCountLabel, riskTotals } from "./balanceRisk";
+import { coverageCurrencyComparable } from "./coverageReview";
+import { roundEbitdaMoney as cents } from "./ebitdaRefinance";
 import {
   cadenceLabel,
   monthShort,
@@ -166,13 +168,50 @@ export function currentMetrics(cockpit: FinancialCockpit): Partial<BaselineMetri
   };
 }
 
+/** Both coverage surfaces must enforce the same currency and source checks. */
+export function coverageBasis(cockpit: FinancialCockpit, preview?: { monthly: number | null }) {
+  const current = currentMetrics(cockpit);
+  const debt = cockpit.debt?.service;
+  const headline = cockpit.dscr?.headline;
+  const currencies = [debt?.currency, cockpit.baseline?.debt_service?.currency, headline?.denominator_currency].filter(Boolean);
+  const sourceConflict = debt?.identity_association_conflict || debt?.declaration_conflict ||
+    ["conflicting_accepted_schedule", "unconfirmed_accepted_schedule"].includes(debt?.currency_basis ?? "");
+  const usd = !sourceConflict && currencies.every(code => code === "USD");
+  // Null means a working payment is still unknown. Only an explicit zero is zero.
+  const monthly = preview ? preview.monthly : debt?.monthly ?? cockpit.baseline?.debt_service?.current_monthly ??
+    (current.debt_service != null ? current.debt_service / 12 : cockpit.dscr?.no_debt ? 0 : null);
+  const incomeCurrency = cockpit.baseline?.source?.currency ?? cockpit.ebitda?.headline?.currency ?? headline?.numerator_currency;
+  const candidate = headline ?? cockpit.dscr?.candidates?.find(row => row.numerator != null && Number.isFinite(row.numerator));
+  const review = candidate && cockpit.metric_review?.calculations?.find(row => row.key === "dscr." + candidate.key);
+  const comparable = usd && (!incomeCurrency || incomeCurrency === "USD") && candidate?.currency_status !== "mismatch" &&
+    review?.currency_comparable !== false && review?.currency_status !== "mismatch" && candidate?.currency_comparable !== false &&
+    ((cockpit.dscr && coverageCurrencyComparable(cockpit)) ||
+      (currencies.length > 0 && incomeCurrency === "USD"));
+  return { baseline: usd ? monthly : null, sourceEbitda: comparable ? current.ebitda ?? null : null, usd, comparable };
+}
+
+function displayedMetrics(cockpit: FinancialCockpit): Partial<BaselineMetrics> {
+  const current = currentMetrics(cockpit);
+  const preview = cockpit.debt?.review?.preview;
+  if (!preview) return current;
+  const { baseline, sourceEbitda } = coverageBasis(cockpit, preview);
+  const annual = baseline == null ? null : cents(baseline * 12);
+  return {
+    ...current,
+    debt_service: annual,
+    dscr: sourceEbitda != null && annual ? sourceEbitda / annual : null,
+    free_cash_flow: sourceEbitda != null && annual != null ? cents(sourceEbitda - annual) : null,
+  };
+}
+
 /** Plan changes that count: not excluded and not rejected. */
 export function planChanges(evaluation: OperatingEvaluation | null | undefined) {
   return (evaluation?.actions ?? []).filter((row) => row.review_state !== "excluded" && row.review_state !== "rejected");
 }
 
 export function metricStrip(cockpit: FinancialCockpit, evaluation?: OperatingEvaluation | null): StripCell[] {
-  const current = currentMetrics(cockpit);
+  const current = displayedMetrics(cockpit);
+  const preview = cockpit.debt?.review?.preview;
   const terms = cockpit.baseline?.metrics?.with_terms ?? null;
   const comparison = evaluation?.comparison;
   const changes = planChanges(evaluation).length;
@@ -184,7 +223,11 @@ export function metricStrip(cockpit: FinancialCockpit, evaluation?: OperatingEva
     const planned = changes > 0 && finite(comparison?.proposed?.[planKey]) ? (comparison!.proposed[planKey] as number) : null;
     let afterValue: number | null = null;
     let note: string;
-    if (key === "debt_service") {
+    if (preview && (debtSide || key === "debt_service")) {
+      note = current.debt_service == null ? "Review working schedule"
+        : key === "dscr" && !current.debt_service ? "No payments to cover"
+        : before == null ? "Check earnings and currency" : "Working debt schedule";
+    } else if (key === "debt_service") {
       afterValue = finite(terms?.debt_service) ? terms!.debt_service : null;
       note = afterValue != null ? "with terms" : "No loan terms saved";
     } else if (planned != null) {
@@ -224,6 +267,10 @@ export function metricStrip(cockpit: FinancialCockpit, evaluation?: OperatingEva
  */
 export function coverageNotice(cockpit: FinancialCockpit, evaluation?: OperatingEvaluation | null): { text: string; tone: "ok" | "acc" | "warn" } | null {
   const dscr = metricStrip(cockpit, evaluation).find((cell) => cell.key === "dscr")!;
+  if (cockpit.debt?.review?.preview) {
+    const text = dscr.before == null ? dscr.note + "." : "Coverage on the working debt schedule is " + dscr.value + ".";
+    return { text: text + " Save a schedule version to update underwriting.", tone: "warn" };
+  }
   if (dscr.before == null) return null;
   const terms = cockpit.baseline?.metrics?.with_terms?.dscr;
   const withTerms = finite(terms) ? terms : null;
@@ -307,8 +354,9 @@ export function planCard(cockpit: FinancialCockpit, summary: PlanSummary | null 
   const evaluation = summary?.evaluation ?? fallback ?? null;
   const strip = metricStrip(cockpit, evaluation);
   const cell = (key: StripKey) => strip.find((row) => row.key === key)!;
-  const debt = cockpit.baseline?.debt_service ?? {};
-  const current = currentMetrics(cockpit);
+  const preview = cockpit.debt?.review?.preview;
+  const debt = preview ? {} : cockpit.baseline?.debt_service ?? {};
+  const current = displayedMetrics(cockpit);
   const terms = cockpit.baseline?.metrics?.with_terms ?? null;
   const debtAfter = finite(debt.with_terms_annual) ? debt.with_terms_annual : finite(debt.current_annual) ? debt.current_annual : finite(current.debt_service) ? current.debt_service : null;
   const ebitdaAfter = cell("ebitda").afterValue ?? cell("ebitda").before;
@@ -364,6 +412,7 @@ export function planCard(cockpit: FinancialCockpit, summary: PlanSummary | null 
   }
 
   const footer: string[] = [];
+  if (preview) footer.push("Coverage uses the working debt schedule.");
   if (summary?.has_plan) {
     footer.push(`${plural(summary.expense_count, "cost line")} · ${plural(summary.action_count, "change")} · ${summary.reviewed_action_count} reviewed`);
     if (summary.missing_count) footer.push(`${plural(summary.missing_count, "item")} to finish`);
@@ -443,7 +492,8 @@ const DEBT_ROWS = 8;
 export function debtSchedule(cockpit: FinancialCockpit): DebtScheduleModel {
   const debt = cockpit.debt;
   const schedule = debt?.schedule;
-  const obligations = (debt?.obligations ?? []).filter((row) => row.in_debt_service || row.kind === "row");
+  const preview = debt?.review?.preview;
+  const obligations = preview?.obligations ?? (debt?.obligations ?? []).filter((row) => row.in_debt_service || row.kind === "row");
   const labels = new Map((debt?.rows ?? []).map((row) => [`row:${row.id}`, row.category_label || null]));
   const retired = new Set(cockpit.plan?.evaluation?.retired_ids ?? []);
   const paidOffCount = obligations.filter((row) => retired.has(row.id)).length;
@@ -464,6 +514,14 @@ export function debtSchedule(cockpit: FinancialCockpit): DebtScheduleModel {
     };
   });
   const paidOff = paidOffCount;
+  if (preview) {
+    return {
+      tag: { label: "Working schedule · " + plural(rows.length, "row"), tone: "warn" },
+      table: rows.length ? { head: ["Lender", "Type", "Balance", "Monthly"], rows: rows.slice(0, DEBT_ROWS) } : null,
+      more: Math.max(0, rows.length - DEBT_ROWS),
+      empty: rows.length ? null : preview.no_debt ? "No outstanding debt declared." : "Review the working schedule to confirm outstanding debt.",
+    };
+  }
   if (schedule?.voided) {
     return { tag: { label: "No debt · declared by the desk", tone: "ok" }, table: null, more: 0, empty: `No debt on the business${schedule.voided.reason ? `: ${schedule.voided.reason}` : "."}` };
   }
@@ -573,7 +631,21 @@ export function earningsPotential(cockpit: FinancialCockpit): PotentialModel {
   const revenue = baseline?.figures?.revenue ?? null;
   const margin = cockpit.ebitda?.potential?.baseline?.margin_pct ?? (finite(current.ebitda) && finite(revenue) && revenue > 0 ? (current.ebitda / revenue) * 100 : null);
   const needed = (value: number | null | undefined): OverviewCell => (!finite(value) ? { text: DASH } : value <= 0 ? { text: "Met", tone: "ok" } : { text: `+${usd(value)}` });
+  const preview = cockpit.debt?.review?.preview;
   const targets = baseline?.targets ?? [];
+  if (preview) {
+    const { baseline: monthly, sourceEbitda } = coverageBasis(cockpit, preview);
+    const ready = monthly != null && monthly > 0 && sourceEbitda != null && targets.length > 0;
+    return {
+      tag: { label: "Working debt schedule", tone: "warn" },
+      table: ready ? {
+        head: ["Coverage goal", "Earnings needed"],
+        rows: targets.map(({ ratio }) => ({ key: String(ratio), cells: [{ text: times(ratio) }, needed(cents(ratio * monthly * 12 - sourceEbitda))] })),
+      } : null,
+      footer: "Additional annual earnings needed to reach each goal with the working debt payments.",
+      empty: ready ? null : monthly === 0 ? "No debt payments to cover." : "Confirm earnings and payments to see coverage goals.",
+    };
+  }
   const footer = "Annual earnings improvement needed at the latest revenue baseline. A target is not a forecast or an accepted add-back.";
   if (!targets.length || targets.every((row) => row.current_debt == null && row.with_terms == null)) {
     return {

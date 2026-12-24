@@ -106,9 +106,10 @@ function PayoffBuilder({ staged, createLoan, baseline, usd, annual, alternative,
 
 const NEW_LOAN = "new";
 
-export function AssignmentTable({ plan, record, debts, profileId, onChange, onSchedule, onPrint, onRefresh,
+export function AssignmentTable({ plan, record, debts, working, profileId, onChange, onSchedule, onPrint, onRefresh,
   staged, onStage, createLoan, baseline, usd, annual, children }: {
   plan: FinancingPlan; record: FinancingRecord; annual: number | null; debts: Obligation[]; profileId: string;
+  working?: boolean;
   children: ReactNode;
   staged: Obligation[]; onStage: (ids: string[]) => void; createLoan: ReactNode; baseline: number | null; usd: boolean;
   onChange: (plan: FinancingPlan) => void; onSchedule: () => void; onPrint: () => void; onRefresh: () => void;
@@ -164,13 +165,13 @@ export function AssignmentTable({ plan, record, debts, profileId, onChange, onSc
   return <section id="financing-debts" className={s.schedule} aria-label="Debts on the schedule">
     <div className={s.card + " " + s.scheduleList}>
       <div className={s.scheduleHeading}>
-        <div><h3>Debts on the schedule</h3><p>{target ? "Select debts to assign them to " + loanName(plan, target) + "." : "Click a row or tick debts to preview a new loan."} Balance and payoff links edit the file.</p></div>
+        <div><h3>Debts on the schedule</h3><p>{target ? "Select debts to assign them to " + loanName(plan, target) + "." : "Tick debts to pay off with a new loan."} <button type="button" className={s.link} onClick={onSchedule}>Edit schedule or mark already paid off</button></p></div>
         <PageActionMenu label="Debt schedule actions" items={[
           { label: "Tick all", disabled: !available.length, onSelect: () => assign(available, target?.id ?? NEW_LOAN) },
           { label: "Untick all", disabled: !pending.length && !editableLoans.some(row => row.debt_ids.length),
             onSelect: () => pending.length ? onStage([]) : assign(debts.map(row => row.id)) },
           { label: "Edit debt schedule", onSelect: onSchedule },
-          { label: "Balance dates", disabled: !debts.some(row => row.kind === "row"), onSelect: () => setDates(true) },
+          { label: "Balance dates", disabled: working || !debts.some(row => row.kind === "row"), onSelect: () => setDates(true) },
           { label: "Print debt schedule", disabled: !debts.length, onSelect: onPrint },
         ]} />
       </div>
@@ -207,10 +208,10 @@ export function AssignmentTable({ plan, record, debts, profileId, onChange, onSc
             {tracking.debtButton(debt.id)}
             </th>
             <td>{money(debt.monthly)}<small>{debt.in_debt_service ? "In debt service" : "Excluded from debt service"}</small></td>
-            <td>{editable ? <button type="button" className={s.link} onClick={() => setBalance(debt)}>{money(debt.balance)}</button> : money(debt.balance)}
+            <td>{editable ? <button type="button" className={s.link} onClick={working ? onSchedule : () => setBalance(debt)}>{money(debt.balance)}</button> : money(debt.balance)}
               <small>{dayLabel(debt.balance_as_of)}</small>
               <small>{debt.paid_down_pct === undefined ? formatLoanPaidDown(debt.original_amount,debt.balance) : formatLoanPaidDownPct(debt.paid_down_pct)} paid down</small></td>
-            <td>{editable ? <button type="button" className={s.link} onClick={() => setPayoff(debt)}>{debt.payoff == null ? "Set payoff" : money(debt.payoff)}</button> : money(debt.payoff)}
+            <td>{editable ? <button type="button" className={s.link} onClick={working ? onSchedule : () => setPayoff(debt)}>{debt.payoff == null ? "Set payoff" : money(debt.payoff)}</button> : money(debt.payoff)}
               {debt.payoff_requires_review && <small className={s.bad}>Review payoff</small>}</td>
             <td><select aria-label={"Paid off by for " + debt.lender} disabled={fixed} value={building ? NEW_LOAN : assigned?.id ?? ""} onChange={e => assign([debt.id], e.target.value)}>
               <option value="">Stays</option>
@@ -237,8 +238,8 @@ export function AssignmentTable({ plan, record, debts, profileId, onChange, onSc
       </div>}
     </div>
     {tracking.editor}
-    {dates && <BalanceDatesDrawer open profileId={profileId} onClose={() => setDates(false)} onSaved={onRefresh} />}
-    {balance && <BalanceEditDrawer open profileId={profileId} obligation={balance} onClose={() => setBalance(null)} onSaved={onRefresh} onOpenSchedule={onSchedule} />}
-    {payoff && <ClosingPayoffDrawer open profileId={profileId} obligation={payoff} onClose={() => setPayoff(null)} onSaved={onRefresh} onOpenSchedule={onSchedule} />}
+    {!working && dates && <BalanceDatesDrawer open profileId={profileId} onClose={() => setDates(false)} onSaved={onRefresh} />}
+    {!working && balance && <BalanceEditDrawer open profileId={profileId} obligation={balance} onClose={() => setBalance(null)} onSaved={onRefresh} onOpenSchedule={onSchedule} />}
+    {!working && payoff && <ClosingPayoffDrawer open profileId={profileId} obligation={payoff} onClose={() => setPayoff(null)} onSaved={onRefresh} onOpenSchedule={onSchedule} />}
   </section>;
 }

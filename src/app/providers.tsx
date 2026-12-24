@@ -10,6 +10,7 @@ import { BackgroundSaveProvider } from "@/components/shell/BackgroundSaveProvide
 import { SessionActivityProvider } from "@/components/shell/SessionActivityProvider";
 import { isVisualQa, useConsoleAuth, visualQaUser } from "@/lib/consoleAuth";
 import { fileAuthScope } from "@/lib/fileOpening";
+import { listenForDebtSaves } from "@/lib/debtDraftSync";
 import { usePathname } from "next/navigation";
 import { isPublicIntakeRoute } from "@/lib/shellRoutes";
 
@@ -28,6 +29,7 @@ function SessionProviders({ children }: { children: ReactNode }) {
     defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
   }));
   const mounted = useRef(false);
+  useEffect(() => listenForDebtSaves(qc), [qc]);
   // No file, financial or conversation cache survives a sign-out, principal,
   // session or organisation switch. Remount observers onto the new client.
   useEffect(() => {

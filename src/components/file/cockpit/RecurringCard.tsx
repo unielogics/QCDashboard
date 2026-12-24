@@ -1,4 +1,5 @@
 "use client";
+import { notifyDebtDraftSaved } from "@/lib/debtDraftSync";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -78,7 +79,7 @@ export function RecurringCard({ profileId, cockpit, canEdit, onRefresh, accountL
     try {
       const next = await actOnFinancialDebtCandidate(api, profileId, review, candidate.key, action, intent.current.id, target);
       queryClient.setQueryData(["financial-debt-review", profileId], next);
-      queryClient.setQueryData(["financial-workspace-summary", profileId], next.workspace);
+      notifyDebtDraftSaved(queryClient, profileId, next.workspace);
       intent.current = null;
       setNotice(action === "include" ? `${candidate.payee} was added to the working schedule. Review its balance and terms, then Save version to publish.`
         : action === "link_existing" ? "Statement evidence linked to the existing obligation. Its financial values were kept; Save version publishes the reviewed association."

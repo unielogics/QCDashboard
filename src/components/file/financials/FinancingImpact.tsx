@@ -15,6 +15,7 @@ type ComparisonProps = {
   projection: FinancingProjection;
   saved: FinancingProjection;
   savedPlan: FinancingPlan;
+  activeDebts?: Obligation[];
   documented: number | null;
   hasSaved?: boolean;
 };
@@ -49,12 +50,14 @@ function Table({ label, headings, children }: { label: string; headings: string[
   </div>;
 }
 
-export function PlanComparison({ plan, projection, saved, savedPlan, documented, hasSaved = true }: ComparisonProps) {
+export function PlanComparison({ plan, projection, saved, savedPlan, documented, hasSaved = true, activeDebts }: ComparisonProps) {
   const [expanded, setExpanded] = useState(false);
   const comparisonId = useId();
   const { today, firstYear, phases } = projection;
   const last = phases[phases.length - 1];
   const prior = last.start <= saved.months.length ? saved.phases.findLast(row => row.start <= last.start) : null;
+  const selectedIds = assigned(plan);
+  const debts = activeDebts ? activeDebts.filter(debt => selectedIds.has(debt.id)).length : selectedIds.size;
   const rows: [string, Amount, Amount, Amount, Format][] = [
     ["Debt service, first year", annual(today.service), saved.firstYear.service, firstYear.service, money],
     ["Cash freed, first year", annual(today.freed), saved.firstYear.freed, firstYear.freed, money],
@@ -62,10 +65,9 @@ export function PlanComparison({ plan, projection, saved, savedPlan, documented,
     [`Monthly debt service · month ${last.start}`, today.service, prior?.service ?? null, last.service, money],
     [`Coverage · month ${last.start}`, originalCoverage(documented, today.service), prior?.coverage ?? null, last.coverage, multiple],
     ["Loans in the plan", 0, selected(savedPlan).length, selected(plan).length, count],
-    ["Debts paid off", 0, assigned(savedPlan).size, assigned(plan).size, count],
+    ["Debts paid off", 0, assigned(savedPlan).size, debts, count],
   ];
   const loans = selected(plan).length;
-  const debts = assigned(plan).size;
   return <section className={styles.totals} aria-label="Selection and plan totals">
     <div className={styles.totalsBar}>
       <div><h3>Selection and plan totals</h3>

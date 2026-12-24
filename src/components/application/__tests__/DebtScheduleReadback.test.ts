@@ -1,9 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DebtScheduleReadback } from "../DebtScheduleReadback";
 import { EvidenceReviewDetails } from "../EvidenceReviewDetails";
-import type { FinancialWorkspaceSnapshot } from "@/lib/financialWorkspaceApi";
+import { actOnFinancialDebt, type FinancialWorkspaceSnapshot } from "@/lib/financialWorkspaceApi";
 import type { ApplicationRequirementEvidence } from "@/lib/applicationProfile";
 import { formatLoanOriginationDate } from "@/lib/loanProgress";
 
@@ -20,7 +20,7 @@ const fixture = (values: Partial<FinancialWorkspaceSnapshot> = {}): FinancialWor
   completion: { complete: true, missing_fields: [], reason: "Complete", no_debt: false, active_rows: 2 }, accepted_completion: null,
   ...values,
 });
-const render = (values: Partial<FinancialWorkspaceSnapshot> = {}) => renderToStaticMarkup(createElement(DebtScheduleReadback, { workspace: fixture(values), onEdit: () => {}, onFiles: () => {}, onHistory: () => {} }));
+const render = (values: Partial<FinancialWorkspaceSnapshot> = {}, canEdit = true) => renderToStaticMarkup(createElement(DebtScheduleReadback, { workspace: fixture(values), canEdit, onEdit: () => {}, onFiles: () => {}, onHistory: () => {}, onStatusChange: () => {} }));
 
 describe("embedded debt schedule and reviewed evidence", () => {
   it("shows completed working rows, native payment terms and bounded totals while the original PDF stays separate", () => {
@@ -41,6 +41,43 @@ describe("embedded debt schedule and reviewed evidence", () => {
     expect(html).toContain("1 excluded row");
     expect(html).toContain("Review or restore");
     expect(html).toContain("A completed schedule version has not been filed yet");
+  });
+
+  it("keeps already-paid debt reversible in history without counting its old balance or payment", () => {
+    const paid = { id: "loc", lender: "Citizens", balance: "250000", monthly_payment: "2500", status: "dismissed", evidence: { removed: { reason: "paid_off" } } };
+    const active = { id: "loan", lender: "Finvest", balance: "35000", monthly_payment: "3200", status: "active" };
+    const schedule = { body: { debts: [paid, active] } };
+    const html = render(schedule);
+    expect(html).toContain("Citizens · Already paid off");
+    expect(html).toContain('aria-label="Restore Citizens"');
+    expect(html).not.toContain("paid at closing");
+    expect(html).toContain("$35,000.00");
+    expect(html).toContain("$3,200.00");
+    expect(html).not.toContain("$250,000.00");
+    expect(html).not.toContain("$2,500.00");
+    expect(render(schedule, false)).not.toContain('aria-label="Restore Citizens"');
+    const restored = render({ body: { debts: [{ ...paid, status: "active", evidence: {} }, active] } });
+    expect(restored).not.toContain("Already paid off");
+    expect(restored).toContain("$285,000.00");
+    expect(restored).toContain("$5,700.00");
+  });
+
+  it("marks a specific working row as already paid without creating a version or submitting a closing payment", async () => {
+    const api = vi.fn().mockResolvedValue(fixture());
+    await actOnFinancialDebt(api, "profile", fixture(), { op: "mark_paid_off", row_id: "oakwood" });
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(api.mock.calls[0][0]).toBe("/application-profiles/profile/financial-workspace/debts/actions");
+    expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({ family_id: "family", expected_revision: 3, op: "mark_paid_off", row_id: "oakwood" });
+  });
+
+  it("does not infer zero debt when the last obligation is excluded", () => {
+    const html = render({
+      body: { debts: [{ id: "last", lender: "LOC", status: "dismissed", evidence: { removed: { reason: "paid_off" } } }] },
+      completion: { complete: false, missing_fields: ["no_debt"], reason: "Confirmation needed", no_debt: false, active_rows: 0 },
+      accepted_completion: { complete: true, missing_fields: [], reason: "Complete", no_debt: false, active_rows: 1 },
+    });
+    expect(html).toContain("confirm the business has no outstanding debt");
+    expect(html).not.toContain("explicitly declares no outstanding business debt");
   });
 
   it("keeps obligations paid at closing in read-only history and excludes their former payments from totals", () => {

@@ -37,7 +37,7 @@ export type DebtDocumentRole = "agreement" | "payoff" | "supporting";
 export type DebtDocumentLink = import("./documentVersions").DocumentVersionMetadata & { file_id: string; role: DebtDocumentRole; is_current?: boolean; payoff_amount?: string | number | null; payoff_date?: string | null };
 export type FinancialDebtRow = Record<string, unknown> & { id: string; lender?: string; balance?: string; monthly_payment?: string; factor_rate?: string; payment_amount?: string; payment_frequency?: string; monthly_payment_source?: "native_terms" | "stated" | null; status?: "active" | "dismissed" | "duplicate" | "paid_off"; duplicate_of_id?: string | null; evidence_links?: DebtDocumentLink[] };
 export type DebtAction = {
-  op: "delete" | "restore" | "duplicate" | "link_document" | "unlink_document" | "select_payoff";
+  op: "delete" | "mark_paid_off" | "restore" | "duplicate" | "link_document" | "unlink_document" | "select_payoff";
   row_id: string; target_row_id?: string; file_id?: string; role?: DebtDocumentRole;
   payoff_amount?: string | null; payoff_date?: string | null;
 };
@@ -216,6 +216,11 @@ export function clearEditedDebtSources(previous: FinancialBody, next: FinancialB
 }
 export function isPaidOffDebtAlias(row: FinancialDebtRow, rows: FinancialDebtRow[]): boolean {
   return Boolean(row.duplicate_of_id && rows.some((target) => target.id === row.duplicate_of_id && target.status === "paid_off"));
+}
+/** A reversible desk exclusion is different from an immutable payoff at closing. */
+export function wasAlreadyPaidOff(row: FinancialDebtRow): boolean {
+  const evidence = row.evidence as { removed?: { reason?: string } } | null | undefined;
+  return row.status === "dismissed" && evidence?.removed?.reason === "paid_off";
 }
 export function isActiveFinancialDebt(row: FinancialDebtRow): boolean {
   return (row.status ?? "active") === "active" && !row.duplicate_of_id;

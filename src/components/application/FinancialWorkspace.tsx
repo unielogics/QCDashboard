@@ -1,4 +1,5 @@
 "use client";
+import { notifyDebtDraftSaved } from "@/lib/debtDraftSync";
 import { canUseReferralIntake } from "@/lib/roleAccess";
 import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
@@ -38,10 +39,12 @@ import {
   actOnFinancialDebt, financialVersionPdfPath, financialValues, financialLayout, applyFinancialCells, isActiveFinancialDebt, isPaidOffDebtAlias, meaningfulFinancialDebts, financialDebtComputed, createFinancialFamily, financialMappingConflict, financialMappingConfidence, isFinancialDraftConflict, clearEditedDebtSources, shareFinancialVersion, savedFinancialCompletion, financialVersionPublicationState,
   type FinancialWorkspaceSnapshot, type FinancialBody, type FinancialDebtRow, type FinancialImport, type FinancialVersion,
   type DebtAction, type DebtDocumentRole,
+  wasAlreadyPaidOff,
 } from "@/lib/financialWorkspaceApi";
 import { RequestFilesDialog } from "./RequestFilesDialog";
 import { newFinancialDebtEntry, commitFinancialDebtEntry, financialDebtChoiceLabel, financialDebtEntrySelection, financialDebtNavigationRows, financialWorkspaceEntryView, isBlankFinancialDebt } from "@/lib/financialWorkspaceEntry";
 import { DebtScheduleIntakeActions } from "./DebtScheduleIntakeActions";
+import { DebtScheduleStatusDialog } from "./DebtScheduleStatusDialog";
 import { DebtBatchImport } from "./DebtBatchImport";
 import { LoanFilePicker, LoanImageName, LoanImagePreviewProvider } from "./LoanImagePreview";
 import { loanPreviewReference } from "@/lib/loanImagePreview";
@@ -161,11 +164,15 @@ function FinancialFormsWorkspace({ open, onClose, profileId, initialKind = "debt
 
   const accept = useCallback((next: FinancialWorkspaceSnapshot, entry?: { resetSelection: boolean; rowId?: string }) => {
     const sameFamily = current.current?.family_id === next.family_id;
+    if (sameFamily && (current.current?.draft.revision !== next.draft.revision ||
+        current.current?.current_version_id !== next.current_version_id)) {
+      notifyDebtDraftSaved(queryClient, profileId, next);
+    }
     current.current = next; draftBody.current = next.body;
     changed.current = 0; persisted.current = 0;
     setSnapshot(next); setBody(next.body); setLocalDirty(false); setConflict(false); setDraftSavedAt(null);
     setSelectedDebt((selected) => financialDebtEntrySelection(next.body, entry?.resetSelection ? entry.rowId : sameFamily ? selected : null));
-  }, []);
+  }, [queryClient, profileId]);
   const changeBody = useCallback((next: FinancialBody) => {
     if (current.current?.kind === "debt_schedule") next = clearEditedDebtSources(draftBody.current, next);
     draftBody.current = next; changed.current += 1; publishKey.current = null;
@@ -197,6 +204,7 @@ function FinancialFormsWorkspace({ open, onClose, profileId, initialKind = "debt
           const next = await saveFinancialDraft(api, profileId, current.current!, structuredClone(draftBody.current));
           if (!belongs()) return;
           current.current = next; persisted.current = revision;
+          notifyDebtDraftSaved(queryClient, profileId, next);
           if (mounted.current) {
             setSnapshot(next); setLocalDirty(changed.current !== revision); setConflict(false); setDraftSavedAt(new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
             if (changed.current === revision) { draftBody.current = next.body; setBody(next.body); }
@@ -209,7 +217,7 @@ function FinancialFormsWorkspace({ open, onClose, profileId, initialKind = "debt
     };
     const promise = work(); inFlight.current = promise;
     try { await promise; } finally { if (inFlight.current === promise) inFlight.current = null; }
-  }, [api, profileId, writeScope]);
+  }, [api, profileId, writeScope, queryClient]);
 
   useEffect(() => inline ? registerExit?.(async () => { if (busyRef.current) throw new Error("Wait for the current operation before leaving."); await flush(); }) : undefined, [inline, registerExit, flush]);
 
@@ -283,7 +291,7 @@ function FinancialFormsWorkspace({ open, onClose, profileId, initialKind = "debt
   const debtAction = (action: DebtAction) => { void run("row", async () => {
     await flush(); if (!current.current) return;
     accept(await actOnFinancialDebt(api, profileId, current.current, action));
-    setNotice("Row adjustment saved to the draft. Save version to update the financial interface.");
+    setNotice("Working draft updated. Review the financial preview, then choose Save version to publish the schedule.");
   }); };
   const previewSource = (fileId = sourceFile, page?: number, expectedHash?: string) => { void run("source", async () => {
     if (!fileId) return;
@@ -510,10 +518,10 @@ function FinancialFormsWorkspace({ open, onClose, profileId, initialKind = "debt
           <button type="button" disabled={Boolean(busy)} aria-expanded={familyOpen} onClick={() => setFamilyOpen((value) => !value)}><Icon name="plus" size={13} />{kind === "pfs" ? "Add person / statement" : "Add reporting period"}</button>
           {familyOpen ? <div className="fw-new-family"><Field label="Statement label"><Input aria-label="Statement label" value={familyDraft.label} onChange={(event) => setFamilyDraft((draft) => ({ ...draft, label: event.target.value }))} placeholder={kind === "pfs" ? "Jane Smith — personal statement" : "2026 year to date"} /></Field><Field label={kind === "pfs" ? "Person's name" : "Business / subject"}><Input aria-label="Statement subject" value={familyDraft.subject} onChange={(event) => setFamilyDraft((draft) => ({ ...draft, subject: event.target.value }))} /></Field>{kind === "p_and_l" || kind === "operating_plan" ? <><Field label="Period start"><Input aria-label="Period start" type="date" value={familyDraft.period_start} onChange={(event) => setFamilyDraft((draft) => ({ ...draft, period_start: event.target.value }))} /></Field><Field label="Period end"><Input aria-label="Period end" type="date" value={familyDraft.period_end} onChange={(event) => setFamilyDraft((draft) => ({ ...draft, period_end: event.target.value }))} /></Field></> : <Field label="As of"><Input aria-label="As of" type="date" value={familyDraft.as_of} onChange={(event) => setFamilyDraft((draft) => ({ ...draft, as_of: event.target.value }))} /></Field>}<Btn size="sm" disabled={Boolean(busy) || !familyDraft.label.trim() || !familyDraft.subject.trim()} onClick={() => void run("family", async () => { await flush(); const { label, ...identity } = familyDraft; accept(await createFinancialFamily(api, profileId, kind, label.trim(), Object.fromEntries(Object.entries(identity).filter(([, value]) => Boolean(value))))); setFamilyOpen(false); setFamilyDraft({ label: "", subject: "", period_start: "", period_end: "", as_of: "" }); setView(financialWorkspaceEntryView(kind)); })}>Create statement</Btn></div> : null}
           <div className="fw-sidebar-sections"><span className="lbl">{kind === "debt_schedule" ? "Obligations" : "Sections"}</span>
-            {kind === "debt_schedule" ? <>{navigationDebts.map((row, index) => <button type="button" key={row.id} className={selected?.id === row.id ? "on" : ""} disabled={Boolean(busy)} onClick={() => focusDebt(row.id)}><span>{String(row.lender || (isBlankFinancialDebt(row) ? "New obligation" : `Obligation ${index + 1}`))}</span>{excludedIds.has(row.id) ? <small>{row.status === "paid_off" ? "Paid at closing" : row.status}</small> : null}</button>)}<ActionIcon icon="plus" label={"Add row"} onClick={addDebt} disabled={Boolean(busy)} /><label className="checkline"><input type="checkbox" checked={showExcluded} onChange={(event) => setShowExcluded(event.target.checked)} />Show paid, removed and duplicate rows</label></>
+            {kind === "debt_schedule" ? <>{navigationDebts.map((row, index) => <button type="button" key={row.id} className={selected?.id === row.id ? "on" : ""} disabled={Boolean(busy)} onClick={() => focusDebt(row.id)}><span>{String(row.lender || (isBlankFinancialDebt(row) ? "New obligation" : `Obligation ${index + 1}`))}</span>{excludedIds.has(row.id) ? <small>{row.status === "paid_off" ? "Paid at closing" : wasAlreadyPaidOff(row) ? "Already paid off" : row.status}</small> : null}</button>)}<ActionIcon icon="plus" label={"Add row"} onClick={addDebt} disabled={Boolean(busy)} /><label className="checkline"><input type="checkbox" checked={showExcluded} onChange={(event) => setShowExcluded(event.target.checked)} />Show paid, removed and duplicate rows</label></>
               : sections.map((section) => <button type="button" key={section} onClick={() => jumpTo(section)}>{section}</button>)}
           </div>
-          <div className="fw-publication"><Icon name="shieldChk" size={16} /><strong>{completedVersion ? `Published v${completedVersion.version_number}` : currentVersion ? `Saved PDF v${currentVersion.version_number}` : "Draft only"}</strong><small>{completedVersion ? when(completedVersion.created_at) : kind === "debt_schedule" ? "No completed schedule version has been filed. Save version publishes the completed draft and its dated PDF." : "Save the first version to publish these figures."}</small><small>{completedVersion ? "The financial interface and AI use this saved version." : "Uploaded and historical PDFs remain available in History."}</small></div>
+          <div className="fw-publication"><Icon name="shieldChk" size={16} /><strong>{completedVersion ? `Published v${completedVersion.version_number}` : currentVersion ? `Saved PDF v${currentVersion.version_number}` : "Draft only"}</strong><small>{completedVersion ? when(completedVersion.created_at) : kind === "debt_schedule" ? "No completed schedule version has been filed. Save version publishes the completed draft and its dated PDF." : "Save the first version to publish these figures."}</small><small>{kind === "debt_schedule" && hasDraft ? "The preview uses the working schedule. Save a version to publish the changes for AI and reports." : completedVersion ? "The financial interface and AI use this saved version." : "Uploaded and historical PDFs remain available in History."}</small></div>
         </aside>);
   return <>
     <FinancialEditorSurface inline={inline} open={open} onClose={close} fullscreen={expanded} width="xl" closeOnBackdrop={false} title="Financial workspace" sub={snapshot?.label ?? FINANCIAL_LABELS[kind]} ariaLabel="Financial workspace" bodyClass="financial-workspace-body" headerActions={headerTools}>
@@ -632,6 +640,7 @@ function DebtInspector({ profileId, row, rows, snapshot, busy, onAction, onPrevi
   const [role, setRole] = useState<DebtDocumentRole>("payoff");
   const [payoffAmount, setPayoffAmount] = useState("");
   const [payoffDate, setPayoffDate] = useState("");
+  const [confirmPaidOff, setConfirmPaidOff] = useState(false);
   const excluded = row.status === "dismissed" || row.status === "duplicate" || Boolean(row.duplicate_of_id);
   const links = row.evidence_links ?? [];
   if (row.status === "paid_off" || isPaidOffDebtAlias(row, rows)) return <section className="fw-debt-inspector" aria-label="Paid obligation history">
@@ -639,8 +648,18 @@ function DebtInspector({ profileId, row, rows, snapshot, busy, onAction, onPrevi
     {links.map((link) => <ActionIcon icon="eye" label={"View" + (snapshot.evidence.find((file) => file.file_id === link.file_id)?.file_name || link.role)} key={`${link.file_id}-${link.role}`} disabled={busy} onClick={() => onPreview(link.file_id)} />)}
   </section>;
   return <section className="fw-debt-inspector" aria-label={`Manage ${row.lender || "obligation"}`}>
-    <div className="fw-row-heading"><h4>Obligation controls</h4><CellChip tone={excluded ? "warn" : "ok"}>{row.status || "active"}</CellChip>{row.duplicate_of_id ? <span className="sub">Duplicate of {String(rows.find((item) => item.id === row.duplicate_of_id)?.lender || row.duplicate_of_id)}</span> : null}</div>
-    <div className="fw-row-actions">{excluded ? <ActionIcon icon="refresh" label={"Restore row"} disabled={busy} onClick={() => onAction({ op: "restore", row_id: row.id })} /> : <><ActionIcon icon="trash" label={"Remove row"} disabled={busy} onClick={() => onAction({ op: "delete", row_id: row.id })} /><Select aria-label="This obligation is a duplicate of" value={target} onChange={(event) => setTarget(event.target.value)}><option value="">Same obligation as…</option>{rows.filter((candidate) => candidate.id !== row.id && isActiveFinancialDebt(candidate)).map((candidate) => <option key={candidate.id} value={candidate.id}>{financialDebtChoiceLabel(candidate, rows.indexOf(candidate) + 1)}</option>)}</Select><Btn disabled={busy || !target} onClick={() => onAction({ op: "duplicate", row_id: row.id, target_row_id: target })}>Mark duplicate</Btn></>}</div>
+    <div className="fw-row-heading"><h4>Obligation controls</h4><CellChip tone={excluded ? "warn" : "ok"}>{wasAlreadyPaidOff(row) ? "Already paid off" : row.status || "active"}</CellChip>{row.duplicate_of_id ? <span className="sub">Duplicate of {String(rows.find((item) => item.id === row.duplicate_of_id)?.lender || row.duplicate_of_id)}</span> : null}</div>
+    <div className="fw-row-actions">{excluded ? <ActionIcon icon="refresh" label="Restore row" disabled={busy} onClick={() => onAction({ op: "restore", row_id: row.id })} /> : <>
+      <Btn size="sm" disabled={busy || isBlankFinancialDebt(row)} onClick={() => setConfirmPaidOff(true)}>Already paid off…</Btn>
+      <ActionIcon icon="trash" label="Remove row" disabled={busy} onClick={() => onAction({ op: "delete", row_id: row.id })} />
+      <Select aria-label="This obligation is a duplicate of" value={target} onChange={(event) => setTarget(event.target.value)}>
+        <option value="">Same obligation as…</option>
+        {rows.filter((candidate) => candidate.id !== row.id && isActiveFinancialDebt(candidate)).map((candidate) => <option key={candidate.id} value={candidate.id}>{financialDebtChoiceLabel(candidate, rows.indexOf(candidate) + 1)}</option>)}
+      </Select>
+      <Btn disabled={busy || !target} onClick={() => onAction({ op: "duplicate", row_id: row.id, target_row_id: target })}>Mark duplicate</Btn>
+    </>}</div>
+    {confirmPaidOff && !excluded ? <DebtScheduleStatusDialog change={{ op: "mark_paid_off", row }} rows={rows}
+      onClose={() => setConfirmPaidOff(false)} onConfirm={() => { setConfirmPaidOff(false); onAction({ op: "mark_paid_off", row_id: row.id }); }} /> : null}
     <h4>Linked agreements and payoff letters</h4>
     {links.map((link, index) => {
       const evidence = snapshot.evidence.find((file) => file.file_id === link.file_id);

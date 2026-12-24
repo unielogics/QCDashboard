@@ -22,7 +22,7 @@ export function FinancingSummary({ plan, projection, debts, annual, onChange, ea
 }) {
   const included = plan.loans.filter(loan => loan.included);
   const { planned, unset, active } = plannedUccCount(plan.loans, filingSettings, decisions);
-  const count = new Set(included.flatMap(loan => loan.debt_ids)).size;
+  const count = debts.filter(debt => included.some(loan => loan.debt_ids.includes(debt.id))).length;
   const last = projection.phases.at(-1) ?? projection.today;
   const reference = [projection.today, ...projection.phases.slice(0,-1)];
   const cells = [

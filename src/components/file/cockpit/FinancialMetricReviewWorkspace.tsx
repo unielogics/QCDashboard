@@ -14,6 +14,7 @@ import { loadFinancialSourcePreview } from "@/lib/financialSourcePreview";
 import { metricEntry, type FinancialKpiKey, type FinancialKpiOptions } from "@/lib/financialKpiReview";
 import { metricAmountLabel, readFinancialMetrics, type MetricCorrectionDraft, type MetricSourceRef } from "@/lib/financialMetrics";
 import type { FinancialCockpit } from "@/lib/financialCockpit";
+import { coverageNotice } from "@/lib/financialsOverview";
 import { FinancialCalculationReview } from "./FinancialCalculationReview";
 import { FinancialCalculationComposition, type CompositionDraft } from "./FinancialCalculationComposition";
 import { FinancialMetricStatementInputs } from "./FinancialMetricStatementInputs";
@@ -48,6 +49,7 @@ export function FinancialMetricReviewWorkspace({ open, metricKey, cockpit, optio
   const data = query.data ?? cockpit;
   const scope = currentFinancialMetricScope(data, options);
   const entry = metricEntry(data, metricKey, scope.options);
+  const workingCoverage = metricKey === "dscr" && data.debt?.review?.preview ? coverageNotice(data) : null;
   const inspection = !entry.canEditScope && ["deposits", "cash_flow", "average_balance", "nsf_overdrafts"].includes(metricKey);
   const calculations = data.metric_review?.calculations.filter((calculation) => entry.calculationKeys.includes(calculation.key)) ?? [];
   const relevantInputs = new Set([...entry.inputKeys, ...calculations.flatMap((calculation) => calculation.input_keys)]);
@@ -137,6 +139,7 @@ export function FinancialMetricReviewWorkspace({ open, metricKey, cockpit, optio
     footer={<div className={styles.heading}><span className={styles.note}>{pending ? "Saving reviewed calculation…" : dirty ? "Working review changes are kept here until explicitly saved." : "Source figures, reviewed math and scenario effects are identified separately."}</span><Btn size="sm" disabled={pending} onClick={onClose}>Close review</Btn></div>}>
     {!scope.available ? <Callout tone="warn">This account selection is no longer available in the current financial evidence. Close this review and choose an available account before inspecting or correcting its figures.</Callout> : <div className={styles.workspace}>
       <div className={styles.intro}><div><span className="sub">Current financial figure</span><strong>{entry.valueLabel}</strong><small>{entry.subLabel}</small></div><div><span className="sub">{entry.projection.source === "none" ? "Loan effect" : labelAfter}</span><strong>{entry.projection.source === "none" ? "No loan scenario applied" : entry.projection.valueLabel}</strong><small>{entry.projection.basis}</small></div></div>
+      {workingCoverage && <Callout tone="warn">The figures above use the saved underwriting inputs. {workingCoverage.text}</Callout>}
       {metricKey === "noi" ? <NoiGovernanceSummary value={data.noi} /> : null}
       <nav className={styles.tabs} role="tablist" aria-label="Metric review views" onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

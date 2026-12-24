@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FinancialCockpit } from "@/lib/financialCockpit";
+import { financingInputs, importFilePlan } from "@/lib/financingModel";
+import { projectFinancing } from "@/lib/financingProjection";
 import {
   accountMovement,
   balanceSheet,
@@ -48,6 +50,50 @@ describe("formatting", () => {
 });
 
 describe("the six metrics", () => {
+  it("uses working service throughout the preview without rewriting earnings or the filed baseline", () => {
+    const cockpit = harborCockpit();
+    const current = cockpit.baseline!.metrics.current;
+    Object.assign(current, { ebitda: 741660, debt_service: 623328, free_cash_flow: 118332 });
+    const original = { ...current };
+    const preview = { monthly: 49444, balance: 466006.33, obligations: cockpit.debt.obligations.slice(1),
+      excluded_count: 1, no_debt: false, complete: true };
+    cockpit.debt.review = { preview } as NonNullable<FinancialCockpit["debt"]["review"]>;
+    const plan = importFilePlan(emptyCockpit());
+    const inputs = financingInputs(cockpit, null, plan, preview);
+    const projection = projectFinancing(plan, preview.obligations, inputs.baseline, inputs.annual, inputs.documented);
+    expect(projection.today).toMatchObject({ service: 49444, coverage: 1.25 });
+    expect(projection.firstYear.service).toBe(593328);
+    const cells = metricStrip(cockpit, harborPlanSummary().evaluation);
+    const cell = (key: string) => cells.find(item => item.key === key);
+    expect(cell("debt_service")).toMatchObject({ value: "$593,328", after: null });
+    expect(cell("dscr")).toMatchObject({ value: "1.25x", note: "Working debt schedule", after: null });
+    expect(cell("free_cash_flow")?.before).toBe(148332);
+    expect(cell("ebitda")?.before).toBe(741660);
+    expect(earningsPotential(cockpit).table?.rows[2].cells[1].text).toBe("Met");
+    expect(coverageNotice(cockpit)?.text).toContain("1.25x");
+    expect(debtSchedule(cockpit).table?.rows).toHaveLength(preview.obligations.length);
+    expect(currentMetrics(cockpit)).toEqual(original);
+  });
+
+  it("keeps missing payments unknown, honors zero and respects currency review", () => {
+    const cockpit = harborCockpit();
+    const plan = importFilePlan(emptyCockpit());
+    const preview = { monthly: null as number | null, obligations: [], excluded_count: 1, complete: false, balance: null, no_debt: false };
+    cockpit.debt.review = { ...cockpit.debt.review, preview } as NonNullable<FinancialCockpit["debt"]["review"]>;
+    const value = (key: string) => metricStrip(cockpit).find(item => item.key === key)?.before;
+    expect(financingInputs(cockpit, null, plan, preview).baseline).toBeNull();
+    expect(value("debt_service")).toBeNull();
+    expect(value("free_cash_flow")).toBeNull();
+    expect(value("dscr")).toBeNull();
+    Object.assign(preview, { monthly: 0, no_debt: true, complete: true });
+    expect(value("debt_service")).toBe(0);
+    expect(value("free_cash_flow")).toBe(value("ebitda"));
+    expect(value("dscr")).toBeNull();
+    cockpit.debt.service.identity_association_conflict = true;
+    expect(value("debt_service")).toBeNull();
+    expect(financingInputs(cockpit, null, plan, preview).baseline).toBeNull();
+  });
+
   it("shows the design's before and after for a file with a plan and saved terms", () => {
     const strip = metricStrip(harborCockpit(), harborPlanSummary().evaluation);
     expect(strip.map((cell) => [cell.label, cell.value, cell.after, cell.note])).toEqual([
