@@ -52,6 +52,18 @@ export function FilesOverview({ data, range, busy, error, onRetry, selectedStatu
       </article>
       <article className={styles.card} aria-label="Missing items" title="Unresolved requirements on active and approved files only."><h2>Missing items</h2><strong className={styles.value}>{missing ? missing.total.toLocaleString("en-US") : "—"}</strong><p>{missing ? `${missing.files_with_missing} files with missing items` : fallback}</p>{missing ? <small>Across {missing.open_file_count} open files</small> : null}</article>
     </div>
+    {data?.paid_campaigns !== undefined ? <section className={styles.card} aria-label="QC paid campaign attribution">
+      <h2>QC paid campaign attribution</h2>
+      <p>Tagged files created during the selected period, using current file milestones. Source tags are not verified Meta ad clicks. No client details are exported.</p>
+      {data.paid_campaigns.length ? <div style={{ overflowX: "auto" }}><table style={{ width: "100%", textAlign: "left" }}>
+        <thead><tr><th>Campaign / creative</th><th>Playbook signups</th><th>Playbook type changes</th><th>Staged starts</th><th>Applications received</th><th>Funding confirmations</th></tr></thead>
+        <tbody>{data.paid_campaigns.map(row => <tr key={row.campaign + ":" + row.content}>
+          <td>{row.campaign} / {row.content}</td>
+          <td>{row.playbook_signups}</td><td>{row.playbook_converted}</td><td>{row.application_starts}</td><td>{row.application_submissions}</td><td>{row.funding_confirmations}</td>
+        </tr>)}</tbody>
+      </table></div> : <p>No recognized pilot-tagged files in this cohort.</p>}
+      <small>Staged starts exclude legacy drafts. Applications received include explicit same-intake Playbook submissions and staged or legacy UltraFlex receipts. Funding counts require a current actual confirmation record, not an approval, and historical records without tags remain unattributed. Do not add Playbook and UltraFlex cohorts as unique business owners.</small>
+    </section> : null}
   </section>;
 }
 
