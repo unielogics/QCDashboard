@@ -11,6 +11,12 @@ export type FilesOverviewPeriod = { preset: Exclude<FilesOverviewPreset, "custom
 export type FilesOverviewRange = { from: string; to: string };
 export type FilesOverviewScope = { q?: string; variant_filter?: string; partner_user_id?: string | null; probability_status?: string; opportunity_filter?: string };
 export type FilesOverviewEarnings = { total_amount: number | null; known_subtotal: number; known_count: number; unknown_count: number; excluded_currency_count: number; open_file_count: number; currency: "USD" };
+export type FilesOverviewPaidCampaign = {
+  source: "meta"; medium: "paid_social"; campaign: "underwriting_secrets" | "ultraflex_retarget";
+  content: "earnings_gap" | "tax_filing" | "video_a" | "image_b";
+  playbook_signups: number; playbook_converted: number; application_starts: number;
+  application_submissions: number; funding_confirmations: number;
+};
 export type FilesOverviewRead = {
   period: { date_from: string; date_to: string; timezone: string; starts_at: string; ends_before: string };
   files: { total: number; active: number; approved: number; denied: number; archived: number; funded: number; closed: number };
@@ -19,6 +25,8 @@ export type FilesOverviewRead = {
   // Older API versions omit this; never substitute the dated total for it.
   pipeline_earnings?: FilesOverviewEarnings;
   missing_items: { total: number; files_with_missing: number; open_file_count: number };
+  // Not defined by older API versions; never present missing coverage as zero.
+  paid_campaigns?: FilesOverviewPaidCampaign[];
 };
 
 export function filesOverviewToday(now = new Date()): string {
@@ -65,7 +73,8 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
     && row.requested_loan && money(row.requested_loan.average_amount) && amount(row.requested_loan.total_amount) && [row.requested_loan.known_count, row.requested_loan.unknown_count, row.requested_loan.excluded_currency_count].every(count) && row.requested_loan.currency === "USD"
     && row.potential_earnings && money(row.potential_earnings.total_amount) && amount(row.potential_earnings.known_subtotal) && [row.potential_earnings.known_count, row.potential_earnings.unknown_count, row.potential_earnings.excluded_currency_count, row.potential_earnings.open_file_count].every(count) && row.potential_earnings.currency === "USD"
     && row.missing_items && [row.missing_items.total, row.missing_items.files_with_missing, row.missing_items.open_file_count].every(count)
-    && (row.pipeline_earnings === undefined || isFilesOverviewEarnings(row.pipeline_earnings)));
+    && (row.pipeline_earnings === undefined || isFilesOverviewEarnings(row.pipeline_earnings))
+    && (row.paid_campaigns === undefined || (Array.isArray(row.paid_campaigns) && row.paid_campaigns.every(isFilesOverviewPaidCampaign))));
   if (!shape) return false;
   const data = row as FilesOverviewRead;
   const files = data.files, requests = data.requested_loan, earnings = data.potential_earnings, missing = data.missing_items;
@@ -76,6 +85,17 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
     && earnings.open_file_count === open && earnings.known_count + earnings.unknown_count + earnings.excluded_currency_count === open
     && (!(earnings.unknown_count || earnings.excluded_currency_count) || earnings.total_amount === null)
     && missing.open_file_count === open && missing.files_with_missing <= open && missing.total >= missing.files_with_missing;
+}
+
+export function isFilesOverviewPaidCampaign(value: unknown): value is FilesOverviewPaidCampaign {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Partial<FilesOverviewPaidCampaign>;
+  const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  return row.source === "meta" && row.medium === "paid_social"
+    && (row.campaign === "underwriting_secrets" ? (row.content === "earnings_gap" || row.content === "tax_filing")
+      : row.campaign === "ultraflex_retarget" && (row.content === "video_a" || row.content === "image_b"))
+    && [row.playbook_signups, row.playbook_converted, row.application_starts, row.application_submissions, row.funding_confirmations].every(count)
+    && Number(row.playbook_converted) <= Number(row.playbook_signups);
 }
 
 function isFilesOverviewEarnings(value: unknown): value is FilesOverviewEarnings {

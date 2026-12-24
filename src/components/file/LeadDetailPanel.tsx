@@ -2285,6 +2285,7 @@ export function LeadDetailPanel({
         <b>{detail.application_source.recorded ? "Application source" : "MCA application page"}</b>
         {detail.application_source.marketing_url ? <a href={detail.application_source.marketing_url} target="_blank" rel="noopener noreferrer">{detail.application_source.marketing_url}<Icon name="arrowR" size={12} /></a> : null}
         {detail.application_source.entry_url ? <ActionIcon icon="eye" label={"Open original application entry"} href={detail.application_source.entry_url} target="_blank" rel="noopener noreferrer" /> : null}
+        {detail.application_source.paid_campaign ? <span className="sub">Campaign tag: {detail.application_source.paid_campaign.utm_campaign} · {detail.application_source.paid_campaign.utm_content} (source hint, not a verified ad click)</span> : null}
         {!detail.application_source.recorded ? <span className="sub">The original source was not captured for this older file.</span> : null}
       </div> : null}
       {mcaAutoReviewBlocked && mcaReview ? <Callout tone="warn"><strong>{mcaReview.title}</strong><p className="m-0">{mcaReview.description}</p></Callout> : null}
