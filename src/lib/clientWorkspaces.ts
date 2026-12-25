@@ -1,4 +1,5 @@
 import { Role } from "@/lib/enums.generated";
+import { pipelineReviewTarget } from "@/lib/pipelineReviews";
 import type { User } from "@/lib/types";
 
 type ClientAccess = Pick<User, "role" | "account_status" | "can_access_funding" | "can_access_audit" | "consoles">
@@ -49,7 +50,12 @@ export function clientSignInTarget(value: string | null, origin: string): string
       return id && FILE_ID.test(id)
         ? APPLICATIONS_PATH + "?intake=" + id : APPLICATIONS_PATH;
     }
+    if (url.pathname === "/admin/working-capital") {
+      return pipelineReviewTarget(url.searchParams) ?? "/pipeline?working_capital=reviews";
+    }
     if (url.pathname === LOAN_FILES_PATH) {
+      const review = pipelineReviewTarget(url.searchParams);
+      if (review) return review;
       const id = url.searchParams.get("file");
       const tab = url.searchParams.get("tab");
       if (!id || !FILE_ID.test(id)) return LOAN_FILES_PATH;

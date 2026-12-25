@@ -1,5 +1,6 @@
 "use client";
 import { clientTermsSummaryKey } from "@/lib/fileOpening";
+import { completePipeline } from "@/lib/pipelineReviews";
 import { invalidateFundingOpportunityCaches } from "@/lib/fundingOpportunityCache";
 
 import type { ApplicationClientTerms } from "@/lib/applicationProfile";
@@ -7790,7 +7791,7 @@ function operatorFileQueryString(filters: UnifiedOperatorFileFilters = {}): stri
   return qs ? `?${qs}` : "";
 }
 
-export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}, options: { enabled?: boolean; cacheScope?: string | null; refetchInterval?: number } = {}) {
+export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}, options: { enabled?: boolean; cacheScope?: string | null; refetchInterval?: number; allPages?: boolean } = {}) {
   const devUser = useDevUser();
   const apiCall = useAuthedApi();
   const qs = operatorFileQueryString(filters);
@@ -7803,8 +7804,13 @@ export function useUnifiedOperatorFiles(filters: UnifiedOperatorFileFilters = {}
       filters.q?.trim() ?? "",
       filters.limit ?? 200,
       options.cacheScope ?? "",
+      options.allPages === true,
     ],
-    queryFn: ({ signal }) => apiCall<UnifiedFilePage>(`/operator-files${qs}`, { signal }),
+    queryFn: async ({ signal }) => {
+      const first = await apiCall<UnifiedFilePage>(`/operator-files${qs}`, { signal });
+      return options.allPages ? completePipeline(first, offset =>
+        apiCall<UnifiedFilePage>(`/operator-files${qs}${qs ? "&" : "?"}offset=${offset}`, { signal })) : first;
+    },
     enabled: options.enabled !== false,
     refetchInterval: options.refetchInterval,
     staleTime: 30 * 1000,

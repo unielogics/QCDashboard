@@ -47,7 +47,7 @@ export function productionTermLabel(value: unknown, labels: Record<string, strin
   return labels[key] ?? (key ? key.replace(/_/g, " ") : fallback);
 }
 
-export type LeadRow = {
+export type LeadRow = import("@/lib/pipelineReviews").ApplicationSource & {
   id: string;
   ultraflex_progress_stage?: string | null;
   profile_id?: string | null;

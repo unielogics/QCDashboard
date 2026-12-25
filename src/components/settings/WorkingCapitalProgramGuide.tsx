@@ -105,7 +105,7 @@ export function WorkingCapitalProgramGuide({ inDesk = false, profileId, publicat
         </div>
       </details>
     </>}
-    {!inDesk && <Row><BtnLink href="/admin/working-capital">Open staff review queue</BtnLink></Row>}
+    {!inDesk && <Row><BtnLink href="/pipeline?working_capital=reviews">View working capital in Pipeline</BtnLink></Row>}
     <details className={styles.details} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}><summary>Industry codes and review guidance</summary>
       {open && <div className={styles.stack}>
         <Sub>Use the merchant’s primary activity to verify its four-digit SIC and six-digit NAICS. A financing preference supports screening. A processing opportunity identifies card-volume questions. Check restrictions and outstanding facts before recording a disposition.</Sub>

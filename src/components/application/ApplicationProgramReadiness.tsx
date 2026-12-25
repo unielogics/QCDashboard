@@ -382,9 +382,7 @@ export function ApplicationProgramReadiness({
       const row = await apiCall<{ id: string }>("/admin/working-capital/reviews/from-profile", {
         method: "POST", body: JSON.stringify({ profile_id: profileId }),
       });
-      const params = new URLSearchParams({ review: row.id });
-      if (fileWorkspace?.intakeId) params.set("file", fileWorkspace.intakeId);
-      window.location.assign("/admin/working-capital?" + params.toString());
+      window.location.assign("/pipeline?review=" + encodeURIComponent(row.id));
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(""); }
   }

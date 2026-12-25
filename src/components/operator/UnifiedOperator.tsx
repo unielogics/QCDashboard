@@ -4,6 +4,12 @@ import Link from "next/link";
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useState } from "react";
+import { TableWorkspace } from "@/components/ds/TableWorkspace";
+import { fileHref } from "@/lib/fileRoutes";
+import { Role } from "@/lib/enums.generated";
+import { PublicPage, ReviewBadges } from "./PipelineReview";
+import { playbookHref, reviewHref, sourceHref, sourcePath, REVIEW_FILTERS, type DeliveryFilter, type ReviewFilter } from "@/lib/pipelineReviews";
+import styles from "./PipelineReview.module.css";
 import { Icon } from "@/components/design-system/Icon";
 import { useAIReview } from "@/components/admin/AIReviewProvider";
 import {
@@ -34,6 +40,7 @@ import {
 } from "@/hooks/useApi";
 import {
   OPEN_PIPELINE_LIFECYCLE,
+  PIPELINE_LIFECYCLE,
   ORIGIN_OPTIONS,
   VERTICAL_OPTIONS,
   documentPackFor,
@@ -63,6 +70,10 @@ export type UnifiedFilterState = {
   origin: UnifiedOrigin | "all";
   q: string;
   opportunity?: FundingOpportunityFilter;
+  stage?: string;
+  review?: ReviewFilter;
+  publicPage?: string;
+  delivery?: DeliveryFilter;
 };
 
 function lifecycleStatus(row: UnifiedFileRow): UnderwritingLifecycleStatus {
@@ -125,13 +136,17 @@ export function UnifiedDocumentPack({ row }: { row: UnifiedFileRow }) {
 export function UnifiedOperatorFilters({
   value,
   onChange,
+  onClear,
   rows = [],
 }: {
   value: UnifiedFilterState;
   onChange: (next: UnifiedFilterState) => void;
+  onClear?: () => void;
   rows?: UnifiedFileRow[];
 }) {
   const { data: currentUser } = useCurrentUser();
+  const staff = fundingOpportunityStaff(currentUser?.role);
+  const pages = staff ? Array.from(new Set(rows.flatMap(row => sourcePath(row.public_page) || []))).sort() : [];
   const verticalCount = (vertical: UnifiedVertical | "all") =>
     vertical === "all" ? rows.length : rows.filter((row) => row.vertical === vertical).length;
   const originCount = (origin: UnifiedOrigin | "all") =>
@@ -163,19 +178,43 @@ export function UnifiedOperatorFilters({
           }))}
         />
       </div>
-      <div className="pagebar">
-        <span className="sub">Working ladders change by vertical. Every file uses the same funding ladder after the gate.</span>
-        <span className="spacer" />
-        {fundingOpportunityStaff(currentUser?.role) ? <Select aria-label="Funding opportunity filter" value={value.opportunity ?? "all"} onChange={event => onChange({ ...value, opportunity: event.target.value as FundingOpportunityFilter })}>{FUNDING_OPPORTUNITY_FILTERS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select> : null}
-        <div className="field box" style={{ width: 290 }}>
+      <div className={styles.filters}>
+        <div className={`field box ${styles.search}`}>
           <Icon name="search" size={14} />
           <input
             value={value.q}
             onChange={(event) => onChange({ ...value, q: event.target.value })}
-            placeholder="Search files, clients, reps..."
+            placeholder="Search files, clients or programs"
             aria-label="Search pipeline"
           />
         </div>
+        <Select aria-label="Pipeline status" value={value.stage ?? "all"} onChange={event => onChange({ ...value, stage: event.target.value })}>
+          <option value="all">All stages</option>
+          {PIPELINE_LIFECYCLE.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+        </Select>
+        {staff && <>
+          <Select aria-label="Application review filter" value={value.review ?? "all"} onChange={event => onChange({ ...value, review: event.target.value as ReviewFilter })}>
+            <option value="all">All applications</option>
+            <optgroup label="Review status">
+              {Object.entries(REVIEW_FILTERS).filter(([key]) => key !== "all").map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </optgroup>
+          </Select>
+          <Select aria-label="Public page filter" title={value.publicPage || "Public page"} value={value.publicPage ?? ""} onChange={event => onChange({ ...value, publicPage: event.target.value })}>
+            <option value="">All public pages</option>
+            <option value="missing">No page recorded</option>
+            {pages.map(page => <option key={page} value={page}>{page}</option>)}
+          </Select>
+          <Select aria-label="Funding opportunity filter" value={value.opportunity ?? "all"} onChange={event => onChange({ ...value, opportunity: event.target.value as FundingOpportunityFilter })}>{FUNDING_OPPORTUNITY_FILTERS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select>
+          {currentUser?.role === Role.SUPER_ADMIN && <Select aria-label="Application email status" value={value.delivery ?? "all"} onChange={event => onChange({ ...value, delivery: event.target.value as DeliveryFilter })}>
+            <option value="all">All email statuses</option>
+            <optgroup label="Application alerts">
+              <option value="attention">Needs attention</option>
+              <option value="pending">Pending or retrying</option>
+              <option value="sent">Accepted or delivered</option>
+            </optgroup>
+          </Select>}
+        </>}
+        {onClear && <Btn size="sm" onClick={onClear}>Clear filters</Btn>}
       </div>
     </>
   );
@@ -187,28 +226,45 @@ export function UnifiedFilesTable({
   onLinkBucketIntake,
   onEditEconomics,
   onOpenOpportunity,
+  onArchive,
+  onMove,
 }: {
   rows: UnifiedFileRow[];
   empty?: string;
   onLinkBucketIntake?: (row: UnifiedFileRow) => void;
   onEditEconomics?: (row: UnifiedFileRow) => void;
   onOpenOpportunity?: (target: FundingOpportunityTarget) => void;
+  onArchive?: (row: UnifiedFileRow) => void;
+  onMove?: (row: UnifiedFileRow, target: UnderwritingLifecycleStatus) => void;
 }) {
   const { data: currentUser } = useCurrentUser();
   const showOpportunity = fundingOpportunityStaff(currentUser?.role);
   const showEconomics = fundingOpportunityStaff(currentUser?.role);
-  const { rows: orderedRows, isPinned, togglePin } = usePinnedRows({
+  const { rows: orderedRows, isPinned, togglePin, pinnedIds, clearPins } = usePinnedRows({
     rows,
     getId: (row) => row.id,
     storageKey: currentUser?.id ? `pipeline-files:${currentUser.id}` : null,
   });
+  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = useState(0);
+  const offset = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1)) * pageSize;
   return (
-    <Table
+    <TableWorkspace title="Pipeline files" ariaLabel="Unified operator files" focusLabel="Focus unified operator files"
+      actions={pinnedIds.length > 0 ? <Btn size="sm" onClick={clearPins}>Clear pinned ({pinnedIds.length})</Btn> : null}
+      footer={<div className={styles.pager}>
+        <span className="sub">{rows.length ? `${offset + 1}–${Math.min(offset + pageSize, rows.length)} of ${rows.length}` : "0 files"}</span>
+        <label className="sub">Rows <Select aria-label="Rows per page" value={String(pageSize)} onChange={event => { setPageSize(Number(event.target.value)); setPage(0); }}>
+          {[25, 50, 100].map(size => <option key={size} value={size}>{size}</option>)}
+        </Select></label>
+        <Btn size="sm" disabled={!offset} onClick={() => setPage(offset / pageSize - 1)}>Previous</Btn>
+        <Btn size="sm" disabled={offset + pageSize >= rows.length} onClick={() => setPage(offset / pageSize + 1)}>Next</Btn>
+      </div>}>
+    <Table focusable={false} keyboardScroll className={styles.table}
       caption="Unified operator files"
       cols={[
         { label: "File", width: "22%" },
         { label: "Vertical", width: 120 },
-        { label: "Source", width: 120 },
+        { label: "Source", width: 170 },
         { label: "Stage", width: "15%" },
         ...(showEconomics ? [{ label: "Deal economics", width: 230 }] : []),
         { label: "Program" },
@@ -217,16 +273,21 @@ export function UnifiedFilesTable({
         { label: "Coverage", width: 150 },
         { label: "Health", width: 110 },
         ...(showOpportunity ? [{ label: "Financials / opportunity", width: 240 }] : []),
-        { label: "", width: 44 },
+        { label: "Actions", width: 95, align: "r" as const },
       ]}
     >
-      {orderedRows.length ? orderedRows.map((row) => {
+      {orderedRows.length ? orderedRows.slice(offset, offset + pageSize).map((row) => {
         const pinned = isPinned(row.id);
         return (
         <Tr key={row.id} className={`${semanticStatusClass(lifecycleStatus(row))}${pinned ? " table-row-pinned" : ""}`} onClick={() => { window.location.href = operatorFileHref(row); }}>
-          <Td><b>{row.title || row.label}</b><div className="sub num">{row.ref || row.id}</div><UnifiedFundingAmounts row={row} /></Td>
+          <Td>
+            <Link href={operatorFileHref(row)} className="linky" onClick={event => event.stopPropagation()} prefetch={false}>{row.title || row.label}</Link>
+            <div className="sub num">{row.ref || row.id}</div>
+            <UnifiedFundingAmounts row={row} />
+            {showOpportunity && <ReviewBadges name={row.title || row.label} source={row} intakeId={row.intake_id} showDelivery={currentUser?.role === Role.SUPER_ADMIN} />}
+          </Td>
           <Td><CellChip tone={verticalTone(row.vertical)}>{row.vertical_label}</CellChip></Td>
-          <Td><CellChip tone={originTone(row.origin)}>{row.origin_label}</CellChip></Td>
+          <Td><CellChip tone={originTone(row.origin)}>{row.origin_label}</CellChip>{showOpportunity && <PublicPage source={row} />}</Td>
           <Td><UnifiedStageMeter row={row} /></Td>
           {showEconomics ? <Td>
             <div className="file-forecast-cell">
@@ -241,13 +302,14 @@ export function UnifiedFilesTable({
           <Td><UnifiedDocumentPack row={row} /></Td>
           <Td><CellChip tone={row.health_tone}>{row.health}</CellChip></Td>
           {showOpportunity ? <Td><FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} /></Td> : null}
-          <Td align="r"><span className="row" style={{ gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}><PinRowButton pinned={pinned} onToggle={() => togglePin(row.id)} label={row.title || row.label} /><UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={showEconomics ? onEditEconomics : undefined} /></span></Td>
+          <Td align="r"><span className="row" style={{ gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}><PinRowButton pinned={pinned} onToggle={() => { togglePin(row.id); if (!pinned) setPage(0); }} label={row.title || row.label} /><UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={showEconomics ? onEditEconomics : undefined} onArchive={onArchive} onMove={onMove} /></span></Td>
         </Tr>
         );
       }) : (
         <Tr><Td colSpan={10 + Number(showOpportunity) + Number(showEconomics)}><div className="empty">{empty}</div></Td></Tr>
       )}
     </Table>
+    </TableWorkspace>
   );
 }
 
@@ -270,6 +332,8 @@ export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomic
           <CellChip tone={row.health_tone}>{row.health}</CellChip>
         </div>
       </Link>
+      {showEconomics && <ReviewBadges compact name={row.title || row.label} source={row} intakeId={row.intake_id} showDelivery={currentUser?.role === Role.SUPER_ADMIN} />}
+      {showEconomics && <PublicPage source={row} compact />}
       {showEconomics ? <div style={{ marginTop: 10 }}><FileFeeEconomics row={row} compact name={row.title || row.label} {...(row.source_kind === "bucket" && !row.profile_id ? { onEdit: onLinkBucketIntake ? () => onLinkBucketIntake(row) : undefined, actionLabel: `Link funding file for ${row.title || row.label}`, hint: "Link a funding file to set fees and a loan amount." } : { onEdit: onEditEconomics ? () => onEditEconomics(row) : undefined })} /></div> : null}
       <FileClosingMilestone milestone={row.closing_milestone} />
       <FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} />
@@ -378,13 +442,33 @@ function DraggableFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics, on
   );
 }
 
-export function UnifiedActionMenu({ row, onLinkBucketIntake, onEditEconomics }: { row: UnifiedFileRow; onLinkBucketIntake?: (row: UnifiedFileRow) => void; onEditEconomics?: (row: UnifiedFileRow) => void }) {
+// Match the intake archive API. A Playbook can be saved before a business name is provided.
+export function archiveConfirmationName(row: UnifiedFileRow | null) {
+  if (row?.source_kind !== "intake" || !row.intake_id) return "";
+  return (row.business_name || row.principal || "").trim().replace(/\s+/g, " ");
+}
+
+export function UnifiedActionMenu({ row, onLinkBucketIntake, onEditEconomics, onArchive, onMove }: {
+  row: UnifiedFileRow;
+  onLinkBucketIntake?: (row: UnifiedFileRow) => void;
+  onEditEconomics?: (row: UnifiedFileRow) => void;
+  onArchive?: (row: UnifiedFileRow) => void;
+  onMove?: (row: UnifiedFileRow, target: UnderwritingLifecycleStatus) => void;
+}) {
+  const { data: user } = useCurrentUser();
+  const staff = fundingOpportunityStaff(user?.role);
   return (
     <span onClick={(event) => event.stopPropagation()}>
       <PageActionMenu
         label={`Actions for ${row.title || row.label}`}
         items={[
           { label: "Open file", onSelect: () => { window.location.href = operatorFileHref(row); } },
+          { label: "Review Funding Playbook", hidden: !staff || !row.playbook_lead, href: playbookHref(row.intake_id) },
+          { label: "Review working capital", hidden: !staff, href: reviewHref(row.working_capital_review?.id) },
+          { label: "Open client", hidden: !staff, href: row.client_id ? "/clients/" + row.client_id : undefined },
+          { label: "Open documents", hidden: !staff, href: row.intake_id ? fileHref(row.intake_id, "documents") : undefined },
+          { label: "Open communications", hidden: !staff, href: row.intake_id ? fileHref(row.intake_id, "communications") : undefined },
+          { label: "Open public page", hidden: !staff, href: sourceHref(row.public_page), newTab: true },
           {
             label: "Set deal economics",
             hidden: !onEditEconomics || row.source_kind === "bucket" && !row.profile_id,
@@ -395,6 +479,11 @@ export function UnifiedActionMenu({ row, onLinkBucketIntake, onEditEconomics }: 
             hidden: !(row.bucket_id || row.intake_id) || !onLinkBucketIntake,
             onSelect: () => onLinkBucketIntake?.(row),
           },
+          ...(onMove && row.can_move_pipeline ? (row.allowed_transitions ?? [])
+            .filter(stage => stage !== lifecycleStatus(row))
+            .map(stage => ({ label: "Move to " + underwritingStatusLabel(stage), onSelect: () => onMove(row, stage) })) : []),
+          { label: "Archive file", hidden: !staff || !onArchive || !archiveConfirmationName(row),
+            tone: "danger", onSelect: () => onArchive?.(row) },
         ]}
       />
     </span>

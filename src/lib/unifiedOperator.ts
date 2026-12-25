@@ -45,7 +45,7 @@ export type PlaidMonitoring = {
   latest_report_status: string | null;
 };
 
-export type UnifiedFileRow = {
+export type UnifiedFileRow = import("./pipelineReviews").ApplicationSource & {
   id: string;
   source_kind: UnifiedSourceKind;
   source_id: string;
@@ -646,6 +646,7 @@ export function forecastAmountBasisLabel(basis: string | null | undefined): stri
 }
 
 export function operatorFileHref(row: UnifiedFileRow): string {
+  if ((row.working_capital_review || row.playbook_lead) && row.intake_id) return fileHref(row.intake_id);
   if (row.loan_id) return `/loans/${row.loan_id}`;
   if (row.deal_id) return `/deals/${row.deal_id}`;
   if (row.intake_id) return fileHref(row.intake_id);

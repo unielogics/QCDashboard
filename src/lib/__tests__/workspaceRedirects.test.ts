@@ -39,6 +39,9 @@ describe("workspace sign-in through the production SSR proxy", () => {
   it.each([
     "/client/apply", "/pipeline", "/client/dealer-intakes", "/?workspace=loans",
     "/pipeline?file=171cf821-67ff-4d15-a922-ca43bd41777e&tab=documents",
+    "/pipeline?review=171cf821-67ff-4d15-a922-ca43bd41777e",
+    "/pipeline?playbook=171cf821-67ff-4d15-a922-ca43bd41777e",
+    "/pipeline?attention=pending", "/pipeline?working_capital=pending", "/pipeline?working_capital=reviews",
     "/client/dealer-intakes?intake=171cf821-67ff-4d15-a922-ca43bd41777e",
   ])("preserves the selected public path %s on both legs", async path => {
     const destination = "https://app.example.test" + path;
