@@ -136,20 +136,25 @@ test("UltraFlex offer reports each platform and stage against landing dates only
     const params = Object.fromEntries(url.searchParams), actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
     requests.push({ path: url.pathname, params, actor });
     const rows = actor === "staff-b" ? [] : params.date_from === "2026-11-06" ? [{ ...row, content: "private@example.test" }] : [
-      row, { ...row, source: "instagram", ...missing }, { ...row, source: "meta", ...missing },
-      { ...row, source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en", spend_usd: 48,
+      { ...row, apply_clicks: 15 }, { ...row, source: "instagram", apply_clicks: 9, ...missing }, { ...row, source: "meta", ...missing },
+      { ...row, source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en", apply_clicks: 0, spend_usd: 48,
         cost_per_lead_usd: 6, cost_per_submission_usd: 16, cost_per_funded_usd: 24 },
-      { ...row, source: "unattributed", medium: "", campaign: "", content: "", ...missing, application_starts: 0, application_submissions: 0, funding_confirmations: 0 },
+      { ...row, source: "unattributed", medium: "", campaign: "", content: "", ...missing, apply_clicks: 4, application_starts: 0, application_submissions: 0, funding_confirmations: 0 },
     ];
     await route.fulfill({ json: { period: { ...params, starts_at: params.date_from + "T05:00:00Z", ends_before: "2026-12-06T05:00:00Z" }, rows } });
   });
   await panel.getByRole("button", { name: /UltraFlex offer/ }).click();
   const creative = (name: string) => panel.getByRole("article", { name, exact: true }).locator("dd");
-  await expect(creative("Facebook · Image B")).toHaveText(["46", "8", "3", "2", "$96.00", "$12.00", "$32.00", "$48.00"]);
-  await expect(creative("Instagram · Image B")).toHaveText(["46", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
-  await expect(creative("Meta · platform unknown · Image B").first()).toHaveText("46");
-  await expect(creative("Google · English asset").last()).toHaveText("$24.00");
-  await expect(creative("Unattributed").last()).toHaveText("N/A");
+  await expect(panel.getByRole("article", { name: "Facebook · Image B" }).locator("dt")).toHaveText([
+    "Landing visits", "Apply now clicks", "Applications started", "Submitted", "Funded",
+    "Matched spend", "Cost per lead", "Cost per submission", "Cost per funding",
+  ]);
+  await expect(panel).toContainText("Apply now clicks count once per landing visit");
+  await expect(creative("Facebook · Image B")).toHaveText(["46", "15", "8", "3", "2", "$96.00", "$12.00", "$32.00", "$48.00"]);
+  await expect(creative("Instagram · Image B")).toHaveText(["46", "9", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
+  await expect(creative("Meta · platform unknown · Image B")).toHaveText(["46", "No data", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
+  await expect(creative("Google · English asset")).toHaveText(["46", "0", "8", "3", "2", "$48.00", "$6.00", "$16.00", "$24.00"]);
+  await expect(creative("Unattributed")).toHaveText(["46", "4", "0", "0", "0", "Unknown", "N/A", "N/A", "N/A"]);
   expect(requests).toEqual([{ path: "/api/v1/admin/ai-underwriter-leads/ultraflex-offer",
     params: { date_from: "2026-12-01", date_to: "2026-12-05", timezone: "America/New_York" }, actor: "staff-a" }]);
   expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);

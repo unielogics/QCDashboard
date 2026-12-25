@@ -26,6 +26,7 @@ function Cohort({ row }: { row: OfferCohort }) {
     </header>
     <dl>
       <div><dt>Landing visits</dt><dd>{row.landing_visits.toLocaleString("en-US")}</dd></div>
+      <div><dt>Apply now clicks</dt><dd>{row.apply_clicks?.toLocaleString("en-US") ?? "No data"}</dd></div>
       <div><dt>Applications started</dt><dd>{row.application_starts.toLocaleString("en-US")}</dd></div>
       <div><dt>Submitted</dt><dd>{row.application_submissions.toLocaleString("en-US")}</dd></div>
       <div><dt>Funded</dt><dd>{row.funding_confirmations.toLocaleString("en-US")}</dd></div>
@@ -63,7 +64,7 @@ export function UltraFlexOfferReport({ range }: { range: FilesOverviewRange }) {
   return <section aria-label="UltraFlex offer" className={styles.panel}>
     <h2>
       <button type="button" aria-controls={id} aria-expanded={open} onClick={() => setOpen(!open)}>
-        UltraFlex offer <span>Visits, applications and costs</span>
+        UltraFlex offer <span>Visits, clicks, applications and costs</span>
         <Icon name={open ? "chevU" : "chevD"} size={16} />
       </button>
     </h2>
@@ -74,7 +75,8 @@ export function UltraFlexOfferReport({ range }: { range: FilesOverviewRange }) {
           <p>Offer visits from <strong>{data.period.date_from} to {data.period.date_to}</strong> · {data.period.timezone}. Only the date selection applies. Later outcomes stay with the original visit.</p>
           {data.rows.length ? <>
             {data.rows.map(row => <Cohort key={row.source + "/" + row.content} row={row} />)}
-            <p>Each application file counts once per stage. Cost per lead uses applications started. Unknown means matching spend is unavailable. N/A means the stage has no files.</p>
+            <p>Apply now clicks count once per landing visit, even after repeated clicks. Each application file counts once per stage.</p>
+            <p>Cost per lead uses applications started. Unknown means matching spend is unavailable. N/A means the stage has no files.</p>
             <p>Source and creative come from campaign labels. File creation reports may include the same applications.</p>
           </> : <p>No UltraFlex offer activity for these dates.</p>}
         </>)}
