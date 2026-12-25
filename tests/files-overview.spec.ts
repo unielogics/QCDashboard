@@ -1,3 +1,4 @@
+import { campaignCostFixture, type CostFixture } from "./fixtures/campaignCosts";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -38,11 +39,11 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { mode?: Mode; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+async function fixture(page: Page, options: { costs?: CostFixture; mode?: Mode; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
-  const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
+  const state = { costs: options.costs ?? "not_connected" as CostFixture, mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
   page.on("pageerror", error => errors.push(error.message));
   const response = (params: URLSearchParams, actor: string, feeSaved: boolean): FilesOverviewRead => {
     const scale = (options.large ? 10 : 1) * (actor === "staff-b" ? 5 : params.get("date_from") === "2026-11-06" ? 2 : params.get("date_from") === "2026-10-07" ? 3 : params.get("date_from") === "2026-09-07" ? 4 : params.get("date_from") === "2026-12-03" ? 6 : feeSaved ? 7 : 1);
@@ -59,6 +60,9 @@ async function fixture(page: Page, options: { mode?: Mode; partner?: boolean; da
     const actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
     reads.push({ path: url.pathname, params: Object.fromEntries(url.searchParams), actor });
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => { /* Obsolete scoped reads are canceled. */ });
+    if (url.pathname.endsWith("/campaign-costs")) {
+      return state.costs === "error" ? json({ detail: "Private diagnostic" }, 503) : json(campaignCostFixture(url.searchParams, state.costs));
+    }
     if (url.pathname.endsWith("/overview")) {
       if (state.mode === "error") return json({ detail: "Synthetic overview unavailable." }, 503);
       if (state.mode === "malformed") return json({ files: { total: 999 } });
@@ -211,4 +215,77 @@ test("obsolete status and auth responses cannot restore earlier rows and mobile 
 test("a late fee-save callback cannot stamp its old list params with the current drilldown scope",async({page})=>{
  const f=await fixture(page);await expect(value(page,'Files')).toHaveText('20');await page.getByRole('button',{name:/Edit projected earnings for Example file 1:/}).click();await page.evaluate(()=>(window as unknown as{heldFeeAck:()=>void;latestFeeAck:()=>void}).heldFeeAck=(window as unknown as{latestFeeAck:()=>void}).latestFeeAck);
  await statusButton(page,'denied').click();await expect(page.getByRole('button',{name:'denied file 1',exact:true})).toBeVisible();const before=tableReads(f).length;await page.evaluate(()=>(window as unknown as{heldFeeAck:()=>void}).heldFeeAck());await page.waitForTimeout(150);expect(tableReads(f)).toHaveLength(before);await expect(page.getByRole('button',{name:'denied file 1',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Example file 1',exact:true})).toHaveCount(0);expect(f.errors).toEqual([]);
+});
+
+const costPanel = (page: Page) => page.getByRole("region", { name: "Meta ad costs" });
+const costReads = (f: Awaited<ReturnType<typeof fixture>>) => f.reads.filter(r => r.path.endsWith("/campaign-costs"));
+
+test("Meta costs follow only dates and isolate staff scope", async ({ page }, info) => {
+  const f = await fixture(page, { costs: "ready", partner: true });
+  const panel = costPanel(page);
+  const first = panel.getByRole("article", { name: "Funding Playbook · Earnings gap" });
+  await expect(first).toContainText("$24.00");
+  await expect(panel.getByLabel("All Meta ads")).toContainText("$385.00");
+  await expect(panel.getByLabel("All Meta ads")).toContainText("$2.20");
+  await expect(panel).toContainText("provisional");
+  await expect(panel).toContainText("America/New_York");
+  await expect(panel).toContainText("Unmapped ads (1)");
+  await expect(panel.getByRole("article", { name: "UltraFlex · Video A" })).toContainText("Unknown");
+  await expect(panel.getByRole("article", { name: "UltraFlex · Image B" })).toContainText("N/A");
+  await first.locator("summary").press("Enter");
+  await expect(first.getByText("457", { exact: true })).toBeVisible();
+  await expect(first).toContainText("$60.00");
+  await expect(first).toContainText("$120.00");
+  await expect(panel.locator("article")).toHaveCount(4);
+  expect(await panel.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  // Capture the real breakpoint before enlarging the viewport to fit the full
+  // card stack. An element taller than the viewport scrolls under the sticky Files header.
+  const initial = page.viewportSize()!;
+  if (initial.width < 600) {
+    await panel.evaluate(e => e.scrollIntoView({ block: "start" }));
+    await page.evaluate(() => window.scrollBy(0, -180));
+    await page.screenshot({ path: info.outputPath("campaign-costs-mobile.png") });
+    await page.setViewportSize({ ...initial, height: 2800 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await panel.screenshot({ path: info.outputPath("campaign-costs.png") });
+  await page.setViewportSize(initial);
+  await page.getByRole("tab", { name: "Dealer", exact: true }).click();
+  await page.getByLabel("Search leads").fill("sample");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => reportReads(f).at(-1)?.params.q).toBe("sample");
+  expect(costReads(f).map(r => r.params)).toEqual([{ date_from: "2026-12-01", date_to: "2026-12-05" }]);
+  f.state.costs = "stale";
+  await page.getByLabel("Overview reporting period").selectOption("last_30");
+  await expect(panel).toContainText("Showing the last complete report.");
+  expect(costReads(f).at(-1)?.params).toEqual({ date_from: "2026-11-06", date_to: "2026-12-05" });
+  await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ id: "staff-b", role: "loan_exec" }));
+  await expect.poll(() => costReads(f).at(-1)?.actor).toBe("staff-b");
+  await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ role: "client" }));
+  await expect(panel).toHaveCount(0);
+  expect(f.errors).toEqual([]);
+});
+
+test("Meta costs handle missing coverage and failed reads without blocking Files", async ({ page }) => {
+  const f = await fixture(page, { costs: "error" });
+  const panel = costPanel(page);
+  await expect(panel).toContainText("could not load");
+  await expect(panel).not.toContainText("Private diagnostic");
+  await expect(value(page, "Files")).toHaveText("20");
+  await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible();
+  f.state.costs = "unmapped";
+  await panel.getByRole("button", { name: "Retry Meta ad costs" }).click();
+  await expect(panel).toContainText("$385.00");
+  await expect(panel.locator("article")).toHaveCount(0);
+  f.state.costs = "incomplete";
+  await page.getByLabel("Overview reporting period").selectOption("last_30");
+  await expect(panel).toContainText("Available dates run from Dec 2, 2026");
+  await expect(panel).not.toContainText("$385.00");
+  const requests = costReads(f).length;
+  await page.getByLabel("Overview reporting period").selectOption("custom");
+  await page.getByLabel("Overview from date").fill("2024-01-01");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(panel).toContainText("up to 366 days");
+  expect(costReads(f)).toHaveLength(requests);
+  expect(f.errors).toEqual([]);
 });
