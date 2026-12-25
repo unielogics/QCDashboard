@@ -20,6 +20,23 @@ describe("Files overview reporting periods", () => {
       expect(isFilesOverviewRead({ ...overview(), ...fields })).toBe(false);
     }
   });
+  it("keeps Search, Performance Max and Meta in their own optional arrays", () => {
+    const counts = { playbook_signups: 0, playbook_converted: 0, application_starts: 3, application_submissions: 2, funding_confirmations: 1 };
+    const search = { ...counts, tagged_files: 3, source: "google", medium: "cpc", campaign: "ultraflex_search", content: "core_en" };
+    const pmax = { ...search, campaign: "ultraflex_pmax", content: "asset_en" };
+    const meta = { ...counts, source: "meta", medium: "paid_social", campaign: "ultraflex_retarget", content: "video_a" };
+    for (const fields of [{ google_search_campaigns: [] }, { google_search_campaigns: [search] },
+      { google_search_campaigns: [search], google_campaigns: [], paid_campaigns: [meta] },
+      { google_search_campaigns: [search], google_campaigns: [pmax], paid_campaigns: [meta] }]) {
+      expect(isFilesOverviewRead({ ...overview(), ...fields })).toBe(true);
+    }
+    for (const fields of [{ google_search_campaigns: null }, { google_search_campaigns: search },
+      { google_search_campaigns: [search, search] }, { google_search_campaigns: [search, pmax] },
+      { google_search_campaigns: [pmax] }, { google_search_campaigns: [meta] },
+      { google_campaigns: [search] }, { paid_campaigns: [search] }]) {
+      expect(isFilesOverviewRead({ ...overview(), ...fields })).toBe(false);
+    }
+  });
   it("uses New York calendar dates around midnight and month/year boundaries", () => {
     expect(filesOverviewToday(new Date("2026-12-01T04:59:59Z"))).toBe("2026-11-30");
     expect(filesOverviewToday(new Date("2026-12-01T05:00:00Z"))).toBe("2026-12-01");
