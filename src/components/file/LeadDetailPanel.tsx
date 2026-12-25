@@ -6,6 +6,7 @@ import { FileSubmissionNavigation } from "./FileSubmissionNavigation";
 import { FinancialsWorkspace } from "./FinancialsWorkspace";
 import type { FinancialDecisionStep, FinancialsTab } from "@/lib/financialsNavigation";
 import panelStyles from "./LeadDetailPanel.module.css";
+import { paidCampaignHint } from "@/lib/paidCampaign";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Card, useToast, Toast } from "@/components/design-system/primitives";
@@ -2193,6 +2194,7 @@ export function LeadDetailPanel({
     </>
   ) : null;
 
+  const campaignHint = paidCampaignHint(detail?.application_source?.paid_campaign);
   const prototypeDetailEnabled = Boolean(workflowSteps.length);
   const headerStatus = detail
     ? intakeStatusPresentation(detail.intake.status, underwriting?.underwriting_status)
@@ -2285,7 +2287,7 @@ export function LeadDetailPanel({
         <b>{detail.application_source.recorded ? "Application source" : "MCA application page"}</b>
         {detail.application_source.marketing_url ? <a href={detail.application_source.marketing_url} target="_blank" rel="noopener noreferrer">{detail.application_source.marketing_url}<Icon name="arrowR" size={12} /></a> : null}
         {detail.application_source.entry_url ? <ActionIcon icon="eye" label={"Open original application entry"} href={detail.application_source.entry_url} target="_blank" rel="noopener noreferrer" /> : null}
-        {detail.application_source.paid_campaign ? <span className="sub">Campaign tag: {detail.application_source.paid_campaign.utm_campaign} · {detail.application_source.paid_campaign.utm_content} (source hint, not a verified ad click)</span> : null}
+        {campaignHint ? <span className="sub">{campaignHint}</span> : null}
         {!detail.application_source.recorded ? <span className="sub">The original source was not captured for this older file.</span> : null}
       </div> : null}
       {mcaAutoReviewBlocked && mcaReview ? <Callout tone="warn"><strong>{mcaReview.title}</strong><p className="m-0">{mcaReview.description}</p></Callout> : null}
