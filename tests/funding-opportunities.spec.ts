@@ -66,8 +66,9 @@ const capitalId = "00000000-0000-4000-8000-000000000001";
 const playbookId = "00000000-0000-4000-8000-000000000002";
 const alertId = "00000000-0000-4000-8000-000000000003";
 const nextAlertId = "00000000-0000-4000-8000-000000000004";
+const capitalIntakeId = "00000000-0000-4000-8000-000000000005";
 async function open(page: Page, view: "files" | "pipeline" = "files", role = "super_admin", inline?: InlineFixture, applications = false) {
-  const capital = { id: capitalId, intake_id: "green", revision: 7, created_at: at, received_at: at, screening: "review", screen: "review",
+  const capital = { id: capitalId, intake_id: capitalIntakeId, revision: 7, created_at: at, received_at: at, screening: "review", screen: "review",
     status: "received", review_status: "received", email_status: "failed", business_name: "Sample Fabrication LLC", full_name: "Fictional Owner", public_page: "/working-capital" };
   const playbook = { stage: "signup", alert_id: alertId, received_at: at, email_status: "delivered", emailed_at: at, acknowledged_at: null as null | string };
   const errors: string[] = [];
@@ -96,6 +97,7 @@ async function open(page: Page, view: "files" | "pipeline" = "files", role = "su
     if (pathname === "/extras.css") return route.fulfill({ contentType: "text/css", body: extrasCss });
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (pathname === "/api/v1/auth/me") return json({ account_status: "active", id: request.headers().authorization === "Bearer staff-b" ? "other-user" : "desk-user", email: "desk@example.test", role: state.revoked || request.headers().authorization === "Bearer staff-b" ? "client" : state.role });
+    if (pathname.endsWith("/client-follow-up")) return json({ detail: "Unavailable" }, pathname.includes(playbookId) ? 503 : 404);
     if (applications && pathname === `/api/v1/operator-files/${playbookId}/playbook-review`) {
       state.writes.push({ path: pathname, body: request.postDataJSON() });
       if (state.conflict) {
@@ -168,12 +170,13 @@ test("Pipeline surfaces both public submissions, filters failures and opens the 
   await expect(page.getByRole("menuitem", { name: "Open documents" })).toHaveAttribute("href", "/files/green?section=documents");
   await page.getByRole("menuitem", { name: "Review working capital" }).click();
   const panel = page.getByRole("dialog");
-  await expect(panel.getByRole("link", { name: "Open file" })).toHaveAttribute("href", "/files/green");
+  await expect(panel.getByRole("link", { name: "Open file" })).toHaveAttribute("href", "/files/" + capitalIntakeId);
   expect(state.writes).toEqual([]);
   await panel.getByRole("button", { name: "Verify application" }).click();
   await panel.getByLabel("Verification note").fill("Additional documents required.");
   await panel.getByRole("button", { name: "Save staff review" }).click();
   await expect(panel.getByText("Staff review saved.")).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Client email follow-up" })).toHaveCount(0);
   expect(state.writes).toEqual([{ path: `/api/v1/admin/working-capital/reviews/${capitalId}/verification`, body: expect.objectContaining({ expected_revision: 7, disposition: "needs_information" }) }]);
   expect(errors).toEqual([]);
 });
@@ -189,6 +192,7 @@ test("Files and pending email links open Playbook, require explicit review of a 
   await page.getByRole("link", { name: /Review Funding Playbook/ }).click();
   const panel = page.getByRole("dialog");
   await expect(panel.getByText("Playbook signup")).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Client email follow-up" })).toHaveCount(0);
   await expect(panel.getByRole("link", { name: "Open file" })).toHaveAttribute("href", "/files/" + playbookId);
   expect(state.writes).toEqual([]);
   state.conflict = true;
@@ -201,13 +205,86 @@ test("Files and pending email links open Playbook, require explicit review of a 
   expect(errors).toEqual([]);
 });
 
+for (const kind of ["playbook", "review"] as const) {
+  test(`${kind} previews are inert, refresh on staff review and stop only after confirmation`, async ({ page }, info) => {
+    const { state, errors } = await open(page, "pipeline", kind === "review" ? "super_admin" : "loan_exec", undefined, true);
+    const id = kind === "review" ? capitalIntakeId : playbookId;
+    const endpoint = "/api/v1/operator-files/" + id + "/client-follow-up";
+    let stopped = false, reads = 0;
+    const calls: string[] = [];
+    const assetRequests: string[] = [];
+    await page.route("https://resources.example.test/**", async route => {
+      assetRequests.push(route.request().url());
+      await route.abort();
+    });
+    await page.route(BASE + endpoint + "**", async route => {
+      const request = route.request();
+      if (request.method() === "GET") reads++;
+      else {
+        calls.push(request.method() + " " + new URL(request.url()).pathname);
+        expect(request.postData()).toBeNull();
+        stopped = true;
+      }
+      await route.fulfill({ json: {
+        status: stopped ? "stopped" : "scheduled", reason: stopped ? "Staff contacted client." : null, next_at: stopped ? null : "2027-01-02T15:00:00Z",
+        sent_count: 1, locale: "en", reference: "QC-TEST", emails: [1, 2, 3].map(step => ({
+          step, subject: "Follow-up " + step, text: "Plain message " + step, sent_at: step === 1 ? at : null,
+          html: `<table><tr><td style="color:green">Email body ${step}</td></tr></table><img src="https://resources.example.test/tracker"><a href="https://resources.example.test/unsubscribe">Unsubscribe</a>`,
+        })),
+      } });
+    });
+    await page.goto(BASE + "/pipeline?" + kind + "=" + (kind === "review" ? capitalId : id));
+    const dialog = page.getByRole("dialog");
+    const followUp = dialog.getByRole("region", { name: "Client email follow-up" });
+    await expect(followUp).toContainText("1 of 3 sent");
+    await expect(followUp).toContainText("Next email");
+    const previousReads = reads;
+    if (kind === "playbook") await dialog.getByRole("button", { name: "Mark reviewed" }).click();
+    else {
+      await dialog.getByRole("button", { name: "Verify application" }).click();
+      await dialog.getByLabel("Verification note").fill("Additional documents required.");
+      await dialog.getByRole("button", { name: "Save staff review" }).click();
+    }
+    await expect.poll(() => reads).toBeGreaterThan(previousReads);
+    for (const step of [1, 2, 3]) {
+      await followUp.getByRole("button", { name: new RegExp("Follow-up " + step) }).click();
+      const frame = followUp.frameLocator("iframe");
+      await expect(frame.getByText("Email body " + step)).toBeVisible();
+      await expect(frame.locator("a[href], img")).toHaveCount(0);
+      await expect(followUp.locator("iframe")).toHaveAttribute("sandbox", "");
+      await followUp.getByRole("button", { name: "Plain text" }).click();
+      await expect(followUp.getByText("Plain message " + step)).toBeVisible();
+    }
+    await shot(page, "follow-up-" + kind, info.project.name);
+    expect(assetRequests).toEqual([]);
+    await followUp.getByRole("button", { name: "Stop follow-up" }).click();
+    await followUp.getByRole("button", { name: "Cancel" }).click();
+    expect(calls).toEqual([]);
+    await followUp.getByRole("button", { name: "Stop follow-up" }).click();
+    await followUp.getByRole("button", { name: "Confirm stop" }).click();
+    await expect(followUp.getByText("Stopped", { exact: true })).toBeVisible();
+    await expect(followUp.getByText("Staff contacted client.")).toBeVisible();
+    await expect(followUp.getByText(/Next email/)).toHaveCount(0);
+    await expect(followUp.getByRole("button", { name: "Stop follow-up" })).toHaveCount(0);
+    expect(calls).toEqual(["POST " + endpoint + "/stop"]);
+    expect(state.writes.length).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("Other roles cannot access review data or review actions", async ({ page }) => {
   const { state } = await open(page, "pipeline", "agent", undefined, true);
+  const followUpRequests: string[] = [];
+  page.on("request", request => { if (request.url().includes("/client-follow-up")) followUpRequests.push(request.url()); });
   await page.goto(BASE + "/pipeline?review=" + capitalId);
   await expect(page.getByText("Sample Fabrication LLC", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Application review filter")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("/working-capital")).toHaveCount(0);
+  await page.goto(BASE + "/pipeline?playbook=" + playbookId);
+  await expect(page.getByText("Example Therapy LLC", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(followUpRequests).toEqual([]);
   expect(state.detailReads).toBe(0);
   expect(state.writes).toEqual([]);
 });
