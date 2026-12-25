@@ -1,4 +1,6 @@
 export interface WorkingCapitalReview {
+  public_page?: string | null;
+  public_page_inferred?: boolean;
   id: string;
   revision: number;
   program_key: string;
@@ -50,10 +52,6 @@ export interface WorkingCapitalReview {
   verification_note?: string | null;
   industry_review_verified?: boolean;
   disposition?: string | null;
-}
-export interface WorkingCapitalQueue {
-  items: WorkingCapitalReview[];
-  has_more: boolean;
 }
 export const reviewPath = "/admin/working-capital/reviews";
 export const factFields = [

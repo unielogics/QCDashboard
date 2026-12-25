@@ -1,0 +1,46 @@
+.review, .source {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  gap: 4px;
+  margin-top: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.42;
+}
+.review > *, .source > * { min-width: 0; max-width: 100%; white-space: normal; text-align: left; }
+.source a { font-weight: 500; }
+.problem { color: var(--danger); font-weight: 600; }
+.summary > summary { color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 600; }
+.summary[open] > summary { margin-bottom: 12px; }
+.inbox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block: 6px; }
+.inbox button { gap: 6px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 6px; min-width: 0; }
+.filters > * { min-width: 0; max-width: 100%; }
+.filters select { width: auto; flex: 1 1 148px; text-overflow: ellipsis; max-width: 268px; }
+.filters .search { flex: 2 1 214px; margin: 0; }
+.search input { min-width: 0; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.pager label { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.table table { min-width: 1680px; }
+.table :global(.tbl) th:nth-child(3) { min-width: 168px; }
+.table :global(.tbl) th:nth-child(6) { min-width: 112px; }
+.table :global(.tbl) td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.table :global(.tbl) thead th:last-child, .table :global(.tbl) tbody td:last-child:not([colspan]) {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--panel, var(--surface, white));
+  box-shadow: -1px 0 var(--line);
+}
+.table :global(.tbl) thead th:last-child { z-index: 3; }
+@media (max-width: 960px), (max-height: 720px) {
+  .header:global(.ckhead) { position: static; margin-bottom: 0; }
+}
+@media (max-width: 640px) {
+  .table :global(.tbl) th:first-child { min-width: 220px; width: 236px !important; }
+  .filters select { max-width: 100%; }
+  .filters .search { flex-basis: 100%; }
+  .pager label { margin-left: 0; }
+}

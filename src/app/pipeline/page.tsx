@@ -1,7 +1,7 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { Btn, CellChip, Field, Panel, Seg, Textarea } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
@@ -16,7 +16,7 @@ import {
   UnifiedOperatorFilters,
   type UnifiedFilterState,
 } from "@/components/operator/UnifiedOperator";
-import { useCurrentUser, useMoveOperatorPipelineFile, useUnifiedOperatorFiles } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser, useMoveOperatorPipelineFile, useUnifiedOperatorFiles } from "@/hooks/useApi";
 import {
   pipelineApprovalDraft,
   validatePipelineApprovalDraft,
@@ -30,20 +30,40 @@ import { fundingOpportunityMatches, fundingOpportunityStaff, type FundingOpportu
 import { useFundingOpportunityPolling } from "@/hooks/useFundingOpportunity";
 import opportunityStyles from "@/components/operator/FundingOpportunity.module.css";
 
-const INITIAL_FILTERS: UnifiedFilterState = { vertical: "all", origin: "all", q: "", opportunity: "all" };
+import { matchesDelivery, reviewId, reviewMatches, sourcePath } from "@/lib/pipelineReviews";
+import { Role } from "@/lib/enums.generated";
+import { WorkingCapitalReviewDrawer } from "@/app/admin/working-capital/WorkingCapitalReviewDrawer";
+import { WorkingCapitalProgramGuide } from "@/components/settings/WorkingCapitalProgramGuide";
+import { PlaybookReviewDrawer } from "@/components/operator/PlaybookReviewDrawer";
+import styles from "@/components/operator/PipelineReview.module.css";
+
+const ConfirmDeleteLeadModal = lazy(() => import("@/components/file/LeadDetailPanel").then(mod => ({ default: mod.ConfirmDeleteLeadModal })));
+const INITIAL_FILTERS: UnifiedFilterState = {
+  vertical: "all", origin: "all", q: "", opportunity: "all",
+  stage: "all", review: "all", publicPage: "", delivery: "all",
+};
 
 export default function PipelinePage() {
-  const { data: user, isLoading } = useCurrentUser();
+  const { data: user, isLoading, authScope } = useCurrentUser();
 
   if (!user) return <div className="empty">{isLoading ? "Loading pipeline..." : "Loading account..."}</div>;
   if (user.role === "client") return <ClientFilePipeline />;
-  return <OperatorPipeline />;
+  return <OperatorPipeline key={`${authScope}:${user.role}`} />;
 }
 
 function OperatorPipeline() {
   const { data: user, authScope, authReady } = useCurrentUser();
   const opportunityStaff = fundingOpportunityStaff(user?.role);
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const call = useAuthedApi();
+  const staff = opportunityStaff && !!authScope && authReady && user?.account_status === "active";
+  const showEmail = staff && user?.role === Role.SUPER_ADMIN;
+  const review = staff ? reviewId(searchParams?.get("review")) : null;
+  const playbookId = staff && !review ? reviewId(searchParams?.get("playbook")) : null;
+  const closeReview = () => router.replace("/pipeline", { scroll: false });
+  const [archiveRow, setArchiveRow] = useState<UnifiedFileRow | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
   const [filters, setFilters] = useState<UnifiedFilterState>(INITIAL_FILTERS);
   const [view, setView] = useState<"board" | "table">("board");
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -53,7 +73,10 @@ function OperatorPipeline() {
   const [pendingMove, setPendingMove] = useState<{ row: UnifiedFileRow; targetStatus: UnderwritingLifecycleStatus } | null>(null);
   const [moveDetails, setMoveDetails] = useState<PipelineApprovalDraft>(() => pipelineApprovalDraft());
   const [moveError, setMoveError] = useState<string | null>(null);
-  const files = useUnifiedOperatorFiles({ limit: 500 }, { enabled: authReady, cacheScope: `${authScope ?? ""}:${user?.role ?? ""}` });
+  const files = useUnifiedOperatorFiles({ limit: 500 }, {
+    enabled: authReady, cacheScope: `${authScope ?? ""}:${user?.role ?? ""}`,
+    allPages: opportunityStaff, refetchInterval: staff ? 60_000 : undefined,
+  });
   const movePipeline = useMoveOperatorPipelineFile();
   const allRows = useMemo(() => files.data?.items ?? [], [files.data?.items]);
   useFundingOpportunityPolling(() => { if (!files.isFetching) void files.refetch(); }, opportunityStaff && authReady, allRows.some(row => row.funding_opportunity?.state === "pending"), authScope);
@@ -61,6 +84,13 @@ function OperatorPipeline() {
 
   useEffect(() => {
     if (searchParams?.get("new") === "1") setIntakeOpen(true);
+    const capital = searchParams?.get("working_capital");
+    const attention = searchParams?.get("attention");
+    if (staff && (attention === "pending" || capital === "pending" || capital === "reviews")) {
+      setView("table");
+      setFilters({ ...INITIAL_FILTERS, review: attention === "pending" ? "attention" : capital === "pending" ? "pending" : "reviews" });
+      return;
+    }
     const vertical = searchParams?.get("vertical");
     const origin = searchParams?.get("origin");
     setFilters((current) => ({
@@ -68,7 +98,7 @@ function OperatorPipeline() {
       vertical: vertical === "real_estate" || vertical === "main_street" || vertical === "dealer" || vertical === "mca" ? vertical : current.vertical,
       origin: origin === "console" || origin === "agent" || origin === "rep" || origin === "dealer" || origin === "ai_intake" ? origin : current.origin,
     }));
-  }, [searchParams]);
+  }, [searchParams, staff]);
 
   const rows = useMemo(() => {
     const query = filters.q.trim().toLowerCase();
@@ -76,20 +106,59 @@ function OperatorPipeline() {
       if (filters.vertical !== "all" && row.vertical !== filters.vertical) return false;
       if (filters.origin !== "all" && row.origin !== filters.origin) return false;
       if (opportunityStaff && !fundingOpportunityMatches(row.funding_opportunity, filters.opportunity)) return false;
+      if (filters.stage && filters.stage !== "all" && (row.pipeline_status ?? row.underwriting_status ?? "collecting_docs") !== filters.stage) return false;
+      if (staff && !reviewMatches(row, filters.review ?? "all")) return false;
+      if (staff && filters.publicPage && (sourcePath(row.public_page) ?? "missing") !== filters.publicPage) return false;
+      if (showEmail && !matchesDelivery(row, filters.delivery ?? "all")) return false;
       if (!query) return true;
-      return [row.title, row.label, row.ref, row.client_name, row.business_name, row.principal, row.phone, row.rep_name, row.dealer_name, row.agent_names?.join(", "), row.agent_name, row.underwriter_names?.join(", "), row.pipeline_status, row.underwriting_status]
+      return [row.title, row.label, row.ref, row.client_name, row.business_name, row.principal, row.phone, row.rep_name, row.dealer_name, row.agent_names?.join(", "), row.agent_name, row.underwriter_names?.join(", "), row.pipeline_status, row.underwriting_status,
+        row.program_tags?.join(" "), staff && sourcePath(row.public_page), staff && row.working_capital_review && "working capital quidity",
+        staff && row.playbook_lead && "funding playbook " + row.playbook_lead.stage]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query));
     });
-  }, [allRows, filters, opportunityStaff]);
+  }, [allRows, filters, opportunityStaff, staff, showEmail]);
+  const pendingCapital = staff ? allRows.filter(row => reviewMatches(row, "pending")).length : 0;
+  const pendingPlaybooks = staff ? allRows.filter(row => reviewMatches(row, "playbook_pending")).length : 0;
+  const emailProblems = showEmail ? allRows.filter(row => matchesDelivery(row, "attention")).length : 0;
+
+  function applyFilters(next: UnifiedFilterState) {
+    if (searchParams?.has("working_capital") || searchParams?.has("attention")) closeReview();
+    if (next.stage !== filters.stage || next.review !== filters.review || next.delivery !== filters.delivery || next.publicPage !== filters.publicPage) setView("table");
+    setFilters(next);
+  }
+  function startMove(row: UnifiedFileRow, targetStatus: UnderwritingLifecycleStatus) {
+    setMoveError(null);
+    setMoveDetails(pipelineApprovalDraft({
+      approvedAmount: row.approved_amount,
+      approvedDscr: row.approved_dscr,
+    }));
+    setPendingMove({ row, targetStatus });
+  }
+  async function archiveFile(confirmName: string) {
+    if (!staff || !archiveRow?.intake_id) return;
+    await call(`/admin/ai-underwriter-leads/${archiveRow.intake_id}/confirm-deletion`, {
+      method: "POST", body: JSON.stringify({ confirm_name: confirmName }),
+    });
+    setArchiveRow(null);
+    await files.refetch();
+  }
 
   const rollup = files.data?.rollup;
   const visibleAmount = rows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
-  const isFiltered = filters.vertical !== "all" || filters.origin !== "all" || Boolean(filters.q.trim()) || opportunityStaff && filters.opportunity !== "all";
+  const isFiltered = filters.vertical !== "all" || filters.origin !== "all" || Boolean(filters.q.trim()) || opportunityStaff && filters.opportunity !== "all"
+    || filters.stage !== "all" || staff && (filters.review !== "all" || !!filters.publicPage || filters.delivery !== "all");
 
+  const economics = <PipelineEconomicsStrip
+    economics={isFiltered ? null : rollup?.pipeline_economics}
+    rows={rows}
+    loading={files.isLoading}
+    title={isFiltered ? "Visible pipeline value and projected earnings" : undefined}
+  />;
+  const reviewing = staff && (filters.review !== "all" || filters.delivery !== "all");
   return (
     <div className={`grid ${opportunityStyles.pipeline}`}>
-      <div className="ckhead">
+      <div className={`ckhead ${styles.header}`}>
         <div className="ckrow">
           <h1>Pipeline</h1>
           <CellChip tone="mut" className="num">
@@ -110,20 +179,32 @@ function OperatorPipeline() {
             <Icon name="plus" size={14} /> New file
           </Btn>
           <PageActionMenu items={[
+            { label: "Working capital guidelines", hidden: !staff, onSelect: () => setShowGuide(true) },
             { label: "Open client book", href: "/clients" },
             { label: "Open files", href: "/admin/ai-underwriter-leads" },
             { label: "Open documents", href: "/admin/buckets" },
           ]} label="Pipeline actions" />
         </div>
-        <UnifiedOperatorFilters value={filters} onChange={setFilters} rows={allRows} />
+        {staff && !files.isLoading && !files.isError && <div className={styles.inbox} role="group" aria-label="Application follow-up">
+          <Btn size="sm" onClick={() => { applyFilters({ ...INITIAL_FILTERS, review: "attention" }); setView("table"); }}>
+            <CellChip tone={pendingCapital + pendingPlaybooks ? "warn" : "ok"}>{pendingCapital + pendingPlaybooks}</CellChip> Awaiting review
+          </Btn>
+          <span className="sub">{pendingCapital} working capital · {pendingPlaybooks} Funding Playbook</span>
+          {!!emailProblems && <Btn size="sm" onClick={() => { applyFilters({ ...INITIAL_FILTERS, delivery: "attention" }); setView("table"); }}>
+            <span className={styles.problem}>{emailProblems} email {emailProblems === 1 ? "alert needs" : "alerts need"} attention</span>
+          </Btn>}
+          <span className="sp" />
+          {!!files.dataUpdatedAt && <span className="sub">Updated {new Date(files.dataUpdatedAt).toLocaleTimeString()}</span>}
+          <Btn size="sm" onClick={() => void files.refetch()} disabled={files.isFetching}>Refresh</Btn>
+        </div>}
+        <UnifiedOperatorFilters value={filters} onChange={applyFilters} rows={allRows}
+          onClear={isFiltered ? () => applyFilters(INITIAL_FILTERS) : undefined} />
       </div>
 
-      <PipelineEconomicsStrip
-        economics={isFiltered ? null : rollup?.pipeline_economics}
-        rows={rows}
-        loading={files.isLoading}
-        title={isFiltered ? "Visible pipeline value and projected earnings" : undefined}
-      />
+      {reviewing ? <details className={styles.summary}>
+        <summary>Show deal economics for these files</summary>
+        {economics}
+      </details> : economics}
 
       {files.isError ? (
         <Panel>
@@ -141,20 +222,16 @@ function OperatorPipeline() {
             onLinkBucketIntake={setLinkRow}
             onEditEconomics={setEconomicsRow}
             onOpenOpportunity={setOpportunityTarget}
-            onMove={(row, targetStatus) => {
-              setMoveError(null);
-              setMoveDetails(pipelineApprovalDraft({
-                approvedAmount: row.approved_amount,
-                approvedDscr: row.approved_dscr,
-              }));
-              setPendingMove({ row, targetStatus });
-            }}
+            onMove={startMove}
           />
         )
       ) : (
         <Panel noPad>
           <UnifiedFilesTable
+            key={JSON.stringify(filters)}
             rows={rows}
+            onMove={startMove}
+            onArchive={staff ? setArchiveRow : undefined}
             empty={files.isLoading ? "Loading logical files..." : "No files match these filters."}
             onLinkBucketIntake={setLinkRow}
             onEditEconomics={setEconomicsRow}
@@ -163,6 +240,15 @@ function OperatorPipeline() {
         </Panel>
       )}
 
+      {review && <WorkingCapitalReviewDrawer key={review} id={review} onClose={closeReview} />}
+      {playbookId && <PlaybookReviewDrawer key={playbookId} id={playbookId} onClose={closeReview}
+        row={files.isError ? undefined : allRows.find(row => row.intake_id === playbookId)} loading={files.isLoading} />}
+      {staff && showGuide && <Drawer title="Working capital guidelines" width="lg" open onClose={() => setShowGuide(false)}>
+        <WorkingCapitalProgramGuide inDesk />
+      </Drawer>}
+      {staff && archiveRow?.business_name && <Suspense fallback={null}>
+        <ConfirmDeleteLeadModal open onClose={() => setArchiveRow(null)} expectedName={archiveRow.business_name} onConfirm={archiveFile} />
+      </Suspense>}
       <SmartIntakeModal open={intakeOpen} onClose={() => setIntakeOpen(false)} />
       <FundingOpportunityDrawer target={opportunityTarget} onClose={() => setOpportunityTarget(null)} />
       <BucketIntakeLinkDrawer

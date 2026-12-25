@@ -44,6 +44,8 @@ import { FUNDING_OPPORTUNITY_FILTERS, type FundingOpportunityFilter, type Fundin
 import opportunityStyles from "./FundingOpportunityList.module.css";
 import { FileTableStatus, FileStatusUndoBar } from "@/components/operator/FileTableStatus";
 import { FileTableEin } from "@/components/file/FileTableEin";
+import { PublicPage, ReviewBadges } from "@/components/operator/PipelineReview";
+import { playbookHref, reviewHref, sourceHref } from "@/lib/pipelineReviews";
 import { useDelayedFileStatus } from "@/hooks/useDelayedFileStatus";
 import { fileTableStatusCandidate, fileTableStatusMove, type FileTableStatusAction, type FileTableStatusCandidate } from "@/lib/fileTableStatus";
 
@@ -626,6 +628,12 @@ export default function AdminAIUnderwriterLeadsPage() {
             <tbody>
               {tableLoading ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">Loading AI intake...</div></td></tr> : orderedRows.map((row) => {
                 const unified = unifiedByIntake.get(row.id);
+                const source = {
+                  public_page: row.public_page ?? unified?.public_page,
+                  public_page_inferred: row.public_page_inferred ?? unified?.public_page_inferred,
+                  working_capital_review: row.working_capital_review ?? unified?.working_capital_review,
+                  playbook_lead: row.playbook_lead ?? unified?.playbook_lead,
+                };
                 const economics: FileEconomicsRow = { ...unified, source_kind: "intake", source_id: row.id, intake_id: row.id, label: row.business_name || row.full_name, profile_id: row.profile_id ?? unified?.profile_id, fee_economics: row.fee_economics ?? unified?.fee_economics, projected_fee_economics: row.projected_fee_economics ?? unified?.projected_fee_economics, closing_milestone: row.closing_milestone ?? unified?.closing_milestone };
                 const readiness = listReadinessSummary(unified);
                 const mcaReview = mcaRefinanceReviewState({ intake: row });
@@ -676,8 +684,10 @@ export default function AdminAIUnderwriterLeadsPage() {
                       <div className="lead-contact-line sub">{presentContact(row.phone)}</div>
                     </td>
                     <td><FileCommunicationCounts intakeId={row.id} name={row.business_name || row.full_name} counts={communicationCountsByIntake.get(row.id)} loading={communicationCounts.isPending} unavailable={communicationCounts.isError} /></td>
-                    <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || "Internal"}</div><div className="sub">{row.referral_source || unified?.dealer_name || "Direct"}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}</td>
-                    <td>{readiness ? <div className="capital-readiness-list-summary"><div><b>{readiness.score == null ? "—" : Math.round(readiness.score)}</b><CellChip tone={capitalReadinessBandTone(readiness.band)}>{capitalReadinessBandLabel(readiness.band)}</CellChip></div><small>{readiness.evidence_coverage_pct == null ? "Coverage unavailable" : `${Math.round(readiness.evidence_coverage_pct)}% evidence coverage`}</small></div> : <span className="sub">Not calculated</span>}<div className="sub">{mcaReview && mcaReview.mode !== "automated_review" ? mcaReview.title : row.probability_status || "Awaiting review"}</div></td>
+                    <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || (source.public_page ? "Public" : "Internal")}</div><div className="sub">{row.referral_source || unified?.dealer_name || "Direct"}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}{isIntakeOperator && <PublicPage source={source} />}</td>
+                    <td>{readiness ? <div className="capital-readiness-list-summary"><div><b>{readiness.score == null ? "—" : Math.round(readiness.score)}</b><CellChip tone={capitalReadinessBandTone(readiness.band)}>{capitalReadinessBandLabel(readiness.band)}</CellChip></div><small>{readiness.evidence_coverage_pct == null ? "Coverage unavailable" : `${Math.round(readiness.evidence_coverage_pct)}% evidence coverage`}</small></div> : <span className="sub">Not calculated</span>}{isIntakeOperator && !manuallyArchived && (source.working_capital_review || source.playbook_lead)
+                        ? <ReviewBadges source={source} intakeId={row.id} name={row.business_name || row.full_name} showDelivery={me?.role === Role.SUPER_ADMIN} />
+                        : <div className="sub">{mcaReview && mcaReview.mode !== "automated_review" ? mcaReview.title : row.probability_status || "Awaiting review"}</div>}</td>
                     <td>{statusCandidate ? <FileTableStatus fileName={statusCandidate.fileName} status={statusCandidate.fromStatus} disabled={delayedStatus.busy || movePipeline.isPending} onSelect={(action) => delayedStatus.schedule({ ...statusCandidate, ...action, targetLabel: underwritingStatusLabel(action.targetStatus) })} /> : <CellChip tone={showArchivedStatus ? "mut" : statusPresentation.tone}>{showArchivedStatus ? "Archived" : statusPresentation.label}</CellChip>}</td>
                     {isIntakeOperator ? <td><FundingOpportunityCell summary={row.funding_opportunity} name={row.business_name || row.full_name} intakeId={row.id} onOpen={setOpportunityTarget} /></td> : null}
                     <td>
@@ -689,6 +699,9 @@ export default function AdminAIUnderwriterLeadsPage() {
                         <span onClick={(event) => event.stopPropagation()}><PageActionMenu label={`Actions for ${row.business_name || row.full_name}`} items={[
                           { label: pinned ? "Unpin file" : "Pin file", onSelect: () => togglePin(row.id) },
                           ...(row.client_id ? [{ label: "Open client", href: `/clients/${row.client_id}` }] : []),
+                          { label: "Review working capital", hidden: !isIntakeOperator || manuallyArchived, href: reviewHref(source.working_capital_review?.id) },
+                          { label: "Review Funding Playbook", hidden: !isIntakeOperator || manuallyArchived || !source.playbook_lead, href: playbookHref(row.id) },
+                          { label: "Open public page", hidden: !isIntakeOperator, href: sourceHref(source.public_page), newTab: true },
                           ...(manuallyArchived ? [{ label: "Restore file", onSelect: () => void restoreLead(row.id) }] : [{ label: "Open file", onSelect: () => void openLead(row.id) }, ...(canDelete ? [{ label: "Archive file", tone: "danger" as const, onSelect: () => setDeleteRow(row) }] : [])]),
                         ]} /></span>
                       </div>

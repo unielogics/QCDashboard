@@ -107,7 +107,6 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
         label: "Files and documents",
         items: [
           { label: "Files", href: "/admin/ai-underwriter-leads", icon: "spark" },
-          { label: "Working capital reviews", href: "/admin/working-capital", icon: "building" },
           { label: "Documents", href: "/admin/buckets", icon: "lock" },
           { label: "Foreclosure rescues", href: "/foreclosure-rescues", icon: "bolt" },
           { label: "Prequalifications", href: "/admin/prequal-requests", icon: "docCheck" },
@@ -179,7 +178,6 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
         label: "Files",
         items: [
           { label: "Files", href: "/admin/ai-underwriter-leads", icon: "spark" },
-          { label: "Working capital reviews", href: "/admin/working-capital", icon: "building" },
           { label: "Foreclosure rescues", href: "/foreclosure-rescues", icon: "bolt" },
           { label: "Prequalifications", href: "/admin/prequal-requests", icon: "docCheck" },
           { label: "Partner operations", href: "/admin/partner-compensation", icon: "clients" },

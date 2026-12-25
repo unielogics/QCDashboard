@@ -62,7 +62,14 @@ const leads = [lead("green", "Sample Fabrication LLC", "opportunity"), lead("yel
 const unified = leads.slice(0, 4).map(row => ({ ...row, source_kind: "intake", source_id: row.id, intake_id: row.id, profile_id: `profile-${row.id}`, ref: `QC-${row.id}`, title: row.business_name, label: row.business_name, subtitle: null, client_id: null, client_name: null, vertical: "main_street", vertical_label: "Main Street", origin: "console", origin_label: "House desk", stage: { key: "in_underwriting", label: "In underwriting", index: 2, total: 5, family: "working" }, amount: 250000, pipeline_status: "in_underwriting", health: "On track", health_tone: "ok", coverage: "Complete", program_tags: [], owner_name: null, rep_name: null, dealer_name: null, bucket_id: row.bucket_id, loan_id: null, deal_id: null, dealer_id: null, source_url: null, document_progress: { docs_uploaded: 4, docs_total: 4, signatures_uploaded: 0, signatures_total: 0, bucket_progress_label: "4 files" } }));
 type State = { role: string; revoked: boolean; detailReads: number; listReads: number; feeReads: string[]; filters: string[]; writes: Array<{ path: string; body: unknown }>; conflict: boolean; refreshed: boolean; complete: boolean; revision: number; reviewed: boolean; delay: Promise<void> | null; detailState: string | null; delayedReadsSettled: number; listDelay: Promise<void> | null };
 type InlineFixture = { state?: string; metrics: Record<string, unknown> };
-async function open(page: Page, view: "files" | "pipeline" = "files", role = "super_admin", inline?: InlineFixture) {
+const capitalId = "00000000-0000-4000-8000-000000000001";
+const playbookId = "00000000-0000-4000-8000-000000000002";
+const alertId = "00000000-0000-4000-8000-000000000003";
+const nextAlertId = "00000000-0000-4000-8000-000000000004";
+async function open(page: Page, view: "files" | "pipeline" = "files", role = "super_admin", inline?: InlineFixture, applications = false) {
+  const capital = { id: capitalId, intake_id: "green", revision: 7, created_at: at, received_at: at, screening: "review", screen: "review",
+    status: "received", review_status: "received", email_status: "failed", business_name: "Sample Fabrication LLC", full_name: "Fictional Owner", public_page: "/working-capital" };
+  const playbook = { stage: "signup", alert_id: alertId, received_at: at, email_status: "delivered", emailed_at: at, acknowledged_at: null as null | string };
   const errors: string[] = [];
   const state: State = { role, revoked: false, detailReads: 0, listReads: 0, feeReads: [], filters: [], writes: [], conflict: false, refreshed: false, complete: false, revision: 1, reviewed: false, delay: null, detailState: null, delayedReadsSettled: 0, listDelay: null };
   page.on("pageerror", error => errors.push(error.message));
@@ -75,7 +82,11 @@ async function open(page: Page, view: "files" | "pipeline" = "files", role = "su
   };
   const projected = <T extends (typeof leads)[number]>(row: T) => {
     const summary = row.id === "green" && state.refreshed ? detail("green").summary : row.funding_opportunity;
-    return { ...row, profile_id: `profile-${row.id}`, projected_fee_economics: feeProjection(), closing_milestone:{date:"2026-01-01",source:"saved_plan",label:"Planned funding",is_actual:false,status:"planned",edit_action:"edit_plan"}, funding_opportunity: row.id === "green" && inline && summary ? { ...summary, state: inline.state || summary.state, metrics: inline.metrics } : summary };
+    const source = !applications ? {} : row.id === "green"
+      ? { working_capital_review: capital, public_page: capital.public_page }
+      : row.id === "yellow" ? { id: playbookId, intake_id: playbookId, playbook_lead: playbook, public_page: "/funding-playbook", public_page_inferred: true }
+      : {};
+    return { ...row, ...source, profile_id: `profile-${row.id}`, projected_fee_economics: feeProjection(), closing_milestone:{date:"2026-01-01",source:"saved_plan",label:"Planned funding",is_actual:false,status:"planned",edit_action:"edit_plan"}, funding_opportunity: row.id === "green" && inline && summary ? { ...summary, state: inline.state || summary.state, metrics: inline.metrics } : summary };
   };
   await page.route(`${BASE}/**`, async route => {
     const request = route.request(), url = new URL(request.url()), pathname = url.pathname;
@@ -84,7 +95,26 @@ async function open(page: Page, view: "files" | "pipeline" = "files", role = "su
     if (pathname === "/globals.css") return route.fulfill({ contentType: "text/css", body: globalCss });
     if (pathname === "/extras.css") return route.fulfill({ contentType: "text/css", body: extrasCss });
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (pathname === "/api/v1/auth/me") return json({ id: request.headers().authorization === "Bearer staff-b" ? "other-user" : "desk-user", email: "desk@example.test", role: state.revoked || request.headers().authorization === "Bearer staff-b" ? "client" : state.role });
+    if (pathname === "/api/v1/auth/me") return json({ account_status: "active", id: request.headers().authorization === "Bearer staff-b" ? "other-user" : "desk-user", email: "desk@example.test", role: state.revoked || request.headers().authorization === "Bearer staff-b" ? "client" : state.role });
+    if (applications && pathname === `/api/v1/operator-files/${playbookId}/playbook-review`) {
+      state.writes.push({ path: pathname, body: request.postDataJSON() });
+      if (state.conflict) {
+        state.conflict = false;
+        playbook.alert_id = nextAlertId;
+        playbook.stage = "completed";
+        return json({ detail: "Activity changed" }, 409);
+      }
+      playbook.acknowledged_at = at;
+      return json(playbook);
+    }
+    if (applications && pathname.startsWith(`/api/v1/admin/working-capital/reviews/${capitalId}`)) {
+      if (request.method() === "PATCH") {
+        state.writes.push({ path: pathname, body: request.postDataJSON() });
+        capital.status = capital.review_status = "needs_information";
+        capital.revision += 1;
+      } else state.detailReads += 1;
+      return json(capital);
+    }
     if (pathname.includes("/funding-opportunities/")) {
       const id = pathname.split("/")[5]?.replace("profile-", "") || "green";
       const captured = detail(id), delayed = state.delay;
@@ -119,6 +149,69 @@ const review = (page: Page, name = "Sample Fabrication LLC") => page.getByRole("
 const drawer = (page: Page, name = "Sample Fabrication LLC") => page.getByRole("dialog", { name: `Funding opportunity — ${name}`, exact: true });
 const financials = (page: Page, name = "Sample Fabrication LLC") => page.getByLabel(`Inline financials for ${name}`, { exact: true });
 const shot = (page: Page, name: string, project: string) => process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`) }) : Promise.resolve();
+test("Pipeline surfaces both public submissions, filters failures and opens the real review form", async ({ page }, info) => {
+  const { state, errors } = await open(page, "pipeline", "super_admin", undefined, true);
+  await page.getByRole("button", { name: /2 Awaiting review/i }).click();
+  await expect(page.getByLabel("Application review filter")).toHaveValue("attention");
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "/working-capital" })).toHaveAttribute("href", "https://qualifiedcommercial.com/working-capital");
+  await expect(page.getByText("Likely page · inferred")).toBeVisible();
+  await expect(page.getByText("Email failed")).toBeVisible();
+  await expect(page.getByText("Email delivered")).toBeVisible();
+  await shot(page, "pipeline-applications", info.project.name);
+  await page.getByLabel("Public page filter").selectOption("/funding-playbook");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: /Review Funding Playbook/ })).toHaveAttribute("href", "/pipeline?playbook=" + playbookId);
+  await page.getByRole("button", { name: "1 email alert needs attention" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await page.getByRole("button", { name: "Actions for Sample Fabrication LLC" }).click();
+  await expect(page.getByRole("menuitem", { name: "Open documents" })).toHaveAttribute("href", "/files/green?section=documents");
+  await page.getByRole("menuitem", { name: "Review working capital" }).click();
+  const panel = page.getByRole("dialog");
+  await expect(panel.getByRole("link", { name: "Open file" })).toHaveAttribute("href", "/files/green");
+  expect(state.writes).toEqual([]);
+  await panel.getByRole("button", { name: "Verify application" }).click();
+  await panel.getByLabel("Verification note").fill("Additional documents required.");
+  await panel.getByRole("button", { name: "Save staff review" }).click();
+  await expect(panel.getByText("Staff review saved.")).toBeVisible();
+  expect(state.writes).toEqual([{ path: `/api/v1/admin/working-capital/reviews/${capitalId}/verification`, body: expect.objectContaining({ expected_revision: 7, disposition: "needs_information" }) }]);
+  expect(errors).toEqual([]);
+});
+
+test("Files and pending email links open Playbook, require explicit review of a new milestone", async ({ page }) => {
+  const { state, errors } = await open(page, "files", "loan_exec", undefined, true);
+  await expect(page.getByRole("link", { name: "/funding-playbook" })).toHaveAttribute("href", "https://qualifiedcommercial.com/funding-playbook");
+  await expect(page.getByRole("link", { name: /Review working capital for/ })).toHaveAttribute("href", "/pipeline?review=" + capitalId);
+  await expect(page.getByText("Email failed")).toHaveCount(0);
+  await page.goto(BASE + "/pipeline?attention=pending");
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await expect(page.getByLabel("Application email status")).toHaveCount(0);
+  await page.getByRole("link", { name: /Review Funding Playbook/ }).click();
+  const panel = page.getByRole("dialog");
+  await expect(panel.getByText("Playbook signup")).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Open file" })).toHaveAttribute("href", "/files/" + playbookId);
+  expect(state.writes).toEqual([]);
+  state.conflict = true;
+  await panel.getByRole("button", { name: "Mark reviewed" }).click();
+  await expect(panel.getByText(/The lead changed/)).toBeVisible();
+  await expect(panel.getByText("Playbook completed")).toBeVisible();
+  await panel.getByRole("button", { name: "Mark reviewed" }).click();
+  await expect(panel.getByRole("button", { name: "Mark reviewed" })).toHaveCount(0);
+  expect(state.writes.map(item => item.body)).toEqual([{ alert_id: alertId }, { alert_id: nextAlertId }]);
+  expect(errors).toEqual([]);
+});
+
+test("Other roles cannot access review data or review actions", async ({ page }) => {
+  const { state } = await open(page, "pipeline", "agent", undefined, true);
+  await page.goto(BASE + "/pipeline?review=" + capitalId);
+  await expect(page.getByText("Sample Fabrication LLC", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Application review filter")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("/working-capital")).toHaveCount(0);
+  expect(state.detailReads).toBe(0);
+  expect(state.writes).toEqual([]);
+});
+
 async function financialGrid(page: Page) {
   const items = financials(page).locator(":scope > div");
   await expect(items).toHaveCount(4);
