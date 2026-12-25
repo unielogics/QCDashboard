@@ -1,6 +1,5 @@
-import { coverageCurrencyComparable } from "./coverageReview";
 import { isExcludedDscrAddBack } from "./cockpitSimulation";
-import { currentMetrics } from "./financialsOverview";
+import { coverageBasis } from "./financialsOverview";
 import { money, multiple, type FinancialCockpit, type FinancialPlanWrite } from "./financialCockpit";
 import type { FinancingLoan, FinancingPlan, FinancingRecord } from "./financingPlan";
 import type { FinancingProjection } from "./financingProjection";
@@ -114,24 +113,9 @@ export function importFilePlan(cockpit: FinancialCockpit): FinancingPlan {
   };
 }
 
-export function financingInputs(cockpit: FinancialCockpit, evaluation: OperatingEvaluation | null | undefined, plan: FinancingPlan) {
-  const current = currentMetrics(cockpit);
-  const debt = cockpit.debt?.service;
-  const headline = cockpit.dscr?.headline;
-  const currencies = [debt?.currency, cockpit.baseline?.debt_service?.currency, headline?.denominator_currency].filter(Boolean);
-  const sourceConflict = debt?.identity_association_conflict || debt?.declaration_conflict ||
-    ["conflicting_accepted_schedule", "unconfirmed_accepted_schedule"].includes(debt?.currency_basis ?? "");
-  const usd = !sourceConflict && currencies.every(code => code === "USD");
-  const baseline = usd ? debt?.monthly ?? cockpit.baseline?.debt_service?.current_monthly ??
-    (current.debt_service != null ? current.debt_service / 12 : cockpit.dscr?.no_debt ? 0 : null) : null;
-  const incomeCurrency = cockpit.baseline?.source?.currency ?? cockpit.ebitda?.headline?.currency ?? headline?.numerator_currency;
-  const candidate = headline ?? cockpit.dscr?.candidates?.find(row => row.numerator != null && Number.isFinite(row.numerator));
-  const review = candidate && cockpit.metric_review?.calculations?.find(row => row.key === "dscr." + candidate.key);
-  const comparable = usd && (!incomeCurrency || incomeCurrency === "USD") && candidate?.currency_status !== "mismatch" &&
-    review?.currency_comparable !== false && review?.currency_status !== "mismatch" && candidate?.currency_comparable !== false &&
-    ((cockpit.dscr && coverageCurrencyComparable(cockpit)) ||
-      (currencies.length > 0 && incomeCurrency === "USD"));
-  const sourceEbitda = comparable ? current.ebitda ?? null : null;
+export function financingInputs(cockpit: FinancialCockpit, evaluation: OperatingEvaluation | null | undefined, plan: FinancingPlan,
+  preview?: { monthly: number | null }) {
+  const { baseline, sourceEbitda, usd, comparable } = coverageBasis(cockpit, preview);
   const documented = usd ? plan.income_override ?? sourceEbitda : null;
   const adjustments = plan.add_backs.reduce((total, item) => total + item.amount, 0);
   const adjusted = (value: number | null | undefined) => value == null ? null : value + adjustments;

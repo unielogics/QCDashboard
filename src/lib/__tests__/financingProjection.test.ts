@@ -178,6 +178,10 @@ describe("multiple loans on one file", () => {
     expect(later.firstYear.service).toBeNull();
     expect(later.errors).toEqual([]);
     expect(later.warnings[0]).toContain("saved payoff");
+    const settled = projectFinancing(p, [], 500, 50_000, 50_000, record, false, new Set(["d"]));
+    expect(settled.loans.a.amount).toBe(10_000);
+    expect(settled.phases[0].retained).toBe(500);
+    expect(settled.firstYear.service).toBeGreaterThan(6_000);
   });
 
   it("posts a single monthly extra payment on a business-day loan before pricing the takeout", () => {

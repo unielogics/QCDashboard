@@ -19,6 +19,7 @@ import { Adjustments, FinancingSummary, Phases } from "./FinancingSummary";
 import { AssignmentTable, LoanTable, ServicingTable } from "./FinancingTables";
 import { FinancingTerms } from "./FinancingTerms";
 import { LoanApprovals } from "./LoanApprovals";
+import { isActiveFinancialDebt, type FinancialDebtRow } from "@/lib/financialWorkspaceApi";
 import { printDebtSchedule } from "./printDebtSchedule";
 import { printFinancingPlan } from "./printFinancingPlan";
 import s from "./Financing.module.css";
@@ -56,22 +57,34 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
   const pending = useBackgroundSaves().isPendingProfile(profileId);
   const earningsPlan = usePlanSummary(profileId);
   const evaluation = earningsPlan.data?.evaluation ?? cockpit.operating_plan?.evaluation;
-  const debts = useMemo(() => cockpit.debt.obligations.filter(row => row.kind !== "payee"), [cockpit]);
+  const preview = cockpit.debt.review?.preview;
+  const filedDebts = useMemo(() => cockpit.debt.obligations.filter(row => row.kind !== "payee"), [cockpit]);
+  const debts = preview?.obligations ?? filedDebts;
+  useEffect(() => {
+    // Do not silently reselect a restored debt that was removed while staged.
+    setPayoffIds(ids => ids.some(id => !debts.some(row => row.id === id))
+      ? ids.filter(id => debts.some(row => row.id === id)) : ids);
+  }, [debts]);
   const programs = useMemo(() => publishedFinancingPrograms(catalog.isError ? [] : catalog.data ?? []), [catalog.isError, catalog.data]);
-  const inputs = financingInputs(cockpit, evaluation, plan);
+  const inputs = financingInputs(cockpit, evaluation, plan, preview);
   const original = financingInputs(cockpit, evaluation, saved);
+  const monthlyChange = preview && inputs.baseline != null && original.baseline != null
+    ? Math.round((inputs.baseline - original.baseline) * 100) / 100 : 0;
   const { annual, earnings } = inputs;
-  const projection = useMemo(() => projectFinancing(plan, debts, inputs.baseline, annual, inputs.documented, record),
-    [plan, debts, inputs.baseline, annual, inputs.documented, record]);
-  const previous = useMemo(() => projectFinancing(saved, debts, original.baseline, original.annual, original.documented, record, true),
-    [saved, debts, original.baseline, original.annual, original.documented, record]);
+  const scheduleRows = cockpit.debt.review?.workspace?.body?.debts as FinancialDebtRow[] | undefined;
+  const projection = useMemo(() => {
+    const excluded = new Set(scheduleRows?.filter(row => !isActiveFinancialDebt(row)).map(row => "row:" + row.id));
+    return projectFinancing(plan, debts, inputs.baseline, annual, inputs.documented, record, false, excluded);
+  }, [plan, debts, inputs.baseline, annual, inputs.documented, record, scheduleRows]);
+  const previous = useMemo(() => projectFinancing(saved, filedDebts, original.baseline, original.annual, original.documented, record, true),
+    [saved, filedDebts, original.baseline, original.annual, original.documented, record]);
   const selected = plan.loans.find(row => row.id === selection) ?? plan.loans.find(row => row.included) ?? plan.loans[0];
   const selectedId = selected?.id ?? "";
   const included = plan.loans.filter(row => row.included);
   const staged = debts.filter(debt => payoffIds.includes(debt.id) && !included.some(loan => loan.debt_ids.includes(debt.id)));
   const building = staged.length > 0;
   const dirty = store.dirty || building;
-  const debtChanged = record && financingNeedsRefresh(record, debts);
+  const debtChanged = record && financingNeedsRefresh(record, filedDebts);
   const imported = !record?.plan && !!plan.loans.length;
   const changed = dirty || imported || !!debtChanged;
   const locked = !canEdit || busy || pending;
@@ -130,7 +143,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
     edit(resolve && selected.included ? setLoanIncluded(next, selectedId, true) : next);
   }
   function printDebts() {
-    const printed = printDebtSchedule(businessName, debts.map(row => [row.lender, row.category, money(row.monthly,2), money(row.balance,2), row.balance_as_of ?? "—", row.payoff_requires_review ? "Review" : money(row.payoff,2)]));
+    const printed = printDebtSchedule(preview ? businessName + " · Working draft" : businessName, debts.map(row => [row.lender, row.category, money(row.monthly,2), money(row.balance,2), row.balance_as_of ?? "—", row.payoff_requires_review ? "Review" : money(row.payoff,2)]));
     if (!printed) setMessage("Allow pop-ups to print the debt schedule.");
   }
 
@@ -169,14 +182,14 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
   const shared = { plan, projection, debts, annual, onChange: edit };
   const comparison = { plan, projection, saved: previous, savedPlan: saved, hasSaved: !!record.plan, documented: inputs.sourceEbitda };
   const table = <LoanTable plan={plan} record={record} projection={projection} selectedId={selectedId} onSelect={id => open("refinance", id)}
-    onInclude={include} onDecision={id => { select(id); view.onChange("decision"); }} fit={fit} overview={tab === "overview"} dirty={changed} />;
-  const canPrint = !changed && !!record.plan && included.length > 0 && !issues.length;
+    onInclude={include} onDecision={id => { select(id); view.onChange("decision"); }} fit={fit} overview={tab === "overview"} dirty={changed || !!preview} />;
+  const canPrint = !preview && !changed && !!record.plan && included.length > 0 && !issues.length;
   const printPlan = () => {
     if (!printFinancingPlan(businessName, record, previous, debts, original.annual)) setMessage("Save a plan with an included loan and allow pop-ups to print.");
   };
   const active = selected && projection.loans[selectedId];
   const stage = selected?.included && included.length === 1 && record.decisions[selectedId]?.closing !== "funded"
-    && active?.amount && !selected.extra_monthly && !selected.takeout_id && !changed && !projection.warnings.length && !issues.length ? () => {
+    && active?.amount && !selected.extra_monthly && !selected.takeout_id && !preview && !changed && !projection.warnings.length && !issues.length ? () => {
     const reason = onStage(underwritingDraft(plan, selected, active.amount!));
     setMessage(reason ?? "Copied to the underwriting draft for review. Save there to update official terms.");
   } : undefined;
@@ -191,6 +204,21 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
       }
     }} onStage={stage} onDetails={details => open(details ? "details" : "refinance", selected.id)} />;
   return <div className={s.workspace}>
+    {preview && tab !== "earnings" && <div className={s.draftBar} role="status">
+      <div>
+        <div className={s.row}>
+          <CellChip tone="warn">Working debt schedule</CellChip>
+          <strong>{debts.length} active · {preview.excluded_count} excluded</strong>
+          <span>{inputs.baseline == null ? "Debt service pending" : money(inputs.baseline, 2) + " / month"}</span>
+          {monthlyChange !== 0 && <span>{money(Math.abs(monthlyChange), 2)} {monthlyChange < 0 ? "less" : "more"} per month than the saved figures</span>}
+          {preview.balance != null && inputs.usd && <span>{money(preview.balance, 2)} outstanding</span>}
+        </div>
+        <p>{preview.complete ? "Save version to use these figures for financing decisions and official documents."
+          : !debts.length ? "Restore a debt or confirm no outstanding debt in the schedule."
+          : "Review incomplete obligations before saving a version."}</p>
+      </div>
+      <Btn size="sm" onClick={() => onReview("schedule")}>Review schedule</Btn>
+    </div>}
     {(tab !== "earnings" || changed) && <fieldset className={s.stack} disabled={locked}>
       {tab !== "earnings" && <FinancingSummary {...shared} earnings={earnings} filingSettings={filingSettings} decisions={record.decisions} />}
       {tab !== "coverage" && changed && <div className={s.row}><CellChip tone="warn">{dirty ? "Unsaved changes" : debtChanged ? "Payoffs changed" : "From file terms"}</CellChip>
@@ -244,7 +272,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
                 { label: "Clear working selection", tone: "danger", onSelect: () => edit({ ...plan, loans: plan.loans.map(row => ({ ...row, included: false })) }) },
               ]} />
               <Btn size="sm" disabled={!dirty || locked} onClick={() => { store.discard(); setPayoffIds([]); setMessage(""); }}>Discard changes</Btn>
-              <Btn size="sm" variant="pri" disabled={!changed || building || stale || locked || !!issues.length} onClick={() => {
+              <Btn size="sm" variant="pri" disabled={!!preview || !changed || building || stale || locked || !!issues.length} onClick={() => {
                 setMessage(""); void store.persist().then(() => setMessage("Financing plan saved.")).catch(() => {});
               }}>{busy ? "Saving…" : "Save plan"}</Btn>
             </div>
@@ -252,14 +280,14 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
           <div className={s.segment} role="group" aria-label="Coverage plan views">
             {(Object.keys(views) as Section[]).map(key => <button type="button" key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{views[key]}</button>)}
           </div>
-          {section === "refinance" && <PlanComparison {...comparison} />}
+          {section === "refinance" && <PlanComparison {...comparison} activeDebts={debts} />}
           {building ? <div className={s.row + " " + s.planNote}>
             <button type="button" className={s.link} onClick={() => { setSection("refinance"); scrollToId("financing-debts"); }}>
               {staged.length} {staged.length === 1 ? "debt selected" : "debts selected"} for a new loan
             </button>
             <span>Plan totals exclude this preview. Create a loan or clear the selection to save.</span>
             <Btn size="sm" disabled={locked} onClick={() => setPayoffIds([])}>Clear selection</Btn>
-          </div> : <p className={s.planNote}>Saving updates the coverage plan. Client terms and funding require separate review.</p>}
+          </div> : <p className={s.planNote}>{preview ? "Save the debt schedule version before saving this plan." : "Saving updates the coverage plan. Client terms and funding require separate review."}</p>}
         </section>}
 
     {stale && <Callout tone="warn">A newer revision was saved elsewhere. Review your draft, then discard changes to load the latest revision.</Callout>}
@@ -271,7 +299,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
 
     {tab === "coverage" && <fieldset className={s.stack} disabled={locked && section !== "impact"}>
       {section === "refinance" && <>
-        <AssignmentTable plan={plan} record={record} annual={annual} debts={debts} profileId={profileId} onChange={edit}
+        <AssignmentTable plan={plan} record={record} annual={annual} debts={debts} working={!!preview} profileId={profileId} onChange={edit}
           staged={staged} onStage={setPayoffIds} createLoan={programMenu("Create loan")} baseline={inputs.baseline} usd={inputs.usd}
           onSchedule={() => onReview("schedule")} onPrint={printDebts} onRefresh={onRefresh}>
           <section className={s.financingOptions} aria-label="Financing in this plan">
@@ -304,7 +332,7 @@ export function FinancingWorkspace({ cockpit, businessName, onReview, onRefresh,
     </section>}
     <div className={s.retained} hidden={tab !== "decision"}>
       {plan.loans.length ? <LoanApprovals plan={plan} record={record} projection={projection} selectedId={selectedId} onSelect={select} onEdit={id => open("refinance",id)} dirty={changed || stale}
-        canEdit={!locked} canApprove={!locked} onSave={store.persist} fit={fit} onOpenTerms={() => scrollToId("financials-recorded-terms")} /> :
+        canEdit={!locked && !preview} canApprove={!locked && !preview} onSave={store.persist} fit={fit} onOpenTerms={() => scrollToId("financials-recorded-terms")} /> :
         <section className={s.card}><div className={s.heading}><h3>Track a proposed loan</h3>{addButton}</div><p>Save a loan to track its decisions independently. Existing file terms are below.</p></section>}
     </div>
     {(tab === "overview" || tab === "decision") && <ServicingTable record={record} />}

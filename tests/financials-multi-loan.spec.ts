@@ -4,7 +4,7 @@ import type { FinancingDecisionWrite, FinancingLoan, FinancingPlan, FinancingRec
 import type { PublicFundingProgram } from "../src/lib/fundingPrograms";
 import { referenceWorkspace } from "../src/lib/__tests__/fixtures/earningsPlanReferencePlan";
 import { initialDecision } from "../src/lib/loanApprovals";
-import { WORKSPACE_PROFILE } from "./fixtures/fileWorkspaceNavigation";
+import { workspaceFinancial, WORKSPACE_PROFILE } from "./fixtures/fileWorkspaceNavigation";
 import { assertRuntimeErrors, financialCockpitFixture, fixture } from "./fixtures/financialDecisions";
 
 test.setTimeout(120_000);
@@ -358,6 +358,143 @@ test("add only published, ready programs, link, discard, and resolve a conflicti
   await expect(amount(page)).toHaveValue("30000");
   await region(page, "Coverage plan").getByRole("button", { name: "Discard changes" }).click();
   await expect(amount(page)).toHaveValue("25500");
+  await assertRuntimeErrors(f.errors);
+});
+
+test("working debt schedule drives coverage before filing and drops paid-off payments exactly once", async ({ page }) => {
+  const api = emptyPlan([]);
+  const base = cockpit();
+  // Synthetic five-to-four obligation case. Keep the official figures stale until filing.
+  const row = (key: number, lender: string, monthly: number, balance: number) => ({
+    ...base.debt.obligations[1], id: "row:94000000-0000-4000-8000-00000000000" + key,
+    lender, monthly, balance, payoff: balance, original_amount: balance,
+  });
+  const line = row(1, "Citizens", 2_500, 250_000);
+  const working = [
+    row(2, "Credibly", 22_988, 237_000), row(3, "On Deck", 12_080, 102_109.20),
+    row(4, "Finvest", 3_200, 35_000), row(5, "Revenue", 11_176, 91_897.13),
+  ];
+  const original = [line, { ...working[0], balance: 280_000, payoff: 280_000 }, ...working.slice(1)];
+  const actions: string[] = [];
+  let removed: "mark_paid_off" | "delete" | null = null, filed = false;
+  function scheduleSnapshot() {
+    const draft = workspaceFinancial("debt_schedule", 4 + actions.length, filed);
+    draft.body.debts = [line, ...working].map(item => ({
+      id: item.id.slice(4), lender: item.lender, balance: String(item.balance), monthly_payment: String(item.monthly),
+      status: item === line && removed ? "dismissed" : "active",
+      ...(item === line && removed === "mark_paid_off" && { evidence: { removed: { reason: "paid_off" } } }),
+    }));
+    draft.completion!.active_rows = removed ? 4 : 5;
+    if (filed) {
+      draft.accepted_version_id = draft.current_version_id;
+      draft.accepted_completion = draft.completion;
+    }
+    return draft;
+  }
+  const earnings = 741_660;
+  const f = await fixture(page, { financialTab: "coverage", mock: (url, request) => {
+    const draft = scheduleSnapshot();
+    if (request.method() === "POST" && url.endsWith("/financial-workspace/debts/actions")) {
+      const { op } = request.postDataJSON();
+      expect(["mark_paid_off", "restore", "delete"]).toContain(op);
+      expect(request.postDataJSON()).toEqual({
+        row_id: line.id.slice(4), op, expected_revision: draft.draft.revision, family_id: draft.family_id,
+      });
+      actions.push(op);
+      removed = op === "restore" ? null : op;
+      return { body: scheduleSnapshot() };
+    }
+    if (request.method() === "GET" && url.endsWith("/financial-workspace")) return { body: draft };
+    if (request.method() !== "GET" || !url.endsWith("/financial-cockpit")) return api.mock(url, request);
+    const obligations = filed ? working : original;
+    const monthly = filed ? 49_444 : 51_944, annual = monthly * 12;
+    const preview = { obligations: removed ? working : [line, ...working], complete: true, excluded_count: removed ? 1 : 0,
+      no_debt: false, monthly: removed ? 49_444 : 51_944, balance: removed ? 466_006.33 : 716_006.33 };
+    const headline = { ...base.dscr.headline, numerator: earnings, denominator: annual, value: earnings / annual };
+    return { body: {
+      ...base, coverage: { ...base.coverage, debt_rows: obligations.length },
+      baseline: { metrics: { current: { debt_service: annual, ebitda: earnings, dscr: earnings / annual, free_cash_flow: earnings - annual } } },
+      dscr: { ...base.dscr, headline, candidates: [headline] },
+      debt: {
+        ...base.debt, obligations, service: { ...base.debt.service, monthly, annual },
+        rows: obligations.map(item => ({ ...item, id: item.id.slice(4), monthly_payment: item.monthly, payoff_amount: item.payoff })),
+        schedule: { ...base.debt.schedule, rows: obligations.length },
+        review: {
+          workspace: draft, candidates: [], working: { complete: true, active_rows: preview.obligations.length, monthly: preview.monthly },
+          published: { version_id: draft.accepted_version_id ?? null, complete: filed, monthly },
+          ...(!filed && { preview }),
+        },
+      },
+    } };
+  } });
+  const save = region(page, "Coverage plan").getByRole("button", { name: "Save plan", exact: true });
+  const banner = page.getByRole("status").filter({ hasText: "Working debt schedule" });
+  const dialog = page.getByRole("dialog", { name: /Advanced financial review/ });
+  const review = banner.getByRole("button", { name: "Review schedule" });
+  async function excludeLine(paidOff: boolean) {
+    await review.click();
+    await dialog.getByRole("button", { name: "Manage Citizens" }).click();
+    await page.getByRole("menuitem", { name: paidOff ? "Already paid off…" : "Remove row…" }).click();
+    await page.getByRole("button", { name: paidOff ? "Mark as already paid off" : "Remove from schedule" }).click();
+    await expect(dialog.getByRole("table")).toContainText("$466,006.33");
+    await expect(dialog.getByRole("table")).toContainText("$49,444.00");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(banner).toContainText("4 active · 1 excluded");
+    await expect(banner).toContainText("$466,006.33 outstanding");
+    await expect(banner).toContainText("$2,500.00 less per month");
+  }
+  const assertWorking = async () => {
+    await expect(table(page, "Debt schedule").getByRole("checkbox")).toHaveCount(4);
+    await expect(payoff(page, "Citizens")).toHaveCount(0);
+    await expect(debtRow(page, "Credibly")).toContainText("$237,000");
+    await expect(debtRow(page, "Credibly")).not.toContainText("$280,000");
+    await expect(planHeader(page)).toContainText("$49,444");
+    await expect(totals(page)).toContainText("$593,328");
+    await expect(totals(page)).toContainText("1.25x");
+    const ebitda = region(page, "First-year impact").getByRole("group", { name: "Annual EBITDA" });
+    await expect(ebitda).toContainText("$741,660");
+    await expect(ebitda).toContainText("No change");
+  };
+  await expect(planHeader(page)).toContainText("$51,944");
+  await expect(totals(page)).toContainText("1.19x");
+  await payoff(page, "Citizens").check();
+  await excludeLine(true);
+  await assertWorking();
+  await expect(whatIf(page)).toHaveCount(0);
+  await review.click();
+  await dialog.getByText(/1 excluded row · kept for history/).click();
+  await expect(dialog).toContainText("Citizens · Already paid off");
+  await dialog.getByRole("button", { name: "Restore Citizens" }).click();
+  await page.getByRole("button", { name: "Restore to schedule" }).click();
+  await expect(dialog.getByRole("table")).toContainText("$51,944.00");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(payoff(page, "Citizens")).toBeVisible();
+  await expect(payoff(page, "Citizens")).not.toBeChecked();
+  await expect(totals(page)).toContainText("$623,328");
+  await expect(totals(page)).toContainText("1.19x");
+  await excludeLine(false);
+  await assertWorking();
+  await page.getByLabel("Month 1 funding date").fill("2027-01-15");
+  await expect(region(page, "Coverage plan")).toContainText("Unsaved changes");
+  await expect(save).toBeDisabled();
+
+  await tab(page, "Statements and bank").click();
+  const strip = region(page, "Debt coverage and financial review");
+  await expect(strip.locator('[data-metric="debt_service"]')).toContainText("$593,328");
+  await expect(strip.locator('[data-metric="dscr"]')).toContainText("1.25x");
+  await expect(strip.locator('[data-metric="free_cash_flow"]')).toContainText("$148,332");
+  await expect(strip.locator('[data-metric="ebitda"]')).toContainText("$741,660");
+  // The filed schedule now matches the preview. A refetch keeps the plan edit and unlocks save.
+  filed = true;
+  await page.getByRole("button", { name: "Refresh the figures", exact: true }).click();
+  await tab(page, "Coverage plan").click();
+  await expect(page.getByLabel("Month 1 funding date")).toHaveValue("2027-01-15");
+  await assertWorking();
+  await expect(banner).toHaveCount(0);
+  await expect(save).toBeEnabled();
+  expect(actions).toEqual(["mark_paid_off", "restore", "delete"]);
+  expect(api.saves).toEqual([]);
+  expect(f.writes).toEqual([]);
   await assertRuntimeErrors(f.errors);
 });
 

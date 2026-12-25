@@ -265,7 +265,7 @@ function estimateLoans(plan: FinancingPlan, debts: Map<string, Obligation>, erro
 export function projectFinancing(
   plan: FinancingPlan, debts: Obligation[], baselineMonthly: number | null,
   annualIncome: number | null, documentedAnnual: number | null,
-  record?: FinancingRecord, useSavedPayoffs = false,
+  record?: FinancingRecord, useSavedPayoffs = false, excluded?: ReadonlySet<string>,
 ): FinancingProjection {
   const errors: string[] = [], warnings: string[] = [];
   const selected = plan.loans.filter(loan => loan.included);
@@ -305,6 +305,7 @@ export function projectFinancing(
     for (const id of loan.debt_ids) {
       const debt = byDebt.get(id);
       // Repayment terms can be frozen. Only a payment still on today's schedule can be removed.
+      if (!debt && excluded?.has(id) && record?.decisions[loan.id]?.closing === "funded") continue;
       if (!debt || debt.in_debt_service) {
         removals.set(id, start);
         if (debt && !nonnegative(debt.monthly)) warnings.push(`Confirm the monthly payment for ${debt.lender}.`);

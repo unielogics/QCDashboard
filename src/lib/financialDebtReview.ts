@@ -1,6 +1,6 @@
 import type { AuthedApi } from "./worksheetApi";
 import type { FinancialWorkspaceSnapshot } from "./financialWorkspaceApi";
-import type { PayeeKind, RecurringPayee } from "./financialCockpit";
+import type { Obligation, PayeeKind, RecurringPayee } from "./financialCockpit";
 
 export type FinancialDebtCandidate = {
   key: string; vendor_key: string; payee: string; kind: PayeeKind; kind_label: string;
@@ -15,6 +15,14 @@ export type FinancialDebtCandidate = {
 };
 export type FinancialDebtReviewWorkspace = Pick<FinancialWorkspaceSnapshot, "family_id" | "body" | "draft" | "completion" | "accepted_completion" | "accepted_version_id" | "current_version_id">;
 export type FinancialDebtReview = {
+  preview?: {
+    obligations: Obligation[];
+    monthly: number | null;
+    balance: number | null;
+    complete: boolean;
+    excluded_count: number;
+    no_debt: boolean;
+  };
   workspace: FinancialDebtReviewWorkspace;
   candidates: FinancialDebtCandidate[];
   working: { complete: boolean; active_rows: number; monthly: number | null };
