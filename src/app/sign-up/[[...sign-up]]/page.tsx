@@ -150,9 +150,15 @@ export default function SignUpPage() {
             >
               Funding / AI / Communications Disclosure
             </Link>
-            {partnerInvitation ? "." : ", and consent under the TCPA to receive email and SMS communications about my loan file (reply STOP to opt out at any time)."}
+            {partnerInvitation ? "." : ", and agree to receive emails about my loan file."}
           </span>
         </label>
+        {!partnerInvitation && (
+          <p style={{ margin: "10px 0 0 28px", color: "#CBD5E1", fontSize: 13, lineHeight: 1.55 }}>
+            Text messages are optional. When you enter a mobile number on your application, you can choose
+            Customer Care texts and marketing texts separately. Creating an account does not sign you up for either.
+          </p>
+        )}
         {!partnerInvitation && <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 12, color: "#E2E8F0", fontSize: 13 }}>
           <input type="checkbox" checked={emailMarketing} onChange={(e) => {
             setEmailMarketing(e.target.checked);
@@ -183,7 +189,7 @@ export default function SignUpPage() {
           }}
         >
           {accepted
-            ? "✓ Consent recorded — you can create your account below."
+            ? "✓ Documents accepted — you can create your account below."
             : "Check the box to enable account creation."}
         </div>
       </div>

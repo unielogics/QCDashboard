@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { QCMark } from "@/components/QCMark";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
-import { NO_SMS_CHOICES, OnboardingConsent, smsChoicesBody } from "@/components/intake/OnboardingConsent";
+import { OnboardingConsent, smsChoicesBody, useApplicationChoices } from "@/components/intake/OnboardingConsent";
 import { apiBase } from "@/lib/api";
 import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
 import { BUSINESS_ROOM_STORAGE_KEY, businessFundingAttribution, optionalBusinessAmount } from "@/lib/businessFundingIntake";
@@ -22,7 +22,7 @@ export default function BusinessFundingIntakePage() {
   const [profile, setProfile] = useState(emptyBusinessProfile);
   const [amount, setAmount] = useState(""); const [years, setYears] = useState(""); const [creditBand, setCreditBand] = useState("");
   const [pin, setPin] = useState(""); const [confirmation, setConfirmation] = useState("");
-  const [legal, setLegal] = useState(false); const [sms, setSms] = useState(NO_SMS_CHOICES);
+  const [legal, setLegal] = useState(false); const [sms, setSms] = useApplicationChoices(contact.phone, contact.email);
   const [resume, setResume] = useState(false); const [savedRoom, setSavedRoom] = useState(""); const [roomLink, setRoomLink] = useState(""); const [resumeEmail, setResumeEmail] = useState("");
   const [notice, setNotice] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [loading, setLoading] = useState(false);
   const booted = useRef(false); const submitting = useRef(false); const attempt = useRef(""); const tracked = useRef(false);
@@ -63,7 +63,7 @@ export default function BusinessFundingIntakePage() {
       setError(es ? "Revise el monto y los años del negocio, o déjelos en blanco si no los conoce." : "Check the amount and years in business, or leave them blank if unknown."); return;
     }
     const pinProblem = chosenRoomPinProblem(pin, confirmation, locale); if (pinProblem) { setError(pinProblem); return; }
-    if (!legal || !sms.email || !sms.transactional) { setError(es ? "Revise y acepte los términos y comunicaciones de la solicitud." : "Review and accept the application terms and communication choices."); return; }
+    if (!legal || !sms.email) { setError(es ? "Acepte los términos y los correos electrónicos sobre su solicitud." : "Accept the terms and agree to receive application emails."); return; }
     submitting.current = true; setBusy(true); attempt.current ||= crypto.randomUUID();
     const attribution = businessFundingAttribution(window.location.search, locale, handoff.current?.attribution);
     try {

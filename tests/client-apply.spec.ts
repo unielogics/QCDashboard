@@ -49,7 +49,7 @@ test.beforeAll(async () => {
     files.find(file => file.path.endsWith(".css"))!.text;
 });
 
-async function open(page: Page, statuses: number[] = [201]) {
+async function open(page: Page, statuses: number[] = [201], disclosureAvailable = true) {
   const posts: Array<Record<string, unknown>> = [];
   await page.route(origin + "/**", route => route.fulfill(route.request().url().endsWith("/bundle.css")
     ? { contentType: "text/css; charset=utf-8", body: css }
@@ -61,7 +61,9 @@ async function open(page: Page, statuses: number[] = [201]) {
     const req = route.request();
     const headers = { "access-control-allow-origin": origin, "access-control-allow-headers": "*" };
     if (req.method() === "OPTIONS") return route.fulfill({ status:204, headers });
-    if (req.url().endsWith("/public/sms-disclosure")) return route.fulfill({ headers, json: { transactional:"Test disclosure", marketing:"Test marketing" } });
+    if (req.url().endsWith("/public/sms-disclosure")) return disclosureAvailable
+      ? route.fulfill({ headers, json: { transactional:"Test disclosure", marketing:"Test marketing" } })
+      : route.fulfill({ headers, status: 404, json: {} });
     expect(req.url()).toBe(apiHost + "/api/v1/buckets/client/intakes/start");
     expect(req.method()).toBe("POST");
     posts.push(req.postDataJSON());
@@ -79,7 +81,7 @@ async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-async function complete(page: Page, variant: Variant) {
+async function complete(page: Page, variant: Variant, chooseTexts = true) {
   await fits(page);
   await page.locator('input[value="' + variant + '"]').check();
   await expect(page.getByLabel("Full name")).toHaveValue("Alex Sample");
@@ -118,7 +120,7 @@ async function complete(page: Page, variant: Variant) {
   await page.getByLabel("Confirm room PIN").fill("123456");
   await page.getByLabel("Terms and privacy").check();
   await page.getByLabel("I agree to receive emails").check();
-  await page.getByLabel("Application messages").check();
+  if (chooseTexts) await page.getByLabel("Application messages").check();
   await expect(page.getByRole("button",{name:"Create application"})).toBeDisabled();
   await page.getByLabel("Create a 6-digit room PIN").fill("638274");
   await page.getByLabel("Confirm room PIN").fill("638274");
@@ -145,6 +147,46 @@ for (const variant of ["main_street","dealer","real_estate"] as const) test("Sta
   if (variant === "main_street") expect(posts[0].intent).toBe("working_capital");
   else expect(posts[0]).not.toHaveProperty("intent");
   expect(await page.evaluate(()=>[sessionStorage.length,localStorage.length])).toEqual([0,0]);
+});
+
+test("An unavailable text disclosure still permits an email-only application", async ({ page }) => {
+  const posts = await open(page, [201], false);
+  await complete(page, "dealer", false);
+  await expect(page.getByText(/You can continue by email/)).toBeVisible();
+  await expect(page.getByLabel("Application messages")).toHaveCount(0);
+  const submit = page.getByRole("button", { name: "Create application" });
+  await page.getByLabel("I agree to receive emails").uncheck();
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("I agree to receive emails").check();
+  await page.getByLabel("Terms and privacy").uncheck();
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("Terms and privacy").check();
+  await submit.click();
+  await expect(page).toHaveURL(origin + "/client/dealer-intakes?intake=" + fileId);
+  expect(posts[0]).toMatchObject({
+    application_email_consent: true, email_marketing_consent: false,
+    sms_transactional_consent: false, sms_marketing_consent: false,
+  });
+});
+
+test("Changing the mobile clears both optional text choices", async ({ page }) => {
+  const posts = await open(page);
+  await complete(page, "dealer");
+  const care = page.getByLabel("Application messages");
+  const marketing = page.getByLabel("Marketing messages");
+  await expect(care).toBeChecked();
+  await expect(marketing).not.toBeChecked();
+  await marketing.check();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByLabel("Mobile phone").fill("4045550169");
+  await page.getByLabel("Mobile phone").fill("4045550167");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Review application" }).click();
+  await expect(care).not.toBeChecked();
+  await expect(marketing).not.toBeChecked();
+  await expect(page.getByLabel("I agree to receive emails")).toBeChecked();
+  expect(posts).toHaveLength(0);
 });
 
 test("Opening an existing file is offered first. Separate creation and retries keep their original key", async ({page}) => {

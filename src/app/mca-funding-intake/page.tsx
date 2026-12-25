@@ -10,7 +10,7 @@ import { clientApiErrorDetail } from "@/lib/clientRoomDocuments";
 import { emitPublicIntakeConversion } from "@/lib/publicIntakeConversion";
 import { emptyMcaIntakeAnswers, mcaDeclarationDoesNotFit, mcaIntakeRequest, mcaPriorTaxYear, MCA_ROOM_STORAGE_KEY, safeMcaRoomUrl, type McaIntakeAnswers, type McaIntakeLocale } from "@/lib/mcaFundingIntake";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
-import { OnboardingConsent, NO_SMS_CHOICES, smsChoicesBody } from "@/components/intake/OnboardingConsent";
+import { OnboardingConsent, smsChoicesBody, useApplicationChoices } from "@/components/intake/OnboardingConsent";
 import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
 import { consumeResourceToken, loadResourceHandoff, resourceAnswerNumber, resourceAmountBand, resourceBusinessAgeBand, resourceTokenForEmail, type ResourceHandoff } from "@/lib/resourceHandoff";
 import styles from "./page.module.css";
@@ -48,7 +48,7 @@ export default function McaFundingIntakePage() {
   const [resumeEmail, setResumeEmail] = useState(""); const [notice, setNotice] = useState("");
   const [pin, setPin] = useState(""); const [confirmPin, setConfirmPin] = useState("");
   const [profile, setProfile] = useState(emptyBusinessProfile);
-  const [sms, setSms] = useState(NO_SMS_CHOICES);
+  const [sms, setSms] = useApplicationChoices(answers.phone, answers.email);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const attempt = useRef(""); const submitting = useRef(false); const startTracked = useRef(false);
@@ -97,7 +97,7 @@ export default function McaFundingIntakePage() {
     if (mcaDeclarationDoesNotFit(answers)) { setError(c.notFit); return; }
     if (step === 1) { setStep(2); return; }
     if (submitting.current) return;
-    if (!Object.values(answers).every((value) => value.trim()) || !validPhone(answers.phone) || !consent || !sms.email || !sms.transactional || !profile.employee_count || newBusinessProfileProblem(profile, locale)) { setError(c.invalid); return; }
+    if (!Object.values(answers).every((value) => value.trim()) || !validPhone(answers.phone) || !consent || !sms.email || !profile.employee_count || newBusinessProfileProblem(profile, locale)) { setError(c.invalid); return; }
     const pinProblem = chosenRoomPinProblem(pin, confirmPin, locale);
     if (pinProblem) { setError(pinProblem); return; }
     submitting.current = true; setBusy(true);

@@ -8,6 +8,20 @@ import { onboardingCopy } from "@/lib/onboardingCopy";
 export type SmsChoices = { email: boolean; emailMarketing: boolean; transactional: boolean; marketing: boolean };
 export const NO_SMS_CHOICES: SmsChoices = { email: false, emailMarketing: false, transactional: false, marketing: false };
 
+// Only the current applicant and mobile can receive the text permissions
+// selected here. Clear both choices even if the original number is restored.
+export function useApplicationChoices(mobile: string, applicant: string) {
+  const [saved, setSaved] = useState({ mobile, applicant, choices: NO_SMS_CHOICES });
+  let choices = saved.choices;
+  if (saved.mobile !== mobile || saved.applicant !== applicant) {
+    choices = saved.applicant !== applicant
+      ? NO_SMS_CHOICES
+      : { ...choices, transactional: false, marketing: false };
+    setSaved({ mobile, applicant, choices });
+  }
+  return [choices, (next: SmsChoices) => setSaved({ mobile, applicant, choices: next })] as const;
+}
+
 export type SmsDisclosure = {
   version: string;
   brand: string;
@@ -24,7 +38,10 @@ let disclosureRequest: Promise<SmsDisclosure> | null = null;
 /** One request per page load, shared by every form that asks. */
 export function loadSmsDisclosure(): Promise<SmsDisclosure> {
   if (!disclosureRequest) {
-    disclosureRequest = api<SmsDisclosure>("/public/sms-disclosure").catch((error) => {
+    disclosureRequest = api<SmsDisclosure>("/public/sms-disclosure").then((copy) => {
+      if (!copy?.transactional?.trim() || !copy?.marketing?.trim()) throw new Error("Incomplete text message disclosure");
+      return copy;
+    }).catch((error) => {
       disclosureRequest = null;
       throw error;
     });
@@ -95,9 +112,9 @@ export function OnboardingConsent({
       {disclosure ? (
         <>
           <label className="onb-consent-row">
-            <input type="checkbox" required checked={sms.transactional} onChange={(event) => onSmsChange({ ...sms, transactional: event.target.checked })} />
+            <input type="checkbox" checked={sms.transactional} onChange={(event) => onSmsChange({ ...sms, transactional: event.target.checked })} />
             <span>
-              <b>{copy.consentAppTitle}<em>{copy.consentRequired}</em></b>
+              <b>{copy.consentAppTitle}<em>{copy.consentOptional}</em></b>
               <small>{disclosure.transactional}</small>
             </span>
           </label>
@@ -110,7 +127,7 @@ export function OnboardingConsent({
           </label>
           {copy.consentEnglishNote ? <p className="onb-consent-note">{copy.consentEnglishNote}</p> : null}
         </>
-      ) : <p role="status">{language === "es" ? "Recargue la página si no aparece el consentimiento por SMS." : "Reload the page if the text message consent does not appear."}</p>}
+      ) : <p role="status">{language === "es" ? "Puede continuar solo con correo electrónico aunque las opciones de SMS no estén disponibles." : "You can continue by email even if the optional text message choices are unavailable."}</p>}
     </fieldset>
   );
 }

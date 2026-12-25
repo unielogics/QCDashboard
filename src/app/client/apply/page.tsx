@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
-import { NO_SMS_CHOICES, OnboardingConsent, smsChoicesBody } from "@/components/intake/OnboardingConsent";
+import { OnboardingConsent, smsChoicesBody, useApplicationChoices } from "@/components/intake/OnboardingConsent";
 import { RoomPinFields } from "@/components/room/RoomPinFields";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
@@ -76,7 +76,7 @@ function ApplicationForm({ user }: { user: User }) {
   const [pin, setPin] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [legal, setLegal] = useState(false);
-  const [sms, setSms] = useState(NO_SMS_CHOICES);
+  const [sms, setSms] = useApplicationChoices(phone, user.id);
   const [existingId, setExistingId] = useState("");
   const [separate, setSeparate] = useState(false);
   const [error, setError] = useState("");
@@ -90,7 +90,7 @@ function ApplicationForm({ user }: { user: User }) {
   const purpose = MAIN_STREET_INTENTS.find(item => item.slug === intent);
   const intentLabel = (item: typeof MAIN_STREET_INTENTS[number]) => es ? intentEs[item.slug] : item.slug === "not_sure" ? "I need help choosing" : item.label;
   const transactionLabel = (item: typeof RE_TRANSACTION_TYPES[number]) => es ? transactionEs[item] : item;
-  const canCreate = legal && sms.email && sms.transactional && !chosenRoomPinProblem(pin, confirmation, locale) && (!existingId || separate);
+  const canCreate = legal && sms.email && !chosenRoomPinProblem(pin, confirmation, locale) && (!existingId || separate);
 
   useEffect(() => () => request.current?.abort(), []);
 

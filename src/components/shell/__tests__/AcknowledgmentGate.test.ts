@@ -45,6 +45,7 @@ describe("platform document acknowledgment", () => {
       const html = render({ documents: [...documents].reverse() });
       expect(html).toContain("I have read them");
       for (const { url } of documents) expect(html).toContain(`href="${url}"`);
+      expect(html.match(/December 25, 2026/g)).toHaveLength(3);
       expect(dates).toHaveBeenCalledTimes(3);
       for (const [, options] of dates.mock.calls) expect(options?.timeZone).toBe("UTC");
     } finally {
@@ -57,6 +58,10 @@ describe("platform document acknowledgment", () => {
     expectRetry(render({
       documents: documents.map((doc) => doc.key === key ? { ...doc, version: "2026-01-01" } : doc),
     }));
+  });
+
+  it("requires acknowledgment of a new revision even on the same date", () => {
+    expectRetry(render({ current: { ...current, terms_version: "2026-12-25" } }));
   });
 
   it("requires three distinct documents and a complete server response", () => {

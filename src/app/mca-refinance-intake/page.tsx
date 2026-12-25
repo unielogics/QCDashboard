@@ -38,7 +38,7 @@ import { validPhone } from "@/lib/formCoerce";
 import { DESCRIPTION_MAX, emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 import { onboardingCopy } from "@/lib/onboardingCopy";
-import { NO_SMS_CHOICES, OnboardingConsent, smsChoicesBody, type SmsChoices } from "@/components/intake/OnboardingConsent";
+import { OnboardingConsent, smsChoicesBody, useApplicationChoices } from "@/components/intake/OnboardingConsent";
 import { clientMcaRequestedDocumentLayout, clientRequestedDocumentNeedsAction, clientRequestedDocumentReviewState, isStaleRequestedDocumentError } from "@/lib/clientRoomDocuments";
 import { isPasswordProtectedPdfUploadError, passwordProtectedPdfUploadNotice } from "@/lib/documentUpload";
 import { lockedEvidencePresentation, unlockedCopyActionState } from "@/lib/lockedEvidence";
@@ -739,7 +739,7 @@ export default function McaRefinanceIntakePage() {
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [roomPin, setRoomPin] = useState("");
   const [roomPinConfirmation, setRoomPinConfirmation] = useState("");
-  const [sms, setSms] = useState<SmsChoices>(NO_SMS_CHOICES);
+  const [sms, setSms] = useApplicationChoices(startForm.phone, startForm.email);
   const [startBusy, setStartBusy] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [seed, setSeed] = useState<Seed>({ payback: null, months: null, freq: null });
@@ -1053,8 +1053,8 @@ export default function McaRefinanceIntakePage() {
     }
     const pinProblem = chosenRoomPinProblem(roomPin, roomPinConfirmation, language ?? "en");
     if (pinProblem) { setStartError(pinProblem); return; }
-    if (!sms.email || !sms.transactional || !/^\d+$/.test(startForm.employee_count ?? "")) {
-      setStartError(language === "es" ? "Ingrese el número de empleados y acepte los mensajes y correos sobre su solicitud." : "Enter the employee count and agree to application texts and emails.");
+    if (!sms.email || !/^\d+$/.test(startForm.employee_count ?? "")) {
+      setStartError(language === "es" ? "Ingrese el número de empleados y acepte recibir correos electrónicos sobre su solicitud." : "Enter the employee count and agree to receive application emails.");
       return;
     }
     if (!legalAccepted) {

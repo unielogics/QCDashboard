@@ -12,7 +12,7 @@ import type { User } from "@/lib/types";
 import { PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
 import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
-import { NO_SMS_CHOICES, OnboardingConsent, smsChoicesBody, type SmsChoices } from "@/components/intake/OnboardingConsent";
+import { OnboardingConsent, smsChoicesBody, useApplicationChoices } from "@/components/intake/OnboardingConsent";
 import {
   clearPendingCapitalReadinessHandoff,
   pendingCapitalReadinessIdempotencyKey,
@@ -40,7 +40,7 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
   const [roomPin, setRoomPin] = useState("");
   const [roomPinConfirmation, setRoomPinConfirmation] = useState("");
   const [businessProfile, setBusinessProfile] = useState(emptyBusinessProfile);
-  const [sms, setSms] = useState<SmsChoices>(NO_SMS_CHOICES);
+  const [sms, setSms] = useApplicationChoices(phone, user.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [existingIntake, setExistingIntake] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export function CapitalReadinessClaimGate({ user }: { user: User }) {
   const es = pending.locale === "es";
   const normalizedPhone = normalizePhone(phone);
   const profileProblem = newBusinessProfileProblem(businessProfile, pending.locale);
-  const canSubmit = businessName.trim().length > 1 && normalizedPhone !== null && profileProblem === null && chosenRoomPinProblem(roomPin, roomPinConfirmation, pending.locale) === null && consented && sms.email && sms.transactional && /^\d+$/.test(businessProfile.employee_count ?? "") && !busy;
+  const canSubmit = businessName.trim().length > 1 && normalizedPhone !== null && profileProblem === null && chosenRoomPinProblem(roomPin, roomPinConfirmation, pending.locale) === null && consented && sms.email && /^\d+$/.test(businessProfile.employee_count ?? "") && !busy;
 
   function finish(intakeId: string) {
     clearPendingCapitalReadinessHandoff();

@@ -40,7 +40,7 @@ import { validPhone } from "@/lib/formCoerce";
 import { emptyBusinessProfile, newBusinessProfileBody, newBusinessProfileProblem } from "@/lib/businessProfile";
 import { BusinessProfileFields } from "@/components/intake/BusinessProfileFields";
 import { onboardingCopy } from "@/lib/onboardingCopy";
-import { NO_SMS_CHOICES, OnboardingConsent, smsChoicesBody, type SmsChoices } from "@/components/intake/OnboardingConsent";
+import { OnboardingConsent, smsChoicesBody, useApplicationChoices, type SmsChoices } from "@/components/intake/OnboardingConsent";
 import { metricProvenance } from "@/lib/intake";
 import type { IntakeChatAction, IntakeChatActionResult } from "@/lib/intake";
 import type { ApplicationCapitalReadinessSnapshot } from "@/lib/capitalReadiness";
@@ -387,7 +387,7 @@ function DealerAIUnderwriterExperience({ experience }: { experience: IntakeExper
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [roomPin, setRoomPin] = useState("");
   const [roomPinConfirmation, setRoomPinConfirmation] = useState("");
-  const [sms, setSms] = useState<SmsChoices>(NO_SMS_CHOICES);
+  const [sms, setSms] = useApplicationChoices(contact.phone, contact.email);
   const [resumeEmail, setResumeEmail] = useState("");
   const [loginCode, setLoginCode] = useState("");
   const [loginCodeSent, setLoginCodeSent] = useState(false);
@@ -595,8 +595,8 @@ function DealerAIUnderwriterExperience({ experience }: { experience: IntakeExper
     }
     const pinProblem = chosenRoomPinProblem(roomPin, roomPinConfirmation, language ?? "en");
     if (pinProblem) { setStatus(pinProblem); return; }
-    if (!sms.email || !sms.transactional || !/^\d+$/.test(contact.employee_count ?? "")) {
-      setStatus(language === "es" ? "Ingrese el número de empleados y acepte los mensajes y correos sobre su solicitud." : "Enter the employee count and agree to application texts and emails.");
+    if (!sms.email || !/^\d+$/.test(contact.employee_count ?? "")) {
+      setStatus(language === "es" ? "Ingrese el número de empleados y acepte recibir correos electrónicos sobre su solicitud." : "Enter the employee count and agree to receive application emails.");
       return;
     }
     if (!legalAccepted) {
