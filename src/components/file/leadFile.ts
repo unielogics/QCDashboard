@@ -1,3 +1,4 @@
+import type { PaidCampaignTags } from "@/lib/paidCampaign";
 import type { NewBusinessProfile } from "@/lib/businessProfile";
 import { type ChipTone } from "@/components/ds";
 import { ApiError } from "@/lib/api";
@@ -157,7 +158,7 @@ export type LeadDetail = {
   application_profile_id?: string | null;
   /** Facts are ready; current financial analysis/freshness is loaded by its view. */
   derived_pending?: boolean;
-  application_source?: { entry_url: string | null; marketing_url: string | null; recorded: boolean; campaign: string | null; cta: string | null; paid_campaign?: { utm_source: "meta"; utm_medium: "paid_social"; utm_campaign: "underwriting_secrets" | "ultraflex_retarget"; utm_content: string } } | null;
+  application_source?: { entry_url: string | null; marketing_url: string | null; recorded: boolean; campaign: string | null; cta: string | null; paid_campaign?: PaidCampaignTags | null } | null;
   mca_refinance_policy?: McaRefinancePolicy | null;
   intake: LeadRow & {
     loan_purpose?: string | null;

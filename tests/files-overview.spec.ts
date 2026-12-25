@@ -10,6 +10,12 @@ import type { FilesOverviewRead } from "../src/lib/filesOverview";
 // request is synthetic; the overview represents rows beyond this table page.
 const ORIGIN = "https://files-overview.test";
 let script: Buffer, css: Buffer, globals: Buffer, extras: Buffer;
+test.use({
+  serviceWorkers: "block",
+  launchOptions: { args: ["--disable-background-networking", "--disable-quic", "--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9"] },
+});
+test.beforeEach(async ({ page }) => { await page.routeWebSocket("**/*", socket => socket.close()); });
+
 test.beforeAll(async () => {
   const root = process.cwd(), require = createRequire(path.join(root, "package.json"));
   const esbuild = createRequire(createRequire(require.resolve("vitest/package.json")).resolve("vite/package.json"))("esbuild");
@@ -38,7 +44,7 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { mode?: Mode; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+async function fixture(page: Page, options: { mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
@@ -63,6 +69,22 @@ async function fixture(page: Page, options: { mode?: Mode; partner?: boolean; da
       if (state.mode === "error") return json({ detail: "Synthetic overview unavailable." }, 503);
       if (state.mode === "malformed") return json({ files: { total: 999 } });
       const result = response(url.searchParams, actor, await page.evaluate(() => Boolean((window as unknown as { overviewFeeSaved: boolean }).overviewFeeSaved)));
+      if (options.campaigns) {
+        const scale = url.searchParams.get("date_from") === "2026-11-06" ? 2 : 1;
+        result.paid_campaigns = options.campaigns === "empty" ? [] : [{
+          source: "meta", medium: "paid_social", campaign: "underwriting_secrets", content: "earnings_gap",
+          playbook_signups: 4, playbook_converted: 2, application_starts: 0, application_submissions: 1, funding_confirmations: 1,
+        }, {
+          source: "meta", medium: "paid_social", campaign: "ultraflex_retarget", content: "video_a",
+          playbook_signups: 0, playbook_converted: 0, application_starts: 5, application_submissions: 3, funding_confirmations: 1,
+        }];
+        if (options.campaigns !== "meta") result.google_campaigns = options.campaigns === "empty" ? [] : [{
+          source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en",
+          tagged_files: 8 * scale, playbook_signups: 0, playbook_converted: 0, application_starts: 7 * scale,
+          application_submissions: 4 * scale, funding_confirmations: scale,
+        }];
+        if (options.campaigns === "invalid") return json({ ...result, google_campaigns: [{ ...result.google_campaigns![0], content: "unknown@example.test" }] });
+      }
       if (state.holdNext) { state.holdNext = false; await new Promise<void>(resolve => { state.release = resolve; }); }
       state.completed += 1; return json(result);
     }
@@ -227,4 +249,59 @@ test("File actions show lead notifications for super admins only", async ({ page
   await expect(page.getByRole("menuitem", { name: "What changed" })).toBeVisible();
   await expect(shortcut).toHaveCount(0);
   expect(f.errors).toEqual([]);
+});
+
+test.describe("Google Performance Max cohorts", () => {
+  const google = (page: Page) => overview(page).getByRole("region", { name: "Google Performance Max", exact: true });
+  const meta = (page: Page) => overview(page).getByRole("region", { name: "QC paid campaign attribution", exact: true });
+
+  test("separates Google milestones from Meta and follows New York file creation dates", async ({ page }, info) => {
+    const f = await fixture(page, { campaigns: "mixed" });
+    await expect(value(page, "Files")).toHaveText("20");
+    const report = google(page);
+    await expect(report).toContainText("UltraFlex · CPC");
+    await expect(report).toContainText("ultraflex_pmax / asset_en");
+    await expect(report).toContainText("Files created Dec 1, 2026 – Dec 5, 2026 · New York dates");
+    await expect(report).toContainText("Tags cannot verify ad clicks or identify unique people.");
+    await expect(report.locator("dt")).toHaveText(["Tagged files", "Staged starts", "Applications received", "Funding confirmations"]);
+    await expect(report.locator("dd")).toHaveText(["8", "7", "4", "1"]);
+    await expect(report).not.toContainText("video_a");
+    await expect(meta(page)).not.toContainText("asset_en");
+    await expect(meta(page).locator("tbody tr").first().locator("td")).toHaveText(["underwriting_secrets / earnings_gap", "4", "2", "0", "1", "1"]);
+    await expect(meta(page).locator("tbody tr").last().locator("td")).toHaveText(["ultraflex_retarget / video_a", "0", "0", "5", "3", "1"]);
+    await report.scrollIntoViewIfNeeded();
+    expect(await report.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await report.screenshot({ path: info.outputPath("google-cohort.png") });
+    await page.getByRole("combobox", { name: "Overview reporting period" }).selectOption("last_30");
+    await expect(report.locator("dd")).toHaveText(["16", "14", "8", "2"]);
+    await expect(report).toContainText("Files created Nov 6, 2026 – Dec 5, 2026");
+    expect(reportReads(f).at(-1)?.params).toMatchObject({ date_from: "2026-11-06", date_to: "2026-12-05", timezone: "America/New_York" });
+    await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ role: "broker" }));
+    await expect(overview(page)).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+  });
+
+  test("a Meta-only backend does not imply zero Google activity", async ({ page }) => {
+    await fixture(page, { campaigns: "meta" });
+    await expect(meta(page)).toContainText("ultraflex_retarget / video_a");
+    await expect(google(page)).toHaveCount(0);
+    await expect(overview(page)).not.toContainText("Google");
+  });
+
+  test("an explicit empty cohort leaves all untagged files unattributed", async ({ page }) => {
+    await fixture(page, { campaigns: "empty" });
+    await expect(value(page, "Files")).toHaveText("20");
+    await expect(meta(page)).toContainText("No recognized pilot-tagged files in this cohort.");
+    await expect(google(page)).toContainText("No Google-tagged UltraFlex files in this cohort.");
+    await expect(google(page).locator("dd")).toHaveCount(0);
+  });
+
+  test("an invalid Google tuple never reaches the operator or blocks the file directory", async ({ page }) => {
+    await fixture(page, { campaigns: "invalid" });
+    await expect(overview(page).getByRole("alert")).toContainText("The overview could not refresh.");
+    await expect(google(page)).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("unknown@example.test");
+    await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible();
+  });
 });

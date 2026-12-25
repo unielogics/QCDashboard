@@ -54,6 +54,7 @@ export function FilesOverview({ data, range, busy, error, onRetry, selectedStatu
     </div>
     {data?.paid_campaigns !== undefined ? <section className={styles.card} aria-label="QC paid campaign attribution">
       <h2>QC paid campaign attribution</h2>
+      {data.google_campaigns !== undefined ? <strong className={styles.network}>Meta · Paid social</strong> : null}
       <p>Tagged files created during the selected period, using current file milestones. Source tags are not verified Meta ad clicks. No client details are exported.</p>
       {data.paid_campaigns.length ? <div style={{ overflowX: "auto" }}><table style={{ width: "100%", textAlign: "left" }}>
         <thead><tr><th>Campaign / creative</th><th>Playbook signups</th><th>Playbook type changes</th><th>Staged starts</th><th>Applications received</th><th>Funding confirmations</th></tr></thead>
@@ -63,6 +64,25 @@ export function FilesOverview({ data, range, busy, error, onRetry, selectedStatu
         </tr>)}</tbody>
       </table></div> : <p>No recognized pilot-tagged files in this cohort.</p>}
       <small>Staged starts exclude legacy drafts. Applications received include explicit same-intake Playbook submissions and staged or legacy UltraFlex receipts. Funding counts require a current actual confirmation record, not an approval, and historical records without tags remain unattributed. Do not add Playbook and UltraFlex cohorts as unique business owners.</small>
+    </section> : null}
+    {data?.google_campaigns !== undefined ? <section className={styles.google} aria-label="Google Performance Max">
+      <div className={styles.campaignHeading}>
+        <h2>Google Performance Max</h2>
+        <span>UltraFlex · CPC</span>
+      </div>
+      <p>{caption} · New York dates</p>
+      {data.google_campaigns.length ? data.google_campaigns.map(row => (
+        <div className={styles.cohort} key={row.content}>
+          <div><span>Campaign / asset</span><strong>{row.campaign} / {row.content}</strong></div>
+          <dl>
+            <div><dt>Tagged files</dt><dd>{row.tagged_files}</dd></div>
+            <div><dt>Staged starts</dt><dd>{row.application_starts}</dd></div>
+            <div><dt>Applications received</dt><dd>{row.application_submissions}</dd></div>
+            <div><dt>Funding confirmations</dt><dd>{row.funding_confirmations}</dd></div>
+          </dl>
+        </div>
+      )) : <p>No Google-tagged UltraFlex files in this cohort.</p>}
+      <p>Each tagged file counts once and may reach several milestones. Tags cannot verify ad clicks or identify unique people. Funding requires a current confirmation.</p>
     </section> : null}
   </section>;
 }

@@ -1,3 +1,5 @@
+import { isPaidCampaign, type PaidCampaign } from "./paidCampaign";
+
 export const FILES_OVERVIEW_TIMEZONE = "America/New_York";
 export const FILES_OVERVIEW_PRESETS = [
   { value: "current_month", label: "Current month" },
@@ -11,12 +13,14 @@ export type FilesOverviewPeriod = { preset: Exclude<FilesOverviewPreset, "custom
 export type FilesOverviewRange = { from: string; to: string };
 export type FilesOverviewScope = { q?: string; variant_filter?: string; partner_user_id?: string | null; probability_status?: string; opportunity_filter?: string };
 export type FilesOverviewEarnings = { total_amount: number | null; known_subtotal: number; known_count: number; unknown_count: number; excluded_currency_count: number; open_file_count: number; currency: "USD" };
-export type FilesOverviewPaidCampaign = {
-  source: "meta"; medium: "paid_social"; campaign: "underwriting_secrets" | "ultraflex_retarget";
-  content: "earnings_gap" | "tax_filing" | "video_a" | "image_b";
-  playbook_signups: number; playbook_converted: number; application_starts: number;
-  application_submissions: number; funding_confirmations: number;
-};
+type CampaignCohort =
+  | Extract<PaidCampaign, { source: "meta" }>
+  | (Extract<PaidCampaign, { source: "google" }> & { tagged_files: number });
+export type FilesOverviewPaidCampaign<Source extends PaidCampaign["source"] = PaidCampaign["source"]> =
+  Extract<CampaignCohort, { source: Source }> & {
+    playbook_signups: number; playbook_converted: number; application_starts: number;
+    application_submissions: number; funding_confirmations: number;
+  };
 export type FilesOverviewRead = {
   period: { date_from: string; date_to: string; timezone: string; starts_at: string; ends_before: string };
   files: { total: number; active: number; approved: number; denied: number; archived: number; funded: number; closed: number };
@@ -26,7 +30,9 @@ export type FilesOverviewRead = {
   pipeline_earnings?: FilesOverviewEarnings;
   missing_items: { total: number; files_with_missing: number; open_file_count: number };
   // Not defined by older API versions; never present missing coverage as zero.
-  paid_campaigns?: FilesOverviewPaidCampaign[];
+  paid_campaigns?: FilesOverviewPaidCampaign<"meta">[];
+  // Kept separate because deployed clients validate the original array as Meta only.
+  google_campaigns?: FilesOverviewPaidCampaign<"google">[];
 };
 
 export function filesOverviewToday(now = new Date()): string {
@@ -74,7 +80,8 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
     && row.potential_earnings && money(row.potential_earnings.total_amount) && amount(row.potential_earnings.known_subtotal) && [row.potential_earnings.known_count, row.potential_earnings.unknown_count, row.potential_earnings.excluded_currency_count, row.potential_earnings.open_file_count].every(count) && row.potential_earnings.currency === "USD"
     && row.missing_items && [row.missing_items.total, row.missing_items.files_with_missing, row.missing_items.open_file_count].every(count)
     && (row.pipeline_earnings === undefined || isFilesOverviewEarnings(row.pipeline_earnings))
-    && (row.paid_campaigns === undefined || (Array.isArray(row.paid_campaigns) && row.paid_campaigns.every(isFilesOverviewPaidCampaign))));
+    && validCampaignRows(row.paid_campaigns, "meta")
+    && validCampaignRows(row.google_campaigns, "google"));
   if (!shape) return false;
   const data = row as FilesOverviewRead;
   const files = data.files, requests = data.requested_loan, earnings = data.potential_earnings, missing = data.missing_items;
@@ -88,14 +95,31 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
 }
 
 export function isFilesOverviewPaidCampaign(value: unknown): value is FilesOverviewPaidCampaign {
-  if (!value || typeof value !== "object") return false;
+  if (!isPaidCampaign(value)) return false;
   const row = value as Partial<FilesOverviewPaidCampaign>;
-  const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-  return row.source === "meta" && row.medium === "paid_social"
-    && (row.campaign === "underwriting_secrets" ? (row.content === "earnings_gap" || row.content === "tax_filing")
-      : row.campaign === "ultraflex_retarget" && (row.content === "video_a" || row.content === "image_b"))
-    && [row.playbook_signups, row.playbook_converted, row.application_starts, row.application_submissions, row.funding_confirmations].every(count)
-    && Number(row.playbook_converted) <= Number(row.playbook_signups);
+  const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  const milestones = [row.application_starts, row.application_submissions, row.funding_confirmations];
+  if (row.source === "google") {
+    const total = row.tagged_files;
+    // A single intake can reach all three milestones, so compare each separately.
+    return row.playbook_signups === 0 && row.playbook_converted === 0 && count(total)
+      && milestones.every(n => count(n) && n <= total);
+  }
+  return count(row.playbook_signups) && count(row.playbook_converted) && row.playbook_converted <= row.playbook_signups
+    && milestones.every(count);
+}
+
+function validCampaignRows(rows: unknown, source: PaidCampaign["source"]): boolean {
+  if (rows === undefined) return true;
+  if (!Array.isArray(rows)) return false;
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (!isFilesOverviewPaidCampaign(row) || row.source !== source) return false;
+    const key = row.campaign + "/" + row.content;
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
 }
 
 function isFilesOverviewEarnings(value: unknown): value is FilesOverviewEarnings {

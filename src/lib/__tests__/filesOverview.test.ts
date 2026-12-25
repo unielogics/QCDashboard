@@ -6,6 +6,20 @@ function overview(): FilesOverviewRead {
 }
 
 describe("Files overview reporting periods", () => {
+  it("accepts optional per-source cohorts without mixing platforms, invalid counts or duplicate rows", () => {
+    const counts = { playbook_signups: 0, playbook_converted: 0, application_starts: 5, application_submissions: 3, funding_confirmations: 1 };
+    const meta = { ...counts, source: "meta", medium: "paid_social", campaign: "ultraflex_retarget", content: "video_a" };
+    const google = { ...counts, tagged_files: 6, source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en" };
+    for (const fields of [{}, { paid_campaigns: [meta] }, { google_campaigns: [google] },
+      { paid_campaigns: [], google_campaigns: [] }, { paid_campaigns: [meta], google_campaigns: [google] }]) {
+      expect(isFilesOverviewRead({ ...overview(), ...fields })).toBe(true);
+    }
+    for (const fields of [{ paid_campaigns: [google] }, { google_campaigns: [meta] }, { google_campaigns: null },
+      { google_campaigns: [google, google] }, { paid_campaigns: [meta, meta] },
+      { google_campaigns: [{ ...google, content: "invalid" }] }, { google_campaigns: [{ ...google, application_starts: -1 }] }]) {
+      expect(isFilesOverviewRead({ ...overview(), ...fields })).toBe(false);
+    }
+  });
   it("uses New York calendar dates around midnight and month/year boundaries", () => {
     expect(filesOverviewToday(new Date("2026-12-01T04:59:59Z"))).toBe("2026-11-30");
     expect(filesOverviewToday(new Date("2026-12-01T05:00:00Z"))).toBe("2026-12-01");
