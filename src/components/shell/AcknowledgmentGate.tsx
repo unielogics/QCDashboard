@@ -14,16 +14,37 @@
 // No skip for anyone. Never a trap either: an error keeps Try again and the
 // sign-out control in reach.
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useClerk } from "@clerk/nextjs";
 import { Btn, PageHeader, Panel, StatusLine, Sub } from "@/components/ds";
 import { useAcceptLegal, useAcknowledgment } from "@/hooks/useApi";
 import { SIGN_IN_URL } from "@/lib/appUrl";
+import { DISCLOSURE_VERSION, PRIVACY_VERSION, TERMS_VERSION } from "@/lib/legal";
+import type { AcknowledgmentRead } from "@/lib/types";
+
+const documents = [
+  ["terms", TERMS_VERSION],
+  ["privacy", PRIVACY_VERSION],
+  ["disclosure", DISCLOSURE_VERSION],
+] as const;
+
+// A mixed deployment can serve links to new pages while the API still
+// returns older versions. Never substitute local IDs for the server's IDs.
+function matchesRelease({ current, documents: links }: AcknowledgmentRead): boolean {
+  return !!current && Object.keys(current).length === documents.length
+    && Array.isArray(links) && links.length === documents.length
+    && documents.every(([key, version]) =>
+      current[`${key}_version`] === version
+      && links.some((link) => link?.key === key && link.version === version
+        && typeof link.url === "string" && link.url.trim() !== ""
+        && typeof link.title === "string" && link.title.trim() !== ""),
+    );
+}
 
 function effectiveDate(version: string): string {
-  // A YYYY-MM-DD version string, read at noon UTC so no timezone slides it a day.
+  // A document version is a calendar date, independent of the viewer’s time zone.
   const d = new Date(`${version}T12:00:00Z`);
-  return Number.isNaN(d.getTime()) ? version : d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? version : d.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
 }
 function shortDate(iso: string | null | undefined): string {
   if (!iso) return "";
@@ -32,18 +53,27 @@ function shortDate(iso: string | null | undefined): string {
 }
 
 export function AcknowledgmentGate() {
-  const { data, isLoading, error, refetch } = useAcknowledgment();
+  const { data: response, isLoading, isFetching, error, refetch } = useAcknowledgment();
+  const data = response && !error && matchesRelease(response) ? response : undefined;
+  const submitting = useRef(false);
   const accept = useAcceptLegal();
   const clerk = useClerk();
   const [problem, setProblem] = useState("");
 
   const submit = async () => {
-    if (!data) return;
+    if (!data || isFetching || submitting.current) return;
+    submitting.current = true;
     setProblem("");
     try {
-      await accept.mutateAsync(data.current);
+      // The tab may have stayed open across a release. Confirm the same
+      // versions are still in force before recording the acknowledgment.
+      const fresh = await refetch();
+      if (!fresh.isSuccess || fresh.fetchStatus !== "idle" || !matchesRelease(fresh.data)) return;
+      await accept.mutateAsync(fresh.data.current);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "That did not save. Try again.");
+    } finally {
+      submitting.current = false;
     }
   };
   const signOut = async () => {
@@ -64,12 +94,16 @@ export function AcknowledgmentGate() {
           ) : null}
         </div>
         {isLoading ? <Panel><Sub>Loading…</Sub></Panel> : null}
-        {error ? (
+        {!isLoading && !data ? (
           <Panel>
             <div className="grid g10">
-              <StatusLine tone="bad">The documents could not be loaded. {error instanceof Error ? error.message : ""}</StatusLine>
+              <StatusLine tone="bad">
+                {response && !error
+                  ? "The document versions do not match. Refresh this page or try again shortly."
+                  : `The documents could not be loaded. ${error instanceof Error ? error.message : ""}`}
+              </StatusLine>
               <div className="row" style={{ gap: 8 }}>
-                <Btn onClick={() => { void refetch(); }}>Try again</Btn>
+                <Btn onClick={() => { void refetch(); }} disabled={isFetching}>Try again</Btn>
                 <Btn onClick={signOut}>Sign out</Btn>
               </div>
             </div>
@@ -93,7 +127,9 @@ export function AcknowledgmentGate() {
               ) : null}
               {problem ? <StatusLine tone="bad">{problem}</StatusLine> : null}
               <div className="row end" style={{ gap: 8 }}>
-                <Btn variant="pri" onClick={submit} disabled={accept.isPending}>{accept.isPending ? "Saving…" : "I have read them — continue"}</Btn>
+                <Btn variant="pri" onClick={submit} disabled={isFetching || accept.isPending}>
+                  {accept.isPending ? "Saving…" : isFetching ? "Checking…" : "I have read them — continue"}
+                </Btn>
               </div>
               <Sub>
                 This records an acknowledgment — the time, your IP address, your browser and the document versions. It is not an electronic signature and no certificate is issued.
