@@ -127,7 +127,8 @@ async function fixture(page: Page, actor = "admin") {
         { id: "example-1", title: "New QC file", deep_link: "/files/example", event_type: "qc_new_lead" },
         { id: "example-2", title: "QC daily activity", deep_link: "/admin/ai-underwriter-leads", event_type: "qc_daily_activity" },
         { id: "example-3", title: "New contact request", deep_link: "/clients/example", event_type: "qc_new_lead" },
-      ].map(item => ({ ...item, created_at: "2026-12-23T23:00:00Z", read_at: null, body: "Example activity" }));
+      ].map(item => ({ ...item, created_at: "2026-12-23T23:00:00Z", read_at: null,
+        body: item.event_type === "qc_daily_activity" ? "New files 3\nApplications received 2\nBookings 1" : "Example activity" }));
       return route.fulfill({ json: { items, total: items.length, offset: 0, unread_counts: { general: items.length } } });
     }
     if (/^\/api\/v1\/notifications\/example-[123]\/read$/.test(url.pathname)) {
@@ -300,6 +301,9 @@ test("the Alerts bell opens QC file, report and contact destinations and marks o
   await page.goto(origin + "/bell");
   for (const [title, destination] of [["New QC file", "/files/example"], ["QC daily activity", "/admin/ai-underwriter-leads"], ["New contact request", "/clients/example"]]) {
     await page.getByRole("button", { name: /unread general notifications/ }).click();
+    if (title === "QC daily activity") {
+      await expect(page.getByRole("dialog").getByText(/^New files 3/)).toHaveCSS("white-space", "pre-line");
+    }
     await page.getByRole("dialog").getByRole("button", { name: new RegExp(title) }).click();
     await expect(page).toHaveURL(origin + destination);
   }

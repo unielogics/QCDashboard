@@ -178,7 +178,7 @@ export function NotificationCenter() {
                 <span className={styles.dot} aria-hidden="true" style={{ visibility: item.read_at ? "hidden" : "visible" }} />
                 <span className={styles.content}>
                   <b>{item.title}</b>
-                  <span className="sub">{item.body}</span>
+                  <span className="sub" style={item.event_type === "qc_daily_activity" ? { whiteSpace: "pre-line" } : undefined}>{item.body}</span>
                   <span className={styles.meta}>{item.read_at ? "Read" : "Unread"} · {formatTime(item.created_at)}</span>
                   <span className={styles.openLabel}>{item.event_type === "sms_received" ? "Open conversation" : item.event_type === "email_received" ? "Open email" : "View details"}<Icon name="arrowR" size={12} /></span>
                 </span>
