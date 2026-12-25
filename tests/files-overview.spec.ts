@@ -89,6 +89,69 @@ const value = (page: Page, name: string) => name === "Potential earnings" ? earn
 const reportReads = (f: Awaited<ReturnType<typeof fixture>>) => f.reads.filter(row => row.path.endsWith("/overview"));
 const tableReads = (f: Awaited<ReturnType<typeof fixture>>) => f.reads.filter(row => row.path === "/api/v1/admin/ai-underwriter-leads");
 
+test("UltraFlex offer reports each platform and stage against landing dates only", async ({ page }) => {
+  const f = await fixture(page, { partner: true });
+  const panel = page.getByRole("region", { name: "UltraFlex offer", exact: true });
+  const requests: Read[] = [];
+  const row = {
+    source: "facebook", medium: "paid_social", campaign: "ultraflex_retarget", content: "image_b",
+    landing_visits: 46, application_starts: 8, application_submissions: 3, funding_confirmations: 2,
+    spend_usd: 96, cost_per_lead_usd: 12, cost_per_submission_usd: 32, cost_per_funded_usd: 48,
+  };
+  const missing = { spend_usd: null, cost_per_lead_usd: null, cost_per_submission_usd: null, cost_per_funded_usd: null };
+  await page.route("**/api/v1/admin/ai-underwriter-leads/ultraflex-offer?*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    expect(request.method()).toBe("GET");
+    expect(url.origin).toBe(ORIGIN);
+    const params = Object.fromEntries(url.searchParams), actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
+    requests.push({ path: url.pathname, params, actor });
+    const rows = actor === "staff-b" ? [] : params.date_from === "2026-11-06" ? [{ ...row, content: "private@example.test" }] : [
+      row, { ...row, source: "instagram", ...missing }, { ...row, source: "meta", ...missing },
+      { ...row, source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en", spend_usd: 48,
+        cost_per_lead_usd: 6, cost_per_submission_usd: 16, cost_per_funded_usd: 24 },
+      { ...row, source: "unattributed", medium: "", campaign: "", content: "", ...missing, application_starts: 0, application_submissions: 0, funding_confirmations: 0 },
+    ];
+    await route.fulfill({ json: { period: { ...params, starts_at: params.date_from + "T05:00:00Z", ends_before: "2026-12-06T05:00:00Z" }, rows } });
+  });
+  await panel.getByRole("button", { name: /UltraFlex offer/ }).click();
+  const creative = (name: string) => panel.getByRole("article", { name, exact: true }).locator("dd");
+  await expect(creative("Facebook · Image B")).toHaveText(["46", "8", "3", "2", "$96.00", "$12.00", "$32.00", "$48.00"]);
+  await expect(creative("Instagram · Image B")).toHaveText(["46", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
+  await expect(creative("Meta · platform unknown · Image B").first()).toHaveText("46");
+  await expect(creative("Google · English asset").last()).toHaveText("$24.00");
+  await expect(creative("Unattributed").last()).toHaveText("N/A");
+  expect(requests).toEqual([{ path: "/api/v1/admin/ai-underwriter-leads/ultraflex-offer",
+    params: { date_from: "2026-12-01", date_to: "2026-12-05", timezone: "America/New_York" }, actor: "staff-a" }]);
+  expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  // Check the real viewport before capturing a stack taller than the sticky Files header allows.
+  const viewport = page.viewportSize()!;
+  if (viewport.width < 600) {
+    await panel.evaluate(el => {
+      el.scrollIntoView({ block: "start" });
+      window.scrollBy(0, -document.querySelector(".ckhead")!.getBoundingClientRect().bottom - 12);
+    });
+    expect((await panel.boundingBox())!.y).toBeGreaterThan(await page.locator(".ckhead").evaluate(el => el.getBoundingClientRect().bottom));
+    await expect(creative("Facebook · Image B").last()).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath("offer-mobile.png") });
+    await page.setViewportSize({ ...viewport, height: 2200 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await panel.screenshot({ path: test.info().outputPath("offer-report.png") });
+  await page.setViewportSize(viewport);
+  await page.getByLabel("Overview reporting period").selectOption("last_30");
+  await expect(panel.getByRole("alert")).toContainText("Offer reporting is unavailable.");
+  await expect(panel.getByRole("article")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("private@example.test");
+  await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ id: "staff-b", role: "loan_exec" }));
+  await expect(panel).toContainText("No UltraFlex offer activity for these dates.");
+  expect(requests.at(-1)?.actor).toBe("staff-b");
+  await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ role: "broker" }));
+  await expect(panel).toHaveCount(0);
+  expect(requests).toHaveLength(3);
+  expect(f.errors).toEqual([]);
+});
+
 test("period cards and the full pipeline use cross-page scopes while header and table totals stay independent", async ({ page }, info) => {
   const f = await fixture(page); await expect(value(page, "Files")).toHaveText("20"); await expect(overview(page).getByRole("article")).toHaveCount(4);
   await expect(value(page, "Avg request")).toHaveText("$125,000"); await expect(value(page, "Potential earnings")).toHaveText("$80,000known"); await expect(value(page, "Missing items")).toHaveText("42");
