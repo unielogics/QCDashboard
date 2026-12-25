@@ -34,6 +34,7 @@ import { FilesOverview, FilesOverviewPeriodControl } from "@/components/operator
 import overviewStyles from "@/components/operator/FilesOverview.module.css";
 import { fileStatusDrilldown, drilldownPeriod, filesTableParams, withStatusDrilldown, legacyVisibilityForStatus, FILE_STATUS_LABELS, type FileStatusDrilldown } from "@/lib/fileStatusDrilldown";
 import { useFilesOverview } from "@/hooks/useFilesOverview";
+import { UltraFlexOfferReport } from "@/components/operator/UltraFlexOfferReport";
 import { filesOverviewRange, filesOverviewRangeLabel, filesOverviewToday, type FilesOverviewPeriod } from "@/lib/filesOverview";
 import { CreateLeadModal } from "@/components/file/CreateLeadModal";
 import { moneyDigits } from "@/lib/moneyDigits";
@@ -516,6 +517,8 @@ export default function AdminAIUnderwriterLeadsPage() {
       <FilesOverview data={overview.data} range={overviewRange} busy={overview.isFetching || overview.isPending} error={overview.isError} selectedStatus={overviewStatus} onSelectStatus={selectOverviewStatus} onRetry={() => void overview.refetch()} />
 
       {overviewStatus ? <div className={overviewStyles.drilldownContext} role="status"><span><b>{FILE_STATUS_LABELS[overviewStatus]} files</b> &middot; {filesOverviewRangeLabel(overviewRange)}</span><ActionIcon icon="x" label="Clear status drilldown" onClick={() => selectOverviewStatus(null)} /></div> : null}
+
+      <UltraFlexOfferReport range={overviewRange} />
 
       <div className="panel" style={{ flexShrink: 0 }}>
         <form className={`panel-h file-list-filters ${opportunityStyles.filters}`} onSubmit={submitSearch}>
