@@ -392,6 +392,15 @@ test("working debt schedule drives coverage before filing and drops paid-off pay
     return draft;
   }
   const earnings = 741_660;
+  // A complete Earnings plan with older saved terms must follow the same working
+  // debt as Coverage without losing an in-progress staff review on a tab switch.
+  const operating = referenceWorkspace();
+  const { baseline } = operating.evaluation.plan;
+  baseline.ebitda = earnings;
+  for (const group of baseline.groups) operating.body.source.confirmations[group.key] = "confirmed";
+  operating.body.category_answers = { ptx: "included", trn: "not_applicable" };
+  for (const change of operating.body.changes) change.note ||= "Supported by the draft agreement.";
+  operating.body.attestation = true;
   const f = await fixture(page, { financialTab: "coverage", mock: (url, request) => {
     const draft = scheduleSnapshot();
     if (request.method() === "POST" && url.endsWith("/financial-workspace/debts/actions")) {
@@ -405,6 +414,7 @@ test("working debt schedule drives coverage before filing and drops paid-off pay
       return { body: scheduleSnapshot() };
     }
     if (request.method() === "GET" && url.endsWith("/financial-workspace")) return { body: draft };
+    if (request.method() === "GET" && url.endsWith("/operating-plan/v2")) return { body: operating };
     if (request.method() !== "GET" || !url.endsWith("/financial-cockpit")) return api.mock(url, request);
     const obligations = filed ? working : original;
     const monthly = filed ? 49_444 : 51_944, annual = monthly * 12;
@@ -431,6 +441,31 @@ test("working debt schedule drives coverage before filing and drops paid-off pay
   const banner = page.getByRole("status").filter({ hasText: "Working debt schedule" });
   const dialog = page.getByRole("dialog", { name: /Advanced financial review/ });
   const review = banner.getByRole("button", { name: "Review schedule" });
+  const editor = page.locator('[data-earnings-plan="staff"]');
+  const live = editor.getByRole("complementary", { name: "Live metrics" });
+  const metric = (key: string) => live.locator(`[data-metric="${key}"] [class*="metricValue"]`);
+  const note = editor.locator('[data-review="l:sal"]').getByLabel("Review reason");
+  const saveVersion = editor.getByRole("button", { name: "Save version and PDF" });
+  const requestPlan = editor.getByRole("button", { name: "Request client plan" });
+  async function checkEarnings(includesLine: boolean, firstVisit = false) {
+    await tab(page, "Earnings plan").click();
+    await expect(editor).toContainText("Working debt schedule");
+    const annual = includesLine ? "$623,328" : "$593,328";
+    await expect(metric("debt_service")).toHaveText(`${annual}→${annual}`);
+    // The fixture's proposed changes add $205,274 to annual earnings.
+    await expect(metric("dscr")).toHaveText(includesLine ? "1.19x→1.52x" : "1.25x→1.60x");
+    await expect(metric("ebitda")).toHaveText("$741,660→$946,934");
+    await expect(metric("free_cash_flow").locator("span").first()).toHaveText(includesLine ? "$118,332" : "$148,332");
+    await expect(saveVersion).toBeDisabled();
+    await expect(requestPlan).toBeDisabled();
+    if (firstVisit) {
+      await editor.getByRole("button", { name: /Changes and review/ }).click();
+      await editor.getByLabel("Review a change", { exact: true }).selectOption("l:sal");
+      await note.fill("Check the payroll estimate.");
+    }
+    await expect(note).toHaveValue("Check the payroll estimate.");
+    await tab(page, "Coverage plan").click();
+  }
   async function excludeLine(paidOff: boolean) {
     await review.click();
     await dialog.getByRole("button", { name: "Manage Citizens" }).click();
@@ -457,10 +492,12 @@ test("working debt schedule drives coverage before filing and drops paid-off pay
   };
   await expect(planHeader(page)).toContainText("$51,944");
   await expect(totals(page)).toContainText("1.19x");
+  await checkEarnings(true, true);
   await payoff(page, "Citizens").check();
   await excludeLine(true);
   await assertWorking();
   await expect(whatIf(page)).toHaveCount(0);
+  await checkEarnings(false);
   await review.click();
   await dialog.getByText(/1 excluded row · kept for history/).click();
   await expect(dialog).toContainText("Citizens · Already paid off");
@@ -472,6 +509,7 @@ test("working debt schedule drives coverage before filing and drops paid-off pay
   await expect(payoff(page, "Citizens")).not.toBeChecked();
   await expect(totals(page)).toContainText("$623,328");
   await expect(totals(page)).toContainText("1.19x");
+  await checkEarnings(true);
   await excludeLine(false);
   await assertWorking();
   await page.getByLabel("Month 1 funding date").fill("2027-01-15");
@@ -492,6 +530,11 @@ test("working debt schedule drives coverage before filing and drops paid-off pay
   await assertWorking();
   await expect(banner).toHaveCount(0);
   await expect(save).toBeEnabled();
+  await tab(page, "Earnings plan").click();
+  await expect(editor).not.toContainText("Working debt schedule");
+  await expect(note).toHaveValue("Check the payroll estimate.");
+  await expect(saveVersion).toBeEnabled();
+  await expect(requestPlan).toBeEnabled();
   expect(actions).toEqual(["mark_paid_off", "restore", "delete"]);
   expect(api.saves).toEqual([]);
   expect(f.writes).toEqual([]);

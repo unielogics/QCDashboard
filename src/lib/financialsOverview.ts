@@ -756,7 +756,10 @@ export function trackedExpenses(cockpit: FinancialCockpit, summary: CockpitBankS
   const groups = baseline?.groups;
   const source = baseline?.source;
   const short = source?.kind === "tax_return" ? `IRS ${source.year ?? ""}`.trim() : source?.kind === "profit_and_loss" ? "P&L" : "Source";
-  const service = cockpit.debt?.service?.monthly ?? baseline?.debt_service?.current_monthly ?? null;
+  const preview = cockpit.debt?.review?.preview;
+  const service = preview
+    ? coverageBasis(cockpit, preview).baseline
+    : cockpit.debt?.service?.monthly ?? baseline?.debt_service?.current_monthly ?? null;
   const scale = [finite(summary?.avg_withdrawals) ? `Bank outflows ${usd(summary!.avg_withdrawals)} / month` : null, finite(service) ? `debt service ${usd(service)} / month` : null].filter(Boolean);
   const footer = scale.length ? `${scale.join(" and ").replace(/^./, (letter) => letter.toUpperCase())} sit beside these for scale.` : null;
   if (groups?.rows?.length) {
