@@ -69,4 +69,37 @@ describe("platform documents", () => {
     expect(bank[7]).toContain(email);
     expect(bank[7]).toContain(copy.retention);
   });
+
+  it.each([
+    {
+      privacy: PRIVACY_POLICY,
+      terms: TERMS_AND_CONDITIONS,
+      disclosure: FUNDING_AI_DISCLOSURE,
+      transactional: "an unchecked transactional SMS control",
+      marketing: "a separate unchecked control specific to marketing messages",
+      independent: "Selecting the Customer Care control does not select the marketing control.",
+      noEnrollment: "None of those actions, by itself, enrolls a user in SMS/text messages.",
+      optional: "SMS consent is optional",
+    },
+    {
+      privacy: PRIVACY_POLICY_ES,
+      terms: TERMS_AND_CONDITIONS_ES,
+      disclosure: FUNDING_AI_DISCLOSURE_ES,
+      transactional: "un control de SMS transaccional sin marcar",
+      marketing: "un control separado y sin marcar específico para esos mensajes",
+      independent: "Seleccionar el control de Atención al Cliente no selecciona el control de mercadotecnia.",
+      noEnrollment: "Ninguna de esas acciones, por sí sola, inscribe a un usuario en mensajes SMS/de texto.",
+      optional: "El consentimiento SMS es opcional",
+    },
+  ])("distinguishes account and marketing texts across the notices for $terms.title", (copy) => {
+    const privacy = copy.privacy.sections[7].paragraphs;
+    expect(privacy[1]).toContain(copy.transactional);
+    expect(privacy[2]).toContain(copy.marketing);
+    expect(copy.terms.sections[6].paragraphs[1]).toContain(copy.independent);
+    expect(copy.disclosure.sections[6].paragraphs[0]).toContain(copy.noEnrollment);
+    for (const doc of [copy.privacy, copy.terms, copy.disclosure]) {
+      const section = doc.sections.find(({ heading }) => heading?.startsWith("7. "));
+      expect(section?.paragraphs.join(" ")).toContain(copy.optional);
+    }
+  });
 });
