@@ -30,6 +30,7 @@ import { usePinnedRows } from "@/lib/tablePinning";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { CreateLeadPayload, DEFAULT_PAGE_SIZE, LeadDetail, LeadPage, LeadRow, PAGE_SIZES, PROBABILITY_FILTERS, STATUS_FILTERS, VARIANT_FILTERS, apiErrorMessage, intakeStatusPresentation, presentContact, probabilityTone, variantLabel } from "@/components/file/leadFile";
 import { ConfirmDeleteLeadModal } from "@/components/file/LeadDetailPanel";
+import { CampaignCosts } from "@/components/operator/CampaignCosts";
 import { FilesOverview, FilesOverviewPeriodControl } from "@/components/operator/FilesOverview";
 import overviewStyles from "@/components/operator/FilesOverview.module.css";
 import { fileStatusDrilldown, drilldownPeriod, filesTableParams, withStatusDrilldown, legacyVisibilityForStatus, FILE_STATUS_LABELS, type FileStatusDrilldown } from "@/lib/fileStatusDrilldown";
@@ -511,6 +512,8 @@ export default function AdminAIUnderwriterLeadsPage() {
       </div>
 
       <FilesOverview data={overview.data} range={overviewRange} busy={overview.isFetching || overview.isPending} error={overview.isError} selectedStatus={overviewStatus} onSelectStatus={selectOverviewStatus} onRetry={() => void overview.refetch()} />
+
+      <CampaignCosts range={overviewRange} />
 
       {overviewStatus ? <div className={overviewStyles.drilldownContext} role="status"><span><b>{FILE_STATUS_LABELS[overviewStatus]} files</b> &middot; {filesOverviewRangeLabel(overviewRange)}</span><ActionIcon icon="x" label="Clear status drilldown" onClick={() => selectOverviewStatus(null)} /></div> : null}
 

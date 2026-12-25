@@ -1,3 +1,4 @@
+import { campaignCostFixture } from "./fixtures/campaignCosts";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -75,6 +76,8 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
     }
     expect(request.method()).toBe("GET"); reads.push(url.pathname);
     if (url.pathname === "/api/v1/operator-files") return json({ items: [], rollup: {} });
+    if (url.pathname.endsWith("/business-ein")) return json({ ein: null, source: null, source_label: null, conflict: false });
+    if (url.pathname.endsWith("/campaign-costs")) return json(campaignCostFixture(url.searchParams));
     if (url.pathname.endsWith("/overview")) {
       const active = [state.collecting, state.underwriting].filter(status => ["collecting_docs", "in_underwriting"].includes(status)).length;
       const closed = 3 - active;
