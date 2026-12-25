@@ -212,3 +212,19 @@ test("a late fee-save callback cannot stamp its old list params with the current
  const f=await fixture(page);await expect(value(page,'Files')).toHaveText('20');await page.getByRole('button',{name:/Edit projected earnings for Example file 1:/}).click();await page.evaluate(()=>(window as unknown as{heldFeeAck:()=>void;latestFeeAck:()=>void}).heldFeeAck=(window as unknown as{latestFeeAck:()=>void}).latestFeeAck);
  await statusButton(page,'denied').click();await expect(page.getByRole('button',{name:'denied file 1',exact:true})).toBeVisible();const before=tableReads(f).length;await page.evaluate(()=>(window as unknown as{heldFeeAck:()=>void}).heldFeeAck());await page.waitForTimeout(150);expect(tableReads(f)).toHaveLength(before);await expect(page.getByRole('button',{name:'denied file 1',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Example file 1',exact:true})).toHaveCount(0);expect(f.errors).toEqual([]);
 });
+
+test("File actions show lead notifications for super admins only", async ({ page }) => {
+  const f = await fixture(page);
+  const menu = page.getByRole("button", { name: "File actions", exact: true });
+  const shortcut = page.getByRole("menuitem", { name: "Lead notifications" });
+  await menu.click();
+  await expect(shortcut).toBeVisible();
+  await expect(shortcut).toHaveAttribute("href", "/profile/notifications");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ role: "loan_exec" }));
+  await expect(page.getByRole("button", { name: "New file", exact: true })).toHaveCount(0);
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "What changed" })).toBeVisible();
+  await expect(shortcut).toHaveCount(0);
+  expect(f.errors).toEqual([]);
+});

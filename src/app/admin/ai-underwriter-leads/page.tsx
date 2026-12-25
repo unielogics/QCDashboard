@@ -501,6 +501,7 @@ export default function AdminAIUnderwriterLeadsPage() {
           {canGovern ? <Btn variant="pri" size="sm" onClick={() => { setCreateError(""); setCreateOpen(true); }}><Icon name="plus" size={13} /> New file</Btn> : null}
           <PageActionMenu label="File actions" items={[
             { label: "What changed", onSelect: () => setWhatsNewOpen(true) },
+            { label: "Lead notifications", href: "/profile/notifications", hidden: !canGovern },
             ...(canGovern ? [{ label: "All documents", href: "/admin/buckets" }] : []),
           ]} />
           </div>
