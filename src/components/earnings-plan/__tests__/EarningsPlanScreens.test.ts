@@ -13,6 +13,7 @@ import { StepChanges } from "../StepChanges";
 import { StepModel } from "../StepModel";
 import { StepReview } from "../StepReview";
 import { StepSource } from "../StepSource";
+import { scheduleBaseline } from "../useEarningsPlan";
 
 const workspace = referenceWorkspace();
 const body = workspace.body;
@@ -28,6 +29,34 @@ const later = async () => undefined;
 const common = { body, facts, disabled: false, staff: true, edit: nothing };
 const html = (element: ReturnType<typeof createElement>) => renderToStaticMarkup(element);
 const count = (text: string, part: string) => text.split(part).length - 1;
+
+describe("staff schedule preview", () => {
+  it("shows the working payments across the source and results without using saved payoffs twice", () => {
+    const source = Object.freeze({ ...facts.baseline, ebitda: 180_000 });
+    const baseline = scheduleBaseline(source, { monthly: 12_000.01, working: true });
+    const current = evaluate(body, baseline).metrics.today;
+    expect(current.current_debt).toMatchObject({ debt_service: 144_000.12, ebitda: 180_000 });
+    expect(current.current_debt.free_cash_flow).toBeCloseTo(35_999.88);
+    expect(current.current_debt.dscr).toBeCloseTo(1.25);
+    expect(current.with_terms).toBeNull();
+    expect(baseline.released_monthly).toBeNull();
+    expect(debtBasis(baseline, true)).toBe("current_debt");
+    expect(source.debt_service_current).toBe(777_600);
+    const published = scheduleBaseline(source, { monthly: 12_000.01, working: false });
+    expect(published.debt_service_current).toBe(144_000.12);
+    expect(debtBasis(published, true)).toBe("with_terms");
+  });
+
+  it("keeps unknown payments distinct from an explicit zero and respects the source currency", () => {
+    const today = (monthly: number | null, currency = "USD") => {
+      const baseline = scheduleBaseline({ ...facts.baseline, source: { ...facts.baseline.source, currency } }, { monthly, working: true });
+      return evaluate(body, baseline).metrics.today.current_debt;
+    };
+    expect(today(null)).toMatchObject({ debt_service: null, dscr: null, free_cash_flow: null });
+    expect(today(0)).toMatchObject({ debt_service: 0, dscr: null, free_cash_flow: facts.baseline.ebitda });
+    expect(today(1000, "EUR")).toMatchObject({ debt_service: null, dscr: null, free_cash_flow: null });
+  });
+});
 
 describe("step 1: the source", () => {
   const props = { ...common, basis, applyTerms: true, onApplyTerms: nothing, busy: "" as const, onResync: nothing };

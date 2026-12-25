@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useFinancialCockpit } from "@/hooks/useApi";
+import { coverageBasis } from "@/lib/financialsOverview";
 import { RequestFilesDialog } from "@/components/application/RequestFilesDialog";
 import { FileWorkspaceBackLink, useFileWorkspace } from "@/components/file/FileWorkspaceContext";
 import { FinancialEditorSurface } from "@/components/file/FinancialEditorSurface";
@@ -26,6 +28,14 @@ export function StaffEarningsPlan({ profileId, businessName, inline = false, ope
   onOpenForms?: () => void;
 }) {
   const transport = useStaffPlanTransport(profileId);
+  // Subscribe to the file's shared query so edits also reach an already open plan.
+  const staff = transport?.viewer === "staff";
+  const { data } = useFinancialCockpit(profileId, staff && open);
+  const cockpit = staff && data?.profile_id === profileId ? data : undefined;
+  const review = cockpit?.debt?.review;
+  const working = !!review?.preview;
+  const basis = cockpit && (working || review?.published?.complete) ? coverageBasis(cockpit, review?.preview) : null;
+  const debt = basis ? { working, monthly: basis.comparable ? basis.baseline : null } : undefined;
   const queryClient = useQueryClient();
   const fileWorkspace = useFileWorkspace();
   const [requestOpen, setRequestOpen] = useState<{ name: string; familyId: string | null } | null>(null);
@@ -51,7 +61,7 @@ export function StaffEarningsPlan({ profileId, businessName, inline = false, ope
   const tools = (state: PlanTools) => (
     <>
       {onOpenForms ? <button type="button" className={styles.ghost} disabled={state.busy} onClick={() => leave(onOpenForms)}>Other financial forms</button> : null}
-      <button type="button" className={styles.btn} disabled={state.busy} onClick={() => {
+      <button type="button" className={styles.btn} disabled={state.busy || working} onClick={() => {
         if (!state.goalSet) { setNotice("Set the annual NOI goal in step 1 before requesting the plan from the client."); return; }
         setNotice("");
         void state.flush().then(() => setRequestOpen({ name: state.businessName, familyId: state.familyId })).catch(() => setNotice("Save the draft before requesting the plan from the client."));
@@ -63,7 +73,7 @@ export function StaffEarningsPlan({ profileId, businessName, inline = false, ope
   const content = !transport ? <div className={styles.plan}><div className={styles.state} role="status"><p>Opening the earnings plan…</p></div></div> : (
     <>
       {notice ? <div className={styles.plan} style={{ marginBottom: 12 }}><div className={`${styles.notice} ${styles.notice_warn}`} role="status"><span>{notice}</span><button type="button" className={styles.ghost} onClick={() => setNotice("")}>Dismiss</button></div></div> : null}
-      <EarningsPlanWorkspace transport={transport} businessName={businessName} lead={lead} tools={tools} onVersionSaved={published} onReady={ready} />
+      <EarningsPlanWorkspace transport={transport} debt={debt} businessName={businessName} lead={lead} tools={tools} onVersionSaved={published} onReady={ready} />
     </>
   );
   return (
