@@ -188,10 +188,12 @@ for (const pathname of ["dealer-ai-underwriter", "funding-review", "mca-refinanc
     // What an operating-business start asks for besides the PIN: an employee count.
     await page.getByLabel("Number of employees", { exact: false }).fill("12");
   }
-  // Every start asks for the three consents (terms, application emails, application
-  // texts; the fourth box is optional). The text consents appear once the disclosure has loaded.
+  // Only the terms and application email are required. Supplying a mobile never opts into texts.
   await expect(page.getByText("Fictional consent to application texts.")).toBeVisible();
-  for (const box of await page.getByRole("checkbox").all()) await box.check();
+  await page.getByLabel("Terms and privacy").check();
+  await page.getByLabel("I agree to receive emails").check();
+  await expect(page.getByLabel("Application messages")).not.toBeChecked();
+  await expect(page.getByLabel("Marketing messages")).not.toBeChecked();
   if (pathname === "funding-review") {
     await page.getByLabel("Who uses the property?", { exact: false }).selectOption("investment");
     await page.getByLabel("What is the loan for?", { exact: false }).selectOption("yes");
@@ -209,7 +211,10 @@ for (const pathname of ["dealer-ai-underwriter", "funding-review", "mca-refinanc
   await page.getByLabel("Confirm room PIN", { exact: true }).fill("638274");
   await submit.click();
   await expect.poll(async () => (await starts()).length).toBe(1);
-  expect((await starts())[0].body?.secure_room_pin).toBe("638274");
+  expect((await starts())[0].body).toMatchObject({
+    secure_room_pin: "638274", application_email_consent: true,
+    email_marketing_consent: false, sms_transactional_consent: false, sms_marketing_consent: false,
+  });
   await expect(page.getByLabel("Full name", { exact: false })).toHaveValue("Fictional owner");
   await expect(page.getByLabel("Create a 6-digit room PIN", { exact: true })).toHaveValue("638274");
   expect(await page.evaluate(() => JSON.stringify([localStorage,sessionStorage,location.href]))).not.toContain("638274");

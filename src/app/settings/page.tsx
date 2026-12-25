@@ -2262,8 +2262,8 @@ function defaultLetterhead(): LetterheadSettings {
   return {
     officer_name: "Franco Pellegrino",
     officer_title: "Managing Director | Qualified Commercial LLC",
-    office_address_line_1: "123 Financial Way, Suite 400",
-    office_address_line_2: "Garfield, NJ 07026",
+    office_address_line_1: "275 Huyler St",
+    office_address_line_2: "Hackensack, NJ 07606",
     office_address_line_3: "www.qualifiedcommercial.com",
     signature_s3_key: null,
   };

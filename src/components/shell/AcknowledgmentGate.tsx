@@ -43,7 +43,7 @@ function matchesRelease({ current, documents: links }: AcknowledgmentRead): bool
 
 function effectiveDate(version: string): string {
   // A document version is a calendar date, independent of the viewer’s time zone.
-  const d = new Date(`${version}T12:00:00Z`);
+  const d = new Date(`${version.slice(0, 10)}T12:00:00Z`);
   return Number.isNaN(d.getTime()) ? version : d.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
 }
 function shortDate(iso: string | null | undefined): string {

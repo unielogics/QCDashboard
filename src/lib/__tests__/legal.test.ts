@@ -16,11 +16,11 @@ const email = "support@qualifiedcommercial.com";
 
 describe("platform documents", () => {
   it.each([
-    { en: PRIVACY_POLICY, es: PRIVACY_POLICY_ES, version: PRIVACY_VERSION, revision: "1.3" },
-    { en: TERMS_AND_CONDITIONS, es: TERMS_AND_CONDITIONS_ES, version: TERMS_VERSION, revision: "1.2" },
-    { en: FUNDING_AI_DISCLOSURE, es: FUNDING_AI_DISCLOSURE_ES, version: DISCLOSURE_VERSION, revision: "1.2" },
+    { en: PRIVACY_POLICY, es: PRIVACY_POLICY_ES, version: PRIVACY_VERSION, revision: "1.3.1" },
+    { en: TERMS_AND_CONDITIONS, es: TERMS_AND_CONDITIONS_ES, version: TERMS_VERSION, revision: "1.2.1" },
+    { en: FUNDING_AI_DISCLOSURE, es: FUNDING_AI_DISCLOSURE_ES, version: DISCLOSURE_VERSION, revision: "1.2.1" },
   ])("publishes the current revision and address in both languages for $en.title", ({ en, es, version, revision }) => {
-    expect(version).toBe("2026-12-25");
+    expect(version).toBe("2026-12-25T22:18:28Z");
     expect(en.effectiveDate).toBe("December 25, 2026");
     expect(es.effectiveDate).toBe("25 de diciembre de 2026");
     expect(en.preamble).toContain(`Mailing address: ${address}. Contact: ${email}. Version ${revision}.`);

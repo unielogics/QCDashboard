@@ -28,7 +28,7 @@ import { realEstateCopy, getStoredLanguage, resolveCommunicationLanguage, setSto
 import { readPublicIntakeAttribution } from "@/lib/publicIntakeAttribution";
 import { readCapitalReadinessHandoffFragment, readinessFundingPurposeLabel, toCapitalReadinessIntakePrefill, type CapitalReadinessDiagnosticHandoff } from "@/lib/capitalReadinessHandoff";
 import { validPhone } from "@/lib/formCoerce";
-import { NO_SMS_CHOICES, OnboardingConsent, smsChoicesBody, type SmsChoices } from "@/components/intake/OnboardingConsent";
+import { OnboardingConsent, smsChoicesBody, useApplicationChoices, type SmsChoices } from "@/components/intake/OnboardingConsent";
 import { metricProvenance } from "@/lib/intake";
 import { IntakeChatActions } from "@/components/intake/IntakeChatActions";
 import { chatActionStatusText, resolveChatActionTarget } from "@/components/intake/chatActionTargets";
@@ -334,7 +334,7 @@ export default function DealerAIUnderwriterPage() {
   const [legalAccepted, setLegalAccepted] = useState(false);
   const [roomPin, setRoomPin] = useState("");
   const [roomPinConfirmation, setRoomPinConfirmation] = useState("");
-  const [sms, setSms] = useState<SmsChoices>(NO_SMS_CHOICES);
+  const [sms, setSms] = useApplicationChoices(contact.phone, contact.email);
   const [resumeEmail, setResumeEmail] = useState("");
   const [loginCode, setLoginCode] = useState("");
   const [loginCodeSent, setLoginCodeSent] = useState(false);
@@ -562,8 +562,8 @@ export default function DealerAIUnderwriterPage() {
     }
     const pinProblem = chosenRoomPinProblem(roomPin, roomPinConfirmation, language ?? "en");
     if (pinProblem) { setStatus(pinProblem); return; }
-    if (!sms.email || !sms.transactional) {
-      setStatus(language === "es" ? "Acepte los mensajes y correos sobre su solicitud para comenzar." : "Agree to application texts and emails to start.");
+    if (!sms.email) {
+      setStatus(language === "es" ? "Acepte recibir correos electrónicos sobre su solicitud para comenzar." : "Agree to receive application emails to start.");
       return;
     }
     if (!legalAccepted) {
