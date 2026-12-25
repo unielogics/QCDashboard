@@ -7,6 +7,8 @@ type OfferSource =
 
 export type OfferCohort = OfferSource & {
   landing_visits: number;
+  // Older report responses omit this metric. A recorded zero is distinct.
+  apply_clicks?: number;
   application_starts: number;
   application_submissions: number;
   funding_confirmations: number;
@@ -59,8 +61,10 @@ export function isOfferReport(value: unknown, range: FilesOverviewRange): value 
     const key = row.source + "/" + row.content;
     if (seen.has(key)) return false;
     seen.add(key);
-    const { landing_visits: visits, application_starts: starts, application_submissions: submissions,
+    const { landing_visits: visits, apply_clicks: clicks, application_starts: starts, application_submissions: submissions,
       funding_confirmations: funded, spend_usd: spend } = row;
+    // Clicks count distinct visits. A click can occur without a new file, and a file without a recorded click.
+    if (clicks !== undefined && (!Number.isSafeInteger(clicks) || clicks < 0 || clicks > visits)) return false;
     // Several different files can originate from one visit. A resumed file counts once.
     if (![visits, starts, submissions, funded].every(n => Number.isSafeInteger(n) && n >= 0)
       || starts > 0 && !visits || submissions > starts || funded > starts

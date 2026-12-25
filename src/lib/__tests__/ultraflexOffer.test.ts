@@ -39,7 +39,18 @@ describe("UltraFlex offer report", () => {
     expect(valid({ ...facebook, ...noSpend, landing_visits: 0, spend_usd: 20, application_starts: 0, application_submissions: 0, funding_confirmations: 0 })).toBe(true);
   });
 
+  it("counts visits with clicks independently of files and keeps CPL based on starts", () => {
+    expect(valid(facebook)).toBe(true); // A previous API omits apply_clicks entirely.
+    expect(valid({ ...facebook, apply_clicks: 0 })).toBe(true);
+    expect(valid({ ...facebook, apply_clicks: 10 })).toBe(true);
+    expect(valid({ ...facebook, apply_clicks: 10, cost_per_lead_usd: 8 })).toBe(false);
+    expect(valid({ ...facebook, ...noSpend, apply_clicks: 24,
+      application_starts: 0, application_submissions: 0, funding_confirmations: 0 })).toBe(true);
+  });
+
   it.each([
+    { apply_clicks: -1 }, { apply_clicks: 25 }, { apply_clicks: 1.5 }, { apply_clicks: null },
+    { apply_clicks: "4" }, { apply_clicks: true }, { apply_clicks: NaN },
     { source: "google" }, { source: "unknown" }, { campaign: "underwriting_secrets" }, { content: "synthetic@example.test" },
     { source: "unattributed", medium: "", campaign: "", content: "" }, { landing_visits: 0 }, { landing_visits: -1 },
     { application_starts: 0.1 }, { application_submissions: 6 }, { funding_confirmations: 6 }, { spend_usd: -1 },

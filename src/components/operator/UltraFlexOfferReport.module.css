@@ -44,17 +44,20 @@
 .row:last-of-type { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 .row h3 { font-size: 13px; text-wrap: balance; }
 .row header span { font-size: 11px; }
-.row dl { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.row dl { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px; margin: 0; }
 .row dl > div { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
 .row dd { margin: 0; font: 650 16px/1.35 var(--fh); }
-@container (max-width: 1100px) { .row dl { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (max-width: 1160px) { .row dl { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (max-width: 780px) {
   .row { grid-template-columns: minmax(0, 1fr); }
   .row header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; }
 }
 @container (max-width: 520px) {
-  .row dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel h2 button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0; }
   .panel h2 span { grid-column: 1; }
   .panel h2 svg { grid-column: 2; grid-row: 1 / span 2; }
+}
+@container (max-width: 320px) {
+  .row dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .row dl > div:last-child { grid-column: 1 / -1; }
 }
