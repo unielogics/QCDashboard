@@ -44,7 +44,7 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+async function fixture(page: Page, options: { mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
@@ -78,11 +78,19 @@ async function fixture(page: Page, options: { mode?: Mode; campaigns?: "mixed" |
           source: "meta", medium: "paid_social", campaign: "ultraflex_retarget", content: "video_a",
           playbook_signups: 0, playbook_converted: 0, application_starts: 5, application_submissions: 3, funding_confirmations: 1,
         }];
-        if (options.campaigns !== "meta") result.google_campaigns = options.campaigns === "empty" ? [] : [{
+        if (options.campaigns !== "meta") result.google_campaigns = options.campaigns === "empty" || options.campaigns === "search" ? [] : [{
           source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en",
           tagged_files: 8 * scale, playbook_signups: 0, playbook_converted: 0, application_starts: 7 * scale,
           application_submissions: 4 * scale, funding_confirmations: scale,
         }];
+        if (options.campaigns !== "meta" && options.campaigns !== "pmax") {
+          result.google_search_campaigns = options.campaigns === "empty" ? [] : [{
+            source: "google", medium: "cpc", campaign: "ultraflex_search", content: "core_en",
+            tagged_files: 3 * scale, playbook_signups: 0, playbook_converted: 0, application_starts: 2 * scale,
+            application_submissions: scale, funding_confirmations: 0,
+          }];
+        }
+        if (options.campaigns === "mislabelled") return json({ ...result, google_search_campaigns: result.google_campaigns });
         if (options.campaigns === "invalid") return json({ ...result, google_campaigns: [{ ...result.google_campaigns![0], content: "unknown@example.test" }] });
       }
       if (state.holdNext) { state.holdNext = false; await new Promise<void>(resolve => { state.release = resolve; }); }
@@ -316,6 +324,7 @@ test("File actions show lead notifications for super admins only", async ({ page
 
 test.describe("Google Performance Max cohorts", () => {
   const google = (page: Page) => overview(page).getByRole("region", { name: "Google Performance Max", exact: true });
+  const search = (page: Page) => overview(page).getByRole("region", { name: "Google Search", exact: true });
   const meta = (page: Page) => overview(page).getByRole("region", { name: "QC paid campaign attribution", exact: true });
 
   test("separates Google milestones from Meta and follows New York file creation dates", async ({ page }, info) => {
@@ -345,6 +354,48 @@ test.describe("Google Performance Max cohorts", () => {
     expect(f.errors).toEqual([]);
   });
 
+  test("Google Search reports distinct counts and respects the selected period", async ({ page }, info) => {
+    const f = await fixture(page, { campaigns: "mixed" });
+    const report = search(page);
+    await expect(report).toContainText("ultraflex_search / core_en");
+    await expect(report).toContainText("Files created Dec 1, 2026 – Dec 5, 2026 · New York dates");
+    await expect(report.locator("dt")).toHaveText(["Tagged files", "Staged starts", "Applications received", "Funding confirmations"]);
+    await expect(report.locator("dd")).toHaveText(["3", "2", "1", "0"]);
+    await expect(report).not.toContainText("asset_en");
+    await expect(report).not.toContainText("video_a");
+    await expect(google(page)).not.toContainText("core_en");
+    await expect(meta(page)).not.toContainText("core_en");
+    await report.scrollIntoViewIfNeeded();
+    expect(await report.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await report.screenshot({ path: info.outputPath("google-search.png") });
+    await page.getByRole("combobox", { name: "Overview reporting period" }).selectOption("last_30");
+    await expect(report.locator("dd")).toHaveText(["6", "4", "2", "0"]);
+    await expect(report).toContainText("Files created Nov 6, 2026 – Dec 5, 2026");
+    expect(reportReads(f).at(-1)?.params).toMatchObject({ date_from: "2026-11-06", date_to: "2026-12-05", timezone: "America/New_York" });
+    expect(f.errors).toEqual([]);
+  });
+
+  test("a Performance Max-only response omits Google Search until supported", async ({ page }) => {
+    await fixture(page, { campaigns: "pmax" });
+    await expect(google(page)).toContainText("ultraflex_pmax / asset_en");
+    await expect(search(page)).toHaveCount(0);
+  });
+
+  test("Google Search results can coexist with empty Performance Max results", async ({ page }) => {
+    await fixture(page, { campaigns: "search" });
+    await expect(google(page)).toContainText("No UltraFlex files tagged for Google Performance Max in this period.");
+    await expect(search(page).locator("dd")).toHaveText(["3", "2", "1", "0"]);
+  });
+
+  test("a Performance Max row in Google Search is rejected before display", async ({ page }) => {
+    await fixture(page, { campaigns: "mislabelled" });
+    await expect(overview(page).getByRole("alert")).toContainText("The overview could not refresh.");
+    await expect(search(page)).toHaveCount(0);
+    await expect(google(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible();
+  });
+
   test("a Meta-only backend does not imply zero Google activity", async ({ page }) => {
     await fixture(page, { campaigns: "meta" });
     await expect(meta(page)).toContainText("ultraflex_retarget / video_a");
@@ -356,7 +407,9 @@ test.describe("Google Performance Max cohorts", () => {
     await fixture(page, { campaigns: "empty" });
     await expect(value(page, "Files")).toHaveText("20");
     await expect(meta(page)).toContainText("No recognized pilot-tagged files in this cohort.");
-    await expect(google(page)).toContainText("No Google-tagged UltraFlex files in this cohort.");
+    await expect(google(page)).toContainText("No UltraFlex files tagged for Google Performance Max in this period.");
+    await expect(search(page)).toContainText("No UltraFlex files tagged for Google Search in this period.");
+    await expect(search(page).locator("dd")).toHaveCount(0);
     await expect(google(page).locator("dd")).toHaveCount(0);
   });
 

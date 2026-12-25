@@ -25,6 +25,21 @@ describe("internal paid campaign report only accepts fixed tags and numeric coun
   ])("rejects Google rows with invalid fields %j", changes => {
     expect(isFilesOverviewPaidCampaign({ ...google, ...changes })).toBe(false);
   });
+  it("accepts only exact Google Search labels in aggregate and file detail", () => {
+    const search = { ...google, campaign: "ultraflex_search", content: "core_en" };
+    const searchTags = { ...tags, utm_campaign: search.campaign, utm_content: search.content };
+    expect(isFilesOverviewPaidCampaign(search)).toBe(true);
+    expect(paidCampaignHint(searchTags)).toBe("Google Search · UltraFlex · ultraflex_search · core_en (source tag only, click unverified)");
+    for (const [field, value] of [["content", "asset_en"], ["content", "core_en "], ["campaign", "ultraflex_pmax"],
+      ["campaign", "UltraFlex_search"], ["source", "meta"], ["medium", "organic"], ["content", "invalid"]]) {
+      expect(isFilesOverviewPaidCampaign({ ...search, [field]: value })).toBe(false);
+      expect(paidCampaignHint({ ...searchTags, ["utm_" + field]: value })).toBeNull();
+    }
+    for (const changes of [{ tagged_files: undefined }, { tagged_files: 9 }, { application_submissions: 11 },
+      { funding_confirmations: 11 }, { playbook_signups: 1 }, { playbook_converted: 1 }]) {
+      expect(isFilesOverviewPaidCampaign({ ...search, ...changes })).toBe(false);
+    }
+  });
   it("never renders arbitrary tag values or labels an untagged file", () => {
     for (const value of [null, undefined, {}, { ...tags, utm_source: "meta" }, { ...tags, utm_content: "person@example.test" },
       { ...tags, utm_medium: "organic" }, { ...tags, utm_campaign: "ultraflex_retarget" }]) {

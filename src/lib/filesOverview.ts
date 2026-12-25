@@ -1,4 +1,4 @@
-import { isPaidCampaign, type PaidCampaign } from "./paidCampaign";
+import { isPaidCampaign, type GoogleCampaign, type PaidCampaign } from "./paidCampaign";
 
 export const FILES_OVERVIEW_TIMEZONE = "America/New_York";
 export const FILES_OVERVIEW_PRESETS = [
@@ -21,6 +21,7 @@ export type FilesOverviewPaidCampaign<Source extends PaidCampaign["source"] = Pa
     playbook_signups: number; playbook_converted: number; application_starts: number;
     application_submissions: number; funding_confirmations: number;
   };
+type GoogleCampaignRow<C extends GoogleCampaign> = Extract<FilesOverviewPaidCampaign<"google">, { campaign: C }>;
 export type FilesOverviewRead = {
   period: { date_from: string; date_to: string; timezone: string; starts_at: string; ends_before: string };
   files: { total: number; active: number; approved: number; denied: number; archived: number; funded: number; closed: number };
@@ -31,8 +32,9 @@ export type FilesOverviewRead = {
   missing_items: { total: number; files_with_missing: number; open_file_count: number };
   // Not defined by older API versions; never present missing coverage as zero.
   paid_campaigns?: FilesOverviewPaidCampaign<"meta">[];
-  // Kept separate because deployed clients validate the original array as Meta only.
-  google_campaigns?: FilesOverviewPaidCampaign<"google">[];
+  // Each array retains its original scope so older clients can ignore new campaigns.
+  google_campaigns?: GoogleCampaignRow<"ultraflex_pmax">[];
+  google_search_campaigns?: GoogleCampaignRow<"ultraflex_search">[];
 };
 
 export function filesOverviewToday(now = new Date()): string {
@@ -81,7 +83,8 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
     && row.missing_items && [row.missing_items.total, row.missing_items.files_with_missing, row.missing_items.open_file_count].every(count)
     && (row.pipeline_earnings === undefined || isFilesOverviewEarnings(row.pipeline_earnings))
     && validCampaignRows(row.paid_campaigns, "meta")
-    && validCampaignRows(row.google_campaigns, "google"));
+    && validCampaignRows(row.google_campaigns, "ultraflex_pmax")
+    && validCampaignRows(row.google_search_campaigns, "ultraflex_search"));
   if (!shape) return false;
   const data = row as FilesOverviewRead;
   const files = data.files, requests = data.requested_loan, earnings = data.potential_earnings, missing = data.missing_items;
@@ -109,12 +112,13 @@ export function isFilesOverviewPaidCampaign(value: unknown): value is FilesOverv
     && milestones.every(count);
 }
 
-function validCampaignRows(rows: unknown, source: PaidCampaign["source"]): boolean {
+function validCampaignRows(rows: unknown, scope: "meta" | GoogleCampaign): boolean {
   if (rows === undefined) return true;
   if (!Array.isArray(rows)) return false;
   const seen = new Set<string>();
   for (const row of rows) {
-    if (!isFilesOverviewPaidCampaign(row) || row.source !== source) return false;
+    if (!isFilesOverviewPaidCampaign(row)) return false;
+    if ((row.source === "google" ? row.campaign : row.source) !== scope) return false;
     const key = row.campaign + "/" + row.content;
     if (seen.has(key)) return false;
     seen.add(key);
