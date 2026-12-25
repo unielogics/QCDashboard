@@ -35,6 +35,24 @@ describe("client workspace destinations", () => {
     expect(clientWorkspaces(undefined)).toBeNull();
   });
 
+  it("retains only the four QC notification destinations and drops query strings and fragments", () => {
+    const id = "171cf821-67ff-4d15-a922-ca43bd41777e";
+    for (const path of ["/files/" + id, "/clients/" + id, "/admin/ai-underwriter-leads", "/profile/notifications"]) {
+      expect(clientSignInTarget(path, origin)).toBe(path);
+      expect(clientSignInTarget(origin + path + "?redirect_url=https://outside.test&pin=discard#secret", origin)).toBe(path);
+      expect(clientSignInTarget("https://outside.test" + path, origin)).toBeNull();
+      expect(clientSignInTarget("https://user@funding.example.test" + path, origin)).toBeNull();
+      expect(clientSignInTarget("//funding.example.test" + path, origin)).toBeNull();
+      expect(clientSignInTarget("/other/.." + path, origin)).toBeNull();
+      expect(clientSignInTarget(path + "/workspace", origin)).toBeNull();
+      expect(clientSignInTarget(path + "/", origin)).toBeNull();
+    }
+    for (const path of ["/files", "/clients", "/clients/not-a-uuid", "/files/" + id + "%2Fother",
+      "/files/" + id + "x", "/admin/ai-underwriter-leads-any", "/profile", "/profile/notifications-extra"]) {
+      expect(clientSignInTarget(path, origin)).toBeNull();
+    }
+  });
+
   it("resumes an explicitly selected destination after sign-in and never passes arbitrary links or secrets", () => {
     const file = "/client/dealer-intakes?intake=171cf821-67ff-4d15-a922-ca43bd41777e";
     expect(clientSignInTarget(origin + file + "&pin=bad#fragment", origin)).toEqual(file);

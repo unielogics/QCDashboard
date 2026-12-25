@@ -80,6 +80,7 @@ const isSuperAdminOnlyPage = createRouteMatcher([
   "/admin/marketplace(.*)",
   "/admin/buckets(.*)",
   "/settings(.*)",
+  "/profile/notifications(.*)",
 ]);
 
 // Default-deny for the whole /admin surface: every admin page is operator-only
@@ -163,7 +164,7 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
     return;
   }
 
-  // Preserve the selected client destination across a fresh login. Use the
+  // Preserve the selected QC destination across a fresh login. Use the
   // public origin and only the approved route parameters.
   if (!userId) {
     const { pathname, search } = req.nextUrl;

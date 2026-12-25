@@ -3,14 +3,8 @@
 // Profile / Account screen — port of the mobile design at
 // qualified-commercial/project/screens/profile.jsx (handoff bundle).
 // Sections: Header (avatar+tier), Credit, Account list.
-// Account list rows are stubs for now where backend doesn't expose the
-// data yet (Plaid, Notifications, MFA, Tax) — they navigate to coming-soon
-// destinations or no-op with a toast. Sign Out is the live row at the
-// bottom and goes through Clerk.
-//
-// Restyled onto globals.css (Phase 3): `.card`/`.panel` surfaces, `.pick`
-// rows, `.cellchip` tones. Every row target, endpoint, role gate and state
-// below is unchanged from the inline-styled version — this is paint only.
+// Super admins can configure personal lead alerts and retain the original
+// platform settings entry separately from their own preferences.
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type CSSProperties } from "react";
@@ -118,9 +112,17 @@ export default function ProfilePage() {
     },
     {
       label: "Notifications",
-      sub: "Push + Email",
+      sub: "New lead alerts and daily activity reports",
       icon: "bell",
+      onClick: () => router.push("/profile/notifications"),
+      hidden: user.role !== Role.SUPER_ADMIN,
+    },
+    {
+      label: "Platform settings",
+      sub: "Manage firm-wide configuration",
+      icon: "gear",
       onClick: () => router.push("/settings"),
+      hidden: user.role !== Role.SUPER_ADMIN,
     },
     {
       // Deep-links to the Security tab rather than opening the profile root.

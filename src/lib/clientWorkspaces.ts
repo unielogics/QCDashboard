@@ -36,6 +36,14 @@ export function clientSignInTarget(value: string | null, origin: string): string
   try {
     const url = new URL(value, origin);
     if (url.origin !== origin || url.username || url.password) return null;
+    // QC notices link directly to a file, contact, Files or personal settings.
+    // Preserve only a canonical path. The destination still enforces access.
+    const rawPath = value.split(/[?#]/, 1)[0];
+    if (rawPath === url.pathname || rawPath === origin + url.pathname) {
+      if (url.pathname === "/admin/ai-underwriter-leads" || url.pathname === "/profile/notifications") return url.pathname;
+      const [, collection, id, ...rest] = url.pathname.split("/");
+      if ((collection === "files" || collection === "clients") && !rest.length && id && FILE_ID.test(id)) return url.pathname;
+    }
     if (url.pathname === APPLICATIONS_PATH) {
       const id = url.searchParams.get("intake");
       return id && FILE_ID.test(id)
