@@ -13,12 +13,14 @@
 //      accepted — every team login is re-prompted by AcknowledgmentGate on
 //      their next visit, because /auth/me.needs_acknowledgment flips.
 //
-// v1.2 (Effective 2026-09-02) explains per-file Plaid Assets and Statements
+// Privacy v1.2 (Effective 2026-09-02) explains per-file Plaid Assets and Statements
 // selection, product-specific collection, refresh, and retained evidence.
+// Privacy v1.3 and Terms and Disclosure v1.2 (Effective 2026-12-25) update
+// the mailing address and align the bank disclosures with the public policy.
 
-export const TERMS_VERSION = "2026-08-25";
-export const PRIVACY_VERSION = "2026-09-02";
-export const DISCLOSURE_VERSION = "2026-08-25";
+export const TERMS_VERSION = "2026-12-25";
+export const PRIVACY_VERSION = "2026-12-25";
+export const DISCLOSURE_VERSION = "2026-12-25";
 
 // Short legal entity name surfaced in UI strings (consent checkbox label, etc.)
 export const COMPANY_NAME = "Qualified Commercial LLC";
@@ -38,14 +40,14 @@ export interface LegalDocument {
 }
 
 // ---------------------------------------------------------------------------
-// Privacy Policy and Financial Privacy Notice — v1.2 (Effective 2026-09-02)
+// Privacy Policy and Financial Privacy Notice — v1.3 (Effective 2026-12-25)
 // ---------------------------------------------------------------------------
 
 export const PRIVACY_POLICY: LegalDocument = {
   title: "Privacy Policy and Financial Privacy Notice",
-  effectiveDate: "September 2, 2026",
+  effectiveDate: "December 25, 2026",
   preamble:
-    'Qualified Commercial LLC ("Qualified Commercial", "we", "us", or "our") — a New Jersey limited liability company. Mailing address: 14 53rd St #408N, Brooklyn, NY 11232. Contact: support@qualifiedcommercial.com. Version 1.2, approved by Jonathan Franco, Executive Partner.',
+    'Qualified Commercial LLC ("Qualified Commercial", "we", "us", or "our"), a New Jersey limited liability company. Mailing address: 275 Huyler St, Hackensack, NJ 07606. Contact: support@qualifiedcommercial.com. Version 1.3.',
   sections: [
     {
       heading: "Plain-English Summary",
@@ -66,7 +68,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         "Account information, including name, business name, email address, phone number, role, login information, contact preferences, and account status.",
         "Funding file information, including property address, loan purpose, requested amount, estimated values, bank statements, entity documents, tax documents, financial documents, credit-related information, identity information, real estate documents, and other information supplied by a user, agent, realtor, broker, or authorized representative.",
         "Connected business bank information, when a user chooses to link an account through Plaid, Inc., including the financial institution name, account name and last four digits, and the product-specific information selected for that funding file. Plaid Assets may provide account identity, balances, and up to 210 days of transaction history for an underwriting Asset Report. Plaid Statements may provide available bank-produced statement PDF files for a requested range of up to twenty-four months. A file may use either product or both.",
-        "Bank connection authorization records, including the disclosure text shown, its version, selected product scope, date and time, network and device information, and the identity of the person who authorized the connection.",
+        "Bank connection authorization records, including the disclosure text shown, its version, the date and time of authorization, IP address, device information, and the identity of the person who authorized the connection.",
         "Credit authorization and underwriting information, including consent records, credit pull authorization status, internal file review results, AI-generated observations, underwriting notes, lender package status, and lender responses.",
         "Payment and credit card authorization information, including authorized amount, payment purpose, card brand, last four digits, expiration month/year, payment token or processor reference, billing information, and authorization/audit records. We do not intentionally store CVV/CVC codes and should not store full raw card numbers in the QualifiedCommercial database.",
         "Communications information, including emails, SMS/text messages, mobile push notifications, in-app messages, chat transcripts, call notes, support tickets, delivery statuses, opt-in and opt-out records, and campaign/notification logs.",
@@ -106,7 +108,7 @@ export const PRIVACY_POLICY: LegalDocument = {
         "We may disclose information as follows:",
         "To selected lending companies, funding partners, processors, underwriters, credit/reporting vendors, and service providers when a funding package is validated, authorized, or ready for underwriting review.",
         "To service providers that help operate the platform, including cloud hosting, AWS infrastructure, Twilio messaging, email delivery, payment processing, analytics, identity verification, document generation, e-signature, customer support, and security vendors.",
-        "To Plaid, Inc. (\"Plaid\") when a user chooses to connect a business bank account. Plaid acts on the user's behalf to retrieve the Assets data, Statement PDFs, or both that are selected for the funding file and authorized by the user. Plaid collects the login information entered into Plaid's own connection window, together with account identifiers, authorized account and product information, and device information. Those login credentials are not received or stored by Qualified Commercial. Plaid's use of information is governed by Plaid's End User Privacy Policy at https://plaid.com/legal/#end-user-privacy-policy.",
+        "To Plaid, Inc. (\"Plaid\") when a user chooses to connect a business bank account. Plaid acts on the user's behalf to retrieve the Assets data, Statement PDFs, or both that are selected for the funding file and authorized by the user. Plaid collects the login information entered into Plaid's own connection window, together with account identifiers, authorized account and product information, and device information. Those login credentials are not received or stored by Qualified Commercial. Plaid is an independent controller of the information it collects, and Plaid's use of that information is governed by Plaid's End User Privacy Policy at https://plaid.com/legal/#end-user-privacy-policy rather than by this policy.",
         "To Meta/Facebook, Google Ads, and similar advertising/analytics platforms for retargeting, conversion tracking, analytics, and campaign measurement. These activities may be considered targeted advertising or sharing under some privacy laws even though we do not sell information for money.",
         "To realtors, brokers, agents, or authorized representatives associated with a client file, when needed to manage the file, complete tasks, communicate with the client, or process a funding request.",
         "To comply with law, legal process, regulatory inquiry, lender or investor review, fraud/security investigation, dispute resolution, or rights enforcement.",
@@ -120,9 +122,10 @@ export const PRIVACY_POLICY: LegalDocument = {
         "Everyday business purposes (operating accounts, processing funding files, preparing lender packages, responding to authorized requests, maintaining records): Yes, we share. You cannot limit this sharing where it is needed to provide the service, complete the funding workflow, comply with law, or protect the platform.",
         "With selected lenders, funding partners, credit/reporting vendors, processors, underwriters, and service providers for underwriting and funding review: Yes, when authorized or needed for a file. You may stop using the service or withdraw consent before submission when possible, but withdrawal may prevent funding review.",
         "For our own marketing, retargeting, conversion measurement, and platform improvement: Yes, limited to permitted uses. You may opt out of marketing emails, SMS marketing, push notifications, cookies, and targeted advertising as described below.",
-        "Connecting a bank account is optional. A user may upload bank-produced statement PDFs instead, including when an institution does not support Plaid Statements.",
+        "Connecting a bank account is optional. A user may upload bank-produced statement PDFs instead, including when an institution does not support Plaid Statements, and we can process a funding file using the evidence available for review.",
         "For each funding file, authorized staff select Plaid Assets, Plaid Statements, or both, and the user sees and authorizes the selected scope before connecting. The connection is read-only and cannot move funds, initiate payments, or create charges. Plaid Assets may provide balances and up to 210 days of transaction history for an underwriting Asset Report. Plaid Statements may provide available bank-produced Statement PDFs for a requested range of up to twenty-four months.",
-        "Selected information may refresh approximately every thirty days while the applicable product remains enabled and the bank remains connected. Disconnection or disabling a product stops future retrieval. Evidence already retrieved remains part of the funding file under the data-retention terms. Plaid maintains end-user controls at https://my.plaid.com.",
+        "Selected information may refresh approximately every thirty days while the applicable product remains enabled and the bank remains connected. Information retrieved through Plaid is stored with the funding file and may be reviewed by the same AI-assisted and human underwriting tools used for uploaded evidence. Plaid's own collection is governed by its End User Privacy Policy at https://plaid.com/legal/#end-user-privacy-policy, and Plaid maintains end-user controls at https://my.plaid.com.",
+        "A user may ask us to disconnect a linked bank account at any time by emailing support@qualifiedcommercial.com. Disconnection or disabling a product stops future retrieval for that connection or product. Evidence already retrieved remains part of the funding file as described under Data Retention.",
         "With nonaffiliated companies for their independent marketing unrelated to your funding request: No.",
         "Realtor-uploaded leads or client contacts sold to unrelated third parties: No — we do not sell those leads or contacts.",
       ],
@@ -191,7 +194,7 @@ export const PRIVACY_POLICY: LegalDocument = {
     {
       heading: "15. Contact",
       paragraphs: [
-        "Questions, requests, opt-out instructions, or privacy concerns may be sent to Qualified Commercial LLC, 14 53rd St #408N, Brooklyn, NY 11232, email: support@qualifiedcommercial.com.",
+        "Questions, requests, opt-out instructions, or privacy concerns may be sent to Qualified Commercial LLC, 275 Huyler St, Hackensack, NJ 07606, email: support@qualifiedcommercial.com.",
       ],
     },
   ],
@@ -203,9 +206,9 @@ export const PRIVACY_POLICY: LegalDocument = {
 // version until reviewed and this TODO is removed.
 export const PRIVACY_POLICY_ES: LegalDocument = {
   title: "Política de Privacidad y Aviso de Privacidad Financiera",
-  effectiveDate: "25 de agosto de 2026",
+  effectiveDate: "25 de diciembre de 2026",
   preamble:
-    'Qualified Commercial LLC ("Qualified Commercial", "nosotros" o "nuestro") — una sociedad de responsabilidad limitada de Nueva Jersey. Dirección postal: 14 53rd St #408N, Brooklyn, NY 11232. Contacto: support@qualifiedcommercial.com. Versión 1.1, aprobada por Jonathan Franco, Socio Ejecutivo.',
+    'Qualified Commercial LLC ("Qualified Commercial", "nosotros", "nos" o "nuestro"), una sociedad de responsabilidad limitada de Nueva Jersey. Dirección postal: 275 Huyler St, Hackensack, NJ 07606. Contacto: support@qualifiedcommercial.com. Versión 1.3.',
   sections: [
     {
       heading: "Resumen en lenguaje sencillo",
@@ -225,6 +228,8 @@ export const PRIVACY_POLICY_ES: LegalDocument = {
       paragraphs: [
         "Información de cuenta, incluyendo nombre, nombre del negocio, dirección de correo electrónico, número de teléfono, rol, información de inicio de sesión, preferencias de contacto y estado de la cuenta.",
         "Información del expediente de financiamiento, incluyendo dirección de la propiedad, propósito del préstamo, monto solicitado, valores estimados, estados de cuenta bancarios, documentos de la entidad, documentos fiscales, documentos financieros, información relacionada con el crédito, información de identidad, documentos inmobiliarios y otra información proporcionada por un usuario, agente, agente inmobiliario, corredor o representante autorizado.",
+        "Información del banco comercial conectado, cuando un usuario elige vincular una cuenta a través de Plaid, Inc., incluido el nombre de la institución financiera, el nombre de la cuenta y los últimos cuatro dígitos, y la información específica del producto seleccionada para ese archivo de financiamiento. Plaid Assets puede proporcionar la identidad de la cuenta, los saldos y hasta 210 días de historial de transacciones para un informe de activos de suscripción. Plaid Statements puede proporcionar archivos PDF de estados de cuenta elaborados por el banco disponibles para un rango solicitado de hasta veinticuatro meses. Un archivo puede utilizar cualquiera de los productos o ambos.",
+        "Registros de autorización de conexión bancaria, incluyendo el texto de divulgación mostrado, su versión, la fecha y hora de autorización, dirección IP, información del dispositivo y la identidad de la persona que autorizó la conexión.",
         "Información de autorización de crédito y suscripción, incluyendo registros de consentimiento, estado de autorización de consulta de crédito, resultados de revisión interna del expediente, observaciones generadas por IA, notas de suscripción, estado del paquete para el prestamista y respuestas del prestamista.",
         "Información de pago y autorización de tarjeta de crédito, incluyendo monto autorizado, propósito del pago, marca de la tarjeta, últimos cuatro dígitos, mes/año de vencimiento, token de pago o referencia del procesador, información de facturación y registros de autorización/auditoría. No almacenamos intencionalmente los códigos CVV/CVC y no debemos almacenar números de tarjeta completos en la base de datos de QualifiedCommercial.",
         "Información de comunicaciones, incluyendo correos electrónicos, mensajes SMS/texto, notificaciones push móviles, mensajes dentro de la aplicación, transcripciones de chat, notas de llamadas, tickets de soporte, estados de entrega, registros de aceptación y exclusión, y registros de campañas/notificaciones.",
@@ -264,6 +269,7 @@ export const PRIVACY_POLICY_ES: LegalDocument = {
         "Podemos divulgar información de la siguiente manera:",
         "A compañías de préstamo, socios de financiamiento, procesadores, suscriptores y proveedores de servicios de crédito/reportes seleccionados cuando un paquete de financiamiento sea validado, autorizado o esté listo para revisión de suscripción.",
         "A proveedores de servicios que ayudan a operar la plataforma, incluyendo alojamiento en la nube, infraestructura de AWS, mensajería de Twilio, entrega de correo electrónico, procesamiento de pagos, análisis, verificación de identidad, generación de documentos, firma electrónica, soporte al cliente y proveedores de seguridad.",
+        "A Plaid, Inc. (\"Plaid\") cuando un usuario elige conectar una cuenta bancaria comercial. Plaid actúa en nombre del usuario para recuperar los datos de los Activos, los PDF del Estado de Cuenta o ambos seleccionados para el archivo de financiación y autorizados por el usuario. Plaid recopila la información de inicio de sesión ingresada en la propia ventana de conexión de Plaid, junto con identificadores de cuenta, información autorizada de la cuenta y del producto, e información del dispositivo. Qualified Commercial no recibe ni almacena esas credenciales de inicio de sesión. Plaid es un controlador independiente de la información que recopila, y el uso que hace Plaid de esa información se rige por la Política de privacidad del usuario final de Plaid en https://plaid.com/legal/#end-user-privacy-policy en lugar de por esta política.",
         "A Meta/Facebook, Google Ads y plataformas de publicidad/análisis similares para remarketing, seguimiento de conversiones, análisis y medición de campañas. Estas actividades pueden considerarse publicidad dirigida o compartición bajo algunas leyes de privacidad, aunque no vendamos información a cambio de dinero.",
         "A agentes inmobiliarios, corredores, agentes o representantes autorizados asociados con un expediente de cliente, cuando sea necesario para gestionar el expediente, completar tareas, comunicarse con el cliente o procesar una solicitud de financiamiento.",
         "Para cumplir con la ley, procesos legales, investigación regulatoria, revisión del prestamista o inversor, investigación de fraude/seguridad, resolución de disputas o cumplimiento de derechos.",
@@ -277,6 +283,10 @@ export const PRIVACY_POLICY_ES: LegalDocument = {
         "Propósitos comerciales habituales (operar cuentas, procesar expedientes de financiamiento, preparar paquetes para prestamistas, responder a solicitudes autorizadas, mantener registros): Sí, compartimos. No puede limitar esta compartición cuando sea necesaria para prestar el servicio, completar el flujo de financiamiento, cumplir con la ley o proteger la plataforma.",
         "Con prestamistas, socios de financiamiento, proveedores de crédito/reportes, procesadores, suscriptores y proveedores de servicios seleccionados para suscripción y revisión de financiamiento: Sí, cuando esté autorizado o sea necesario para un expediente. Puede dejar de usar el servicio o retirar el consentimiento antes del envío cuando sea posible, pero el retiro puede impedir la revisión de financiamiento.",
         "Para nuestra propia mercadotecnia, remarketing, medición de conversiones y mejora de la plataforma: Sí, limitado a usos permitidos. Puede optar por no recibir correos de mercadotecnia, SMS de mercadotecnia, notificaciones push, cookies y publicidad dirigida como se describe a continuación.",
+        "Conectar una cuenta bancaria es opcional. En su lugar, un usuario puede cargar estados de cuenta en formato PDF elaborados por el banco, incluso cuando una institución no admite Plaid Statements, y podemos procesar un archivo de financiación utilizando la evidencia disponible para su revisión.",
+        "Para cada archivo de financiación, el personal autorizado selecciona Plaid Assets, Plaid Statements o ambos, y el usuario ve y autoriza el alcance seleccionado antes de conectarse. La conexión es de solo lectura y no puede mover fondos, iniciar pagos ni crear cargos. Plaid Assets puede proporcionar saldos y hasta 210 días de historial de transacciones para un informe de activos de suscripción. Plaid Statements puede proporcionar archivos PDF de estados de cuenta producidos por el banco disponibles para un rango solicitado de hasta veinticuatro meses.",
+        "La información seleccionada puede actualizarse aproximadamente cada treinta días mientras el producto aplicable permanece habilitado y el banco permanece conectado. La información recuperada a través de Plaid se almacena con el archivo de financiación y puede ser revisada por las mismas herramientas de suscripción humana y asistidas por IA que se utilizan para la evidencia cargada. La propia colección de Plaid se rige por su Política de privacidad del usuario final en https://plaid.com/legal/#end-user-privacy-policy, y Plaid mantiene controles de usuario final en https://my.plaid.com.",
+        "Un usuario puede solicitarnos que desconectemos una cuenta bancaria vinculada en cualquier momento enviando un correo electrónico a support@qualifiedcommercial.com. La desconexión o desactivación de un producto detiene la recuperación futura de esa conexión o producto. La evidencia ya recuperada sigue siendo parte del expediente de financiación como se describe en Retención de datos.",
         "Con compañías no afiliadas para su mercadotecnia independiente no relacionada con su solicitud de financiamiento: No.",
         "Leads o contactos de clientes subidos por agentes inmobiliarios vendidos a terceros no relacionados: No — no vendemos esos leads o contactos.",
       ],
@@ -345,21 +355,21 @@ export const PRIVACY_POLICY_ES: LegalDocument = {
     {
       heading: "15. Contacto",
       paragraphs: [
-        "Las preguntas, solicitudes, instrucciones de exclusión o inquietudes de privacidad pueden enviarse a Qualified Commercial LLC, 14 53rd St #408N, Brooklyn, NY 11232, correo electrónico: support@qualifiedcommercial.com.",
+        "Las preguntas, solicitudes, instrucciones de exclusión o inquietudes de privacidad pueden enviarse a Qualified Commercial LLC, 275 Huyler St, Hackensack, NJ 07606, correo electrónico: support@qualifiedcommercial.com.",
       ],
     },
   ],
 };
 
 // ---------------------------------------------------------------------------
-// Terms and Conditions — v1.1 (Effective 2026-08-25)
+// Terms and Conditions — v1.2 (Effective 2026-12-25)
 // ---------------------------------------------------------------------------
 
 export const TERMS_AND_CONDITIONS: LegalDocument = {
   title: "Terms and Conditions",
-  effectiveDate: "August 25, 2026",
+  effectiveDate: "December 25, 2026",
   preamble:
-    "Qualified Commercial LLC — formed in New Jersey. Mailing address: 14 53rd St #408N, Brooklyn, NY 11232. Contact: support@qualifiedcommercial.com. Version 1.1, approved by Jonathan Franco, Executive Partner. These Terms contain limitations of liability, user responsibility requirements, electronic communication consent, AI limitations, payment authorization terms, service availability limits, arbitration, and class action waiver provisions. Please read them carefully before using the platform.",
+    "Qualified Commercial LLC, formed in New Jersey. Mailing address: 275 Huyler St, Hackensack, NJ 07606. Contact: support@qualifiedcommercial.com. Version 1.2. These Terms contain limitations of liability, user responsibility requirements, electronic communication consent, AI limitations, payment authorization terms, service availability limits, arbitration and class action waiver provisions. Please read them carefully before using the platform.",
   sections: [
     {
       heading: "1. Acceptance of Terms",
@@ -500,7 +510,7 @@ export const TERMS_AND_CONDITIONS: LegalDocument = {
     {
       heading: "20. Contact",
       paragraphs: [
-        "Questions about these Terms may be sent to Qualified Commercial LLC, 14 53rd St #408N, Brooklyn, NY 11232, email: support@qualifiedcommercial.com.",
+        "Questions about these Terms may be sent to Qualified Commercial LLC, 275 Huyler St, Hackensack, NJ 07606, email: support@qualifiedcommercial.com.",
       ],
     },
   ],
@@ -512,9 +522,9 @@ export const TERMS_AND_CONDITIONS: LegalDocument = {
 // to the English version until reviewed and this TODO is removed.
 export const TERMS_AND_CONDITIONS_ES: LegalDocument = {
   title: "Términos y Condiciones",
-  effectiveDate: "25 de agosto de 2026",
+  effectiveDate: "25 de diciembre de 2026",
   preamble:
-    "Qualified Commercial LLC — formada en Nueva Jersey. Dirección postal: 14 53rd St #408N, Brooklyn, NY 11232. Contacto: support@qualifiedcommercial.com. Versión 1.1, aprobada por Jonathan Franco, Socio Ejecutivo. Estos Términos contienen limitaciones de responsabilidad, requisitos de responsabilidad del usuario, consentimiento de comunicación electrónica, limitaciones de IA, términos de autorización de pago, límites de disponibilidad del servicio, arbitraje y disposiciones de renuncia a acciones colectivas. Por favor léalos cuidadosamente antes de usar la plataforma.",
+    "Qualified Commercial LLC, formada en Nueva Jersey. Dirección postal: 275 Huyler St, Hackensack, NJ 07606. Contacto: support@qualifiedcommercial.com. Versión 1.2. Estos Términos contienen limitaciones de responsabilidad, requisitos de responsabilidad del usuario, consentimiento para comunicaciones electrónicas, limitaciones de IA, términos de autorización de pago, límites de disponibilidad del servicio, arbitraje y renuncia a acciones colectivas. Léalos cuidadosamente antes de usar la plataforma.",
   sections: [
     {
       heading: "1. Aceptación de los Términos",
@@ -655,21 +665,21 @@ export const TERMS_AND_CONDITIONS_ES: LegalDocument = {
     {
       heading: "20. Contacto",
       paragraphs: [
-        "Las preguntas sobre estos Términos pueden enviarse a Qualified Commercial LLC, 14 53rd St #408N, Brooklyn, NY 11232, correo electrónico: support@qualifiedcommercial.com.",
+        "Las preguntas sobre estos Términos pueden enviarse a Qualified Commercial LLC, 275 Huyler St, Hackensack, NJ 07606, correo electrónico: support@qualifiedcommercial.com.",
       ],
     },
   ],
 };
 
 // ---------------------------------------------------------------------------
-// Funding, AI, Communications, and Platform Disclosure — v1.1 (2026-08-25)
+// Funding, AI, Communications, and Platform Disclosure — v1.2 (Effective 2026-12-25)
 // ---------------------------------------------------------------------------
 
 export const FUNDING_AI_DISCLOSURE: LegalDocument = {
   title: "Funding, AI, Communications, and Platform Disclosure",
-  effectiveDate: "August 25, 2026",
+  effectiveDate: "December 25, 2026",
   preamble:
-    "Qualified Commercial LLC — formed in New Jersey. Mailing address: 14 53rd St #408N, Brooklyn, NY 11232. Contact: support@qualifiedcommercial.com. Version 1.1, approved by Jonathan Franco, Executive Partner. This disclosure explains important limitations and consents related to funding projections, AI underwriting support, internal file audits, lender package submission, communications, e-signatures, payment authorization, advertising, data security, downtime, and post-closing servicing.",
+    "Qualified Commercial LLC, formed in New Jersey. Mailing address: 275 Huyler St, Hackensack, NJ 07606. Contact: support@qualifiedcommercial.com. Version 1.2. This disclosure explains important limitations and consents related to funding projections, AI underwriting support, internal file audits, lender package submission, communications, e-signatures, payment authorization, advertising, data security, downtime and post-closing servicing.",
   sections: [
     {
       heading: "1. QualifiedCommercial Is a Technology and Funding Workflow Platform",
@@ -761,7 +771,7 @@ export const FUNDING_AI_DISCLOSURE: LegalDocument = {
     {
       heading: "14. Contact",
       paragraphs: [
-        "Questions about this disclosure may be sent to Qualified Commercial LLC, 14 53rd St #408N, Brooklyn, NY 11232, email: support@qualifiedcommercial.com.",
+        "Questions about this disclosure may be sent to Qualified Commercial LLC, 275 Huyler St, Hackensack, NJ 07606, email: support@qualifiedcommercial.com.",
       ],
     },
   ],
@@ -774,9 +784,9 @@ export const FUNDING_AI_DISCLOSURE: LegalDocument = {
 // this TODO is removed.
 export const FUNDING_AI_DISCLOSURE_ES: LegalDocument = {
   title: "Divulgación de Financiamiento, IA, Comunicaciones y Plataforma",
-  effectiveDate: "25 de agosto de 2026",
+  effectiveDate: "25 de diciembre de 2026",
   preamble:
-    "Qualified Commercial LLC — formada en Nueva Jersey. Dirección postal: 14 53rd St #408N, Brooklyn, NY 11232. Contacto: support@qualifiedcommercial.com. Versión 1.1, aprobada por Jonathan Franco, Socio Ejecutivo. Esta divulgación explica limitaciones y consentimientos importantes relacionados con proyecciones de financiamiento, apoyo de suscripción con IA, auditorías internas de expedientes, envío de paquetes para prestamistas, comunicaciones, firmas electrónicas, autorización de pago, publicidad, seguridad de datos, tiempo de inactividad y servicio posterior al cierre.",
+    "Qualified Commercial LLC, formada en Nueva Jersey. Dirección postal: 275 Huyler St, Hackensack, NJ 07606. Contacto: support@qualifiedcommercial.com. Versión 1.2. Esta divulgación explica limitaciones y consentimientos importantes relacionados con proyecciones de financiamiento, apoyo de suscripción con IA, auditorías internas de expedientes, envío de paquetes para prestamistas, comunicaciones, firmas electrónicas, autorización de pago, publicidad, seguridad de datos, interrupciones y servicio posterior al cierre.",
   sections: [
     {
       heading: "1. QualifiedCommercial es una plataforma tecnológica y de flujo de trabajo de financiamiento",
@@ -868,7 +878,7 @@ export const FUNDING_AI_DISCLOSURE_ES: LegalDocument = {
     {
       heading: "14. Contacto",
       paragraphs: [
-        "Las preguntas sobre esta divulgación pueden enviarse a Qualified Commercial LLC, 14 53rd St #408N, Brooklyn, NY 11232, correo electrónico: support@qualifiedcommercial.com.",
+        "Las preguntas sobre esta divulgación pueden enviarse a Qualified Commercial LLC, 275 Huyler St, Hackensack, NJ 07606, correo electrónico: support@qualifiedcommercial.com.",
       ],
     },
   ],
