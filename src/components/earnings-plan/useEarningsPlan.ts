@@ -11,14 +11,36 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { PlanTransport } from "@/lib/earningsPlan/api";
 import { evaluate } from "@/lib/earningsPlan/math";
 import { PlanSession } from "@/lib/earningsPlan/session";
-import type { PlanResult } from "@/lib/earningsPlan/types";
+import type { PlanResult, PlanBaseline } from "@/lib/earningsPlan/types";
 
 export type { PlanBusy, PlanFacts, SaveStatus } from "@/lib/earningsPlan/session";
 
-export function useEarningsPlan(transport: PlanTransport) {
+export type ScheduleDebt = { monthly: number | null; working: boolean };
+
+/** Only the display baseline changes. The draft, source confirmations and saved versions stay intact. */
+export function scheduleBaseline(source: PlanBaseline, debt: ScheduleDebt): PlanBaseline {
+  const monthly = source.source?.currency && source.source.currency !== "USD" ? null : debt.monthly;
+  return {
+    ...source,
+    debt_service_current_monthly: monthly,
+    debt_service_current: monthly == null ? null : Math.round(monthly * 1200) / 100,
+    // Saved terms and released cash belong to the filed schedule. Applying them
+    // to a working schedule could count the payoff of an excluded debt twice.
+    ...(debt.working && {
+      debt_service_with_terms: null, debt_service_with_terms_monthly: null,
+      released_monthly: null, loan_operating_annual: null, terms_label: null,
+    }),
+  };
+}
+
+export function useEarningsPlan(transport: PlanTransport, debt?: ScheduleDebt) {
   const session = useMemo(() => new PlanSession(transport), [transport]);
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
-  const { body, facts } = state;
+  const { body, facts: original } = state;
+  const monthly = debt?.monthly, working = debt?.working;
+  const facts = useMemo(() => original && transport.viewer === "staff" && working !== undefined
+    ? { ...original, baseline: scheduleBaseline(original.baseline, { monthly: monthly ?? null, working }) }
+    : original, [original, transport.viewer, monthly, working]);
 
   useEffect(() => {
     session.start();
@@ -44,7 +66,7 @@ export function useEarningsPlan(transport: PlanTransport) {
   );
 
   return {
-    ...state, result,
+    ...state, facts, result,
     edit: session.edit, flush: session.flush, reload: session.reload, saveVersion: session.saveVersion,
     resync: session.resync, review: session.review, setGoal: session.setGoal,
   };

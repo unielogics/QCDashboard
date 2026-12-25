@@ -12,7 +12,7 @@ import { StepModel } from "./StepModel";
 import { StepReview } from "./StepReview";
 import { StepSource } from "./StepSource";
 import { cx } from "./parts";
-import { useEarningsPlan, type PlanFacts, type SaveStatus } from "./useEarningsPlan";
+import { useEarningsPlan, type PlanFacts, type SaveStatus, type ScheduleDebt } from "./useEarningsPlan";
 import styles from "./EarningsPlan.module.css";
 
 export type PlanTools = {
@@ -41,8 +41,9 @@ function saveText(save: SaveStatus, facts: PlanFacts): { text: string; bad: bool
  * and costs, propose changes, review and save. The same screens serve staff and
  * the business; `transport` says who is looking and how the plan is reached.
  */
-export function EarningsPlanWorkspace({ transport, businessName, lead, tools, onVersionSaved, onReady, renderError }: {
+export function EarningsPlanWorkspace({ transport, debt, businessName, lead, tools, onVersionSaved, onReady, renderError }: {
   transport: PlanTransport;
+  debt?: ScheduleDebt;
   businessName?: string;
   /** Leading header controls, such as the way back to the file. */
   lead?: ReactNode;
@@ -54,9 +55,10 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
   /** A wrapper may answer some load failures itself (an expired link, a goal not set yet). */
   renderError?: (error: PlanError, retry: () => void) => ReactNode | null;
 }) {
-  const plan = useEarningsPlan(transport);
+  const plan = useEarningsPlan(transport, debt);
   const { body, facts, result, save, busy, edit } = plan;
   const staff = transport.viewer === "staff", partner = transport.viewer === "partner", client = transport.viewer === "client";
+  const working = staff && debt?.working;
   const [step, setStep] = useState<StepIndex>(0);
   const [view, setView] = useState<PlanView>("proposed");
   const [applyTerms, setApplyTerms] = useState(true);
@@ -113,7 +115,8 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
   const canEdit = facts.canEdit && save.state !== "conflict";
   const disabled = !canEdit || busy === "reload" || busy === "resync" || busy === "review";
   const status = saveText(save, facts);
-  const unsavedInReport = !facts.draft || facts.draft.dirty || save.state === "unsaved" || save.state === "saving" || save.state === "error";
+  const unsavedInReport = working || !facts.draft || facts.draft.dirty || save.state === "unsaved" || save.state === "saving" || save.state === "error";
+  const blockVersion = Boolean(busy) || save.state === "conflict" || (working && !issues.length);
   const notices = planNotices({
     body, baseline, result, sourceChanged: facts.sourceChanged, staleReviews: facts.staleReviews, origin: facts.origin,
     submitted: client && facts.completed && !unsavedInReport && !saved,
@@ -122,6 +125,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
   const act = (work: () => Promise<unknown>) => { setProblem(""); work().catch(error => { if (!isPlanConflict(error)) setProblem(error instanceof Error ? error.message : "That did not go through. Try again."); }); };
   const saveVersion = () => {
     if (issues.length) { goIssue(issues[0]); return; }
+    if (working) return;
     setSaved(null);
     act(async () => {
       const version = await plan.saveVersion();
@@ -153,12 +157,20 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
           <span className={cx(styles.saveText, styles.num, status.bad && styles.bad)} aria-live="polite" data-save-state={save.state}>{status.text}</span>
           {tools?.({ flush: () => flush(), goalSet: facts.goal?.status === "set", businessName: name, familyId: facts.familyId, busy: Boolean(busy) })}
           {facts.canEdit ? (
-            <button type="button" className={cx(styles.btn, styles.primary)} disabled={Boolean(busy) || save.state === "conflict"} onClick={saveVersion}>
+            <button type="button" className={cx(styles.btn, styles.primary)} disabled={blockVersion} onClick={saveVersion}>
               {busy === "version" ? "Saving version…" : saveLabel(issues, client)}
             </button>
           ) : null}
         </div>
       </header>
+
+      {working && (
+        <div className={styles.notice} role="status">
+          <span><strong>Working debt schedule</strong> · {baseline.debt_service_current == null
+            ? "Review the debt payments and currency before calculating coverage."
+            : "Coverage and cash flow use active payments only."} Save the schedule version before applying loan terms, requesting the plan or saving a plan version.</span>
+        </div>
+      )}
 
       {save.state === "conflict" ? (
         <div className={cx(styles.notice, styles.notice_bad)} role="alert">
@@ -218,7 +230,7 @@ export function EarningsPlanWorkspace({ transport, businessName, lead, tools, on
             <span className={styles.num}>Step {step + 1} of 4</span>
             {step < 3
               ? <button type="button" className={styles.btn} onClick={() => go((step + 1) as StepIndex)}>Continue to {titles[step + 1].toLowerCase()}</button>
-              : facts.canEdit ? <button type="button" className={styles.btn} disabled={Boolean(busy) || save.state === "conflict"} onClick={saveVersion}>{issues.length ? "Complete required items" : staff || partner ? "Save version" : "Submit plan"}</button> : <span />}
+              : facts.canEdit ? <button type="button" className={styles.btn} disabled={blockVersion} onClick={saveVersion}>{issues.length ? "Complete required items" : staff || partner ? "Save version" : "Submit plan"}</button> : <span />}
           </div>
         </div>
         <PlanAside baseline={baseline} result={result} view={view} basis={basis} staff={staff} onView={setView} onIssue={goIssue} />

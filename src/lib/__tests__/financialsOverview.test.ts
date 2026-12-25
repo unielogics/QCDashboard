@@ -396,6 +396,30 @@ describe("expenses, risk and movement", () => {
     expect(card.footer).toBe("Bank outflows $117,900 / month and debt service $64,800 / month sit beside these for scale.");
   });
 
+  it("compares expenses with working payments without changing the saved schedule or bank outflows", () => {
+    const cockpit = harborCockpit();
+    const preview = { monthly: 42250, balance: 350000, obligations: cockpit.debt.obligations.slice(1),
+      excluded_count: 1, no_debt: false, complete: true };
+    cockpit.debt.review = { preview } as NonNullable<FinancialCockpit["debt"]["review"]>;
+    expect(trackedExpenses(cockpit, harborBankSummary).footer).toBe(
+      "Bank outflows $117,900 / month and debt service $42,250 / month sit beside these for scale.",
+    );
+    expect(cockpit.debt.service.monthly).toBe(64800);
+    expect(currentMetrics(cockpit).debt_service).toBe(777600);
+  });
+
+  it("omits unknown or unsupported working payments from expenses and preserves explicit zero", () => {
+    const cockpit = harborCockpit();
+    const preview = { monthly: null as number | null, obligations: [], excluded_count: 1, complete: false, balance: null, no_debt: false };
+    cockpit.debt.review = { ...cockpit.debt.review, preview } as NonNullable<FinancialCockpit["debt"]["review"]>;
+    const footer = () => trackedExpenses(cockpit, harborBankSummary).footer;
+    expect(footer()).not.toContain("debt service");
+    Object.assign(preview, { monthly: 0, no_debt: true, complete: true });
+    expect(footer()).toContain("debt service $0 / month");
+    cockpit.debt.service.identity_association_conflict = true;
+    expect(footer()).not.toContain("debt service");
+  });
+
   it("summarises overdrafts and negative balances", () => {
     const card = overdrafts(harborMonths);
     expect(card.tag).toEqual({ label: "14 negative days", tone: "bad" });
