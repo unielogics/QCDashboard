@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, BtnLink, Callout, CellChip, Loading, Row, Sub } from "@/components/ds";
 import { Drawer } from "@/components/ds/Drawer";
 import { PublicPage } from "@/components/operator/PipelineReview";
+import { ClientFollowUp } from "@/components/operator/ClientFollowUp";
 import { WorkingCapitalProgramGuide } from "@/components/settings/WorkingCapitalProgramGuide";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
@@ -87,6 +88,7 @@ export function WorkingCapitalReviewDrawer({ id, onClose }: { id: string; onClos
         {editing ? <><VerificationForm row={selected} busy={busy} save={(values) => save(selected, values)} />
           <Btn disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel edits</Btn></> : <>
           <section><h3>Business and contact</h3><Facts row={selected} keys={["full_name", "email", "phone", "industry_description", "sic_code", "naics_code", "business_activity_flags"]} /></section>
+          <ClientFollowUp key={selected.intake_id} intakeId={selected.intake_id} disabled={busy} />
           {selected.industry_intelligence && <section><h3>Industry assessment</h3>
             <strong>{selected.industry_intelligence.financing.label || "Business activity awaiting classification"}</strong>
             <Sub>{selected.industry_intelligence.financing.status.replaceAll("_", " ")}</Sub>

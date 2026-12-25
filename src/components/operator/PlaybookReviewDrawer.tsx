@@ -11,6 +11,7 @@ import { fileHref } from "@/lib/fileRoutes";
 import { reviewId, type PlaybookLead } from "@/lib/pipelineReviews";
 import type { UnifiedFileRow } from "@/lib/unifiedOperator";
 import { AlertDelivery, PublicPage } from "./PipelineReview";
+import { ClientFollowUp } from "./ClientFollowUp";
 
 export function PlaybookReviewDrawer({ id, row, loading, onClose }: {
   id: string; row?: UnifiedFileRow; loading: boolean; onClose: () => void;
@@ -73,7 +74,8 @@ export function PlaybookReviewDrawer({ id, row, loading, onClose }: {
         {user.role === Role.SUPER_ADMIN && <AlertDelivery alert={lead} />}
         {lead.acknowledged_at
           ? <div role="status"><Callout tone="ok">Reviewed {new Date(lead.acknowledged_at).toLocaleString()}</Callout></div>
-          : <p>Mark reviewed to stop reminders for this activity. The file stays in its current stage.</p>}
+          : <p>Mark reviewed to stop staff reminders for this activity. The file stays in its current stage.</p>}
+        <ClientFollowUp key={lead.alert_id} intakeId={id} disabled={busy} />
         <p className="sub">Open the file to view responses or change the application type.</p>
       </div>}
   </Drawer>;
