@@ -10,6 +10,7 @@ import { PipelineApprovalFields } from "@/components/operator/PipelineApprovalFi
 import { FileEconomicsDrawer } from "@/components/operator/FileEconomicsDrawer";
 import { PipelineEconomicsStrip } from "@/components/operator/PipelineEconomicsStrip";
 import {
+  archiveConfirmationName,
   BucketIntakeLinkDrawer,
   UnifiedFilesTable,
   UnifiedKanbanBoard,
@@ -63,6 +64,7 @@ function OperatorPipeline() {
   const playbookId = staff && !review ? reviewId(searchParams?.get("playbook")) : null;
   const closeReview = () => router.replace("/pipeline", { scroll: false });
   const [archiveRow, setArchiveRow] = useState<UnifiedFileRow | null>(null);
+  const archiveName = archiveConfirmationName(archiveRow);
   const [showGuide, setShowGuide] = useState(false);
   const [filters, setFilters] = useState<UnifiedFilterState>(INITIAL_FILTERS);
   const [view, setView] = useState<"board" | "table">("board");
@@ -246,8 +248,8 @@ function OperatorPipeline() {
       {staff && showGuide && <Drawer title="Working capital guidelines" width="lg" open onClose={() => setShowGuide(false)}>
         <WorkingCapitalProgramGuide inDesk />
       </Drawer>}
-      {staff && archiveRow?.business_name && <Suspense fallback={null}>
-        <ConfirmDeleteLeadModal open onClose={() => setArchiveRow(null)} expectedName={archiveRow.business_name} onConfirm={archiveFile} />
+      {staff && archiveName && <Suspense fallback={null}>
+        <ConfirmDeleteLeadModal open onClose={() => setArchiveRow(null)} expectedName={archiveName} onConfirm={archiveFile} />
       </Suspense>}
       <SmartIntakeModal open={intakeOpen} onClose={() => setIntakeOpen(false)} />
       <FundingOpportunityDrawer target={opportunityTarget} onClose={() => setOpportunityTarget(null)} />

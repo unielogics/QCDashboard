@@ -442,6 +442,12 @@ function DraggableFileSummaryCard({ row, onLinkBucketIntake, onEditEconomics, on
   );
 }
 
+// Match the intake archive API. A Playbook can be saved before a business name is provided.
+export function archiveConfirmationName(row: UnifiedFileRow | null) {
+  if (row?.source_kind !== "intake" || !row.intake_id) return "";
+  return (row.business_name || row.principal || "").trim().replace(/\s+/g, " ");
+}
+
 export function UnifiedActionMenu({ row, onLinkBucketIntake, onEditEconomics, onArchive, onMove }: {
   row: UnifiedFileRow;
   onLinkBucketIntake?: (row: UnifiedFileRow) => void;
@@ -476,7 +482,7 @@ export function UnifiedActionMenu({ row, onLinkBucketIntake, onEditEconomics, on
           ...(onMove && row.can_move_pipeline ? (row.allowed_transitions ?? [])
             .filter(stage => stage !== lifecycleStatus(row))
             .map(stage => ({ label: "Move to " + underwritingStatusLabel(stage), onSelect: () => onMove(row, stage) })) : []),
-          { label: "Archive file", hidden: !staff || !onArchive || !row.intake_id || row.source_kind !== "intake" || !row.business_name,
+          { label: "Archive file", hidden: !staff || !onArchive || !archiveConfirmationName(row),
             tone: "danger", onSelect: () => onArchive?.(row) },
         ]}
       />
