@@ -67,7 +67,7 @@ const playbookId = "00000000-0000-4000-8000-000000000002";
 const alertId = "00000000-0000-4000-8000-000000000003";
 const nextAlertId = "00000000-0000-4000-8000-000000000004";
 const capitalIntakeId = "00000000-0000-4000-8000-000000000005";
-async function open(page: Page, view: "files" | "pipeline" = "files", role = "super_admin", inline?: InlineFixture, applications = false) {
+async function open(page: Page, view: "files" | "pipeline" = "files", role = "super_admin", inline?: InlineFixture, applications: boolean | "ultraflex" = false) {
   const capital = { id: capitalId, intake_id: capitalIntakeId, revision: 7, created_at: at, received_at: at, screening: "review", screen: "review",
     status: "received", review_status: "received", email_status: "failed", business_name: "Sample Fabrication LLC", full_name: "Fictional Owner", public_page: "/working-capital" };
   const playbook = { stage: "signup", alert_id: alertId, received_at: at, email_status: "delivered", emailed_at: at, acknowledged_at: null as null | string };
@@ -83,12 +83,18 @@ async function open(page: Page, view: "files" | "pipeline" = "files", role = "su
   };
   const projected = <T extends (typeof leads)[number]>(row: T) => {
     const summary = row.id === "green" && state.refreshed ? detail("green").summary : row.funding_opportunity;
-    const source = !applications ? {} : row.id === "green"
+    const source = applications === "ultraflex" ? {
+      public_page: "/es/ultraflex", ultraflex_last_saved_at: at,
+      ultraflex_progress_stage: row.id === "green" ? "banking" : row.id === "yellow" ? "enhanced" : "submitted",
+      ultraflex_completion_pct: row.id === "green" ? 40 : row.id === "yellow" ? 60 : 100,
+      ultraflex_guide_source: row.id === "green" ? "application_checklist" : "loan_basics",
+    } : !applications ? {} : row.id === "green"
       ? { working_capital_review: capital, public_page: capital.public_page }
       : row.id === "yellow" ? { id: playbookId, intake_id: playbookId, playbook_lead: playbook, public_page: "/funding-playbook", public_page_inferred: true }
       : {};
     return { ...row, ...source, profile_id: `profile-${row.id}`, projected_fee_economics: feeProjection(), closing_milestone:{date:"2026-01-01",source:"saved_plan",label:"Planned funding",is_actual:false,status:"planned",edit_action:"edit_plan"}, funding_opportunity: row.id === "green" && inline && summary ? { ...summary, state: inline.state || summary.state, metrics: inline.metrics } : summary };
   };
+  if (applications === "ultraflex") await page.route("**/*", route => route.abort("blockedbyclient"));
   await page.route(`${BASE}/**`, async route => {
     const request = route.request(), url = new URL(request.url()), pathname = url.pathname;
     if (pathname === "/app.js") return route.fulfill({ contentType: "text/javascript", body: script });
@@ -151,6 +157,40 @@ const review = (page: Page, name = "Sample Fabrication LLC") => page.getByRole("
 const drawer = (page: Page, name = "Sample Fabrication LLC") => page.getByRole("dialog", { name: `Funding opportunity — ${name}`, exact: true });
 const financials = (page: Page, name = "Sample Fabrication LLC") => page.getByLabel(`Inline financials for ${name}`, { exact: true });
 const shot = (page: Page, name: string, project: string) => process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`) }) : Promise.resolve();
+test("Incomplete UltraFlex shows guide and saved progress in the staff Pipeline", async ({ page }, info) => {
+  const { state, errors } = await open(page, "pipeline", "loan_exec", undefined, "ultraflex");
+  await page.getByRole("button", { name: /1 Incomplete UltraFlex/ }).click();
+  await expect(page.getByLabel("Application review filter")).toHaveValue("ultraflex_incomplete");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByText("Guide · Application checklist")).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "UltraFlex application completion" })).toHaveAttribute("aria-valuenow", "40");
+  await expect(page.getByRole("link", { name: "/es/ultraflex" })).toHaveAttribute("href", "https://qualifiedcommercial.com/es/ultraflex");
+  await shot(page, "ultraflex-pipeline", info.project.name);
+  await page.getByLabel("Search pipeline").fill("loan basics");
+  await expect(page.getByText("Guide · Application checklist")).toHaveCount(0);
+  await page.getByLabel("Search pipeline").fill("checklist");
+  await expect(page.getByText("Guide · Application checklist")).toBeVisible();
+  expect(state.writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+test("UltraFlex Files pairs saved contact with the correct incomplete record", async ({ page }, info) => {
+  const { state, errors } = await open(page, "files", "super_admin", undefined, "ultraflex");
+  const row = page.locator("tbody tr").filter({ hasText: "Sample Fabrication LLC" });
+  await expect(row.getByText("Guide · Application checklist")).toBeVisible();
+  await expect(row.getByText("owner@example.test")).toBeVisible();
+  await expect(row.getByRole("progressbar", { name: "UltraFlex application completion" })).toHaveAttribute("aria-valuenow", "40");
+  await shot(page, "ultraflex-files", info.project.name);
+  expect(state.writes).toEqual([]);
+  expect(errors).toEqual([]);
+});
+test("UltraFlex private projections stay hidden from non-staff Pipeline users", async ({ page }) => {
+  const { state } = await open(page, "pipeline", "agent", undefined, "ultraflex");
+  await expect(page.getByText("Sample Fabrication LLC", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Application review filter")).toHaveCount(0);
+  await expect(page.getByText(/Incomplete UltraFlex|Guide ·/)).toHaveCount(0);
+  await expect(page.getByRole("progressbar", { name: "UltraFlex application completion" })).toHaveCount(0);
+  expect(state.writes).toEqual([]);
+});
 test("Pipeline surfaces both public submissions, filters failures and opens the real review form", async ({ page }, info) => {
   const { state, errors } = await open(page, "pipeline", "super_admin", undefined, true);
   await page.getByRole("button", { name: /2 Awaiting review/i }).click();

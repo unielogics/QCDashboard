@@ -32,6 +32,7 @@ import { useFundingOpportunityPolling } from "@/hooks/useFundingOpportunity";
 import opportunityStyles from "@/components/operator/FundingOpportunity.module.css";
 
 import { matchesDelivery, reviewId, reviewMatches, sourcePath } from "@/lib/pipelineReviews";
+import { ultraFlexGuide, ultraFlexStage } from "@/lib/ultraFlexProgress";
 import { Role } from "@/lib/enums.generated";
 import { WorkingCapitalReviewDrawer } from "@/app/admin/working-capital/WorkingCapitalReviewDrawer";
 import { WorkingCapitalProgramGuide } from "@/components/settings/WorkingCapitalProgramGuide";
@@ -115,6 +116,7 @@ function OperatorPipeline() {
       if (!query) return true;
       return [row.title, row.label, row.ref, row.client_name, row.business_name, row.principal, row.phone, row.rep_name, row.dealer_name, row.agent_names?.join(", "), row.agent_name, row.underwriter_names?.join(", "), row.pipeline_status, row.underwriting_status,
         row.program_tags?.join(" "), staff && sourcePath(row.public_page), staff && row.working_capital_review && "working capital quidity",
+        staff && ultraFlexGuide(row.ultraflex_guide_source), staff && ultraFlexStage(row.ultraflex_progress_stage),
         staff && row.playbook_lead && "funding playbook " + row.playbook_lead.stage]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query));
@@ -122,6 +124,7 @@ function OperatorPipeline() {
   }, [allRows, filters, opportunityStaff, staff, showEmail]);
   const pendingCapital = staff ? allRows.filter(row => reviewMatches(row, "pending")).length : 0;
   const pendingPlaybooks = staff ? allRows.filter(row => reviewMatches(row, "playbook_pending")).length : 0;
+  const incompleteUltraFlex = staff ? allRows.filter(row => reviewMatches(row, "ultraflex_incomplete")).length : 0;
   const emailProblems = showEmail ? allRows.filter(row => matchesDelivery(row, "attention")).length : 0;
 
   function applyFilters(next: UnifiedFilterState) {
@@ -192,6 +195,9 @@ function OperatorPipeline() {
             <CellChip tone={pendingCapital + pendingPlaybooks ? "warn" : "ok"}>{pendingCapital + pendingPlaybooks}</CellChip> Awaiting review
           </Btn>
           <span className="sub">{pendingCapital} working capital · {pendingPlaybooks} Funding Playbook</span>
+          {incompleteUltraFlex > 0 && <Btn size="sm" onClick={() => { applyFilters({ ...INITIAL_FILTERS, review: "ultraflex_incomplete" }); setView("table"); }}>
+            <CellChip tone="mut">{incompleteUltraFlex}</CellChip> Incomplete UltraFlex
+          </Btn>}
           {!!emailProblems && <Btn size="sm" onClick={() => { applyFilters({ ...INITIAL_FILTERS, delivery: "attention" }); setView("table"); }}>
             <span className={styles.problem}>{emailProblems} email {emailProblems === 1 ? "alert needs" : "alerts need"} attention</span>
           </Btn>}

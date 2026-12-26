@@ -50,7 +50,6 @@ export function productionTermLabel(value: unknown, labels: Record<string, strin
 
 export type LeadRow = import("@/lib/pipelineReviews").ApplicationSource & {
   id: string;
-  ultraflex_progress_stage?: string | null;
   profile_id?: string | null;
   fee_economics?: import("@/lib/dealEconomics").FeeEconomics | null;
   projected_fee_economics?: import("@/lib/dealEconomics").ProjectedFeeEconomics | null;
@@ -60,7 +59,9 @@ export type LeadRow = import("@/lib/pipelineReviews").ApplicationSource & {
   requested_program_names?: string[] | null;
   requested_program_name?: string | null;
   mca_refinance_policy?: McaRefinancePolicy | null;
-  intake_state?: Record<string, unknown> | null;
+  intake_state?: (Record<string, unknown> & {
+    ultraflex_draft_progress?: import("@/lib/ultraFlexProgress").UltraFlexSavedProgress | null;
+  }) | null;
   client_id?: string | null;
   bucket_id: string;
   bucket_name: string;

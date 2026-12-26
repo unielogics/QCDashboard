@@ -1,4 +1,5 @@
 import type { UnifiedFilePage, UnifiedFileRow } from "./unifiedOperator";
+import { incompleteUltraFlex, type UltraFlexProgressRow } from "./ultraFlexProgress";
 
 type AlertSummary = {
   received_at: string;
@@ -18,7 +19,7 @@ export type PlaybookLead = AlertSummary & {
   acknowledged_at: string | null;
 };
 
-export type ApplicationSource = {
+export type ApplicationSource = UltraFlexProgressRow & {
   public_page?: string | null;
   public_page_inferred?: boolean;
   working_capital_review?: WorkingCapitalSummary | null;
@@ -28,6 +29,7 @@ export type ApplicationSource = {
 export const REVIEW_FILTERS = {
   all: "All applications",
   attention: "All awaiting review",
+  ultraflex_incomplete: "UltraFlex · Incomplete",
   playbooks: "Funding Playbook · All",
   playbook_pending: "Playbook awaiting review",
   playbook_reviewed: "Playbook reviewed",
@@ -58,6 +60,7 @@ export function reviewMatches(source: ApplicationSource, filter: ReviewFilter): 
   const { working_capital_review: review, playbook_lead: lead } = source;
   switch (filter) {
     case "all": return true;
+    case "ultraflex_incomplete": return incompleteUltraFlex(source.ultraflex_progress_stage);
     case "attention": return review?.status === "received" || !!lead && !lead.acknowledged_at;
     case "playbooks": return !!lead;
     case "playbook_pending": return !!lead && !lead.acknowledged_at;
