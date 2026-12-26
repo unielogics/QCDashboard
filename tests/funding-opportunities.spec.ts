@@ -213,7 +213,8 @@ for (const kind of ["playbook", "review"] as const) {
     let stopped = false, reads = 0;
     const calls: string[] = [];
     const assetRequests: string[] = [];
-    await page.route("https://resources.example.test/**", async route => {
+    const assets = "https://api.qualifiedcommercial.com/api/v1/public/mail-assets/v1/";
+    await page.route(/^https:\/\/(resources\.example\.test|api\.qualifiedcommercial\.com)\//, async route => {
       assetRequests.push(route.request().url());
       await route.abort();
     });
@@ -229,7 +230,15 @@ for (const kind of ["playbook", "review"] as const) {
         status: stopped ? "stopped" : "scheduled", reason: stopped ? "Staff contacted client." : null, next_at: stopped ? null : "2027-01-02T15:00:00Z",
         sent_count: 1, locale: "en", reference: "QC-TEST", emails: [1, 2, 3].map(step => ({
           step, subject: "Follow-up " + step, text: "Plain message " + step, sent_at: step === 1 ? at : null,
-          html: `<table><tr><td style="color:green">Email body ${step}</td></tr></table><img src="https://resources.example.test/tracker"><a href="https://resources.example.test/unsubscribe">Unsubscribe</a>`,
+          html: `<!doctype html><html lang="es"><head><style>@media (max-width: 900px){.copy{color:#117765}}</style></head>
+            <body><table role="presentation" width="100%" style="max-width:624px"><tr><td class="copy"><h1>Email body ${step}</h1></td></tr></table>
+            <img src="${assets}qc-light.png" alt="QC" width="34" onload="alert(1)" srcset="https://resources.example.test/alternate 2x">
+            <a href="https://wa.me/1234567"><img src="${assets}whatsapp.png" alt="WhatsApp" width="24">Start a chat</a>
+            <img src="${assets}instagram.png?tracking=1"><img src="${assets}qc.png#tracker">
+            <img src="${assets}../v1/qc.png"><img src="${assets}unexpected.png">
+            <img src="https://resources.example.test/tracker"><a href="https://resources.example.test/unsubscribe">Unsubscribe</a>
+            <style>@import "https://resources.example.test/css";</style><div style="background-image:url(https://resources.example.test/bg)"></div>
+            <meta http-equiv="refresh" content="0;url=https://resources.example.test/redirect"></body></html>`,
         })),
       } });
     });
@@ -249,8 +258,17 @@ for (const kind of ["playbook", "review"] as const) {
     for (const step of [1, 2, 3]) {
       await followUp.getByRole("button", { name: new RegExp("Follow-up " + step) }).click();
       const frame = followUp.frameLocator("iframe");
-      await expect(frame.getByText("Email body " + step)).toBeVisible();
-      await expect(frame.locator("a[href], img")).toHaveCount(0);
+      await expect(frame.getByRole("heading", { name: "Email body " + step })).toBeVisible();
+      await expect(frame.locator("a[href], img[srcset], img[onload], [style*=url], meta[http-equiv=refresh]")).toHaveCount(0);
+      await expect(frame.getByRole("link", { name: "Unsubscribe" })).toHaveAttribute("aria-disabled", "true");
+      await expect(frame.locator("img")).toHaveCount(2);
+      await expect(frame.getByAltText("WhatsApp")).toHaveAttribute("src", /^data:image\/png;base64,/);
+      await expect.poll(() => frame.locator("img").evaluateAll(images => images.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true);
+      await expect(frame.locator("table")).toHaveAttribute("role", "presentation");
+      await expect(frame.locator("table")).toHaveCSS("max-width", "624px");
+      await expect(frame.locator("html")).toHaveAttribute("lang", "es");
+      await expect(frame.locator(".copy")).toHaveCSS("color", "rgb(17, 119, 101)");
+      expect(await frame.locator("html").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await expect(followUp.locator("iframe")).toHaveAttribute("sandbox", "");
       await followUp.getByRole("button", { name: "Plain text" }).click();
       await expect(followUp.getByText("Plain message " + step)).toBeVisible();
