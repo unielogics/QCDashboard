@@ -235,12 +235,15 @@ test("renders a personalized HTML sample and schedules an explicitly selected au
   await page.getByRole("button", {name:"{{first_name}}", exact:true}).click();
   await expect(page.getByLabel("Subject line")).toHaveValue("Your checklist, {{first_name}}");
   await page.getByRole("button", {name:"HTML",exact:true}).click();
-  const html = "<p>Hello <strong>{{full_name}}</strong>, here is your funding checklist.</p>";
+  const html = '<p>Hello <strong>{{full_name}}</strong>, here is your funding checklist.</p><img alt="Instagram" src="https://api.qualifiedcommercial.com/api/v1/public/mail-assets/v1/instagram.png">';
   await page.getByLabel("Email HTML", {exact:true}).fill(html);
   await page.getByRole("combobox", {name:"Preview recipient", exact:true}).selectOption(contacts[1].id!);
   const preview = page.frameLocator('iframe[title="Email preview"]');
   await expect(preview.locator("strong")).toHaveText(contacts[1].name);
   await expect(preview.getByRole("link", {name:"Instagram"})).toBeVisible();
+  await expect(preview.getByAltText("Instagram")).toHaveAttribute("src", /^data:image\/png;base64,/);
+  await expect(preview.locator("a[href]")).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Load external images"})).toHaveCount(0);
   await expect(page.locator('iframe[title="Email preview"]')).toHaveAttribute("sandbox", "");
   await expect(page.getByText("Your checklist, Taylor", {exact:true})).toBeVisible();
   await expectViewportFit(page);
@@ -313,6 +316,37 @@ test("retries a plain-text preview and queues all matches except an excluded row
   expect(attempts[0].scheduled_at).toBeNull();
   expect(attempts[0].expected_recipient_count).toBe(107);
   expect(attempts[0].selection).toMatchObject({mode:"all", included_emails:[], excluded_emails:[contacts[1].email], search:"", eligibility:"all"});
+});
+
+test("renders embedded brand icons with no tracking and limits remote images to the approved campaign preview", async ({ page }) => {
+  await apiFixture(page);
+  const requests: string[] = [];
+  await page.route(/^https:\/\/(sample\.example\.test|api\.qualifiedcommercial\.com)\//, async route => {
+    requests.push(route.request().url());
+    await route.abort();
+  });
+  await page.goto(origin);
+  await setRow(page, contacts[0].email, true);
+  await page.getByRole("button", {name:"Next: Compose"}).click();
+  await page.getByLabel("Subject line").fill("Check your file");
+  await page.getByRole("button", {name:"HTML", exact:true}).click();
+  const base = "https://api.qualifiedcommercial.com/api/v1/public/mail-assets/v1/";
+  const icons = ["qc", "facebook", "whatsapp-color"].map(name => `<img width="24" alt="${name}" src="${base}${name}.png">`).join("");
+  const external = "https://sample.example.test/banner.png";
+  const markup = `<header><h1>Welcome</h1></header>${icons}<img src="${external}"><style>h1{background:url(https://sample.example.test/pixel)}</style>`;
+  await page.getByLabel("Email HTML").fill(markup);
+  const preview = page.frameLocator('iframe[title="Email preview"]');
+  await expect(preview.getByRole("heading", {name:"Welcome"})).toBeVisible();
+  await expect(preview.locator("img")).toHaveCount(3);
+  await expect(preview.locator('img[src^="data:image/png;base64,"]')).toHaveCount(3);
+  expect(requests).toEqual([]);
+  await page.getByRole("button", {name:"Load external images"}).click();
+  await expect.poll(() => requests).toEqual([external]);
+  await page.getByLabel("Email HTML").fill(markup.replace("Welcome", "New version"));
+  await expect(preview.getByRole("heading", {name:"New version"})).toBeVisible();
+  await expect(preview.locator("img")).toHaveCount(3);
+  await expect(page.getByRole("button", {name:"Load external images"})).toBeVisible();
+  expect(requests).toEqual([external]);
 });
 
 test("drafts with zero eligible contacts, then keeps the draft when switching to a selected recipient", async ({ page }) => {

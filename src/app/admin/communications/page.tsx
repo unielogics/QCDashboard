@@ -12,12 +12,8 @@
 // Access is enforced by the API, not here: everyone sees their own, a super
 // admin sees everything, and `scope` in the response says which you got.
 //
-// The body preview is the one genuinely new thing in this app. Nothing here
-// has ever rendered untrusted HTML — there is no sanitizer in the tree and
-// `dangerouslySetInnerHTML` appears nowhere — so the default view is the text
-// body in `.pretext`, exactly as every other message body is shown, and the
-// HTML view goes into an iframe with an EMPTY sandbox. No scripts, no
-// same-origin, no forms. That needs no sanitizer because nothing in it can run.
+// Preview only the stored copy. Disable navigation and network requests even
+// when an archived email contains a tracking pixel or a one-time action link.
 
 import { useMemo, useState } from "react";
 import { Btn, CellChip, Empty, Input, Loading, PageHeader, Panel, Row, Select, StatusLine, Sub } from "@/components/ds";
@@ -25,6 +21,7 @@ import { Drawer } from "@/components/ds/Drawer";
 import { PinRowButton, TableWorkspace } from "@/components/ds/TableWorkspace";
 import { Tabs } from "@/components/design-system/Tabs";
 import { Role } from "@/lib/enums.generated";
+import { emailPreview } from "@/lib/emailPreview";
 import { usePinnedRows } from "@/lib/tablePinning";
 import {
   useCommsActivity,
@@ -101,7 +98,7 @@ export default function CommunicationsAuditPage() {
   const [source, setSource] = useState("all");
   const [offset, setOffset] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [asHtml, setAsHtml] = useState(false);
+  const [asHtml, setAsHtml] = useState(true);
 
   const operator = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
   const messages = useCommsMessages(
@@ -113,6 +110,8 @@ export default function CommunicationsAuditPage() {
     { enabled: operator && tab === "activity" },
   );
   const detail = useCommsMessage(openId);
+  const markup = detail.data?.body_html;
+  const preview = useMemo(() => markup && emailPreview(markup).srcDoc, [markup]);
 
   const contexts = useMemo(
     () => [{ value: "all", label: "Every kind" }, ...(messages.data?.contexts ?? []).map((c) => ({ value: c, label: label(c) }))],
@@ -262,7 +261,7 @@ export default function CommunicationsAuditPage() {
               </div>
             ) : orderedMessages.map((row) => {
               const pinned = isMessagePinned(row.id);
-              const openMessage = () => { setOpenId(row.id); setAsHtml(false); };
+              const openMessage = () => { setOpenId(row.id); setAsHtml(true); };
               return (
                 <div
                   key={row.id}
@@ -386,21 +385,20 @@ export default function CommunicationsAuditPage() {
               </StatusLine>
             ) : (
               <>
-                {detail.data.body_html ? (
+                {preview ? (
                   <Row>
+                    <Btn size="sm" onClick={() => setAsHtml(true)} variant={asHtml ? "pri" : "default"}>View design</Btn>
                     <Btn size="sm" onClick={() => setAsHtml(false)} variant={asHtml ? "default" : "pri"}>Text</Btn>
-                    <Btn size="sm" onClick={() => setAsHtml(true)} variant={asHtml ? "pri" : "default"}>HTML</Btn>
+                    {asHtml && <Sub>Links disabled</Sub>}
                   </Row>
                 ) : null}
-                {asHtml && detail.data.body_html ? (
-                  // Empty sandbox: no scripts, no same-origin, no forms. This is
-                  // the only place in the app that renders stored markup, and it
-                  // renders it inert.
+                {asHtml && preview ? (
                   <iframe
                     title="Message body"
                     sandbox=""
-                    srcDoc={detail.data.body_html}
-                    style={{ width: "100%", minHeight: 320, border: "1px solid var(--line)", borderRadius: 9, background: "#fff" }}
+                    referrerPolicy="no-referrer"
+                    srcDoc={preview}
+                    style={{ width: "100%", height: "clamp(320px,55dvh,580px)", border: "1px solid var(--line)", borderRadius: 9, background: "#fff" }}
                   />
                 ) : (
                   <div className="pretext">{detail.data.body_text || "(no text body)"}</div>

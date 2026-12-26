@@ -1,21 +1,25 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Btn, Input, Select, Textarea, StatusLine } from "@/components/ds";
 import { useAuthedApi } from "@/hooks/useApi";
+import { emailPreview } from "@/lib/emailPreview";
 import { ROOT, type Directory, type Draft, type Filters, type Selection, type Preview } from "./campaign";
 import styles from "./page.module.css";
 
 const tags = ["first_name", "last_name", "full_name", "email", "business_name", "program"];
 export function PreviewFrame({ preview }: { preview: Preview; }) {
-  const [showImages, setShowImages] = useState(false);
-  const externalImages = /<img\b[^>]+\bsrc\s*=\s*["']https:\/\//i.test(preview.body_html);
-  // Preview the same mail markup returned by the API while keeping outside resources and navigation isolated.
-  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: ${showImages ? "https:" : ""}; form-action 'none'; base-uri 'none'">`;
+  const [approved, setApproved] = useState<Preview | null>(null);
+  const showImages = approved === preview;
+  const { hasExternalImages, srcDoc } = useMemo(
+    () => emailPreview(preview.body_html, showImages), [preview.body_html, showImages],
+  );
   return <div className={styles.previewFrame}><div className={styles.envelope}><span>To</span><b>{preview.sample_email}</b><span>Subject</span><b>{preview.subject}</b></div>
-    {externalImages && <Btn size="sm" onClick={() => setShowImages(!showImages)}>{showImages ? "Hide external images" : "Load external images"}</Btn>}
-    <iframe title="Email preview" sandbox="" referrerPolicy="no-referrer" srcDoc={policy + preview.body_html} /></div>;
+    <div className={styles.previewControls}><span>Preview only · Links disabled</span>
+      {hasExternalImages && <Btn size="sm" onClick={() => setApproved(showImages ? null : preview)}>{showImages ? "Hide external images" : "Load external images"}</Btn>}
+    </div>
+    <iframe title="Email preview" sandbox="" referrerPolicy="no-referrer" srcDoc={srcDoc} /></div>;
 }
 type Props = {
   example: boolean;

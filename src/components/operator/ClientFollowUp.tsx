@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, CellChip, Sub } from "@/components/ds";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
+import { emailPreview } from "@/lib/emailPreview";
 import { reviewId } from "@/lib/pipelineReviews";
 import styles from "./ClientFollowUp.module.css";
 
@@ -28,32 +29,9 @@ const stamp = (value: string) => new Date(value).toLocaleString(undefined, {
   month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
 });
 
-// Parse in an inert template. Keep only email layout and typography, never
-// links, images, tracking pixels, forms, navigation directives or event handlers.
-const tags = new Set("a b blockquote br center div em font h1 h2 h3 h4 hr i li ol p small span strong table tbody td tfoot th thead tr u ul".split(" "));
-const attributes = new Set("align bgcolor border cellpadding cellspacing colspan color dir face height lang role rowspan size style valign width".split(" "));
-function previewDocument(html: string) {
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  for (const node of Array.from(template.content.querySelectorAll("*"))) {
-    if (node.namespaceURI !== "http://www.w3.org/1999/xhtml" || !tags.has(node.localName)) {
-      node.remove();
-      continue;
-    }
-    for (const attr of Array.from(node.attributes)) {
-      if (!attributes.has(attr.name) || (attr.name === "style" && /url\s*\(|@import|image-set\s*\(/i.test(attr.value))) node.removeAttribute(attr.name);
-    }
-  }
-  return `<!doctype html><html><head>
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-    <meta name="referrer" content="no-referrer">
-    <style>body{margin:0;font:14px/1.5 system-ui;overflow-wrap:anywhere;background:white}table{max-width:100%!important}a{pointer-events:none}</style>
-    </head><body>${template.innerHTML}</body></html>`;
-}
-
 function EmailPreview({ message }: { message: Message }) {
   const [plain, setPlain] = useState(false);
-  const srcDoc = useMemo(() => message.html && previewDocument(message.html), [message.html]);
+  const srcDoc = useMemo(() => message.html && emailPreview(message.html).srcDoc, [message.html]);
   return <div className={styles.preview}>
     <div className={styles.line}>
       <Sub>Preview only · Links disabled</Sub>
