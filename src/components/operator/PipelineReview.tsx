@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { CellChip } from "@/components/ds";
+import { UltraFlexProgressSummary } from "@/components/file/UltraFlexProgressBar";
 import { screenLabel, statusLabel } from "@/app/admin/working-capital/reviews";
 import { deliveryGroup, EMAIL_LABELS, playbookHref, reviewHref, sourceHref, type ApplicationSource, type PlaybookLead, type WorkingCapitalSummary } from "@/lib/pipelineReviews";
 import styles from "./PipelineReview.module.css";
@@ -33,6 +34,7 @@ export function ReviewBadges({ source, intakeId, name, showDelivery, compact = f
   const { working_capital_review: review, playbook_lead: lead } = source;
   const href = playbookHref(intakeId);
   return <>
+    <UltraFlexProgressSummary source={source} />
     {lead && <div className={styles.review} onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
       {href ? <Link className="linky" href={href} prefetch={false} scroll={false}
         aria-label={`Review Funding Playbook for ${name}`}>Review Funding Playbook</Link> : <span>Funding Playbook</span>}

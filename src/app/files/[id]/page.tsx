@@ -92,9 +92,11 @@ export default function FilePage() {
       {file.detail?.intake.id === leadId && file.detail.application_source?.campaign === "small_business_loans" && (
         <RequestedFundingProgram intakeId={leadId} actorId={me.id} canOpenCatalog={canGovern} />
       )}
-      {file.detail?.intake.intake_state?.ultraflex_draft_progress ? (
+      {file.detail?.intake.id === leadId && file.detail.intake.intake_state?.ultraflex_draft_progress ? (
         <UltraFlexDraftProgress key={leadId} progress={file.detail.intake.intake_state.ultraflex_draft_progress}
-          profileId={file.detail.application_profile_id ?? file.detail.intake.profile_id} canSend={canGovern} />
+          contact={file.detail.intake}
+          profileId={file.detail.application_profile_id ?? file.detail.intake.profile_id}
+          canSend={canGovern && !file.detail.intake.archived_at && file.detail.intake.workspace_state !== "archived" && !file.detail.intake.client_contact_suppressed} />
       ) : null}
       {file.detail?.intake.intake_state?.experience_mode === "blueprint" && file.detail.intake.outcome_status === "screening" && (
         <BlueprintTypeChange intakeId={leadId} revision={Number((file.detail.intake.intake_state.blueprint as { revision?: number } | undefined)?.revision ?? 1)} onChanged={() => file.reload({ background: false })} />

@@ -14,10 +14,10 @@ test.beforeAll(async () => {
   await esbuild.build({
     stdin: { resolveDir: root, loader: "tsx", contents: `import React from'react';import{createRoot}from'react-dom/client';import{UltraFlexCaseReview}from'@/components/file/UltraFlexCaseReview';import{UltraFlexDraftProgress}from'@/components/file/UltraFlexDraftProgress';import{UltraFlexBankScreenSettings}from'@/components/settings/UltraFlexBankScreenSettings';import{ConfirmationProvider}from'@/components/design-system/ConfirmationProvider';import{api}from'@/lib/api';
       const query=new URLSearchParams(location.search);const call=(p,o={})=>api(p,{...o,authToken:'synthetic-staff',retryDelaysMs:[]});const dirty=()=>{};
-      const progress = { stage: 'banking', last_saved_at: '2026-12-12T15:00:00Z', email_verified: true, sms_verified: false, annual_revenue: '900000', use_of_funds: ['purchase_inventory'] };
+      const progress = { stage: 'banking', last_saved_at: '2026-12-12T15:00:00Z', email_verified: true, sms_verified: false, annual_revenue: '900000', use_of_funds: ['purchase_inventory'], guide_source: 'application_checklist', completion_pct: 40, completed_steps: ['contact','business','verification','pin'] };
       let content = <UltraFlexCaseReview profileId="synthetic-profile" />;
       if (query.get('view') === 'settings') content = <UltraFlexBankScreenSettings call={call} onDirtyChange={dirty} />;
-      if (query.get('view') === 'draft') content = <UltraFlexDraftProgress profileId="synthetic-draft-profile" progress={progress} canSend={query.get('role') === 'super_admin'} />;
+      if (query.get('view') === 'draft') content = <UltraFlexDraftProgress profileId="synthetic-draft-profile" progress={progress} contact={{ email:'example@example.test', phone:'(202) 555-0136' }} canSend={query.get('role') === 'super_admin'} />;
       createRoot(document.getElementById('root')).render(<ConfirmationProvider><main style={{maxWidth:800,padding:20}}>{content}</main></ConfirmationProvider>);` },
     outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") },
     define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) }, loader: { ".module.css": "local-css" }, logLevel: "silent",
@@ -67,6 +67,15 @@ async function fixture(page: Page, opts: { view?: string; role?: string; missing
 test("draft progress shows saved status and sends one resume email for that file", async ({ page }) => {
   const f = await fixture(page, { view: "draft" });
   const progress = page.getByRole("region", { name: "UltraFlex application progress" });
+  await expect(progress.getByRole("progressbar", { name: "UltraFlex application completion" })).toHaveAttribute("aria-valuenow", "40");
+  await expect(progress.getByText("Guide · Application checklist")).toBeVisible();
+  await expect(progress.getByText("example@example.test")).toBeVisible();
+  await expect(progress.getByText("(202) 555-0136")).toBeVisible();
+  await progress.getByText("Application checklist · 4 of 10 saved").click();
+  await expect(progress.getByRole("listitem")).toHaveCount(10);
+  await expect(progress.getByText(/Three original bank PDFs/)).toBeVisible();
+  await expect(progress.getByText(/Application submitted/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(progress.getByText(/Bank statements · Last saved/)).toBeVisible();
   await expect(progress.getByText("Estimated annual revenue · $900,000", { exact: true })).toBeVisible();
   await expect(progress.getByText("Use of funds · Purchase inventory", { exact: true })).toBeVisible();
