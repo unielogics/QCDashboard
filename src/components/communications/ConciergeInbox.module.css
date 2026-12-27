@@ -1,0 +1,72 @@
+.page {
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: 1px 2px 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.page p { color: var(--muted); margin: 0; }
+.page strong { color: var(--ink); }
+.page p.error { color: var(--danger); }
+.stack, .detail { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.detail { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--sh1);
+}
+.metrics > div, .lead > div:not(.row) { display: grid; align-content: start; gap: 2px; }
+.metrics > div { padding: 14px 16px; }
+.metrics > div + div { border-left: 1px solid var(--line); }
+.metrics strong { font-size: 22px; font-weight: 680; }
+.metrics small, .metrics span, .lead > div:not(.row) span { color: var(--muted); font-size: 12px; }
+.metrics h3 { font-size: 13px; }
+.lead {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr 1.2fr;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--ink);
+}
+.lead strong:first-child { font-weight: 620; }
+.lead > div:first-child strong { color: var(--accent); }
+.lead:hover, .lead:focus-visible { background: var(--accent-100); }
+.lead:focus-visible { outline-offset: -3px; }
+.draft {
+  margin: 0;
+  background: var(--sunken2);
+  border-left: 3px solid var(--accent-400);
+  padding: 10px 12px;
+  white-space: pre-line;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 10px 14px;
+  margin: 0;
+}
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; }
+.detail summary, .explanation summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+.explanation p { margin-top: 6px; }
+@media (max-width: 1100px) {
+  .metrics, .lead { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics > div:nth-child(3) { border-left: none; }
+  .metrics > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+@media (max-width: 690px) {
+  .metrics > div { padding: 10px; }
+  .metrics strong { font-size: 18px; }
+  .metrics small { display: block; }
+  .lead { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .lead > div:not(.row) { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+  .page button, .page a { min-height: 44px; }
+}
