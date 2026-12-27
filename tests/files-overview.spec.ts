@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { FilesOverviewRead } from "../src/lib/filesOverview";
 
-// Actual Files page, reporting controls/cards and scoped query hook. Every API
+// Actual Files and Ads pages, reporting controls/cards and scoped query hook. Every API
 // request is synthetic; the overview represents rows beyond this table page.
 const ORIGIN = "https://files-overview.test";
 let script: Buffer, css: Buffer, globals: Buffer, extras: Buffer;
@@ -31,20 +31,20 @@ test.beforeAll(async () => {
     "@/hooks/useApi": `import{useQuery}from'@tanstack/react-query';import{useSyncExternalStore}from'react';const call=(...args)=>window.fixtureApi(...args);${names.map(name => special[name] || `export const ${name}=()=>({data:undefined,isLoading:false,isPending:false,refetch:async()=>({}),mutateAsync:async()=>({})});`).join("\n")}`,
     "@/lib/consoleAuth": "const getToken=async()=>window.actor.id;export const useConsoleAuth=()=>({isLoaded:true,isSignedIn:true,getToken});export const isVisualQa=false;export const visualQaUser=()=>null;",
     "next/navigation": "import{useSyncExternalStore}from'react';const navigate=value=>{history.pushState({},'',value);window.dispatchEvent(new Event('route'))};const router={push:navigate,replace:navigate};const subscribe=fn=>{window.addEventListener('route',fn);return()=>window.removeEventListener('route',fn)};export const useRouter=()=>router;export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(subscribe,()=>location.search));",
-    "next/link": "export default function Link({href,children,...props}){return <a href={href} {...props}>{children}</a>}",
+    "next/link": "export default function Link({href,children,prefetch,...props}){return <a href={href} {...props}>{children}</a>}",
     "@/components/file/LeadDetailPanel": "export const ConfirmDeleteLeadModal=()=>null;",
     "@/components/file/CreateLeadModal": "export const CreateLeadModal=()=>null;",
     "@/components/admin/WhatsNewRail": "export const WhatsNewRail=()=>null;",
     "@/components/operator/FileEconomicsDrawer": "export function FileEconomicsDrawer({open,onFeesSaved,onClose}){if(open)window.latestFeeAck=onFeesSaved;return open?<section role='dialog' aria-label='Synthetic fee save'><button onClick={()=>{window.overviewFeeSaved=true;onFeesSaved();onClose()}}>Complete synthetic fee save</button></section>:null}",
   };
-  await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import Files from'@/app/admin/ai-underwriter-leads/page';import{api}from'@/lib/api';const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});window.fixtureApi=(p,o={})=>api(p,{...o,authToken:window.actor.id});function App(){const[revision,setRevision]=useState(0);window.changeActor=change=>{window.actor={...window.actor,...change};window.dispatchEvent(new Event('actor'));setRevision(x=>x+1)};return <main className='content content--wide' data-revision={revision}><Files/></main>}createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` }, outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) }, loader: { ".module.css": "local-css" }, logLevel: "silent", plugins: [{ name: "synthetic-services", setup(build: { onResolve: (o: { filter: RegExp }, cb: (a: { path: string }) => unknown) => void; onLoad: (o: { filter: RegExp; namespace: string }, cb: (a: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, a => a.path in mocks ? { path: a.path, namespace: "synthetic" } : undefined); build.onLoad({ filter: /.*/, namespace: "synthetic" }, a => ({ contents: mocks[a.path], loader: "tsx", resolveDir: root })); } }] });
+  await esbuild.build({ stdin: { resolveDir: root, loader: "tsx", contents: `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClient,QueryClientProvider}from'@tanstack/react-query';import Files from'@/app/admin/ai-underwriter-leads/page';import Ads from'@/app/admin/ads/page';import Reports from'@/app/reports/page';import{api}from'@/lib/api';const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});window.fixtureApi=(p,o={})=>api(p,{...o,authToken:window.actor.id});function App(){const[revision,setRevision]=useState(0);window.changeActor=change=>{window.actor={...window.actor,...change};window.dispatchEvent(new Event('actor'));setRevision(x=>x+1)};return <main className='content content--wide' data-revision={revision}>{location.pathname==='/admin/ads'?<Ads/>:location.pathname==='/reports'?<Reports/>:<Files/>}</main>}createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);` }, outfile: path.join(directory, "app.js"), bundle: true, platform: "browser", format: "iife", jsx: "automatic", nodePaths: [path.join(root, "node_modules")], alias: { "@": path.join(root, "src") }, define: { "process.env": JSON.stringify({ NODE_ENV: "development", NEXT_PUBLIC_API_URL: ORIGIN }) }, loader: { ".module.css": "local-css" }, logLevel: "silent", plugins: [{ name: "synthetic-services", setup(build: { onResolve: (o: { filter: RegExp }, cb: (a: { path: string }) => unknown) => void; onLoad: (o: { filter: RegExp; namespace: string }, cb: (a: { path: string }) => unknown) => void }) { build.onResolve({ filter: /.*/ }, a => a.path in mocks ? { path: a.path, namespace: "synthetic" } : undefined); build.onLoad({ filter: /.*/, namespace: "synthetic" }, a => ({ contents: mocks[a.path], loader: "tsx", resolveDir: root })); } }] });
   execFileSync(process.execPath, [require.resolve("tailwindcss/lib/cli.js"), "-i", "src/app/globals.css", "-o", path.join(directory, "globals.css")], { cwd: root, stdio: "ignore" });
   [script, css, globals, extras] = await Promise.all([readFile(path.join(directory, "app.js")), readFile(path.join(directory, "app.css")), readFile(path.join(directory, "globals.css")), readFile(path.join(root, "src/app/app-extras.css"))]);
 });
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+async function fixture(page: Page, options: { acquisition?: boolean; ads?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
@@ -99,16 +99,21 @@ async function fixture(page: Page, options: { mode?: Mode; campaigns?: "mixed" |
     if (url.pathname === "/api/v1/operator-files") return json({ items: [], rollup: {} });
     if (url.pathname === "/api/v1/admin/ai-underwriter-leads") {
       const offset = Number(url.searchParams.get("offset") ?? 0), queried = Boolean(url.searchParams.get("q")), drilldown = url.searchParams.get("overview_status");
-      const row = (index: number) => ({ id: `intake-${index}`, variant: "main_street_v1", bucket_id: `bucket-${index}`, bucket_name: "Example files", full_name: "Fictional Owner", email: "owner@example.test", business_name: drilldown ? `${drilldown} file ${index}` : `Example file ${index}`, status: "reviewed", outcome_status: "submitted", underwriting_status: drilldown === "approved" ? "approved" : drilldown === "denied" ? "denied" : "in_underwriting", workspace_state: drilldown === "archived" ? "archived" : "active", preferred_language: "en", file_count: 4, missing_required_count: 99, requested_loan_amount: 999, call_booked: true, created_at: "2024-01-01T00:00:00Z" });
+      const row = (index: number) => ({ acquisition: options.acquisition ? { source: index === 1 ? "instagram" : "facebook", evidence: "url_tagged", acquired_at: "2026-12-02T12:30:00Z", funnel: "ultraflex", utm_campaign: "ultraflex_retarget", utm_content: "video_a", ad_id: index === 1 ? "123" : "456" } : undefined, id: `intake-${index}`, variant: "main_street_v1", bucket_id: `bucket-${index}`, bucket_name: "Example files", full_name: "Fictional Owner", email: "owner@example.test", business_name: drilldown ? `${drilldown} file ${index}` : `Example file ${index}`, status: "reviewed", outcome_status: "submitted", underwriting_status: drilldown === "approved" ? "approved" : drilldown === "denied" ? "denied" : "in_underwriting", workspace_state: drilldown === "archived" ? "archived" : "active", preferred_language: "en", file_count: 4, missing_required_count: 99, requested_loan_amount: 999, call_booked: true, created_at: "2024-01-01T00:00:00Z" });
       const count = drilldown ? response(url.searchParams, actor, false).files[drilldown as keyof FilesOverviewRead["files"]] : queried ? 120 : 2450;
       const result = {items: count > offset ? [row(offset+1), ...(count > offset+1 ? [row(offset+2)] : [])] : [], total:count,limit:50,offset};
+      if (options.acquisition) {
+        const source = url.searchParams.get("acquisition_source"), ad = url.searchParams.get("ad_id");
+        result.items = result.items.filter(r => (!source || r.acquisition?.source === source) && (!ad || r.acquisition?.ad_id === ad));
+        result.total = result.items.length;
+      }
       if(state.holdListNext){state.holdListNext=false;await new Promise<void>(resolve=>{state.releaseList=resolve;});}
       state.completedLists+=1; return json(result);
     }
     throw new Error(`Unexpected Files overview fixture API ${url.pathname}`);
   });
-  await page.goto(`${ORIGIN}/admin/ai-underwriter-leads${options.partner ? "?partner=partner-example" : ""}`);
-  if (!options.blocked) { await expect(page.getByRole("table", { name: "AI intake files", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible(); }
+  await page.goto(`${ORIGIN}${options.ads ? "/admin/ads" : "/admin/ai-underwriter-leads"}${options.partner ? "?partner=partner-example" : ""}`);
+  if (!options.blocked && !options.ads) { await expect(page.getByRole("table", { name: "AI intake files", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible(); }
   return { reads, errors, state };
 }
 const overview = (page: Page) => page.getByRole("region", { name: "Files overview", exact: true });
@@ -120,7 +125,7 @@ const reportReads = (f: Awaited<ReturnType<typeof fixture>>) => f.reads.filter(r
 const tableReads = (f: Awaited<ReturnType<typeof fixture>>) => f.reads.filter(row => row.path === "/api/v1/admin/ai-underwriter-leads");
 
 test("UltraFlex offer reports each platform and stage against landing dates only", async ({ page }) => {
-  const f = await fixture(page, { partner: true });
+  const f = await fixture(page, { ads: true, partner: true });
   const panel = page.getByRole("region", { name: "UltraFlex offer", exact: true });
   const requests: Read[] = [];
   const row = {
@@ -146,27 +151,25 @@ test("UltraFlex offer reports each platform and stage against landing dates only
   await panel.getByRole("button", { name: /UltraFlex offer/ }).click();
   const creative = (name: string) => panel.getByRole("article", { name, exact: true }).locator("dd");
   await expect(panel.getByRole("article", { name: "Facebook · Image B" }).locator("dt")).toHaveText([
-    "Landing visits", "Apply now clicks", "Applications started", "Submitted", "Funded",
-    "Matched spend", "Cost per lead", "Cost per submission", "Cost per funding",
+    "Landing visits", "Apply now clicks", "Applications started", "Submitted", "Confirmed funding",
+    "Matched spend", "Cost per start", "Cost per submission", "Cost per funding",
   ]);
   await expect(panel).toContainText("Apply now clicks count once per landing visit");
   await expect(creative("Facebook · Image B")).toHaveText(["46", "15", "8", "3", "2", "$96.00", "$12.00", "$32.00", "$48.00"]);
   await expect(creative("Instagram · Image B")).toHaveText(["46", "9", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
-  await expect(creative("Meta · platform unknown · Image B")).toHaveText(["46", "No data", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
-  await expect(creative("Google · English asset")).toHaveText(["46", "0", "8", "3", "2", "$48.00", "$6.00", "$16.00", "$24.00"]);
+  await expect(creative("Meta · placement unknown · Image B")).toHaveText(["46", "No data", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
+  await expect(creative("Google Performance Max · English asset")).toHaveText(["46", "0", "8", "3", "2", "$48.00", "$6.00", "$16.00", "$24.00"]);
   await expect(creative("Unattributed")).toHaveText(["46", "4", "0", "0", "0", "Unknown", "N/A", "N/A", "N/A"]);
   expect(requests).toEqual([{ path: "/api/v1/admin/ai-underwriter-leads/ultraflex-offer",
     params: { date_from: "2026-12-01", date_to: "2026-12-05", timezone: "America/New_York" }, actor: "staff-a" }]);
   expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-  // Check the real viewport before capturing a stack taller than the sticky Files header allows.
+  await expect(panel).toContainText("Qualified lead counts and costs are unavailable.");
+  await expect(panel).not.toContainText("Cost per lead");
+  expect(tableReads(f)).toHaveLength(0);
   const viewport = page.viewportSize()!;
   if (viewport.width < 600) {
-    await panel.evaluate(el => {
-      el.scrollIntoView({ block: "start" });
-      window.scrollBy(0, -document.querySelector(".ckhead")!.getBoundingClientRect().bottom - 12);
-    });
-    expect((await panel.boundingBox())!.y).toBeGreaterThan(await page.locator(".ckhead").evaluate(el => el.getBoundingClientRect().bottom));
+    await panel.evaluate(el => el.scrollIntoView({ block: "start" }));
     await expect(creative("Facebook · Image B").last()).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath("offer-mobile.png") });
     await page.setViewportSize({ ...viewport, height: 2200 });
@@ -327,43 +330,153 @@ test("File actions show lead notifications for super admins only", async ({ page
   expect(f.errors).toEqual([]);
 });
 
-test.describe("Google Performance Max cohorts", () => {
-  const google = (page: Page) => overview(page).getByRole("region", { name: "Google Performance Max", exact: true });
-  const search = (page: Page) => overview(page).getByRole("region", { name: "Google Search", exact: true });
-  const meta = (page: Page) => overview(page).getByRole("region", { name: "QC paid campaign attribution", exact: true });
+test("All reviews and each vertical keep the four cards and file table without any ad reports", async ({ page }, info) => {
+  // A legacy API can still return the cohorts even when they are not requested.
+  const f = await fixture(page, { campaigns: "mixed" });
+  const verticals = page.getByRole("tablist", { name: "File vertical" }).getByRole("tab");
+  await expect(page.getByRole("tab", { name: "All reviews", exact: true })).toHaveAttribute("aria-selected", "true");
+  for (const tab of await verticals.all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(value(page, "Files")).toHaveText("20");
+    await expect(overview(page).getByRole("article")).toHaveCount(4);
+    await expect(page.getByRole("textbox", { name: "Search leads" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Google Search", exact: true })).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(/UltraFlex offer|QC paid campaign attribution|Files by campaign|Google Performance Max|Meta · Paid social|ultraflex_pmax|earnings_gap/);
+  }
+  expect(reportReads(f).every(r => r.params.include_campaigns === "false")).toBe(true);
+  expect(f.reads.some(r => r.path.endsWith("/ultraflex-offer"))).toBe(false);
+  await page.getByRole("tab", { name: "All reviews", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("reviews-only.png") });
+  expect(f.errors).toEqual([]);
+});
+
+test("A tagged source badge and exact ad search scope the file rows and cards without a global search", async ({ page }, info) => {
+  const f = await fixture(page, { acquisition: true });
+  const table = page.getByRole("table", { name: "AI intake files" });
+  const badge = table.locator('[data-evidence="url_tagged"]');
+  await expect(badge.first()).toHaveAccessibleName("Instagram · URL tag · ad click unverified · video_a · Ad ID 123");
+  await expect(badge.last()).toHaveAccessibleName("Facebook · URL tag · ad click unverified · video_a · Ad ID 456");
+  await badge.first().scrollIntoViewIfNeeded();
+  expect(await badge.first().evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height <= 45)).toBe(true);
+  const source = page.getByRole("combobox", { name: "Acquisition source", exact: true });
+  await source.selectOption("instagram");
+  await expect(badge).toHaveCount(1);
+  await expect(badge).toContainText("Instagram");
+  const input = page.getByRole("textbox", { name: "Search leads", exact: true });
+  const search = page.getByRole("button", { name: "Search", exact: true });
+  await input.fill("ad:123");
+  await search.click();
+  for (const reads of [tableReads, reportReads]) {
+    await expect.poll(() => reads(f).at(-1)?.params).toMatchObject({ acquisition_source: "instagram", ad_id: "123" });
+    expect(reads(f).at(-1)?.params).not.toHaveProperty("q");
+  }
+  await expect(badge).toHaveCount(1);
+  await expect(badge).toContainText("Tagged");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await badge.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("source-filter.png"), fullPage: false });
+  await source.selectOption("");
+  await expect.poll(() => tableReads(f).at(-1)?.params.acquisition_source).toBeUndefined();
+  await input.fill("ad:987");
+  await search.click();
+  await expect.poll(() => tableReads(f).at(-1)?.params.ad_id).toBe("987");
+  await expect(page.locator(".ckhead").getByText("0 files", { exact: true })).toBeVisible();
+  await expect(badge).toHaveCount(0);
+  expect(f.reads.some(r => r.path.endsWith("/search") || ["funded", "archived"].includes(r.params.archived_filter))).toBe(false);
+  await input.fill("123");
+  await search.click();
+  for (const reads of [tableReads, reportReads]) {
+    await expect.poll(() => reads(f).at(-1)?.params.q).toBe("123");
+    expect(reads(f).at(-1)?.params).not.toHaveProperty("ad_id");
+  }
+  await expect(badge).toHaveCount(2);
+  expect(f.errors).toEqual([]);
+});
+
+test("invalid legacy campaign data leaves underwriting unaffected", async ({ page }) => {
+  const f = await fixture(page, { campaigns: "invalid" });
+  await expect(value(page, "Files")).toHaveText("20");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("unknown@example.test");
+  expect(f.errors).toEqual([]);
+});
+
+test("Ads denies nonoperators before any aggregate request", async ({ page }) => {
+  const f = await fixture(page, { ads: true, blocked: true });
+  await expect(page.getByRole("alert")).toContainText("Only authorized staff");
+  await expect(page.getByRole("navigation", { name: "Reporting" })).toHaveCount(0);
+  expect(f.reads).toHaveLength(0);
+});
+
+test("Reporting links reach Ads with custom dates, no directory filters or file rows", async ({ page }, info) => {
+  const f = await fixture(page, { ads: true, campaigns: "mixed", dark: true, partner: true });
+  const tabs = page.getByRole("navigation", { name: "Reporting" });
+  await expect(tabs.getByRole("link", { name: "Ads" })).toHaveAttribute("aria-current", "page");
+  await tabs.getByRole("link", { name: "Reports" }).click();
+  await expect(tabs.getByRole("link", { name: "Reports" })).toHaveAttribute("aria-current", "page");
+  await tabs.getByRole("link", { name: "Ads" }).click();
+  await expect(page.getByRole("heading", { name: "Ads" })).toBeVisible();
+  await page.getByLabel("Overview reporting period").selectOption("custom");
+  await page.getByLabel("Overview from date").fill("2026-12-03");
+  await page.getByLabel("Overview through date").fill("2026-12-03");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Google Search" })).toContainText("core_en");
+  await expect(page.locator("body")).toContainText("Files created Dec 3, 2026 – Dec 3, 2026");
+  expect(reportReads(f).at(-1)?.params).toMatchObject({ date_from: "2026-12-03", date_to: "2026-12-03", timezone: "America/New_York" });
+  for (const r of reportReads(f)) {
+    expect(r.params).not.toHaveProperty("partner_user_id");
+    expect(r.params).not.toHaveProperty("q");
+    expect(r.params.include_campaigns).not.toBe("false");
+  }
+  expect(tableReads(f)).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath("ads-custom.png"), fullPage: true });
+  expect(f.errors).toEqual([]);
+});
+
+test.describe("Ads campaign cohorts", () => {
+  const campaigns = (page: Page) => page.getByRole("region", { name: "Campaigns", exact: true });
+  const google = (page: Page) => campaigns(page).getByRole("region", { name: "Google Performance Max", exact: true });
+  const search = (page: Page) => campaigns(page).getByRole("region", { name: "Google Search", exact: true });
+  const meta = (page: Page) => campaigns(page).getByRole("region", { name: "Meta · Paid social", exact: true });
 
   test("separates Google milestones from Meta and follows New York file creation dates", async ({ page }, info) => {
-    const f = await fixture(page, { campaigns: "mixed" });
-    await expect(value(page, "Files")).toHaveText("20");
+    const f = await fixture(page, { ads: true, campaigns: "mixed" });
+    await expect(page.getByRole("table", { name: "AI intake files" })).toHaveCount(0);
     const report = google(page);
-    await expect(report).toContainText("UltraFlex · CPC");
+    await expect(report).toContainText("UltraFlex");
     await expect(report).toContainText("ultraflex_pmax / asset_en");
-    await expect(report).toContainText("Files created Dec 1, 2026 – Dec 5, 2026 · New York dates");
-    await expect(report).toContainText("Tags cannot verify ad clicks or identify unique people.");
+    await expect(campaigns(page)).toContainText("Files created Dec 1, 2026 – Dec 5, 2026 · New York dates");
+    await expect(campaigns(page)).toContainText("cannot verify ad clicks or identify unique people.");
     await expect(report.locator("dt")).toHaveText(["Tagged files", "Staged starts", "Applications received", "Funding confirmations"]);
     await expect(report.locator("dd")).toHaveText(["8", "7", "4", "1"]);
     await expect(report).not.toContainText("video_a");
     await expect(meta(page)).not.toContainText("asset_en");
-    await expect(meta(page).locator("tbody tr").first().locator("td")).toHaveText(["underwriting_secrets / earnings_gap", "4", "2", "0", "1", "1"]);
-    await expect(meta(page).locator("tbody tr").last().locator("td")).toHaveText(["ultraflex_retarget / video_a", "0", "0", "5", "3", "1"]);
+    await expect(meta(page)).toContainText("underwriting_secrets / earnings_gap");
+    await expect(meta(page).getByRole("article").first().locator("dd")).toHaveText(["4", "2", "0", "1", "1"]);
+    await expect(meta(page)).toContainText("ultraflex_retarget / video_a");
+    await expect(meta(page).getByRole("article").last().locator("dd")).toHaveText(["0", "0", "5", "3", "1"]);
     await report.scrollIntoViewIfNeeded();
     expect(await report.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await report.screenshot({ path: info.outputPath("google-cohort.png") });
     await page.getByRole("combobox", { name: "Overview reporting period" }).selectOption("last_30");
     await expect(report.locator("dd")).toHaveText(["16", "14", "8", "2"]);
-    await expect(report).toContainText("Files created Nov 6, 2026 – Dec 5, 2026");
+    await expect(campaigns(page)).toContainText("Files created Nov 6, 2026 – Dec 5, 2026");
     expect(reportReads(f).at(-1)?.params).toMatchObject({ date_from: "2026-11-06", date_to: "2026-12-05", timezone: "America/New_York" });
     await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ role: "broker" }));
-    await expect(overview(page)).toHaveCount(0);
+    await expect(campaigns(page)).toHaveCount(0);
     expect(f.errors).toEqual([]);
   });
 
   test("Google Search reports distinct counts and respects the selected period", async ({ page }, info) => {
-    const f = await fixture(page, { campaigns: "mixed" });
+    const f = await fixture(page, { ads: true, campaigns: "mixed" });
     const report = search(page);
     await expect(report).toContainText("ultraflex_search / core_en");
-    await expect(report).toContainText("Files created Dec 1, 2026 – Dec 5, 2026 · New York dates");
+    await expect(campaigns(page)).toContainText("Files created Dec 1, 2026 – Dec 5, 2026 · New York dates");
     await expect(report.locator("dt")).toHaveText(["Tagged files", "Staged starts", "Applications received", "Funding confirmations"]);
     await expect(report.locator("dd")).toHaveText(["3", "2", "1", "0"]);
     await expect(report).not.toContainText("asset_en");
@@ -376,53 +489,53 @@ test.describe("Google Performance Max cohorts", () => {
     await report.screenshot({ path: info.outputPath("google-search.png") });
     await page.getByRole("combobox", { name: "Overview reporting period" }).selectOption("last_30");
     await expect(report.locator("dd")).toHaveText(["6", "4", "2", "0"]);
-    await expect(report).toContainText("Files created Nov 6, 2026 – Dec 5, 2026");
+    await expect(campaigns(page)).toContainText("Files created Nov 6, 2026 – Dec 5, 2026");
     expect(reportReads(f).at(-1)?.params).toMatchObject({ date_from: "2026-11-06", date_to: "2026-12-05", timezone: "America/New_York" });
     expect(f.errors).toEqual([]);
   });
 
   test("a Performance Max-only response omits Google Search until supported", async ({ page }) => {
-    await fixture(page, { campaigns: "pmax" });
+    await fixture(page, { ads: true, campaigns: "pmax" });
     await expect(google(page)).toContainText("ultraflex_pmax / asset_en");
     await expect(search(page)).toHaveCount(0);
   });
 
   test("Google Search results can coexist with empty Performance Max results", async ({ page }) => {
-    await fixture(page, { campaigns: "search" });
-    await expect(google(page)).toContainText("No UltraFlex files tagged for Google Performance Max in this period.");
+    await fixture(page, { ads: true, campaigns: "search" });
+    await expect(google(page)).toContainText("No tagged files for this period.");
     await expect(search(page).locator("dd")).toHaveText(["3", "2", "1", "0"]);
   });
 
   test("a Performance Max row in Google Search is rejected before display", async ({ page }) => {
-    await fixture(page, { campaigns: "mislabelled" });
-    await expect(overview(page).getByRole("alert")).toContainText("The overview could not refresh.");
+    await fixture(page, { ads: true, campaigns: "mislabelled" });
+    await expect(campaigns(page).getByRole("alert")).toContainText("Campaigns could not refresh.");
     await expect(search(page)).toHaveCount(0);
     await expect(google(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry campaigns" })).toBeVisible();
   });
 
   test("a Meta-only backend does not imply zero Google activity", async ({ page }) => {
-    await fixture(page, { campaigns: "meta" });
+    await fixture(page, { ads: true, campaigns: "meta" });
     await expect(meta(page)).toContainText("ultraflex_retarget / video_a");
     await expect(google(page)).toHaveCount(0);
-    await expect(overview(page)).not.toContainText("Google");
+    await expect(campaigns(page)).not.toContainText("Google");
   });
 
   test("an explicit empty cohort leaves all untagged files unattributed", async ({ page }) => {
-    await fixture(page, { campaigns: "empty" });
-    await expect(value(page, "Files")).toHaveText("20");
-    await expect(meta(page)).toContainText("No recognized pilot-tagged files in this cohort.");
-    await expect(google(page)).toContainText("No UltraFlex files tagged for Google Performance Max in this period.");
-    await expect(search(page)).toContainText("No UltraFlex files tagged for Google Search in this period.");
+    await fixture(page, { ads: true, campaigns: "empty" });
+    await expect(page.getByRole("table", { name: "AI intake files" })).toHaveCount(0);
+    await expect(meta(page)).toContainText("No tagged files for this period.");
+    await expect(google(page)).toContainText("No tagged files for this period.");
+    await expect(search(page)).toContainText("No tagged files for this period.");
     await expect(search(page).locator("dd")).toHaveCount(0);
     await expect(google(page).locator("dd")).toHaveCount(0);
   });
 
-  test("an invalid Google tuple never reaches the operator or blocks the file directory", async ({ page }) => {
-    await fixture(page, { campaigns: "invalid" });
-    await expect(overview(page).getByRole("alert")).toContainText("The overview could not refresh.");
+  test("an invalid Google tuple never reaches the Ads view", async ({ page }) => {
+    await fixture(page, { ads: true, campaigns: "invalid" });
+    await expect(campaigns(page).getByRole("alert")).toContainText("Campaigns could not refresh.");
     await expect(google(page)).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText("unknown@example.test");
-    await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry campaigns" })).toBeVisible();
   });
 });

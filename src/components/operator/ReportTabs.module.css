@@ -1,0 +1,18 @@
+.tabs {
+  display: flex;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+  flex-shrink: 0;
+}
+.tabs a {
+  padding: 0 4px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  font: 600 13px var(--fb);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.tabs a:hover, .tabs a[aria-current] { color: var(--accent); border-bottom-color: currentColor; }

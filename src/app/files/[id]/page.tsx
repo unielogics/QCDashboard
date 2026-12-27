@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Btn, WarnLine } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import { BucketIntakeLinkDrawer } from "@/components/operator/UnifiedOperator";
+import { AcquisitionDetails } from "@/components/file/FileAcquisition";
 import { LeadDetailPanel } from "@/components/file/LeadDetailPanel";
 import { useLeadFile } from "@/components/file/useLeadFile";
 import type { LinkLead } from "@/components/file/leadFile";
@@ -87,6 +88,7 @@ export default function FilePage() {
           </>
         ) : null}
       </div>
+      {file.detail?.intake.id === leadId && <AcquisitionDetails key={leadId} value={file.detail.application_source?.acquisition} />}
       {notice ? <WarnLine>{notice}</WarnLine> : null}
       {suggestionsOpen && bucketId ? <AiSuggestionsPanel bucketId={bucketId} /> : null}
       {file.detail?.intake.id === leadId && file.detail.application_source?.campaign === "small_business_loans" && (

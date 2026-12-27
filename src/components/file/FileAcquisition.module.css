@@ -1,0 +1,29 @@
+.badge {
+  border-radius: 5px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 5px;
+  max-width: 100%;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #34465b;
+  background: #eef2f6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.badge[data-evidence="url_tagged"] {
+  background: #e5f3f7;
+  color: #14566c;
+}
+.badge small { font-size: 10px; font-weight: 500; }
+.details { padding: 7px 16px; font-size: 12px; border-bottom: 1px solid #dce4ed; }
+.details summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.details summary > span { margin-left: 6px; }
+.details > div { margin-top: 8px; }
+.details dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 10px 0 4px; }
+.details dl div { min-width: 0; }
+.details dt { font-size: 11px; opacity: .8; }
+.details dd { font-variant-numeric: tabular-nums; font-weight: 600; margin: 2px 0 0; overflow-wrap: anywhere; }

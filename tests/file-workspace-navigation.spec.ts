@@ -223,6 +223,29 @@ test("actual workflow remains readable and navigable in the dark console theme",
   expect(page.context().pages()).toHaveLength(1); expect(mutations(f)).toEqual([]); expect(f.errors).toEqual([]);
 });
 
+test("Acquisition detail shows read-only source, exact ad ID and unverified tag evidence", async ({ page }) => {
+  await fixture(page);
+  await expect(page.getByRole("link", { name: "All files" })).toBeVisible();
+  await page.route(`**/api/v1/admin/ai-underwriter-leads/${INTAKE}*`, route => route.fulfill({
+    json: { ...workspaceDetail(PROFILE), application_source: { recorded: true, acquisition: {
+      source: "google_search", evidence: "url_tagged", funnel: "ultraflex",
+      acquired_at: "2026-12-01T12:15:00Z", utm_campaign: "ultraflex_search", utm_content: "core_en",
+      campaign_id: "101", ad_group_id: "202", ad_id: "9123456789012345678",
+    } } },
+  }));
+  await page.reload();
+  const summary = page.locator("summary").filter({ hasText: "Acquisition" });
+  await expect(summary).toContainText("Google Search");
+  await expect(summary).toContainText("9123456789012345678");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  const panel = page.locator("details").filter({ has: summary });
+  await expect(panel).toContainText("ad click unverified");
+  await expect(panel).toContainText("ultraflex_search");
+  await expect(panel).toContainText("Ad group ID");
+  await expect(panel).toContainText("202");
+  await expect(panel.locator("input,button,a")).toHaveCount(0);
+});
 test("the file opens the selected small business program and its intake terms", async ({ page }) => {
   const desk = await fixture(page);
   await expect(page.getByRole("link", { name: "All files" })).toBeVisible();

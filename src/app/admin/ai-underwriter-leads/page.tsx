@@ -34,7 +34,6 @@ import { FilesOverview, FilesOverviewPeriodControl } from "@/components/operator
 import overviewStyles from "@/components/operator/FilesOverview.module.css";
 import { fileStatusDrilldown, drilldownPeriod, filesTableParams, withStatusDrilldown, legacyVisibilityForStatus, FILE_STATUS_LABELS, type FileStatusDrilldown } from "@/lib/fileStatusDrilldown";
 import { useFilesOverview } from "@/hooks/useFilesOverview";
-import { UltraFlexOfferReport } from "@/components/operator/UltraFlexOfferReport";
 import { filesOverviewRange, filesOverviewRangeLabel, filesOverviewToday, type FilesOverviewPeriod } from "@/lib/filesOverview";
 import { CreateLeadModal } from "@/components/file/CreateLeadModal";
 import { moneyDigits } from "@/lib/moneyDigits";
@@ -46,6 +45,8 @@ import opportunityStyles from "./FundingOpportunityList.module.css";
 import { FileTableStatus, FileStatusUndoBar } from "@/components/operator/FileTableStatus";
 import { FileTableEin } from "@/components/file/FileTableEin";
 import { UltraFlexProgressSummary } from "@/components/file/UltraFlexProgressBar";
+import { AcquisitionFilter, SourceBadge } from "@/components/file/FileAcquisition";
+import { adIdQuery, type AcquisitionSource } from "@/lib/fileAcquisition";
 import { PublicPage, ReviewBadges } from "@/components/operator/PipelineReview";
 import { playbookHref, reviewHref, sourceHref } from "@/lib/pipelineReviews";
 import { useDelayedFileStatus } from "@/hooks/useDelayedFileStatus";
@@ -77,6 +78,8 @@ export default function AdminAIUnderwriterLeadsPage() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
+  const [acquisition, setAcquisition] = useState<AcquisitionSource>();
+  const adId = adIdQuery(submittedQuery);
   const statusFilter = STATUS_FILTERS.some(item => item.value === searchParams.get("status")) ? searchParams.get("status")! : "all";
   const overviewStatus = fileStatusDrilldown(searchParams.get("overview_status"));
   const visibility = searchParams.get("visibility");
@@ -89,7 +92,9 @@ export default function AdminAIUnderwriterLeadsPage() {
   const overviewPeriod = useMemo(() => overviewStatus ? drilldownPeriod(new URLSearchParams({ overview_period: reportPreset ?? "", date_from: reportFrom ?? "", date_to: reportTo ?? "" })) : localOverviewPeriod, [overviewStatus, reportPreset, reportFrom, reportTo, localOverviewPeriod]);
   const [overviewToday, setOverviewToday] = useState(filesOverviewToday);
   const overviewRange = filesOverviewRange(overviewPeriod, overviewToday);
-  const tableParams = filesTableParams({ q: submittedQuery, variant_filter: variantFilter, partner_user_id: partnerUserId, probability_status: probabilityFilter, opportunity_filter: opportunityFilter }, { status: statusFilter, visibility: archivedFilter, drilldown: overviewStatus, range: overviewRange });
+  const fileScope = { q: adId ? undefined : submittedQuery, acquisition_source: acquisition, ad_id: adId ?? undefined,
+    variant_filter: variantFilter, partner_user_id: partnerUserId, probability_status: probabilityFilter, opportunity_filter: opportunityFilter };
+  const tableParams = filesTableParams(fileScope, { status: statusFilter, visibility: archivedFilter, drilldown: overviewStatus, range: overviewRange });
   const listScope = isIntakeOperator && authReady ? `${authScope}:${me?.id}:${me?.role}:${pageSize}:${tableParams}` : null;
   const activeListScope = useRef(listScope); activeListScope.current = listScope;
   const visibleRows = useMemo(() => rowsScope === listScope ? rows : [], [rows, rowsScope, listScope]);
@@ -101,7 +106,7 @@ export default function AdminAIUnderwriterLeadsPage() {
   const tableLoading = loading || Boolean(listScope && rowsScope !== listScope);
   const visibleTotal = rowsScope === listScope ? total : 0;
   const tableFileView = overviewStatus === "archived" ? "archived" : overviewStatus ? "active" : archivedFilter;
-  const overview = useFilesOverview({ q: submittedQuery, variant_filter: variantFilter, partner_user_id: partnerUserId, probability_status: probabilityFilter, opportunity_filter: opportunityFilter }, overviewRange);
+  const overview = useFilesOverview(fileScope, overviewRange);
   useEffect(() => {
     const refresh = () => setOverviewToday(filesOverviewToday());
     const timer = window.setInterval(refresh, 60_000);
@@ -247,7 +252,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       }
       let matchedHistory: typeof historyMatch = null;
       let clientLeadMatches: Array<{ id: string; name: string }> = [];
-      const identityDiscoveryIsUnfiltered = !overviewStatus && statusFilter === "all"
+      const identityDiscoveryIsUnfiltered = !acquisition && !adId && !overviewStatus && statusFilter === "all"
         && probabilityFilter === "all"
         && opportunityFilter === "all"
         && variantFilter === "all";
@@ -498,7 +503,7 @@ export default function AdminAIUnderwriterLeadsPage() {
       <div className="ckhead" style={{ flexShrink: 0 }}>
         <div className="ckrow">
           <h1>Files</h1>
-          <CellChip tone="mut">{tableLoading ? "Loading files..." : `${visibleTotal} files`}</CellChip>
+          <CellChip tone="mut">{tableLoading ? "Loading files..." : `${visibleTotal} ${visibleTotal === 1 ? "file" : "files"}`}</CellChip>
           <span className="sp" />
           <div className={overviewStyles.headerActions}>
           <FilesOverviewPeriodControl value={overviewPeriod} today={overviewToday} onChange={setOverviewPeriod} />
@@ -519,14 +524,12 @@ export default function AdminAIUnderwriterLeadsPage() {
 
       {overviewStatus ? <div className={overviewStyles.drilldownContext} role="status"><span><b>{FILE_STATUS_LABELS[overviewStatus]} files</b> &middot; {filesOverviewRangeLabel(overviewRange)}</span><ActionIcon icon="x" label="Clear status drilldown" onClick={() => selectOverviewStatus(null)} /></div> : null}
 
-      <UltraFlexOfferReport range={overviewRange} />
-
       <div className="panel" style={{ flexShrink: 0 }}>
         <form className={`panel-h file-list-filters ${opportunityStyles.filters}`} onSubmit={submitSearch}>
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search name, owner, email, phone, dealership"
+            placeholder="Search leads or ad:123…" title="Name, owner, email, phone, dealership or ad: followed by the exact ad ID"
             aria-label="Search leads"
           />
           {(overviewStatus || archivedFilter !== "funded") && (
@@ -535,6 +538,7 @@ export default function AdminAIUnderwriterLeadsPage() {
               {STATUS_FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </Select>
           )}
+          {isIntakeOperator && <AcquisitionFilter value={acquisition} onChange={next => { setOffset(0); setAcquisition(next); }} />}
           <Select value={probabilityFilter} onChange={(event) => { setOffset(0); setProbabilityFilter(event.target.value); }} aria-label="Probability">
             {PROBABILITY_FILTERS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </Select>
@@ -687,7 +691,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                       <div className="lead-contact-line sub">{presentContact(row.phone)}</div>
                     </td>
                     <td><FileCommunicationCounts intakeId={row.id} name={row.business_name || row.full_name} counts={communicationCountsByIntake.get(row.id)} loading={communicationCounts.isPending} unavailable={communicationCounts.isError} /></td>
-                    <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || (source.public_page ? "Public" : "Internal")}</div><div className="sub">{row.referral_source || unified?.dealer_name || "Direct"}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}{isIntakeOperator && <PublicPage source={source} />}</td>
+                    <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || (source.public_page ? "Public" : "Internal")}</div><div className="sub">{row.referral_source || unified?.dealer_name || null}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}{isIntakeOperator && <><SourceBadge value={row.acquisition ?? unified?.acquisition} /><PublicPage source={source} /></>}</td>
                     <td>{readiness ? <div className="capital-readiness-list-summary"><div><b>{readiness.score == null ? "—" : Math.round(readiness.score)}</b><CellChip tone={capitalReadinessBandTone(readiness.band)}>{capitalReadinessBandLabel(readiness.band)}</CellChip></div><small>{readiness.evidence_coverage_pct == null ? "Coverage unavailable" : `${Math.round(readiness.evidence_coverage_pct)}% evidence coverage`}</small></div> : <span className="sub">Not calculated</span>}{isIntakeOperator && !manuallyArchived && (source.working_capital_review || source.playbook_lead)
                         ? <ReviewBadges source={source} intakeId={row.id} name={row.business_name || row.full_name} showDelivery={me?.role === Role.SUPER_ADMIN} />
                         : <div className="sub">{mcaReview && mcaReview.mode !== "automated_review" ? mcaReview.title : row.probability_status || "Awaiting review"}</div>}</td>

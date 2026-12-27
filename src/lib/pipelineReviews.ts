@@ -20,6 +20,7 @@ export type PlaybookLead = AlertSummary & {
 };
 
 export type ApplicationSource = UltraFlexProgressRow & {
+  acquisition?: import("./fileAcquisition").FileAcquisition | null;
   public_page?: string | null;
   public_page_inferred?: boolean;
   working_capital_review?: WorkingCapitalSummary | null;

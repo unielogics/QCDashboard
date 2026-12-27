@@ -10,7 +10,7 @@ import { isOfferReport, offerReportPath, type OfferCohort } from "@/lib/ultrafle
 import styles from "./UltraFlexOfferReport.module.css";
 
 const SOURCES = {
-  facebook: "Facebook", instagram: "Instagram", google: "Google", meta: "Meta · platform unknown", unattributed: "Unattributed",
+  facebook: "Facebook", instagram: "Instagram", google: "Google Performance Max", meta: "Meta · placement unknown", unattributed: "Unattributed",
 } as const;
 const CREATIVES = { video_a: "Video A", image_b: "Image B", asset_en: "English asset", "": "" };
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -29,9 +29,9 @@ function Cohort({ row }: { row: OfferCohort }) {
       <div><dt>Apply now clicks</dt><dd>{row.apply_clicks?.toLocaleString("en-US") ?? "No data"}</dd></div>
       <div><dt>Applications started</dt><dd>{row.application_starts.toLocaleString("en-US")}</dd></div>
       <div><dt>Submitted</dt><dd>{row.application_submissions.toLocaleString("en-US")}</dd></div>
-      <div><dt>Funded</dt><dd>{row.funding_confirmations.toLocaleString("en-US")}</dd></div>
+      <div><dt>Confirmed funding</dt><dd>{row.funding_confirmations.toLocaleString("en-US")}</dd></div>
       <div><dt>Matched spend</dt><dd>{money(row.spend_usd)}</dd></div>
-      <div><dt>Cost per lead</dt><dd>{money(row.cost_per_lead_usd, row.application_starts)}</dd></div>
+      <div><dt>Cost per start</dt><dd>{money(row.cost_per_lead_usd, row.application_starts)}</dd></div>
       <div><dt>Cost per submission</dt><dd>{money(row.cost_per_submission_usd, row.application_submissions)}</dd></div>
       <div><dt>Cost per funding</dt><dd>{money(row.cost_per_funded_usd, row.funding_confirmations)}</dd></div>
     </dl>
@@ -72,12 +72,12 @@ export function UltraFlexOfferReport({ range }: { range: FilesOverviewRange }) {
       {open && (!path ? <p role="status">Choose valid dates to see offer activity.</p> :
         query.isError ? <p role="alert">Offer reporting is unavailable. <ActionIcon icon="refresh" label="Retry offer report" onClick={() => void query.refetch()} busy={query.isFetching} /></p> :
         !data ? <p role="status">Loading offer activity…</p> : <>
-          <p>Offer visits from <strong>{data.period.date_from} to {data.period.date_to}</strong> · {data.period.timezone}. Only the date selection applies. Later outcomes stay with the original visit.</p>
+          <p>Offer visits from <strong>{data.period.date_from} to {data.period.date_to}</strong> · {data.period.timezone}. Later outcomes stay with the original visit.</p>
           {data.rows.length ? <>
             {data.rows.map(row => <Cohort key={row.source + "/" + row.content} row={row} />)}
-            <p>Apply now clicks count once per landing visit, even after repeated clicks. Each application file counts once per stage.</p>
-            <p>Cost per lead uses applications started. Unknown means matching spend is unavailable. N/A means the stage has no files.</p>
-            <p>Source and creative come from campaign labels. File creation reports may include the same applications.</p>
+            <p>Apply now clicks count once per landing visit. They measure activity on the QC site. Each application file counts once per stage.</p>
+            <p>Cost per start uses applications started. Qualified lead counts and costs are unavailable. Unknown means there is no matching spend data. N/A means the stage has no files.</p>
+            <p>The same files may appear below by creation date. Keep these counts separate.</p>
           </> : <p>No UltraFlex offer activity for these dates.</p>}
         </>)}
     </div>

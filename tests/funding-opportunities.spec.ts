@@ -85,6 +85,12 @@ async function open(page: Page, view: "files" | "pipeline" = "files", role = "su
     const summary = row.id === "green" && state.refreshed ? detail("green").summary : row.funding_opportunity;
     const source = applications === "ultraflex" ? {
       public_page: "/es/ultraflex", ultraflex_last_saved_at: at,
+      acquisition: {
+        source: row.id === "green" ? "instagram" : row.id === "yellow" ? "facebook" : "meta",
+        ad_id: row.id === "green" ? "9123456789012345678" : null,
+        utm_campaign: "ultraflex_retarget", utm_content: "image_b",
+        evidence: "url_tagged", funnel: "ultraflex", acquired_at: at,
+      },
       ultraflex_progress_stage: row.id === "green" ? "banking" : row.id === "yellow" ? "enhanced" : "submitted",
       ultraflex_completion_pct: row.id === "green" ? 40 : row.id === "yellow" ? 60 : 100,
       ultraflex_guide_source: row.id === "green" ? "application_checklist" : "loan_basics",
@@ -157,6 +163,23 @@ const review = (page: Page, name = "Sample Fabrication LLC") => page.getByRole("
 const drawer = (page: Page, name = "Sample Fabrication LLC") => page.getByRole("dialog", { name: `Funding opportunity — ${name}`, exact: true });
 const financials = (page: Page, name = "Sample Fabrication LLC") => page.getByLabel(`Inline financials for ${name}`, { exact: true });
 const shot = (page: Page, name: string, project: string) => process.env.QC_SHOT_DIR ? page.screenshot({ path: path.join(process.env.QC_SHOT_DIR, `${name}-${project}.png`) }) : Promise.resolve();
+test("Staff can filter source separately from Pipeline origin and search an exact ad ID", async ({ page }) => {
+  const { state, errors } = await open(page, "pipeline", "loan_exec", undefined, "ultraflex");
+  const select = page.getByLabel("Acquisition source");
+  await expect(page.getByText("Sample Fabrication LLC", { exact: true })).toBeVisible();
+  await select.selectOption("instagram");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator("tbody")).toContainText("Instagram");
+  await select.selectOption("facebook");
+  await expect(page.locator("tbody")).toContainText("Facebook");
+  await page.getByLabel("Search pipeline").fill("ad:9123456789012345678");
+  await expect(page.locator("tbody")).not.toContainText("Sample Fabrication LLC");
+  await select.selectOption("");
+  await expect(page.locator("tbody")).toContainText("Sample Fabrication LLC");
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  expect(errors).toEqual([]);
+  expect(state.writes).toEqual([]);
+});
 test("Incomplete UltraFlex shows guide and saved progress in the staff Pipeline", async ({ page }, info) => {
   const { state, errors } = await open(page, "pipeline", "loan_exec", undefined, "ultraflex");
   await page.getByRole("button", { name: /1 Incomplete UltraFlex/ }).click();
@@ -186,6 +209,8 @@ test("UltraFlex Files pairs saved contact with the correct incomplete record", a
 test("UltraFlex private projections stay hidden from non-staff Pipeline users", async ({ page }) => {
   const { state } = await open(page, "pipeline", "agent", undefined, "ultraflex");
   await expect(page.getByText("Sample Fabrication LLC", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Acquisition source")).toHaveCount(0);
+  await expect(page.getByTitle(/ad click unverified/)).toHaveCount(0);
   await expect(page.getByLabel("Application review filter")).toHaveCount(0);
   await expect(page.getByText(/Incomplete UltraFlex|Guide ·/)).toHaveCount(0);
   await expect(page.getByRole("progressbar", { name: "UltraFlex application completion" })).toHaveCount(0);
@@ -336,6 +361,8 @@ test("Other roles cannot access review data or review actions", async ({ page })
   page.on("request", request => { if (request.url().includes("/client-follow-up")) followUpRequests.push(request.url()); });
   await page.goto(BASE + "/pipeline?review=" + capitalId);
   await expect(page.getByText("Sample Fabrication LLC", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Acquisition source")).toHaveCount(0);
+  await expect(page.getByTitle(/ad click unverified/)).toHaveCount(0);
   await expect(page.getByLabel("Application review filter")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("/working-capital")).toHaveCount(0);

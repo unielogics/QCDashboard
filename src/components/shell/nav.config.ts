@@ -74,6 +74,15 @@ const COMMS: NavGroup = {
   ],
 };
 
+const OPERATOR_REPORTING: NavGroup = {
+  id: "reporting",
+  label: "Reporting",
+  items: [
+    { label: "Reports", href: "/reports", icon: "reports" },
+    { label: "Ads", href: "/admin/ads", icon: "flag" },
+  ],
+};
+
 const ANALYSIS_TOOLS: ToolGroup = {
   id: "analysis",
   label: "Analysis",
@@ -113,6 +122,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
           { label: "Partner operations", href: "/admin/partner-compensation", icon: "clients" },
         ],
       },
+      OPERATOR_REPORTING,
       {
         // The Rule 506(b) loan-participation program: publish a funded file
         // as a listing, review members, keep the Form D clock. Super admin
@@ -183,6 +193,7 @@ export const NAV_BY_ROLE: Record<string, RoleNav> = {
           { label: "Partner operations", href: "/admin/partner-compensation", icon: "clients" },
         ],
       },
+      OPERATOR_REPORTING,
       COMMS,
     ],
     tools: [
