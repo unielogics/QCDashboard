@@ -66,6 +66,8 @@ test("a saved product label never qualifies as an owner", async ({ page }) => {
   await expect(page.getByLabel("Owner 1 ownership percentage")).toHaveValue("100");
   await expect(page.getByLabel("Owner 1 personal email")).toHaveValue("test@example.test");
   await expect(page.getByText("Saved",{exact:true})).toHaveCount(0);
+  await expect(page.locator(".ownership-meter")).toContainText("Pending review");
+  await expect(page.locator(".ownership-meter.complete")).toHaveCount(0);
   await expect(page.getByText(/Ownership is ready/)).toHaveCount(0);
   await expect(proceed).toBeDisabled();
   await expect(page.getByText("Send missing authorizations")).toHaveCount(0);
@@ -88,6 +90,7 @@ test("a saved product label never qualifies as an owner", async ({ page }) => {
   await page.getByRole("checkbox",{name:/I reviewed these owner details/}).check();
   await page.getByRole("button",{name:"Confirm owner details"}).click();
   await expect(proceed).toBeEnabled();
+  await expect(page.locator(".ownership-meter.complete")).toContainText("Fully allocated");
   await expect(page.getByText(/Ownership is ready/)).toBeVisible();
   expect((await calls())[1]).toEqual(["/application-profiles/profile/owners/owner-one/review",{confirmed:true,expected_fingerprint:"b".repeat(64),reason:"Checked against synthetic ID"}]);
 });

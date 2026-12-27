@@ -398,9 +398,9 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
     <section className="verification-section">
       <header className="verification-section-head">
         <div><span className="lbl">Step 1</span><h3>Business ownership</h3><Sub>Every owner remains on the file. Owners at 20.00% or more require separate credit authorization. When the file asks for personal financial statements, each of those owners gives their own.</Sub></div>
-        <div className={cx("ownership-meter", total === 100 && "complete", total > 100 && "over")}>
+        <div className={cx("ownership-meter", total === 100 && ready && "complete", total > 100 && "over")}>
           <strong className="num">{total.toFixed(2)}%</strong>
-          <span>{total < 100 ? `${(100 - total).toFixed(2)}% remaining` : total > 100 ? `${(total - 100).toFixed(2)}% over` : "Fully allocated"}</span>
+          <span>{total < 100 ? `${(100 - total).toFixed(2)}% remaining` : total > 100 ? `${(total - 100).toFixed(2)}% over` : ready ? "Fully allocated" : "Pending review"}</span>
         </div>
         <ActionIcon icon="plus" label={"Add owner"} onClick={addOwner} disabled={owners.length + drafts.length >= 5} />
       </header>
