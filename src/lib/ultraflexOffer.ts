@@ -1,8 +1,9 @@
 import { FILES_OVERVIEW_TIMEZONE, filesOverviewDateError, type FilesOverviewRange, type FilesOverviewRead } from "./filesOverview";
+import { isPaidCampaign, type PaidCampaign } from "./paidCampaign";
 
 type OfferSource =
   | { source: "facebook" | "instagram" | "meta"; medium: "paid_social"; campaign: "ultraflex_retarget"; content: "video_a" | "image_b" }
-  | { source: "google"; medium: "cpc"; campaign: "ultraflex_pmax"; content: "asset_en" }
+  | Extract<PaidCampaign, { source: "google"; campaign: "ultraflex_search" | "ultraflex_pmax" }>
   | { source: "unattributed"; medium: ""; campaign: ""; content: "" };
 
 export type OfferCohort = OfferSource & {
@@ -11,13 +12,23 @@ export type OfferCohort = OfferSource & {
   apply_clicks?: number;
   application_starts: number;
   application_submissions: number;
+  // Both metrics are absent on old responses. Null means incomplete evidence.
+  bank_prequalified_submissions?: number | null;
+  cost_per_bank_prequalified_submission_usd?: number | null;
   funding_confirmations: number;
   spend_usd: number | null;
-  cost_per_lead_usd: number | null;
+  cost_per_application_start_usd?: number | null;
+  /** @deprecated Legacy wire alias for cost_per_application_start_usd. */
+  cost_per_lead_usd?: number | null;
   cost_per_submission_usd: number | null;
   cost_per_funded_usd: number | null;
 };
 export type OfferReport = { period: FilesOverviewRead["period"]; rows: OfferCohort[] };
+
+export function applicationStartCost(row: OfferCohort) {
+  return row.cost_per_application_start_usd !== undefined
+    ? row.cost_per_application_start_usd : row.cost_per_lead_usd ?? null;
+}
 
 // Match spend to the entire original visit cohort. Never send directory filters or search text.
 export function offerReportPath(range: FilesOverviewRange) {
@@ -29,7 +40,8 @@ export function offerReportPath(range: FilesOverviewRange) {
 
 function validLabels({ source, medium, campaign, content }: OfferCohort) {
   if (source === "unattributed") return medium === "" && campaign === "" && content === "";
-  if (source === "google") return medium === "cpc" && campaign === "ultraflex_pmax" && content === "asset_en";
+  if (source === "google") return (campaign === "ultraflex_search" || campaign === "ultraflex_pmax")
+    && isPaidCampaign({ source, medium, campaign, content });
   return (source === "facebook" || source === "instagram" || source === "meta")
     && medium === "paid_social" && campaign === "ultraflex_retarget"
     && (content === "video_a" || content === "image_b");
@@ -50,15 +62,27 @@ function validRate(spend: number | null, total: number, rate: number | null) {
   return BigInt(Math.round(rate * 100)) === (2n * cents + n) / (2n * n);
 }
 
+function validStageCosts(row: OfferCohort) {
+  const { spend_usd: spend, cost_per_application_start_usd: start, cost_per_lead_usd: legacy,
+    bank_prequalified_submissions: count, cost_per_bank_prequalified_submission_usd: cost } = row;
+  if (start === undefined && legacy === undefined) return false;
+  if (start !== undefined && legacy !== undefined && start !== legacy) return false;
+  if (!validRate(spend, row.application_starts, applicationStartCost(row))) return false;
+  if (count === undefined || cost === undefined) return count === undefined && cost === undefined;
+  if (count === null) return cost === null;
+  return Number.isSafeInteger(count) && count >= 0 && count <= row.application_submissions
+    && validRate(spend, count, cost);
+}
+
 export function isOfferReport(value: unknown, range: FilesOverviewRange): value is OfferReport {
   if (!value || typeof value !== "object" || filesOverviewDateError(range)) return false;
   const { period, rows } = value as OfferReport;
   if (period?.date_from !== range.from || period.date_to !== range.to || period.timezone !== FILES_OVERVIEW_TIMEZONE
-    || !Array.isArray(rows) || rows.length > 8) return false;
+    || !Array.isArray(rows) || rows.length > 9) return false;
   const seen = new Set<string>();
   for (const row of rows) {
     if (!row || !validLabels(row)) return false;
-    const key = row.source + "/" + row.content;
+    const key = [row.source, row.medium, row.campaign, row.content].join("/");
     if (seen.has(key)) return false;
     seen.add(key);
     const { landing_visits: visits, apply_clicks: clicks, application_starts: starts, application_submissions: submissions,
@@ -69,7 +93,7 @@ export function isOfferReport(value: unknown, range: FilesOverviewRange): value 
     if (![visits, starts, submissions, funded].every(n => Number.isSafeInteger(n) && n >= 0)
       || starts > 0 && !visits || submissions > starts || funded > starts
       || spend !== null && (row.source === "unattributed" || !money(spend))
-      || !validRate(spend, starts, row.cost_per_lead_usd)
+      || !validStageCosts(row)
       || !validRate(spend, submissions, row.cost_per_submission_usd)
       || !validRate(spend, funded, row.cost_per_funded_usd)) return false;
   }
