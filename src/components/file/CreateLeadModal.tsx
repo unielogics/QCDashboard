@@ -1,5 +1,6 @@
 "use client";
 import { ActionIcon } from "@/components/ds/ActionIcon";
+import { isPlaceholderName, principalName } from "@/lib/ownerFieldValidation";
 
 import { Spinner } from "./LeadDetailPanel";
 import { useRef, useState } from "react";
@@ -47,7 +48,7 @@ export function CreateLeadModal({
   const [variant, setVariant] = useState<LeadVariant>(initialVariant);
   const [businessProfile, setBusinessProfile] = useState(emptyBusinessProfile);
   const [intent, setIntent] = useState<string>("working_capital");
-  const [fullName, setFullName] = useState(sourceClient?.name ?? "");
+  const [fullName, setFullName] = useState(principalName(sourceClient?.name));
   const [email, setEmail] = useState(sourceClient?.email ?? "");
   const [phone, setPhone] = useState(sourceClient?.phone ?? "");
   const [businessName, setBusinessName] = useState(sourceClient?.business_name ?? "");
@@ -107,6 +108,7 @@ export function CreateLeadModal({
 
   function contactError() {
     if (!fullName.trim()) return "Client name is required.";
+    if (isPlaceholderName(fullName)) return "Enter the client’s personal name as shown on their ID.";
     if ((!clientCompletes || emailInvite) && !email.trim()) return clientCompletes ? "A valid client email is required for the email invitation." : "A valid client email is required.";
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Enter a valid client email address.";
     if ((!clientCompletes || smsInvite) && !phone.trim()) return clientCompletes ? "Enter a mobile number for the SMS invitation." : "A client mobile number is required.";

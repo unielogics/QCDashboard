@@ -7,6 +7,7 @@ import { FinancialsWorkspace } from "./FinancialsWorkspace";
 import type { FinancialDecisionStep, FinancialsTab } from "@/lib/financialsNavigation";
 import panelStyles from "./LeadDetailPanel.module.css";
 import { paidCampaignHint } from "@/lib/paidCampaign";
+import { isPlaceholderName, principalName } from "@/lib/ownerFieldValidation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Card, useToast, Toast } from "@/components/design-system/primitives";
@@ -1595,7 +1596,7 @@ export function LeadDetailPanel({
     contactOriginal.current = intake;
     setContactDraft({
       ...businessContactDraft(intake),
-      full_name: intake.full_name || "",
+      full_name: principalName(intake.full_name),
       business_name: intake.business_name || "",
       email: intake.email || "",
       phone: intake.phone || "",
@@ -1615,6 +1616,10 @@ export function LeadDetailPanel({
     if (!original || original.id !== detail?.intake.id) return;
     if (!contactDraft.full_name.trim() || !contactDraft.email.trim()) {
       toast.show("Principal name and email are required.");
+      return;
+    }
+    if (isPlaceholderName(contactDraft.full_name)) {
+      toast.show("Enter the principal’s personal name as shown on their ID.");
       return;
     }
     const businessChanges = businessContactChanges(contactDraft, original);
@@ -2206,7 +2211,7 @@ export function LeadDetailPanel({
       <div className="intake-file-head">
         <div className="grid g6">
           <Row>
-            <h3>{detail?.intake.business_name || detail?.intake.full_name || "File"}</h3>
+            <h3>{detail?.intake.business_name || principalName(detail?.intake.full_name) || "File"}</h3>
             {detail ? <CellChip tone={probabilityTone(String(result?.probability_status || ""))}>{String(result?.probability_status || "Awaiting review")}</CellChip> : null}
             {headerStatus ? <CellChip tone={headerStatus.tone}>{headerStatus.label}</CellChip> : null}
             {canUnderwrite && economicsRow ? <FileFeeEconomics row={economicsRow} compact name={economicsRow.label} onEdit={() => setEconomicsEditorScope(economicsScope)} /> : null}
@@ -2592,9 +2597,9 @@ export function LeadDetailPanel({
                       details only where the file holds some. */}
                   {isRealEstate ? <PropertyAddressLine address={detail.intake.target_property_address} /> : null}
                   <BusinessContactDetails values={detail.intake} hideEmpty={isRealEstate} />
-                  <Line label="Principal" value={detail.intake.full_name} />
+                  <Line label="Principal" value={principalName(detail.intake.full_name) || "Name needed"} />
                   <EmailContact email={detail.intake.email} onCompose={canUnderwrite ? () => setContactPopup("email") : undefined} />
-                  <PhoneContact phone={detail.intake.phone} firstName={(detail.intake.full_name || "").split(" ")[0]} onText={canUnderwrite ? () => setContactPopup("text") : undefined} />
+                  <PhoneContact phone={detail.intake.phone} firstName={principalName(detail.intake.full_name).split(" ")[0]} onText={canUnderwrite ? () => setContactPopup("text") : undefined} />
                   {!merchantApplication && <>
                   <FundingRequestControl profileId={profileId} role={currentUser?.role} fallbackAmount={detail.intake.requested_loan_amount} onSaved={async () => { await onFundingRequestSaved?.(); await refreshProgramReadiness(); }} />
                   <Line label="Approved" value={underwriting?.approved_amount == null ? "Not approved" : formatMoney(underwriting.approved_amount)} />
@@ -2794,7 +2799,7 @@ export function LeadDetailPanel({
     <div className="panel" style={{ minHeight: 0 }}>
       <div className="panel-h" style={{ flexShrink: 0 }}>
         <div style={{ minWidth: 0 }}>
-          <h3>{detail?.intake.business_name || detail?.intake.full_name || "AI lead"}</h3>
+          <h3>{detail?.intake.business_name || principalName(detail?.intake.full_name) || "AI lead"}</h3>
           <p className="sub">
             {detail ? `${variantLabel(detail.intake.variant)} · ${detail.intake.email}` : "Loading"}
           </p>
@@ -2963,7 +2968,7 @@ export function LeadDetailPanel({
             <>
               {merchantApplication ? <MerchantApplicationSummary application={merchantApplication} contact={detail.intake} onOpenReports={() => setWorkspaceSub("documents")} /> : null}
               <InfoBlock title="Contact">
-                <Line label="Name" value={detail.intake.full_name} />
+                <Line label="Name" value={principalName(detail.intake.full_name) || "Name needed"} />
                 <Line label="Email" value={detail.intake.email} />
                 <Line label="Phone" value={detail.intake.phone || "-"} />
                 <FundingRequestControl profileId={profileId} role={currentUser?.role} fallbackAmount={detail.intake.requested_loan_amount} onSaved={async () => { await onFundingRequestSaved?.(); await refreshProgramReadiness(); }} />
