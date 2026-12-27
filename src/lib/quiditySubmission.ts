@@ -1,6 +1,7 @@
 import type { QuidityDocumentsState } from "./quidityDocuments";
 import type { QuidityStatusSummary, QuidityDeliveryLogPage } from "./quidityStatus";
 import type { QuiditySubmittedApplication } from "./quidityReceipt";
+import { editableOwnerName, needsOwnerName, ownerNameErrors } from "./ownerFieldValidation";
 
 export const QUIDITY_PURPOSES = [
   ["purchase_inventory", "Purchase inventory"],
@@ -56,25 +57,35 @@ function address(value: unknown): QuidityAddress {
   const row = object(value);
   return { line1: string(row.line1), line2: string(row.line2), city: string(row.city), state: string(row.state).toUpperCase(), zip: string(row.zip) };
 }
+const clearedIdentity = { ssn: "", ssn_on_file: false, ssn_last_four: null, ssn_ref: null, ssn_needs_entry: true, credit_collection: null };
 export function emptyQuidityOwner(): QuidityOwner {
-  return { owner_id: null, first_name: "", last_name: "", ownership_percentage: "", date_of_birth: "", ssn: "", email: "", phone: "", home_address: emptyQuidityAddress(),
-    ssn_on_file: false, ssn_last_four: null, ssn_ref: null, ssn_needs_entry: true, credit_collection: null };
+  return { owner_id: null, first_name: "", last_name: "", ownership_percentage: "", date_of_birth: "", email: "", phone: "", home_address: emptyQuidityAddress(), ...clearedIdentity };
+}
+function draftName(row: Record<string, unknown>) {
+  return editableOwnerName({ first_name: string(row.first_name), last_name: string(row.last_name) });
+}
+
+export function quidityOwnerRosterComplete(owners: QuidityOwner[]) {
+  return owners.length > 0 && owners.length <= 25 && ownershipTotal(owners) === 100
+    && owners.every(owner => !needsOwnerName(owner) && owner.first_name.length <= 40 && owner.last_name.length <= 80
+      && finite(owner.ownership_percentage, 0.0001, 100));
 }
 /** Full saved SSNs stay on the server; only opaque references and masked last four reach this draft. */
 export function hydrateQuidityDraft(value: unknown): QuidityDraft {
   const row = object(value), business = object(row.business), contact = object(row.contact), loan = object(row.loan);
   const owners = Array.isArray(row.owners) && row.owners.length ? row.owners.map(value => {
-    const owner = object(value), credit = object(owner.credit_collection);
+    const owner = object(value), credit = object(owner.credit_collection), name = draftName(owner);
     return {
-      owner_id: string(owner.owner_id) || null, first_name: string(owner.first_name), last_name: string(owner.last_name), ownership_percentage: string(owner.ownership_percentage),
+      owner_id: string(owner.owner_id) || null, ...name, ownership_percentage: string(owner.ownership_percentage),
       date_of_birth: string(owner.date_of_birth), ssn: "", email: string(owner.email), phone: string(owner.phone), home_address: address(owner.home_address),
       ssn_on_file: owner.ssn_on_file === true, ssn_last_four: /^\d{4}$/.test(string(owner.ssn_last_four)) ? string(owner.ssn_last_four) : null,
       ssn_ref: string(owner.ssn_ref) || null, ssn_needs_entry: owner.ssn_needs_entry !== false,
       credit_collection: typeof credit.label === "string" && ["success", "warning", "info"].includes(string(credit.tone))
         ? { label: credit.label, tone: string(credit.tone) as "success" | "warning" | "info" } : null,
+      ...(!name.first_name || !name.last_name ? clearedIdentity : {}),
     };
   }) : [emptyQuidityOwner()];
-  const complete = ownershipTotal(owners) === 100 && owners.every(owner => Number(owner.ownership_percentage) > 0);
+  const complete = quidityOwnerRosterComplete(owners);
   const sole = typeof row.sole_twenty_percent_owner === "boolean" ? row.sole_twenty_percent_owner
     : complete ? Number(owners[0].ownership_percentage) >= 20 && owners.slice(1).every(owner => Number(owner.ownership_percentage) < 20) : null;
   return {
@@ -82,7 +93,7 @@ export function hydrateQuidityDraft(value: unknown): QuidityDraft {
     business: { legal_name: string(business.legal_name), dba_name: string(business.dba_name), tax_id: string(business.tax_id),
       entity_type: string(business.entity_type), start_month: string(business.start_month), start_year: string(business.start_year),
       address: address(business.address), phone: string(business.phone), email: string(business.email) },
-    contact: { first_name: string(contact.first_name), last_name: string(contact.last_name), phone: string(contact.phone) },
+    contact: { ...draftName(contact), phone: string(contact.phone) },
     loan: { amount_requested: string(loan.amount_requested), annual_revenue: string(loan.annual_revenue), purpose: string(loan.purpose),
       average_daily_balance: string(loan.average_daily_balance), comments: string(loan.comments) }, owners,
   };
@@ -124,6 +135,7 @@ export function validateQuidityDraft(draft: QuidityDraft, today = new Date()): s
   if (business.start_month && (!finite(business.start_month, 1, 12) || !Number.isInteger(Number(business.start_month)))) errors.push("Business start month must be 1–12.");
   if (business.start_year && (!finite(business.start_year, 1800, today.getFullYear()) || !Number.isInteger(Number(business.start_year)))) errors.push("Enter a valid business start year.");
   errors.push(...addressErrors(business.address, "Business address"));
+  if (needsOwnerName(contact)) errors.push("Enter the contact’s personal first and last name.");
   if (!/^[A-Za-z][A-Za-z '\-]*$/.test(contact.first_name.trim()) || contact.first_name.length > 40) errors.push("Enter the contact's first name using letters, spaces, apostrophes or hyphens (up to 40 characters).");
   if (!/^[A-Za-z][A-Za-z '\-]*$/.test(contact.last_name.trim()) || contact.last_name.length > 80) errors.push("Enter the contact's last name using letters, spaces, apostrophes or hyphens (up to 80 characters).");
   if (quidityPhone(contact.phone).length !== 10) errors.push("Enter a ten-digit US contact phone.");
@@ -137,8 +149,9 @@ export function validateQuidityDraft(draft: QuidityDraft, today = new Date()): s
   const ownerSsns = new Set<string>();
   owners.forEach((owner, i) => {
     const label = `Owner ${i + 1}`;
-    if (!owner.first_name.trim() || owner.first_name.length > 40) errors.push(label + ": enter a first name (up to 40 characters).");
-    if (!owner.last_name.trim() || owner.last_name.length > 80) errors.push(label + ": enter a last name (up to 80 characters).");
+    const nameErrors = ownerNameErrors(owner);
+    if (nameErrors.first_name || owner.first_name.length > 40) errors.push(label + ": enter a personal first name (up to 40 characters).");
+    if (nameErrors.last_name || owner.last_name.length > 80) errors.push(label + ": enter a personal last name (up to 80 characters).");
     if (!finite(owner.ownership_percentage, 0.0001, 100)) errors.push(label + ": ownership must be more than 0% and at most 100%.");
     total += Number(owner.ownership_percentage) || 0;
     if ((i === 0 || owner.date_of_birth) && !adultDate(owner.date_of_birth, today)) errors.push(label + ": enter a valid birth date for an owner aged 18 or older.");
@@ -200,9 +213,10 @@ export function ensureQuidityOwnerRows(draft: QuidityDraft): QuidityDraft {
   return needsRemainingRow && draft.owners.length === 1 ? { ...draft, owners: [...draft.owners, emptyQuidityOwner()] } : draft;
 }
 export function quidityOwnerUpdate(owner: QuidityOwner, changes: Partial<QuidityOwner>): QuidityOwner {
-  const identityChanged = changes.first_name !== undefined && changes.first_name !== owner.first_name
+  const identityChanged = changes.owner_id !== undefined && changes.owner_id !== owner.owner_id
+    || changes.first_name !== undefined && changes.first_name !== owner.first_name
     || changes.last_name !== undefined && changes.last_name !== owner.last_name;
-  return { ...owner, ...changes, ...(identityChanged ? { ssn: "", ssn_ref: null, ssn_on_file: false, ssn_last_four: null, ssn_needs_entry: true, credit_collection: null } : {}) };
+  return { ...owner, ...changes, ...(identityChanged ? clearedIdentity : {}) };
 }
 export function quidityVendorBlockers(draft: QuidityDraft): string[] {
   const blockers: string[] = [];
@@ -221,6 +235,14 @@ export function quidityChangedPaths(before: unknown, after: unknown, prefix = ""
   }
   return [prefix];
 }
+// With no stable owner ID, compare the email as well. A name alone cannot
+// disambiguate two people with the same name during an ownership refresh.
+function sameQuidityOwner(a: QuidityOwner, b: QuidityOwner) {
+  const normalize = (value: string) => value.trim().toLowerCase();
+  return a.owner_id === b.owner_id && (a.owner_id !== null || normalize(a.email) === normalize(b.email))
+    && normalize(a.first_name) === normalize(b.first_name) && normalize(a.last_name) === normalize(b.last_name);
+}
+
 /** Refresh derived values without replacing intentional edits, including an intentional clear. */
 export function mergeQuidityPrefill(current: QuidityDraft, incoming: QuidityDraft, dirty: ReadonlySet<string>, baseline: QuidityDraft = current): QuidityDraft {
   const ownerConflict = quidityOwnerRefreshConflict(baseline, incoming, dirty);
@@ -234,9 +256,15 @@ export function mergeQuidityPrefill(current: QuidityDraft, incoming: QuidityDraf
   const merged = merge(current, incoming, "") as QuidityDraft;
   // Renew a saved identifier only for the same named owner, never expose its plaintext.
   merged.owners = merged.owners.map((owner, index) => {
-    const matches = incoming.owners.filter(source => (!owner.owner_id && !source.owner_id || owner.owner_id !== null && owner.owner_id === source.owner_id) && source.first_name.trim().toLowerCase() === owner.first_name.trim().toLowerCase()
-      && source.last_name.trim().toLowerCase() === owner.last_name.trim().toLowerCase());
-    return matches.length === 1 && matches[0].ssn_ref && !owner.ssn && (owner.ssn_ref || !dirty.has(`owners.${index}.ssn_ref`))
+    if (needsOwnerName(owner)) return { ...owner, ...clearedIdentity };
+    const matches = incoming.owners.filter(source => sameQuidityOwner(source, owner));
+    // A field-level merge can copy an incoming identifier for an edited name,
+    // even when the previous owner never had an identifier to mark as dirty.
+    if (matches.length !== 1) {
+      const original = current.owners[index];
+      return { ...owner, ...clearedIdentity, ssn: original && sameQuidityOwner(original, owner) ? owner.ssn : "" };
+    }
+    return matches[0].ssn_ref && !owner.ssn && (owner.ssn_ref || !dirty.has(`owners.${index}.ssn_ref`))
       ? { ...owner, ssn_ref: matches[0].ssn_ref, ssn_on_file: true, ssn_last_four: matches[0].ssn_last_four, ssn_needs_entry: false } : owner;
   });
   return merged;
@@ -248,9 +276,7 @@ export function quidityFieldLabel(path: string) {
 }
 
 export function quidityOwnerListChanged(previous: QuidityDraft, incoming: QuidityDraft): boolean {
-  const identity = (owner: QuidityOwner) => owner.owner_id ? "id:" + owner.owner_id
-    : [owner.first_name, owner.last_name, owner.email].map(value => value.trim().toLowerCase()).join("|");
-  return previous.owners.length !== incoming.owners.length || previous.owners.some((owner, index) => identity(owner) !== identity(incoming.owners[index]));
+  return previous.owners.length !== incoming.owners.length || previous.owners.some((owner, index) => !sameQuidityOwner(owner, incoming.owners[index]));
 }
 export function quidityOwnerRefreshConflict(previous: QuidityDraft, incoming: QuidityDraft, dirty: ReadonlySet<string>): boolean {
   return [...dirty].some(path => path === "owners" || path.startsWith("owners.")) && quidityOwnerListChanged(previous, incoming);

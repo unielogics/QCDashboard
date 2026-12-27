@@ -61,9 +61,9 @@ test.beforeAll(async () => {
 const draft = () => ({
   business: { legal_name: "Synthetic Fixture LLC", dba_name: "", tax_id: "", entity_type: "llc", phone: "+1 (201) 555-0100", email: "business@example.test",
     address: { line1: "100 Example St", line2: "", city: "Newark", state: "NJ", zip: "07102" } },
-  contact: { first_name: "Test", last_name: "O'Example-Smith", phone: "(201) 555-0101" },
+  contact: { first_name: "Alice", last_name: "O'Example-Smith", phone: "(201) 555-0101" },
   loan: { amount_requested: 25000, annual_revenue: 120000, purpose: "expansion", comments: "" },
-  owners: [{ first_name: "Test", last_name: "Example", ownership_percentage: 100, date_of_birth: "1985-01-02", ssn: "", email: "owner@example.test", phone: "201-555-0101",
+  owners: [{ first_name: "Alice", last_name: "Example", ownership_percentage: 100, date_of_birth: "1985-01-02", ssn: "", email: "owner@example.test", phone: "201-555-0101",
     home_address: { line1: "100 Sample Ave", line2: "", city: "Newark", state: "NJ", zip: "07102" } }],
 });
 const accepted = (values: Partial<QuiditySubmission> = {}): QuiditySubmission => ({
@@ -352,14 +352,33 @@ test("an owner replacement during refresh preserves edited rows and requires rev
   f.state.records[PROFILE].draft = changed;
   await dialog(page).getByRole("button", { name: "Refresh status", exact: true }).click();
   await expect(dialog(page).getByRole("alert")).toContainText("saved ownership list changed");
-  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Test");
+  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Alice");
   await expect(dialog(page).getByLabel("Owner 1 personal email", { exact: true })).toHaveValue("edited-original@example.test");
   await expect(submit(page)).toBeDisabled();
   await dialog(page).getByRole("button", { name: "Refresh status", exact: true }).click();
-  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Test");
+  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Alice");
   await dialog(page).getByRole("button", { name: "Load current ownership", exact: true }).click();
   await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("Different");
   await expect(dialog(page).getByLabel("Owner 1 personal email", { exact: true })).toHaveValue("different@example.test");
+  expect(writes(f)).toHaveLength(0); clean(f);
+});
+
+test("a legacy product placeholder cannot look fully allocated or reuse a saved SSN", async ({ page }) => {
+  const f = await fixture(page), data = draft();
+  const label = { first_name: "UltraFlex", last_name: "applicant" };
+  f.state.records[PROFILE].draft = { ...data, contact: { ...data.contact, ...label }, owners: [{
+    ...data.owners[0], ...label, ssn_on_file: true, ssn_ref: "synthetic-identifier", ssn_last_four: "9999",
+  }] };
+  await open(page);
+  await expect(dialog(page).getByLabel("Contact first name", { exact: true })).toHaveValue("");
+  await expect(dialog(page).getByLabel("Owner 1 first name", { exact: true })).toHaveValue("");
+  await expect(dialog(page).getByLabel("Owner 1 ownership percentage", { exact: true })).toHaveValue("100");
+  await expect(dialog(page)).not.toContainText("Fully allocated");
+  await expect(dialog(page)).not.toContainText("ending 9999");
+  await dialog(page).getByLabel("Owner 1 first name", { exact: true }).fill("Jordan");
+  await dialog(page).getByLabel("Owner 1 last name", { exact: true }).fill("Sample");
+  await expect(dialog(page)).toContainText("Fully allocated");
+  await expect(dialog(page).getByLabel("Owner 1 · SSN", { exact: true })).toHaveValue("");
   expect(writes(f)).toHaveLength(0); clean(f);
 });
 

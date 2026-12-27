@@ -3,10 +3,11 @@ import { useState, type ReactNode } from "react";
 import { Btn, CellChip, IconBtn, Input, TableWorkspace } from "@/components/ds";
 import { Icon } from "@/components/design-system/Icon";
 import {
-  emptyQuidityOwner, ensureQuidityOwnerRows, latestQuidityBirthDate, ownershipTotal, quidityOwnerUpdate,
+  emptyQuidityOwner, ensureQuidityOwnerRows, latestQuidityBirthDate, ownershipTotal, quidityOwnerRosterComplete, quidityOwnerUpdate,
   type QuidityDraft, type QuidityOwner,
 } from "@/lib/quiditySubmission";
 import { QuidityAddressFields } from "./QuidityAddressFields";
+import { ownerNameErrors } from "@/lib/ownerFieldValidation";
 import styles from "./QuiditySubmissionDrawer.module.css";
 
 export function QuidityOwnersTable({ draft, onChange, sourceHint, disabled }: {
@@ -14,6 +15,7 @@ export function QuidityOwnersTable({ draft, onChange, sourceHint, disabled }: {
 }) {
   const [openRows, setOpenRows] = useState<Set<number>>(() => new Set([0]));
   const total = ownershipTotal(draft.owners);
+  const complete = quidityOwnerRosterComplete(draft.owners);
   function update(index: number, changes: Partial<QuidityOwner>) {
     onChange(ensureQuidityOwnerRows({ ...draft, owners: draft.owners.map((owner, i) => i === index ? quidityOwnerUpdate(owner, changes) : owner) }));
   }
@@ -25,7 +27,7 @@ export function QuidityOwnersTable({ draft, onChange, sourceHint, disabled }: {
   return <section className={`verification-section ${styles.ownership}`} aria-label="Ownership and credit">
     <header className="verification-section-head">
       <div><span className="lbl">Ownership &amp; credit</span><h3>Business ownership</h3><p className="sub">Keep every named owner on this application. Ownership must total exactly 100%.</p></div>
-      <div className={`ownership-meter ${total === 100 ? "complete" : total > 100 ? "over" : ""}`}><strong className="num">{total.toFixed(2)}%</strong><span>{total < 100 ? `${(100 - total).toFixed(2)}% remaining` : total > 100 ? `${(total - 100).toFixed(2)}% over` : "Fully allocated"}</span></div>
+      <div className={`ownership-meter ${complete ? "complete" : total > 100 ? "over" : ""}`}><strong className="num">{total.toFixed(2)}%</strong><span>{total < 100 ? `${(100 - total).toFixed(2)}% remaining` : total > 100 ? `${(total - 100).toFixed(2)}% over` : complete ? "Fully allocated" : "Check owner names and shares"}</span></div>
     </header>
     <fieldset className={styles.ownershipQuestion} disabled={disabled}><legend>Is the primary applicant the only owner with 20% or more ownership?</legend>
       <div className={styles.answers}>{[{ value: true, label: "Yes" }, { value: false, label: "No" }].map(option => <label key={option.label}><input type="radio" name="sole_twenty_percent_owner" required checked={draft.sole_twenty_percent_owner === option.value} onChange={() => answer(option.value)} />{option.label}</label>)}</div>
@@ -37,10 +39,18 @@ export function QuidityOwnersTable({ draft, onChange, sourceHint, disabled }: {
         <thead><tr><th>First name</th><th>Last name</th><th>Ownership %</th><th>Personal email</th><th>Personal phone</th><th>Report collection</th><th>Details</th><th aria-label="Actions" /></tr></thead>
         <tbody>{draft.owners.map((owner, index) => {
           const prefix = `owners.${index}`, label = `Owner ${index + 1}`, expanded = openRows.has(index);
-          const collection = owner.credit_collection;
+          const errors = ownerNameErrors(owner);
+          const collection = errors.first_name || errors.last_name ? null : owner.credit_collection;
           return <tr key={index}>
-            <td><Input aria-label={label + " first name"} value={owner.first_name} required maxLength={40} disabled={disabled} onChange={event => update(index, { first_name: event.target.value })} />{sourceHint(prefix + ".first_name")}</td>
-            <td><Input aria-label={label + " last name"} value={owner.last_name} required maxLength={80} disabled={disabled} onChange={event => update(index, { last_name: event.target.value })} />{sourceHint(prefix + ".last_name")}</td>
+            {(["first_name", "last_name"] as const).map(field => {
+              const errorId = prefix + "." + field + ".error";
+              return <td key={field}><Input aria-label={label + (field === "first_name" ? " first name" : " last name")} value={owner[field]} required
+                aria-invalid={Boolean(errors[field])} aria-describedby={errors[field] ? errorId : undefined}
+                maxLength={field === "first_name" ? 40 : 80} disabled={disabled} onChange={event => update(index, { [field]: event.target.value })} />
+                {errors[field] && <small id={errorId} className="owner-row-warning">{errors[field]}</small>}
+                {sourceHint(prefix + "." + field)}
+              </td>;
+            })}
             <td><Input aria-label={label + " ownership percentage"} className="num owner-percent" type="number" inputMode="decimal" min="0.01" max={100} step="0.01" value={owner.ownership_percentage} required disabled={disabled} onChange={event => update(index, { ownership_percentage: event.target.value })} />{sourceHint(prefix + ".ownership_percentage")}</td>
             <td><Input aria-label={label + " personal email"} type="email" maxLength={120} value={owner.email} required disabled={disabled} onChange={event => update(index, { email: event.target.value })} />{sourceHint(prefix + ".email")}</td>
             <td><Input aria-label={label + " personal phone"} type="tel" maxLength={32} value={owner.phone} required disabled={disabled} onChange={event => update(index, { phone: event.target.value })} />{sourceHint(prefix + ".phone")}</td>
