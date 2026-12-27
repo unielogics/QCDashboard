@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Btn, Callout, CellChip } from "@/components/ds";
+import { Btn, BtnLink, Callout, CellChip } from "@/components/ds";
+import { conciergeLink, validIntake } from "@/lib/concierge";
 import { api } from "@/lib/api";
 import { useConsoleAuth } from "@/lib/consoleAuth";
 import { QUIDITY_PURPOSES } from "@/lib/quiditySubmission";
@@ -12,7 +13,8 @@ import { apiErrorMessage } from "./leadFile";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-export function UltraFlexDraftProgress({ progress, contact, profileId, canSend }: {
+export function UltraFlexDraftProgress({ progress, contact, profileId, intakeId, canSend }: {
+  intakeId?: string;
   progress: UltraFlexSavedProgress;
   contact?: { email?: string | null; phone?: string | null };
   profileId?: string | null;
@@ -64,6 +66,7 @@ export function UltraFlexDraftProgress({ progress, contact, profileId, canSend }
         {typeof progress.email_verified === "boolean" && <CellChip tone={progress.email_verified ? "ok" : "mut"}>{progress.email_verified ? "Email verified" : "Email unverified"}</CellChip>}
         {incomplete && contact?.phone && <span>{contact.phone}</span>}
         {typeof progress.sms_verified === "boolean" && <CellChip tone={progress.sms_verified ? "ok" : "mut"}>{progress.sms_verified ? "Mobile verified" : "Mobile unverified"}</CellChip>}
+        {intakeId && validIntake(intakeId) && <BtnLink href={conciergeLink(intakeId)}>Application concierge</BtnLink>}
         {canResume ? <Btn disabled={sending} onClick={() => void send()}>{sending ? "Sending…" : "Send resume email"}</Btn> : null}
       </div>
       {(progress.annual_revenue != null || uses.length > 0) && <div className={styles.row}>

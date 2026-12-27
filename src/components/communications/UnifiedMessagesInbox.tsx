@@ -16,10 +16,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/components/design-system/Icon";
-import { Btn, CellChip, Input, PageHeader, Select, cx } from "@/components/ds";
+import { Btn, BtnLink, CellChip, Input, PageHeader, Select, cx } from "@/components/ds";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { useUI } from "@/store/ui";
-import { useAuthedApi } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
+import { Role } from "@/lib/enums.generated";
+import { conciergeInbox, validIntake } from "@/lib/concierge";
+import { ConciergeInbox } from "./ConciergeInbox";
 import { LIVE_MESSAGE_QUERY_OPTIONS, type UnifiedCommunicationThread, type UnifiedContactPage } from "@/lib/communications";
 import { NewMessageDrawer } from "./NewMessageDrawer";
 import { UnifiedThreadConversation } from "./UnifiedThreadConversation";
@@ -50,6 +53,21 @@ function when(iso: string) {
 }
 
 export function UnifiedMessagesInbox() {
+  const route = useSearchParams();
+  const { data: me, authScope } = useCurrentUser();
+  const desk = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
+  // Keep normal contacts and conversation bodies out of this view entirely.
+  if (route.get("view") === "concierge") {
+    const intakeId = route.get("intake_id");
+    if (!desk || !me || !authScope || route.getAll("intake_id").length > 1 || (intakeId !== null && !validIntake(intakeId))) {
+      return <div className="empty">Application concierge unavailable. <BtnLink href="/messages">All messages</BtnLink></div>;
+    }
+    return <ConciergeInbox key={`${authScope}:${me.id}:${me.role}:${intakeId}`} authScope={authScope} actorId={me.id} intakeId={intakeId} />;
+  }
+  return <ContactInbox showConcierge={desk} />;
+}
+
+function ContactInbox({ showConcierge }: { showConcierge: boolean }) {
   const openElaraTasks = useUI((state) => state.openElaraTasks);
   const apiCall = useAuthedApi();
   const route = useSearchParams();
@@ -119,7 +137,9 @@ export function UnifiedMessagesInbox() {
         title="Messages"
         lede="Every person you talk to — in-system chat, email, and SMS — grouped by contact, newest first."
         actions={<div className="row"><Btn variant="pri" onClick={() => setComposeOpen(true)}><Icon name="plus" size={14} /> New message</Btn><PageActionMenu label="Message actions" items={[{ label: "Open Elara tasks", onSelect: openElaraTasks }, { label: "Open files", href: "/admin/ai-underwriter-leads" }, { label: "Open dealer messages", href: "/admin/dealer-messages" }]} /></div>}
-        meta={<div className="row"><CellChip tone="acc">{contacts.data?.total ?? 0} contacts</CellChip><CellChip tone={(contacts.data?.unread_total ?? 0) ? "warn" : "mut"}>{contacts.data?.unread_total ?? 0} unread</CellChip></div>}
+        meta={<><CellChip tone="acc">{contacts.data?.total ?? 0} contacts</CellChip><CellChip tone={(contacts.data?.unread_total ?? 0) ? "warn" : "mut"}>{contacts.data?.unread_total ?? 0} unread</CellChip>
+          {showConcierge && <BtnLink href={conciergeInbox} size="sm"><Icon name="spark" size={14} /> Application concierge</BtnLink>}
+        </>}
       />
       <div className="global-inbox">
         <aside className="global-inbox-rail">
