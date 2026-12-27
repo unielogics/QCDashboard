@@ -1,5 +1,6 @@
 "use client";
 
+import { acquisitionForDisplay, adIdQuery } from "@/lib/fileAcquisition";
 import { useRouter, useSearchParams } from "next/navigation";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
@@ -105,6 +106,7 @@ function OperatorPipeline() {
 
   const rows = useMemo(() => {
     const query = filters.q.trim().toLowerCase();
+    const adId = staff ? adIdQuery(query) : null;
     return allRows.filter((row) => {
       if (filters.vertical !== "all" && row.vertical !== filters.vertical) return false;
       if (filters.origin !== "all" && row.origin !== filters.origin) return false;
@@ -113,6 +115,11 @@ function OperatorPipeline() {
       if (staff && !reviewMatches(row, filters.review ?? "all")) return false;
       if (staff && filters.publicPage && (sourcePath(row.public_page) ?? "missing") !== filters.publicPage) return false;
       if (showEmail && !matchesDelivery(row, filters.delivery ?? "all")) return false;
+      if (staff && (filters.acquisition || adId)) {
+        const acquisition = acquisitionForDisplay(row.acquisition);
+        if (filters.acquisition && (acquisition?.source ?? "unknown") !== filters.acquisition) return false;
+        if (adId) return acquisition?.ad_id === adId;
+      }
       if (!query) return true;
       return [row.title, row.label, row.ref, row.client_name, row.business_name, row.principal, row.phone, row.rep_name, row.dealer_name, row.agent_names?.join(", "), row.agent_name, row.underwriter_names?.join(", "), row.pipeline_status, row.underwriting_status,
         row.program_tags?.join(" "), staff && sourcePath(row.public_page), staff && row.working_capital_review && "working capital quidity",
@@ -129,7 +136,7 @@ function OperatorPipeline() {
 
   function applyFilters(next: UnifiedFilterState) {
     if (searchParams?.has("working_capital") || searchParams?.has("attention")) closeReview();
-    if (next.stage !== filters.stage || next.review !== filters.review || next.delivery !== filters.delivery || next.publicPage !== filters.publicPage) setView("table");
+    if (next.stage !== filters.stage || next.review !== filters.review || next.delivery !== filters.delivery || next.acquisition !== filters.acquisition || next.publicPage !== filters.publicPage) setView("table");
     setFilters(next);
   }
   function startMove(row: UnifiedFileRow, targetStatus: UnderwritingLifecycleStatus) {
@@ -152,7 +159,7 @@ function OperatorPipeline() {
   const rollup = files.data?.rollup;
   const visibleAmount = rows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const isFiltered = filters.vertical !== "all" || filters.origin !== "all" || Boolean(filters.q.trim()) || opportunityStaff && filters.opportunity !== "all"
-    || filters.stage !== "all" || staff && (filters.review !== "all" || !!filters.publicPage || filters.delivery !== "all");
+    || filters.stage !== "all" || staff && (filters.review !== "all" || !!filters.acquisition || !!filters.publicPage || filters.delivery !== "all");
 
   const economics = <PipelineEconomicsStrip
     economics={isFiltered ? null : rollup?.pipeline_economics}

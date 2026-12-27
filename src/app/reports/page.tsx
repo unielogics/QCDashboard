@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportTabs } from "@/components/operator/ReportTabs";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 
 
@@ -109,6 +110,7 @@ export default function ReportsPage() {
 
   return (
     <>
+      <ReportTabs active="reports" />
       <PageHeader title="Reports" lede={`${loans.length} loans`} actions={<><ActionIcon icon={"download"} label="Export" tone="pri" onClick={() => setExportReviewOpen(true)} /><PageActionMenu items={[{ label: "Open pipeline", href: "/pipeline" }, { label: "Rate sheet", href: "/rates" }]} /></>} />
 
       <KpiRow className="mt">

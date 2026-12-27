@@ -11,7 +11,7 @@ export const FILES_OVERVIEW_PRESETS = [
 export type FilesOverviewPreset = typeof FILES_OVERVIEW_PRESETS[number]["value"];
 export type FilesOverviewPeriod = { preset: Exclude<FilesOverviewPreset, "custom"> } | { preset: "custom"; from: string; to: string };
 export type FilesOverviewRange = { from: string; to: string };
-export type FilesOverviewScope = { q?: string; variant_filter?: string; partner_user_id?: string | null; probability_status?: string; opportunity_filter?: string };
+export type FilesOverviewScope = { acquisition_source?: import("./fileAcquisition").AcquisitionSource; ad_id?: string; q?: string; variant_filter?: string; partner_user_id?: string | null; probability_status?: string; opportunity_filter?: string };
 export type FilesOverviewEarnings = { total_amount: number | null; known_subtotal: number; known_count: number; unknown_count: number; excluded_currency_count: number; open_file_count: number; currency: "USD" };
 type CampaignCohort =
   | Extract<PaidCampaign, { source: "meta" }>
@@ -66,6 +66,8 @@ export function filesOverviewRangeLabel(range: FilesOverviewRange): string {
 /** Only reporting scope belongs here. Table status, visibility and paging stay independent. */
 export function filesOverviewParams(scope: FilesOverviewScope, range: FilesOverviewRange): string {
   const params = new URLSearchParams({ date_from: range.from, date_to: range.to, timezone: FILES_OVERVIEW_TIMEZONE, variant_filter: scope.variant_filter || "all", probability_status: scope.probability_status || "all", opportunity_filter: scope.opportunity_filter || "all" });
+  if (scope.acquisition_source) params.set("acquisition_source", scope.acquisition_source);
+  if (scope.ad_id) params.set("ad_id", scope.ad_id);
   if (scope.q?.trim()) params.set("q", scope.q.trim());
   if (scope.partner_user_id) params.set("partner_user_id", scope.partner_user_id);
   return params.toString();

@@ -1,0 +1,47 @@
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.toolbar h1 { margin: 0; font: 650 24px/1.3 var(--fh); letter-spacing: -.02em; }
+.report {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 15px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: var(--sh1);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+.report h2 { margin: 0; font: 650 16px/1.3 var(--fh); }
+.report p, .row dt, .row header span { color: var(--muted); font: 400 12px/1.5 var(--fb); margin: 3px 0 0; }
+.campaign, .report footer { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.campaign h3 { margin: 0; font: 650 14px/1.4 var(--fh); }
+.row { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 3fr); gap: 4px 16px; align-items: center; padding: 8px 0; }
+.row:last-child { padding-bottom: 0; }
+.row + .row { border-top: 1px dashed var(--line); }
+.row header { display: grid; font-size: 13px; }
+.row header span { font-size: 11px; }
+.row dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
+.row dl div { display: flex; justify-content: flex-end; flex-direction: column; }
+.row dl div:first-child:nth-last-child(4) { grid-column: span 2; }
+.row dt { margin-top: 0; }
+.row dd { margin: 2px 0 0; font: 650 17px/1.3 var(--fh); }
+.alert { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+@container (max-width: 840px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .row header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+}
+@container (max-width: 565px) {
+  .row dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .row dl div:first-child:nth-last-child(4) { grid-column: auto; }
+  .row dl div { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+  .row dd { margin: 0; font-size: 15px; }
+}

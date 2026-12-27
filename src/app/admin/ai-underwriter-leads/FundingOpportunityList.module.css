@@ -1,6 +1,6 @@
-.filters:global(.panel-h.file-list-filters) { grid-template-columns: minmax(200px, 1fr) repeat(4, minmax(120px, 170px)) auto; }
+.filters:global(.panel-h.file-list-filters) { grid-template-columns: minmax(165px, 1fr) repeat(5, minmax(112px, 156px)) auto; }
 @media (max-width: 1280px) {
-  .filters:global(.panel-h.file-list-filters) { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+  .filters:global(.panel-h.file-list-filters) { grid-template-columns: repeat(5, minmax(0, 1fr)) auto; }
 }
 @media (max-width: 760px) {
   .filters:global(.panel-h.file-list-filters) { grid-template-columns: repeat(2, minmax(0, 1fr)); }

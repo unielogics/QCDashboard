@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { TableWorkspace } from "@/components/ds/TableWorkspace";
 import { fileHref } from "@/lib/fileRoutes";
 import { Role } from "@/lib/enums.generated";
+import { AcquisitionFilter, SourceBadge } from "@/components/file/FileAcquisition";
 import { PublicPage, ReviewBadges } from "./PipelineReview";
 import { playbookHref, reviewHref, sourceHref, sourcePath, REVIEW_FILTERS, type DeliveryFilter, type ReviewFilter } from "@/lib/pipelineReviews";
 import styles from "./PipelineReview.module.css";
@@ -72,6 +73,7 @@ export type UnifiedFilterState = {
   opportunity?: FundingOpportunityFilter;
   stage?: string;
   review?: ReviewFilter;
+  acquisition?: import("@/lib/fileAcquisition").AcquisitionSource;
   publicPage?: string;
   delivery?: DeliveryFilter;
 };
@@ -184,7 +186,7 @@ export function UnifiedOperatorFilters({
           <input
             value={value.q}
             onChange={(event) => onChange({ ...value, q: event.target.value })}
-            placeholder="Search files, clients or programs"
+            placeholder="Files, clients, programs or ad:123…" title="Search files or use ad: followed by the exact ad ID"
             aria-label="Search pipeline"
           />
         </div>
@@ -199,6 +201,7 @@ export function UnifiedOperatorFilters({
               {Object.entries(REVIEW_FILTERS).filter(([key]) => key !== "all").map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </optgroup>
           </Select>
+          <AcquisitionFilter value={value.acquisition} onChange={acquisition => onChange({ ...value, acquisition })} />
           <Select aria-label="Public page filter" title={value.publicPage || "Public page"} value={value.publicPage ?? ""} onChange={event => onChange({ ...value, publicPage: event.target.value })}>
             <option value="">All public pages</option>
             <option value="missing">No page recorded</option>
@@ -287,7 +290,7 @@ export function UnifiedFilesTable({
             {showOpportunity && <ReviewBadges name={row.title || row.label} source={row} intakeId={row.intake_id} showDelivery={currentUser?.role === Role.SUPER_ADMIN} />}
           </Td>
           <Td><CellChip tone={verticalTone(row.vertical)}>{row.vertical_label}</CellChip></Td>
-          <Td><CellChip tone={originTone(row.origin)}>{row.origin_label}</CellChip>{showOpportunity && <PublicPage source={row} />}</Td>
+          <Td><CellChip tone={originTone(row.origin)}>{row.origin_label}</CellChip>{showOpportunity && <><SourceBadge value={row.acquisition} /><PublicPage source={row} /></>}</Td>
           <Td><UnifiedStageMeter row={row} /></Td>
           {showEconomics ? <Td>
             <div className="file-forecast-cell">
@@ -333,7 +336,7 @@ export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomic
         </div>
       </Link>
       {showEconomics && <ReviewBadges compact name={row.title || row.label} source={row} intakeId={row.intake_id} showDelivery={currentUser?.role === Role.SUPER_ADMIN} />}
-      {showEconomics && <PublicPage source={row} compact />}
+      {showEconomics && <><SourceBadge value={row.acquisition} /><PublicPage source={row} compact /></>}
       {showEconomics ? <div style={{ marginTop: 10 }}><FileFeeEconomics row={row} compact name={row.title || row.label} {...(row.source_kind === "bucket" && !row.profile_id ? { onEdit: onLinkBucketIntake ? () => onLinkBucketIntake(row) : undefined, actionLabel: `Link funding file for ${row.title || row.label}`, hint: "Link a funding file to set fees and a loan amount." } : { onEdit: onEditEconomics ? () => onEditEconomics(row) : undefined })} /></div> : null}
       <FileClosingMilestone milestone={row.closing_milestone} />
       <FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} />

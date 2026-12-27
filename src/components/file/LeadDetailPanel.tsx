@@ -2194,7 +2194,8 @@ export function LeadDetailPanel({
     </>
   ) : null;
 
-  const campaignHint = paidCampaignHint(detail?.application_source?.paid_campaign);
+  const acquisition = canUnderwrite ? detail?.application_source?.acquisition : null;
+  const campaignHint = canUnderwrite && !acquisition ? paidCampaignHint(detail?.application_source?.paid_campaign) : null;
   const prototypeDetailEnabled = Boolean(workflowSteps.length);
   const headerStatus = detail
     ? intakeStatusPresentation(detail.intake.status, underwriting?.underwriting_status)
@@ -2283,7 +2284,7 @@ export function LeadDetailPanel({
       {detail && artifactPreparation && prototypeView !== "financials" ? <PreparationProgress {...artifactPreparation} compact /> : null}
       {detail && packagePreparation && prototypeView !== "financials" ? <PreparationProgress {...packagePreparation} compact /> : null}
 
-      {detail?.application_source ? <div className="intake-source-links" aria-label="Application source">
+      {detail?.application_source && (detail.application_source.marketing_url || detail.application_source.entry_url || campaignHint) ? <div className="intake-source-links" aria-label="Application source">
         <b>{detail.application_source.recorded ? "Application source" : "MCA application page"}</b>
         {detail.application_source.marketing_url ? <a href={detail.application_source.marketing_url} target="_blank" rel="noopener noreferrer">{detail.application_source.marketing_url}<Icon name="arrowR" size={12} /></a> : null}
         {detail.application_source.entry_url ? <ActionIcon icon="eye" label={"Open original application entry"} href={detail.application_source.entry_url} target="_blank" rel="noopener noreferrer" /> : null}
