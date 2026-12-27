@@ -144,6 +144,10 @@ test("UltraFlex offer reports each platform and stage against landing dates only
       { ...row, apply_clicks: 15 }, { ...row, source: "instagram", apply_clicks: 9, ...missing }, { ...row, source: "meta", ...missing },
       { ...row, source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en", apply_clicks: 0, spend_usd: 48,
         cost_per_lead_usd: 6, cost_per_submission_usd: 16, cost_per_funded_usd: 24 },
+      { ...row, source: "google", medium: "cpc", campaign: "ultraflex_search", content: "core_en",
+        landing_visits: 29, apply_clicks: 11, application_starts: 5, application_submissions: 2, funding_confirmations: 1,
+        bank_prequalified_submissions: 1, cost_per_bank_prequalified_submission_usd: 75,
+        spend_usd: 75, cost_per_lead_usd: 15, cost_per_application_start_usd: 15, cost_per_submission_usd: 37.5, cost_per_funded_usd: 75 },
       { ...row, source: "unattributed", medium: "", campaign: "", content: "", ...missing, apply_clicks: 4, application_starts: 0, application_submissions: 0, funding_confirmations: 0 },
     ];
     await route.fulfill({ json: { period: { ...params, starts_at: params.date_from + "T05:00:00Z", ends_before: "2026-12-06T05:00:00Z" }, rows } });
@@ -151,15 +155,17 @@ test("UltraFlex offer reports each platform and stage against landing dates only
   await panel.getByRole("button", { name: /UltraFlex offer/ }).click();
   const creative = (name: string) => panel.getByRole("article", { name, exact: true }).locator("dd");
   await expect(panel.getByRole("article", { name: "Facebook · Image B" }).locator("dt")).toHaveText([
-    "Landing visits", "Apply now clicks", "Applications started", "Submitted", "Confirmed funding",
-    "Matched spend", "Cost per start", "Cost per submission", "Cost per funding",
+    "Landing visits", "QC Apply Now clicks", "Applications started", "Applications submitted", "Bank-prequalified submissions", "Funded loans",
+    "Matched spend", "Cost per application start", "Cost per submitted application", "Cost per bank-prequalified submission", "Cost per funded loan",
   ]);
-  await expect(panel).toContainText("Apply now clicks count once per landing visit");
-  await expect(creative("Facebook · Image B")).toHaveText(["46", "15", "8", "3", "2", "$96.00", "$12.00", "$32.00", "$48.00"]);
-  await expect(creative("Instagram · Image B")).toHaveText(["46", "9", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
-  await expect(creative("Meta · placement unknown · Image B")).toHaveText(["46", "No data", "8", "3", "2", "Unknown", "Unknown", "Unknown", "Unknown"]);
-  await expect(creative("Google Performance Max · English asset")).toHaveText(["46", "0", "8", "3", "2", "$48.00", "$6.00", "$16.00", "$24.00"]);
-  await expect(creative("Unattributed")).toHaveText(["46", "4", "0", "0", "0", "Unknown", "N/A", "N/A", "N/A"]);
+  await expect(panel).toContainText("QC counts Apply Now once per website visit.");
+  await expect(panel).toContainText("Ad platforms count clicks on the ad separately.");
+  await expect(creative("Facebook · Image B")).toHaveText(["46", "15", "8", "3", "Unknown", "2", "$96.00", "$12.00", "$32.00", "Unknown", "$48.00"]);
+  await expect(creative("Instagram · Image B")).toHaveText(["46", "9", "8", "3", "Unknown", "2", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"]);
+  await expect(creative("Meta · placement unknown · Image B")).toHaveText(["46", "No data", "8", "3", "Unknown", "2", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"]);
+  await expect(creative("Google Performance Max · English asset")).toHaveText(["46", "0", "8", "3", "Unknown", "2", "$48.00", "$6.00", "$16.00", "Unknown", "$24.00"]);
+  await expect(creative("Google Search · English search")).toHaveText(["29", "11", "5", "2", "1", "1", "$75.00", "$15.00", "$37.50", "$75.00", "$75.00"]);
+  await expect(creative("Unattributed")).toHaveText(["46", "4", "0", "0", "Unknown", "0", "Unknown", "N/A", "N/A", "Unknown", "N/A"]);
   expect(requests).toEqual([{ path: "/api/v1/admin/ai-underwriter-leads/ultraflex-offer",
     params: { date_from: "2026-12-01", date_to: "2026-12-05", timezone: "America/New_York" }, actor: "staff-a" }]);
   expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
