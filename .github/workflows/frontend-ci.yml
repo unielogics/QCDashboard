@@ -68,6 +68,7 @@ jobs:
           src/lib/__tests__/filesOverview.test.ts
           src/lib/__tests__/merchantApplication.test.ts
           src/lib/__tests__/ultraflexStaff.test.ts
+          src/lib/__tests__/concierge.test.ts
           src/lib/__tests__/fileStatusDrilldown.test.ts
           src/lib/__tests__/payments.test.ts
           src/components/application/__tests__/PlaidRequestBar.test.ts
@@ -181,6 +182,12 @@ jobs:
       - name: Lint changed scope
         run: >-
           pnpm exec eslint
+          src/components/communications/ConciergeInbox.tsx
+          src/components/communications/UnifiedMessagesInbox.tsx
+          src/components/file/UltraFlexDraftProgress.tsx
+          src/lib/concierge.ts
+          src/lib/__tests__/concierge.test.ts
+          tests/concierge.spec.ts
           src/lib/__tests__/partnerFileCompensation.test.ts
           src/lib/__tests__/partnerEarningsStatement.test.ts
           src/lib/partnerEarningsStatement.ts
@@ -781,6 +788,9 @@ jobs:
 
       - name: Install synthetic browser test runtime
         run: pnpm exec playwright install --with-deps chromium
+
+      - name: Verify application concierge with synthetic inquiries
+        run: pnpm exec playwright test tests/concierge.spec.ts --project=compact-1280 --project=mobile-390
 
       - name: Verify Super Admin partner cockpit with synthetic firm APIs
         run: >-

@@ -95,7 +95,7 @@ export default function FilePage() {
         <RequestedFundingProgram intakeId={leadId} actorId={me.id} canOpenCatalog={canGovern} />
       )}
       {file.detail?.intake.id === leadId && file.detail.intake.intake_state?.ultraflex_draft_progress ? (
-        <UltraFlexDraftProgress key={leadId} progress={file.detail.intake.intake_state.ultraflex_draft_progress}
+        <UltraFlexDraftProgress key={leadId} intakeId={leadId} progress={file.detail.intake.intake_state.ultraflex_draft_progress}
           contact={file.detail.intake}
           profileId={file.detail.application_profile_id ?? file.detail.intake.profile_id}
           canSend={canGovern && !file.detail.intake.archived_at && file.detail.intake.workspace_state !== "archived" && !file.detail.intake.client_contact_suppressed} />
