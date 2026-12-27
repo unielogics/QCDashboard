@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { principalName } from "@/lib/ownerFieldValidation";
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useState } from "react";
@@ -284,7 +285,7 @@ export function UnifiedFilesTable({
         return (
         <Tr key={row.id} className={`${semanticStatusClass(lifecycleStatus(row))}${pinned ? " table-row-pinned" : ""}`} onClick={() => { window.location.href = operatorFileHref(row); }}>
           <Td>
-            <Link href={operatorFileHref(row)} className="linky" onClick={event => event.stopPropagation()} prefetch={false}>{row.title || row.label}</Link>
+            <Link href={operatorFileHref(row)} className="linky" onClick={event => event.stopPropagation()} prefetch={false}>{principalName(row.title || row.label) || "Name needed"}</Link>
             <div className="sub num">{row.ref || row.id}</div>
             <UnifiedFundingAmounts row={row} />
             {showOpportunity && <ReviewBadges name={row.title || row.label} source={row} intakeId={row.intake_id} showDelivery={currentUser?.role === Role.SUPER_ADMIN} />}
@@ -328,7 +329,7 @@ export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomic
         <UnifiedActionMenu row={row} onLinkBucketIntake={onLinkBucketIntake} onEditEconomics={showEconomics ? onEditEconomics : undefined} />
       </div>
       <Link href={operatorFileHref(row)} className="linkreset">
-        <div className="trunc" style={{ fontSize: 12.8, fontWeight: 640 }}>{row.title || row.label}</div>
+        <div className="trunc" style={{ fontSize: 12.8, fontWeight: 640 }}>{principalName(row.title || row.label) || "Name needed"}</div>
         <div className="sub num trunc" style={{ fontSize: 10.5, marginTop: 1 }}>{row.ref || row.id} · {underwritingStatusLabel(status)}</div>
         <div className="row split" style={{ marginTop: 8 }}>
           <UnifiedFundingAmounts row={row} />

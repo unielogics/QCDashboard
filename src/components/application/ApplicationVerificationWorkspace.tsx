@@ -49,7 +49,7 @@ import {
 } from "@/lib/evidenceDecision";
 import { lockedEvidencePresentation } from "@/lib/lockedEvidence";
 import { documentUploadErrorMessage, passwordProtectedPdfUploadNotice, screenPdfUploads } from "@/lib/documentUpload";
-import { validateOwnerField, type EditableOwnerField } from "@/lib/ownerFieldValidation";
+import { editableOwnerName, needsOwnerName, ownerNameErrors, validateOwnerField, type EditableOwnerField } from "@/lib/ownerFieldValidation";
 import { ownerCreditWords, reportWords } from "@/lib/creditLinks";
 import { creditRequirementReceipts, creditStepCollection, ownerReportCollection, ownerStepReportCollection } from "@/lib/creditStepSync";
 
@@ -113,6 +113,7 @@ export function ApplicationVerificationWorkspace({
   const initialView = mode === "banking" ? "banking" : mode === "credit" || mode === "verification" ? "credit" : "owners";
   const [view, setView] = useState<"owners" | "credit" | "banking">(initialView);
   const [ownershipReady, setOwnershipReady] = useState(false);
+  const [hasNameEdits, setHasNameEdits] = useState(false);
   const profileQuery = useQuery({
     queryKey: ["application-profile", sourceKind, sourceId],
     queryFn: () => apiCall<ApplicationProfile>("/application-profiles/resolve", {
@@ -169,9 +170,16 @@ export function ApplicationVerificationWorkspace({
     if (!profileId || !bankEvidenceRevision) return;
     void qc.invalidateQueries({ queryKey: ["application-profile-verification", profileId] });
   }, [bankEvidenceRevision, profileId, qc]);
+  const namesMissing = !owners.data || owners.isError || owners.data.some(needsOwnerName);
+  const namesBlocked = namesMissing || hasNameEdits;
+  const pendingConfirmation = owners.data?.some((owner) => owner.backfill_needs_review);
+  const verified = useMemo(() => {
+    const state = verification.data;
+    return state && (namesBlocked || pendingConfirmation) ? { ...state, ready_for_step_2: false } : state;
+  }, [verification.data, namesBlocked, pendingConfirmation]);
   useEffect(() => {
-    if (verification.data) onStateChange?.(verification.data);
-  }, [verification.data, onStateChange]);
+    if (verified) onStateChange?.(verified);
+  }, [verified, onStateChange]);
 
   const refresh = async () => {
     const requestedProfileId = profileId;
@@ -204,9 +212,11 @@ export function ApplicationVerificationWorkspace({
       ) : null}
       {(mode === "owners" || mode === "owners-credit" || (mode === "full" && view === "owners")) ? (
         <OwnershipTable
+          key={profileId}
           profileId={profileId}
           owners={owners.data ?? []}
-          state={verification.data}
+          state={verified}
+          onNameEdits={setHasNameEdits}
           loading={owners.isLoading || verification.isLoading}
           onRefresh={refresh}
           showContinue={mode === "owners"}
@@ -219,10 +229,12 @@ export function ApplicationVerificationWorkspace({
         />
       ) : null}
       {(mode === "owners-credit" || mode === "credit" || mode === "verification" || (mode === "full" && view === "owners")) ? (
-        <CreditPanel
+        namesBlocked && !owners.isLoading ? <Callout tone="warn">
+          {owners.isError ? "Owner details could not be loaded. Refresh this file before collecting owner reports." : "Enter and save each owner’s first and last name before collecting owner reports or financial statements."}
+        </Callout> : <CreditPanel
           profileId={profileId}
           owners={owners.data ?? []}
-          state={verification.data}
+          state={verified}
           loading={owners.isLoading || verification.isLoading}
           onRefresh={refresh}
           readiness={programReadiness && programReadiness.profile_id === profileId ? programReadiness : programReadiness === undefined ? undefined : null}
@@ -230,14 +242,14 @@ export function ApplicationVerificationWorkspace({
           readinessError={creditReadinessError}
         />
       ) : null}
-      {(mode === "owners-credit" || (mode === "full" && view === "owners")) && profileId ? <OwnerStatementsPanel profileId={profileId} onChanged={refresh} /> : null}
-      {mode === "owners-credit" || (mode === "full" && view === "owners") ? <div className="row" style={{ justifyContent: "flex-end" }}><Btn variant="pri" disabled={!ownershipReady} onClick={() => { if (mode === "full") setView("banking"); else onReadyForStep2?.(); }}>{mode === "full" ? "Continue to banking" : "Continue to evidence"}<Icon name="arrowR" size={14} /></Btn></div> : null}
+      {(mode === "owners-credit" || (mode === "full" && view === "owners")) && profileId && !namesBlocked && !pendingConfirmation ? <OwnerStatementsPanel profileId={profileId} onChanged={refresh} /> : null}
+      {mode === "owners-credit" || (mode === "full" && view === "owners") ? <div className="row" style={{ justifyContent: "flex-end" }}><Btn variant="pri" disabled={!ownershipReady || !verified?.ready_for_step_2} onClick={() => { if (mode === "full") setView("banking"); else onReadyForStep2?.(); }}>{mode === "full" ? "Continue to banking" : "Continue to evidence"}<Icon name="arrowR" size={14} /></Btn></div> : null}
       {(mode === "banking" || (mode === "full" && view === "banking")) ? <BankingPanel profileId={profileId} sourceKind={sourceKind} sourceId={sourceId} state={verification.data} banks={banks.data} loading={verification.isLoading || banks.isLoading} onRefresh={refresh} /> : null}
     </div>
   );
 }
 
-function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContinue, showContinue = true, onReadinessChange, readiness }: {
+function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContinue, showContinue = true, onReadinessChange, onNameEdits, readiness }: {
   profileId: string;
   owners: FileOwner[];
   state?: FileOwnerRequirementState;
@@ -246,10 +258,12 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
   onContinue: () => void;
   showContinue?: boolean;
   onReadinessChange?: (ready: boolean) => void;
+  onNameEdits: (pending: boolean) => void;
   readiness?: ApplicationProgramReadiness | null;
 }) {
   const apiCall = useAuthedApi();
   const [drafts, setDrafts] = useState<OwnerDraft[]>([]);
+  const [nameEdits, setNameEdits] = useState<Record<string, Pick<FileOwner, "first_name" | "last_name">>>({});
   const [saveStates, setSaveStates] = useState<Record<string, "saving" | "saved" | "invalid">>({});
   const currentUser = useCurrentUser();
   const [reviewOwnerId, setReviewOwnerId] = useState<string | null>(null);
@@ -286,9 +300,10 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
     }),
     onMutate: ({ ownerId }) => setSaveStates((current) => ({ ...current, [ownerId]: "saving" })),
     onSuccess: async (_row, input) => {
-      setSaveStates((current) => ({ ...current, [input.ownerId]: "saved" }));
       setError("");
       await onRefresh();
+      setSaveStates((current) => ({ ...current, [input.ownerId]: "saved" }));
+      if ("first_name" in input.body || "last_name" in input.body) clearNameEdit(input.ownerId);
     },
     onError: (reason, input) => {
       setSaveStates((current) => ({ ...current, [input.ownerId]: "invalid" }));
@@ -297,16 +312,20 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
   });
   const deleteOwner = useMutation({
     mutationFn: (ownerId: string) => apiCall<void>(`/application-profiles/${profileId}/owners/${ownerId}`, { method: "DELETE" }),
-    onSuccess: async () => { setError(""); await onRefresh(); },
+    onSuccess: async (_, id) => { clearNameEdit(id); setError(""); await onRefresh(); },
     onError: (reason) => setError(reason instanceof Error ? reason.message : "The owner could not be removed."),
   });
 
   const serverTotal = state?.ownership_total ?? owners.reduce((sum, owner) => sum + Number(owner.ownership_pct ?? 0), 0);
   const draftTotal = drafts.reduce((sum, owner) => sum + (Number(owner.ownership_pct) || 0), 0);
   const total = Math.round((serverTotal + draftTotal) * 100) / 100;
-  const rowsSettled = drafts.length === 0 && !Object.values(saveStates).includes("saving") && !Object.values(saveStates).includes("invalid");
-  const ready = Boolean(state?.ready_for_step_2) && rowsSettled;
+  const editingNames = owners.some((owner) => nameEdits[owner.id]) || drafts.length > 0;
+  const rowsSettled = !editingNames && owners.every((owner) => !saveStates[owner.id] || saveStates[owner.id] === "saved");
+  const missingName = owners.some(needsOwnerName);
+  const unconfirmed = owners.some((owner) => owner.backfill_needs_review);
+  const ready = !loading && Boolean(state?.ready_for_step_2) && !state?.ownership_blockers.length && rowsSettled && owners.length > 0 && !missingName && !unconfirmed;
   useEffect(() => { onReadinessChange?.(ready); }, [ready, onReadinessChange]);
+  useEffect(() => { onNameEdits(editingNames); }, [editingNames, onNameEdits]);
 
   function addOwner() {
     if (owners.length + drafts.length >= 5) return;
@@ -319,6 +338,11 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
 
   function saveDraft(draft: OwnerDraft) {
     if (draft.state === "saving") return;
+    const names = ownerNameErrors(draft);
+    if (names.first_name || names.last_name) {
+      setDrafts((rows) => rows.map((row) => row.key === draft.key ? { ...row, state: "invalid" } : row));
+      return;
+    }
     const checks = (["first_name", "last_name", "ownership_pct", "email"] as const)
       .map((field) => validateOwnerField(field, draft[field]));
     const invalid = checks.find((check) => check.error);
@@ -329,6 +353,28 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
     }
     setDrafts((rows) => rows.map((row) => row.key === draft.key ? { ...row, state: "saving" } : row));
     createOwner.mutate({ ...draft, state: "saving" });
+  }
+
+  function clearNameEdit(id: string) {
+    setNameEdits((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
+  // Imported labels can leave both fields empty. Keep partial corrections local
+  // until the pair is usable, then patch the same owner without changing shares.
+  function saveName(owner: FileOwner) {
+    const edited = nameEdits[owner.id];
+    if (!edited || needsOwnerName(edited) || saveStates[owner.id] === "saving") return;
+    const first_name = edited.first_name.trim();
+    const last_name = edited.last_name.trim();
+    if (first_name === owner.first_name && last_name === owner.last_name) {
+      clearNameEdit(owner.id);
+      return;
+    }
+    patchOwner.mutate({ ownerId: owner.id, body: { first_name, last_name } });
   }
 
   function save(owner: FileOwner, field: EditableOwnerField, raw: string) {
@@ -352,9 +398,9 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
     <section className="verification-section">
       <header className="verification-section-head">
         <div><span className="lbl">Step 1</span><h3>Business ownership</h3><Sub>Every owner remains on the file. Owners at 20.00% or more require separate credit authorization. When the file asks for personal financial statements, each of those owners gives their own.</Sub></div>
-        <div className={cx("ownership-meter", total === 100 && "complete", total > 100 && "over")}>
+        <div className={cx("ownership-meter", total === 100 && ready && "complete", total > 100 && "over")}>
           <strong className="num">{total.toFixed(2)}%</strong>
-          <span>{total < 100 ? `${(100 - total).toFixed(2)}% remaining` : total > 100 ? `${(total - 100).toFixed(2)}% over` : "Fully allocated"}</span>
+          <span>{total < 100 ? `${(100 - total).toFixed(2)}% remaining` : total > 100 ? `${(total - 100).toFixed(2)}% over` : ready ? "Fully allocated" : "Pending review"}</span>
         </div>
         <ActionIcon icon="plus" label={"Add owner"} onClick={addOwner} disabled={owners.length + drafts.length >= 5} />
       </header>
@@ -372,31 +418,51 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
             <caption className="sr-only">Business ownership</caption>
             <thead><tr><th>First name</th><th>Last name</th><th>Ownership %</th><th>Personal email</th><th>Personal phone</th><th>Report collection</th><th>Save</th><th aria-label="Actions" /></tr></thead>
             <tbody>
-              {owners.map((owner) => {
+              {owners.map((owner, index) => {
                 const saveState = saveStates[owner.id] ?? "saved";
+                const names = nameEdits[owner.id] ?? editableOwnerName(owner);
+                const errors = ownerNameErrors(names);
+                const invalidName = Boolean(errors.first_name || errors.last_name);
+                const label = needsOwnerName(owner) ? `Owner ${index + 1}` : owner.full_name;
+                const status = saveState === "saving" ? "Saving..." : invalidName ? "Name needed" :
+                  saveState === "invalid" ? "Fix row" : nameEdits[owner.id] ? "Unsaved" : owner.backfill_needs_review ? "Review needed" : "Saved";
                 const locked = owner.has_invite || Boolean(owner.credit_pulled_at);
                 const collection = ownerStepReportCollection(owner, creditReceipts);
                 return (
                   <tr key={owner.id}>
-                    <td><Input aria-label={`${owner.full_name} first name`} defaultValue={owner.first_name} onBlur={(event) => save(owner, "first_name", event.target.value)} /></td>
-                    <td><Input aria-label={`${owner.full_name} last name`} defaultValue={owner.last_name} onBlur={(event) => save(owner, "last_name", event.target.value)} /></td>
-                    <td><Input aria-label={`${owner.full_name} ownership percentage`} className="num owner-percent" inputMode="decimal" defaultValue={owner.ownership_pct ?? ""} onBlur={(event) => save(owner, "ownership_pct", event.target.value)} /></td>
-                    <td><Input aria-label={`${owner.full_name} personal email`} type="email" defaultValue={owner.email ?? ""} onBlur={(event) => save(owner, "email", event.target.value)} /></td>
-                    <td><Input aria-label={`${owner.full_name} personal phone`} type="tel" defaultValue={owner.phone ?? ""} onBlur={(event) => save(owner, "phone", event.target.value)} /></td>
-                    <td><CellChip tone={readiness === null ? "mut" : owner.credit_required ? collection.tone : "mut"}>{readiness === null ? "Checking report context…" : owner.credit_required ? collection.label : "Not required"}</CellChip>{owner.credit_required && !owner.credit_contact_complete ? <small className="owner-row-warning">Email + phone needed</small> : null}</td>
-                    <td><CellChip tone={saveState === "saved" ? "ok" : saveState === "invalid" ? "bad" : "mut"}>{saveState === "saving" ? "Saving..." : saveState === "invalid" ? "Fix row" : "Saved"}</CellChip>{owner.backfill_needs_review ? <div className="grid g4"><small className="owner-row-warning">Imported · confirmation needed</small>{canReviewOwnerCredit(currentUser.data?.role) ? <Btn size="sm" onClick={() => setReviewOwnerId(owner.id)}>Review owner details</Btn> : null}</div> : null}</td>
-                    <td className="r"><IconBtn aria-label={`Remove ${owner.full_name}`} title={locked ? "Credit activity preserves this owner" : "Remove owner"} disabled={locked || deleteOwner.isPending} onClick={() => deleteOwner.mutate(owner.id)}><Icon name="trash" size={14} /></IconBtn></td>
+                    {(["first_name", "last_name"] as const).map((field) => {
+                      const errorId = `owner-${owner.id}-${field}-error`;
+                      return <td key={field}>
+                        <Input aria-label={`${label} ${field.replace("_", " ")}`} placeholder={field === "first_name" ? "First name" : "Last name"}
+                          aria-invalid={Boolean(errors[field])} aria-describedby={errors[field] ? errorId : undefined}
+                          disabled={saveState === "saving"} value={names[field]} onBlur={() => saveName(owner)}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setNameEdits((current) => ({ ...current, [owner.id]: { ...names, [field]: value } }));
+                          }} />
+                        {errors[field] && <small id={errorId} className="owner-row-warning">{errors[field]}</small>}
+                      </td>;
+                    })}
+                    <td><Input aria-label={`${label} ownership percentage`} className="num owner-percent" inputMode="decimal" defaultValue={owner.ownership_pct ?? ""} onBlur={(event) => save(owner, "ownership_pct", event.target.value)} /></td>
+                    <td><Input aria-label={`${label} personal email`} type="email" defaultValue={owner.email ?? ""} onBlur={(event) => save(owner, "email", event.target.value)} /></td>
+                    <td><Input aria-label={`${label} personal phone`} type="tel" defaultValue={owner.phone ?? ""} onBlur={(event) => save(owner, "phone", event.target.value)} /></td>
+                    <td><CellChip tone={invalidName ? "warn" : readiness === null ? "mut" : owner.credit_required ? collection.tone : "mut"}>{invalidName ? "Awaiting name" : readiness === null ? "Checking report context…" : owner.credit_required ? collection.label : "Not required"}</CellChip>{owner.credit_required && !owner.credit_contact_complete ? <small className="owner-row-warning">Email + phone needed</small> : null}</td>
+                    <td><CellChip tone={status === "Saved" ? "ok" : invalidName || saveState === "invalid" ? "bad" : owner.backfill_needs_review ? "warn" : "mut"}>{status}</CellChip>{owner.backfill_needs_review ? <div className="grid g4"><small className="owner-row-warning">Imported · confirmation needed</small>{canReviewOwnerCredit(currentUser.data?.role) ? <Btn size="sm" disabled={Boolean(nameEdits[owner.id]) || saveState === "saving"} onClick={() => setReviewOwnerId(owner.id)}>Review owner details</Btn> : null}</div> : null}</td>
+                    <td className="r"><IconBtn aria-label={`Remove ${label}`} title={locked ? "Credit activity preserves this owner" : "Remove owner"} disabled={locked || deleteOwner.isPending} onClick={() => deleteOwner.mutate(owner.id)}><Icon name="trash" size={14} /></IconBtn></td>
                   </tr>
                 );
               })}
               {drafts.map((draft) => {
                 const pct = Number(draft.ownership_pct);
+                const errors = ownerNameErrors(draft);
                 const required = draft.ownership_pct !== "" && Number.isFinite(pct) && pct >= 20;
                 return (
                   <tr key={draft.key} className="owner-draft-row">
-                    {(["first_name", "last_name", "ownership_pct", "email", "phone"] as const).map((field) => (
-                      <td key={field}><Input aria-label={`New owner ${field.replace("_", " ")}`} className={field === "ownership_pct" ? "num owner-percent" : undefined} type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} inputMode={field === "ownership_pct" ? "decimal" : undefined} value={draft[field]} onChange={(event) => updateDraft(draft.key, field, event.target.value)} onBlur={() => saveDraft(draft)} /></td>
-                    ))}
+                    {(["first_name", "last_name", "ownership_pct", "email", "phone"] as const).map((field) => {
+                      const issue = (field === "first_name" || field === "last_name") && (draft[field] || draft.state === "invalid") ? errors[field] : null;
+                      const errorId = `owner-${draft.key}-${field}-error`;
+                      return <td key={field}><Input aria-label={`New owner ${field.replace("_", " ")}`} aria-invalid={Boolean(issue)} aria-describedby={issue ? errorId : undefined} className={field === "ownership_pct" ? "num owner-percent" : undefined} type={field === "email" ? "email" : field === "phone" ? "tel" : "text"} inputMode={field === "ownership_pct" ? "decimal" : undefined} value={draft[field]} onChange={(event) => updateDraft(draft.key, field, event.target.value)} onBlur={() => saveDraft(draft)} />{issue && <small className="owner-row-warning" id={errorId}>{issue}</small>}</td>;
+                    })}
                     <td><CellChip tone={required ? "warn" : "mut"}>{required ? "iSoftPull required" : "Not required"}</CellChip></td>
                     <td><CellChip tone={draft.state === "invalid" ? "bad" : "mut"}>{draft.state === "saving" ? "Saving..." : draft.state === "invalid" ? "Complete row" : "Unsaved"}</CellChip></td>
                     <td className="r"><IconBtn aria-label="Remove unsaved owner" title="Remove owner" onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}><Icon name="trash" size={14} /></IconBtn></td>
@@ -414,7 +480,12 @@ function OwnershipTable({ profileId, owners, state, loading, onRefresh, onContin
       {error ? <Callout tone="bad" icon={<Icon name="alert" size={16} />}>{error}</Callout> : null}
       <footer className="verification-section-footer">
         <div className="verification-blockers">
-          {state?.ownership_blockers.length ? state.ownership_blockers.map((blocker) => <span key={blocker}><Icon name="x" size={12} />{blocker}</span>) : <span className="ready"><Icon name="check" size={12} />Ownership is ready. Evidence can be collected next.</span>}
+          {ready ? <span className="ready"><Icon name="check" size={12} />Ownership is ready. Evidence can be collected next.</span>
+            : loading ? <span>Checking ownership…</span>
+            : missingName ? <span>Enter each owner's first and last name as shown on their ID.</span>
+            : unconfirmed ? <span>Confirm the imported owner details before continuing.</span>
+            : state?.ownership_blockers.length ? state.ownership_blockers.map((blocker) => <span key={blocker}><Icon name="x" size={12} />{blocker}</span>)
+            : <span>{rowsSettled ? "Review the ownership details before continuing." : "Finish saving each owner before continuing."}</span>}
         </div>
         {showContinue ? <Btn variant="pri" disabled={!ready} onClick={onContinue}>Continue to evidence<Icon name="arrowR" size={14} /></Btn> : null}
       </footer>

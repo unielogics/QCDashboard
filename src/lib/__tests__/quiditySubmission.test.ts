@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildQuidityApplication, ensureQuidityOwnerRows, hydrateQuidityDraft, latestQuidityBirthDate,
   mergeQuidityPrefill, ownershipTotal, quidityCanRetry, quidityChangedPaths, quidityOwnerUpdate,
-  quidityPhone, quidityVendorBlockers, quidityOwnerRefreshConflict, validateQuidityDraft, type QuidityDraft,
+  quidityPhone, quidityVendorBlockers, quidityOwnerRefreshConflict, quidityOwnerRosterComplete, validateQuidityDraft, type QuidityDraft,
 } from "../quiditySubmission";
 
 const today = new Date("2026-12-09T17:00:00Z");
@@ -10,15 +10,56 @@ function validDraft(): QuidityDraft {
   const draft = hydrateQuidityDraft({
     business: { legal_name: "Synthetic QA LLC", tax_id: "12-3456789", entity_type: "llc", phone: "+1 (201) 555-0100", email: "qa@example.test",
       address: { line1: "100 Example St", city: "Newark", state: "NJ", zip: "07102" } },
-    contact: { first_name: "Test", last_name: "O'Example-Smith", phone: "(201) 555-0101" },
+    contact: { first_name: "Alice", last_name: "O'Example-Smith", phone: "(201) 555-0101" },
     loan: { amount_requested: 25000, annual_revenue: 120000, purpose: "expansion" },
-    owners: [{ first_name: "Test", last_name: "Example", ownership_percentage: 100, date_of_birth: "1985-01-02", email: "owner@example.test", phone: "201-555-0101",
+    owners: [{ first_name: "Alice", last_name: "Example", ownership_percentage: 100, date_of_birth: "1985-01-02", email: "owner@example.test", phone: "201-555-0101",
       home_address: { line1: "100 Sample Ave", city: "Newark", state: "NJ", zip: "07102-1234" } }],
   });
   draft.owners[0].ssn = "123-45-6789";
   return draft;
 }
 describe("Quidity application capture and source reuse", () => {
+  it("withholds labels and saved identity references on legacy drafts while preserving owner facts", () => {
+    const draft = validDraft();
+    const legacy = hydrateQuidityDraft({ ...draft, sole_twenty_percent_owner: undefined,
+      contact: { ...draft.contact, first_name: "UltraFlex", last_name: "Applicant" },
+      owners: [{ ...draft.owners[0], first_name: "Ana", last_name: "Solicitante", owner_id: "owner-a", ssn_on_file: true, ssn_last_four: "9876", ssn_ref: "old", credit_collection: { label: "Report", tone: "success" } }],
+    });
+    expect(legacy.contact).toEqual({ first_name: "", last_name: "", phone: draft.contact.phone });
+    expect(legacy.owners[0]).toMatchObject({ owner_id: "owner-a", first_name: "Ana", last_name: "", ownership_percentage: "100", email: draft.owners[0].email,
+      ssn: "", ssn_on_file: false, ssn_ref: null, ssn_last_four: null, ssn_needs_entry: true, credit_collection: null });
+    expect(legacy.sole_twenty_percent_owner).toBeNull();
+    expect(quidityOwnerRosterComplete(legacy.owners)).toBe(false);
+    expect(buildQuidityApplication(legacy).owners[0]).not.toHaveProperty("ssn_ref");
+  });
+  it("rejects placeholder edits and accepts legitimate personal names", () => {
+    const draft = validDraft();
+    draft.contact.first_name = "UltraFlex";
+    draft.owners[0].last_name = "applicant";
+    const errors = validateQuidityDraft(draft, today);
+    expect(errors.some(error => error.includes("contact"))).toBe(true);
+    expect(errors.some(error => error.includes("Owner 1") && error.includes("last name"))).toBe(true);
+    draft.contact.first_name = "Jordan";
+    draft.owners[0].last_name = "Sample";
+    expect(validateQuidityDraft(draft, today)).toEqual([]);
+    expect(quidityOwnerRosterComplete(draft.owners)).toBe(true);
+  });
+  it("does not import a reference for another identity when an edited name survives refresh", () => {
+    const baseline = validDraft();
+    baseline.owners[0] = { ...baseline.owners[0], owner_id: "stable", ssn: "" };
+    const current = { ...baseline, owners: [quidityOwnerUpdate(baseline.owners[0], {first_name:"Harriet"})] };
+    const incoming = hydrateQuidityDraft({ ...baseline, owners: [{ ...baseline.owners[0], ssn_ref: "other-reference", ssn_on_file: true, ssn_last_four: "9999" }] });
+    const merged = mergeQuidityPrefill(current, incoming, new Set(["owners.0.first_name"]), baseline);
+    expect(merged.owners[0]).toMatchObject({ first_name: "Harriet", ssn_ref: null, ssn_last_four: null, ssn_on_file: false });
+    expect(quidityOwnerUpdate(incoming.owners[0], { owner_id:"replacement" }).ssn_ref).toBeNull();
+    expect(quidityOwnerRefreshConflict(baseline, current, new Set(["owners.0.phone"]))).toBe(true);
+  });
+  it("avoids name-only identifier matches for a legacy row without an owner ID", () => {
+    const draft = validDraft();
+    draft.owners[0].ssn = "";
+    const incoming = hydrateQuidityDraft({ ...draft, owners: [{ ...draft.owners[0], email: "different@example.test", ssn_ref: "unrelated-reference" }] });
+    expect(mergeQuidityPrefill(draft, incoming, new Set(["owners"])).owners[0].ssn_ref).toBeNull();
+  });
   it("normalizes IDs and US phones while keeping internal capture controls distinct", () => {
     const draft = validDraft();
     expect(validateQuidityDraft(draft, today)).toEqual([]);
@@ -56,7 +97,7 @@ describe("Quidity application capture and source reuse", () => {
   });
   it("supports 25 owners internally without dropping any from the capture", () => {
     const draft = validDraft(), owner = draft.owners[0];
-    draft.owners = Array.from({ length: 25 }, (_, index) => ({ ...owner, first_name: `Person ${index + 1}`, ownership_percentage: "4", ssn: index ? "" : owner.ssn, date_of_birth: index ? "" : owner.date_of_birth }));
+    draft.owners = Array.from({ length: 25 }, (_, index) => ({ ...owner, first_name: `Alex ${String.fromCharCode(65 + index)}.`, ownership_percentage: "4", ssn: index ? "" : owner.ssn, date_of_birth: index ? "" : owner.date_of_birth }));
     draft.sole_twenty_percent_owner = false;
     expect(validateQuidityDraft(draft, today)).toEqual([]);
     expect(buildQuidityApplication(draft).owners).toHaveLength(25);
@@ -158,7 +199,7 @@ describe("Quidity application capture and source reuse", () => {
     const dirty = new Set(["owners.0.email"]);
     expect(quidityOwnerRefreshConflict(baseline, incoming, dirty)).toBe(true);
     const merged = mergeQuidityPrefill(edited, incoming, dirty, baseline);
-    expect(merged.owners[0].first_name).toBe("Test");
+    expect(merged.owners[0].first_name).toBe("Alice");
     expect(merged.owners[0].email).toBe("alice-edited@example.test");
     expect(merged.owners[0].ssn_ref).not.toBe("bob-reference");
   });

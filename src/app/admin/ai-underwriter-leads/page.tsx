@@ -1,6 +1,7 @@
 "use client";
 
 import { requestedProgramLabel } from "@/lib/requestedProgramLabel";
+import { principalName } from "@/lib/ownerFieldValidation";
 
 import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { uploadFile } from "@/lib/fileUpload";
@@ -637,6 +638,7 @@ export default function AdminAIUnderwriterLeadsPage() {
             <tbody>
               {tableLoading ? <tr><td colSpan={isIntakeOperator ? 11 : 10}><div className="empty">Loading AI intake...</div></td></tr> : orderedRows.map((row) => {
                 const unified = unifiedByIntake.get(row.id);
+                const person = principalName(row.full_name);
                 const source = {
                   public_page: row.public_page ?? unified?.public_page,
                   public_page_inferred: row.public_page_inferred ?? unified?.public_page_inferred,
@@ -676,13 +678,13 @@ export default function AdminAIUnderwriterLeadsPage() {
                     data-pinned={pinned || undefined}
                   >
                     <td className="lead-file-cell">
-                      <button type="button" className="linky" disabled={manuallyArchived} onClick={(event) => { event.stopPropagation(); void openLead(row.id); }}>{row.business_name || row.full_name}</button>
+                      <button type="button" className="linky" disabled={manuallyArchived} onClick={(event) => { event.stopPropagation(); void openLead(row.id); }}>{row.business_name || person || "Name needed"}</button>
                       {isIntakeOperator && !manuallyArchived && <UltraFlexProgressSummary source={row} />}
                       <FileTableEin profileId={row.profile_id ?? unified?.profile_id ?? null} fileName={row.business_name || row.full_name} />
                       <div className="sub num">{unified?.ref || row.id.slice(0, 8)}</div>
                       <CellChip tone={unified ? verticalTone(unified.vertical) : "acc"}>{unified?.vertical_label || variantLabel(row.variant)}</CellChip>
                       {(row.requested_program_names?.length || row.requested_program_name) ? <div className="sub">Requested: {requestedProgramLabel(row)}</div> : null}
-                      {row.business_name ? <div className="sub">Owner: {row.full_name}</div> : null}
+                      {row.business_name ? <div className="sub">{person ? `Owner: ${person}` : "Owner name needed"}</div> : null}
                       {manuallyArchived ? <CellChip tone="mut">Archived{row.archived_at ? ` ${new Date(row.archived_at).toLocaleDateString()}` : ""}</CellChip> : null}
                     </td>
                     <td className="r file-list-request">{requestedAmount == null ? <span className="sub">Not provided</span> : <b className="num">{requestedAmount.toLocaleString("en-US", { style: "currency", currency: "USD", ...moneyDigits(requestedAmount) })}</b>}</td>
