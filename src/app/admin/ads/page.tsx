@@ -1,14 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Icon } from "@/components/design-system/Icon";
+import { ApiError } from "@/lib/api";
+import { SOURCES } from "@/lib/applicationFunnel";
+import { acquisitionPath, canGroupWeeks, isAcquisition, PRODUCTS, sourcesFor, type Filter, type Metric, type Product } from "@/lib/acquisitionReport";
+import { cohort } from "./metrics";
+import { Workspace } from "./Workspace";
+import s from "./cockpit.module.css";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { ApplicationFunnel } from "@/components/operator/ApplicationFunnel";
 import { FilesOverviewPeriodControl } from "@/components/operator/FilesOverview";
 import { ReportTabs } from "@/components/operator/ReportTabs";
-import { UltraFlexOfferReport } from "@/components/operator/UltraFlexOfferReport";
-import { useCurrentUser } from "@/hooks/useApi";
+import { UltraFlexOfferReport, OfferMethod } from "@/components/operator/UltraFlexOfferReport";
+import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { useFilesOverview } from "@/hooks/useFilesOverview";
-import { filesOverviewRange, filesOverviewRangeLabel, filesOverviewToday, type FilesOverviewPeriod, type FilesOverviewPaidCampaign } from "@/lib/filesOverview";
+import { filesOverviewRange, filesOverviewRangeLabel, filesOverviewToday, type FilesOverviewPeriod, type FilesOverviewPaidCampaign, type FilesOverviewRange } from "@/lib/filesOverview";
 import { GOOGLE_CAMPAIGN_LABELS } from "@/lib/paidCampaign";
 import styles from "./page.module.css";
 
@@ -41,30 +49,10 @@ function Campaign({ label, rows }: { label: string; rows: FilesOverviewPaidCampa
   </section>;
 }
 
-export default function AdsPage() {
-  const viewer = useCurrentUser();
-  const [period, setPeriod] = useState<FilesOverviewPeriod>({ preset: "current_month" });
-  const [today, setToday] = useState(filesOverviewToday);
-  const range = filesOverviewRange(period, today);
+function OriginalReports({range}: {range:FilesOverviewRange}) {
   const report = useFilesOverview({}, range, "ads");
   const { data } = report;
-
-  useEffect(() => {
-    const refresh = () => setToday(filesOverviewToday());
-    const timer = window.setInterval(refresh, 60_000);
-    window.addEventListener("focus", refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, []);
-
-  if (!viewer.authReady || viewer.isLoading) return <p role="status">Checking access…</p>;
-  if (!report.allowed) return <p role="alert">Only authorized staff can view Ads.</p>;
-
   return <>
-    <ReportTabs active="ads" />
-    <div className={styles.toolbar}>
-      <h1>Ads</h1>
-      <FilesOverviewPeriodControl value={period} today={today} onChange={setPeriod} />
-    </div>
     <ApplicationFunnel range={range} />
     <UltraFlexOfferReport range={range} />
     <section className={styles.report} aria-label="Campaigns" aria-busy={report.isFetching}>
@@ -84,5 +72,117 @@ export default function AdsPage() {
         </footer>
       </>}
     </section>
+  </>;
+}
+
+export default function AdsPage() {
+  const viewer = useCurrentUser();
+  if (!viewer.authReady || viewer.isLoading) return <p role="status">Checking access…</p>;
+  const {id,role,account_status:status} = viewer.data ?? {};
+  if (!viewer.authScope || !id || (role!=="super_admin" && role!=="loan_exec") || (status && status!=="active"))
+    return <p role="alert">Only authorized staff can view Ads.</p>;
+  const actor=[viewer.authScope,id,role].join("/");
+  return <Ads actor={actor}/>;
+}
+
+function Ads({actor}:{actor:string}) {
+  const [period,setPeriod]=useState<FilesOverviewPeriod>({preset:"current_month"});
+  const [today,setToday]=useState(filesOverviewToday);
+  const [product,setProduct]=useState<Product>("ultraflex");
+  const [metric,changeMetric]=useState<Metric>("starts");
+  const [costs,showCosts]=useState(false);
+  const [source,setSource]=useState<Filter>("all");
+  const [compare,setCompare]=useState(true);
+  const [weekly,setWeekly]=useState(false);
+  const [original,setOriginal]=useState(false);
+  const range=filesOverviewRange(period,today);
+  const scope={product,source,range,compare,weekly};
+  const path=acquisitionPath(scope);
+  const api=useAuthedApi(),client=useQueryClient();
+  const report=useQuery({
+    queryKey:["acquisition-report",actor,path],enabled:Boolean(path)&&!original,retry:false,staleTime:60_000,
+    refetchInterval:300_000, gcTime:300_000,
+    queryFn:async({signal})=>{
+      if (!path) throw new Error("Select a shorter period");
+      try {
+        const data=await api<unknown>(path,{signal,retryDelaysMs:[]});
+        if (signal.aborted) throw new DOMException("Scope changed","AbortError");
+        if (!isAcquisition(data,scope)) throw new Error("Invalid report");
+        return data;
+      } catch(error) {
+        // The previous server can still serve its scoped reports during a rollout.
+        // Do not fall back on a denied, malformed or partially hidden response.
+        if (!signal.aborted && error instanceof ApiError && error.status===404) return null;
+        throw error;
+      }
+    },
+  });
+  useEffect(()=>{
+    const refresh=()=>setToday(filesOverviewToday());
+    const timer=window.setInterval(refresh,60_000);
+    window.addEventListener("focus",refresh);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[]);
+  const data=report.isError?undefined:report.data;
+  const windowData=data?.current;
+  const hidden=windowData&&(windowData.groups_hidden||windowData.totals.hidden.length>0||
+    [...windowData.sources,...windowData.campaigns].some(r=>r.metrics.hidden.length>0));
+  useEffect(()=>{ if(data===null) setOriginal(true); },[data]);
+  const legacy=original||data===null;
+  function refresh() {
+    void report.refetch();
+    for (const prefix of ["application-funnel","ultraflex-offer"])
+      void client.refetchQueries({queryKey:[prefix],type:"active"});
+  }
+  return <>
+    <ReportTabs active="ads" />
+    <div className={s.root}>
+      <div className={s.heading}>
+        <h1>Ads</h1>
+        <div className={s.tools}>
+          <FilesOverviewPeriodControl value={period} today={today} onChange={setPeriod} />
+          {!legacy&&<button type="button" className={s.action} onClick={refresh} disabled={!path||report.isFetching}
+            aria-label="Refresh acquisition report" title="Refresh acquisition report"><Icon name="refresh" aria-hidden /></button>}
+        </div>
+      </div>
+      {legacy ? <>
+        <p role="status" className={s.message}>The trend service is unavailable. Showing the original staff reports.
+          <button className={s.action} type="button" disabled={report.isFetching}
+            onClick={()=>void report.refetch().then(r=>{if(r.data)setOriginal(false);})}>Check for trends</button>
+        </p>
+        <OriginalReports range={range}/>
+      </> : <>
+        <div className={s.filters}>
+          <div role="group" aria-label="Reporting population" className={s.toggle}>
+            {(Object.keys(PRODUCTS) as Product[]).map(k=><button type="button" key={k} aria-pressed={product===k}
+              onClick={()=>{if(k!==product){setProduct(k);setSource("all");changeMetric(cohort[k].overview[0]);showCosts(false);}}}>{PRODUCTS[k]}</button>)}
+          </div>
+          <div className={s.tools}>
+            {product!=="ez_term"&&<select aria-label="Acquisition source" className={s.select} value={source}
+              onChange={e=>setSource(e.target.value as Filter)}>
+              <option value="all">All sources</option>
+              {sourcesFor(product).map(k=><option key={k} value={k}>{SOURCES[k]}</option>)}
+            </select>}
+            {canGroupWeeks(range)&&<select className={s.select} value={weekly?"week":"day"}
+              aria-label="Trend interval" onChange={e=>setWeekly(e.target.value==="week")}>
+              <option value="day">Daily</option><option value="week">7 days</option>
+            </select>}
+            <label className={s.compare}><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)}/>
+              Compare prior period</label>
+          </div>
+        </div>
+        {!path ? <p role="alert" className={s.message}>Choose a range of up to 366 days.</p> :
+          report.isError ? <div className={s.message} role="alert">Could not verify the selected report. <button
+            type="button" className={s.action} onClick={refresh}>Retry</button></div> :
+          !data ? <div role="status" className={s.message}>Loading acquisition metrics…</div> :
+          <>
+            <Workspace key={actor+path} data={data} filter={setSource} metric={metric} change={changeMetric}
+              costs={costs} showCosts={showCosts}/>
+            {(product==="ultraflex"||product==="ez_term")&&<ApplicationFunnel key={product+source} range={range} product={product} source={source}/>}
+            {product==="offer"&&(hidden ? <section className={s.coverage}><OfferMethod/></section> :
+              <UltraFlexOfferReport range={range} source={source} minimum={data.minimum}/>)}
+          </>}
+      </>}
+    </div>
   </>;
 }

@@ -108,7 +108,7 @@ function Results({ data }: { data: FunnelReport }) {
     <details className={styles.notes}>
       <summary>How QC counts these applications</summary>
       <p>UltraFlex counts each retained staged file once by creation date. EZ Term counts the first verified save per worksheet, excluding unsaved visits and submissions without a saved draft. Later milestones stay with that original date.</p>
-      <p>Source comes from original QC tags or recorded provenance. Unknown includes untagged traffic. Tags cannot establish an ad click. See UltraFlex offer below for landing visits, Apply Now clicks and costs matched to visit dates.</p>
+      <p>Source comes from original QC tags or recorded provenance. Unknown includes untagged traffic. Tags cannot establish an ad click. The offer report measures visits, Apply Now clicks and costs by landing date.</p>
       <p>Contact verified means at least one verified channel. Initial verification follows that file’s access rules. Bank evidence includes an active Plaid item or a current statement. The paths can overlap. Three distinct PDFs do not establish three eligible months.</p>
       <p>Owner IDs means each current owner has an upload. Independent identity verification and lead qualification are unavailable here. A bank step can include files that require review.</p>
       <p>Staff review uses recorded underwriting updates, manual release or published decisions after submission. Funding requires a current positive funding confirmation. Milestones can overlap or change as records change.</p>
@@ -117,9 +117,11 @@ function Results({ data }: { data: FunnelReport }) {
   </>;
 }
 
-export function ApplicationFunnel({ range }: { range: FilesOverviewRange }) {
+export function ApplicationFunnel({ range,product,source="all" }: {
+  range: FilesOverviewRange; product?: ApplicationCohort["product"]; source?: "all"|ApplicationCohort["source"];
+}) {
   const viewer = useCurrentUser(), api = useAuthedApi();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!product);
   const id = useId(), path = funnelPath(range);
   const { role, id: actor } = viewer.data ?? {};
   const allowed = viewer.authReady && Boolean(viewer.authScope && actor) && (role === "loan_exec" || role === "super_admin");
@@ -144,7 +146,9 @@ export function ApplicationFunnel({ range }: { range: FilesOverviewRange }) {
       {open && (!path ? <p>Choose a valid period.</p> :
         query.isError ? <p role="alert">Application stages are unavailable. <ActionIcon icon="refresh" label="Retry application report" onClick={() => void query.refetch()} busy={query.isFetching} /></p> :
           !query.data ? <p role="status">Loading application stages…</p> :
-            <Results data={query.data} key={[viewer.authScope, actor, role, path].join("/")} />)}
+            <Results data={{...query.data,rows:query.data.rows.filter(row=>
+              (!product||row.product===product)&&(source==="all"||row.source===source))}}
+              key={[viewer.authScope, actor, role, path, product, source].join("/")} />)}
     </div>
   </section>;
 }
