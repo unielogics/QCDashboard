@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import {
+  acquisitionCsv, acquisitionPath, isAcquisition, prior, seriesFor, type Scope,
+} from "../acquisitionReport";
+import { demo } from "../../../tests/fixtures/acquisition";
+import { comparison } from "../../app/admin/ads/metrics";
+
+const scope:Scope={product:"ultraflex",source:"all",compare:true,range:{from:"2026-12-01",to:"2026-12-28"}};
+const get=(s:Scope=scope)=>demo(new URLSearchParams(acquisitionPath(s)!.split("?")[1]));
+
+describe("acquisition date and product scopes",()=>{
+  it.each(["ultraflex","offer","ez_term","playbook"] as const)("accepts %s in the matching scope",product=>{
+    const opts={...scope,product};
+    const response=get(opts);
+    expect(isAcquisition(response,opts)).toBe(true);
+    expect(isAcquisition(response,{...opts,source:"instagram"})).toBe(false);
+    expect(isAcquisition(response,{...opts,compare:false})).toBe(false);
+    expect(isAcquisition(response,{...opts,product:product==="playbook"?"offer":"playbook"})).toBe(false);
+  });
+  it("anchors weeks on the first selected date and clips the last week",()=>{
+    const range={from:"2026-03-05",to:"2026-03-14"};
+    expect(prior(range)).toEqual({from:"2026-02-23",to:"2026-03-04"});
+    expect(seriesFor(range,true).buckets).toEqual([
+      {date_from:"2026-03-05",date_to:"2026-03-11"},{date_from:"2026-03-12",date_to:"2026-03-14"},
+    ]);
+    expect(prior({from:"2026-11-01",to:"2026-11-02"})).toEqual({from:"2026-10-30",to:"2026-10-31"});
+    expect(seriesFor({from:"2024-01-01",to:"2024-12-31"}).grain).toBe("four_weeks");
+    expect(acquisitionPath({...scope,range:{from:"2024-01-01",to:"2025-01-01"}})).toBeNull();
+  });
+  it("rejects mixed sources, mismatched dates, duplicate ads and out-of-scope counts",()=>{
+    let r=get();r.previous!.period.date_from="2025-12-01";
+    expect(isAcquisition(r,scope)).toBe(false);
+    r=get();r.current.series[1].date_to=r.current.series[2].date_to;
+    expect(isAcquisition(r,scope)).toBe(false);
+    r=get();r.current.campaigns[0].source="google_pmax";
+    expect(isAcquisition(r,scope)).toBe(false);
+    r=get();r.current.ads.push(r.current.ads[0]);
+    expect(isAcquisition(r,scope)).toBe(false);
+    r=get();r.current.totals.signups=123;
+    expect(isAcquisition(r,scope)).toBe(false);
+  });
+  it("requires a real, unsuppressed denominator and matched spend",()=>{
+    const opts:Scope={...scope,product:"offer"};
+    let r=get(opts);
+    r.current.totals.cost_per_start_usd=1;
+    expect(isAcquisition(r,opts)).toBe(false);
+    r=get(opts);r.current.totals.starts=null;r.current.totals.hidden=["starts"];
+    expect(isAcquisition(r,opts)).toBe(false);
+    r=get(opts);r.current.ads[0].metrics.spend_usd=123;
+    expect(isAcquisition(r,opts)).toBe(false);
+    r=get(opts);r.current.totals.spend_usd=123.45;r.current.totals.starts=10;r.current.totals.cost_per_start_usd=12.34;
+    expect(isAcquisition(r,opts)).toBe(false);
+    r=get(opts); r.current.totals.apply_clicks=r.current.totals.landing_visits!+1;
+    expect(isAcquisition(r,opts)).toBe(false);
+  });
+  it("preserves long string IDs but rejects number coercion and arbitrary labels",()=>{
+    const a=get();
+    expect(a.current.ads[0].ad_id).toBe("90071992547409930");
+    for (const invalid of [90071992547409930,"0","=SUM(A2)"," 123","demo@example.test",null]) {
+      const b=get();Object.assign(b.current.ads[0],{ad_id:invalid,campaign_id:null,ad_group_id:null});
+      expect(isAcquisition(b,scope)).toBe(false);
+    }
+    const b=get();Object.assign(b.current.campaigns[0],{name:"unexpected"});
+    expect(isAcquisition(b,scope)).toBe(false);
+  });
+  it("keeps suppressed, unavailable and zero values distinct even in CSV",()=>{
+    const r=get(), [a,b,c]=r.current.series;
+    a.metrics.funded=null;a.metrics.hidden=["funded"];b.metrics.funded=null;c.metrics.funded=0;
+    expect(isAcquisition(r,scope)).toBe(true);
+    const csv=acquisitionCsv(r,"funded");
+    expect(csv).toContain("funded,,Hidden");
+    expect(csv).toContain("funded,,Unavailable");
+    expect(csv).toContain("funded,0,Recorded");
+    expect(csv).not.toContain("90071992547409930");
+    expect(comparison(r.current.totals,c.metrics,"funded").text).toBe("From zero");
+    expect(comparison(a.metrics,c.metrics,"funded").text).toBe("No comparison");
+    a.metrics.funded=3;
+    expect(isAcquisition(r,scope)).toBe(false);
+  });
+});

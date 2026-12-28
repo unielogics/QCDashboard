@@ -67,6 +67,9 @@ jobs:
           src/lib/__tests__/dealEconomics.test.ts
           src/lib/__tests__/filesOverview.test.ts
           src/lib/__tests__/applicationFunnel.test.ts
+          src/lib/__tests__/acquisitionReport.test.ts
+          src/lib/__tests__/closeHistory.test.ts
+          src/components/operator/__tests__/UltraFlexOfferReport.test.ts
           src/lib/__tests__/ultraFlexProgress.test.ts
           src/lib/__tests__/merchantApplication.test.ts
           src/lib/__tests__/ultraflexStaff.test.ts
@@ -285,6 +288,19 @@ jobs:
           src/app/pipeline/components/AgentLeadModal.tsx
           src/app/rates/page.tsx
           src/app/reports/page.tsx
+          src/app/reports/closeHistory.ts
+          src/app/admin/ads/Breakdown.tsx
+          src/app/admin/ads/Trend.tsx
+          src/app/admin/ads/Workspace.tsx
+          src/app/admin/ads/metrics.ts
+          src/app/admin/ads/page.tsx
+          src/components/operator/UltraFlexOfferReport.tsx
+          src/components/operator/__tests__/UltraFlexOfferReport.test.ts
+          src/lib/acquisitionReport.ts
+          src/lib/__tests__/acquisitionReport.test.ts
+          src/lib/__tests__/closeHistory.test.ts
+          tests/fixtures/acquisition.ts
+          tests/executive-reports.spec.ts
           src/app/vault/page.tsx
           src/components/AIInboxCard.tsx
           src/components/ActiveAgentStrip.tsx
@@ -799,8 +815,10 @@ jobs:
       - name: Verify application concierge with synthetic inquiries
         run: pnpm exec playwright test tests/concierge.spec.ts --project=compact-1280 --project=mobile-390
 
-      - name: Verify application drop-off with synthetic cohorts
-        run: pnpm exec playwright test tests/files-overview.spec.ts -g "Application drop-off" --project=compact-1280 --project=mobile-390
+      - name: Verify acquisition, campaign and application drop-off with synthetic cohorts
+        run: pnpm exec playwright test tests/files-overview.spec.ts -g "Acquisition cockpit|Application drop-off|Ads campaign cohorts|UltraFlex offer reports|Reporting links reach Ads|Ads denies" --project=compact-1280 --project=mobile-390
+      - name: Verify executive reporting with synthetic loan history
+        run: pnpm exec playwright test tests/executive-reports.spec.ts --project=desktop-1440 --project=mobile-390
 
       - name: Verify Super Admin partner cockpit with synthetic firm APIs
         run: >-

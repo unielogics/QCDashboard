@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { FilesOverviewRead } from "../src/lib/filesOverview";
 import type { ApplicationCohort } from "../src/lib/applicationFunnel";
+import { demo, type Mode as AcquisitionMode } from "./fixtures/acquisition";
 
 // Actual Files and Ads pages, reporting controls/cards and scoped query hook. Every API
 // request is synthetic; the overview represents rows beyond this table page.
@@ -45,8 +46,8 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
-  await page.clock.setFixedTime(new Date("2026-12-05T16:00:00Z"));
+async function fixture(page: Page, options: { cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+  await page.clock.setFixedTime(new Date(options.cockpit?"2026-12-28T16:15:00Z":"2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
   const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
@@ -66,6 +67,11 @@ async function fixture(page: Page, options: { acquisition?: boolean; ads?: boole
     const actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
     reads.push({ path: url.pathname, params: Object.fromEntries(url.searchParams), actor });
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => { /* Obsolete scoped reads are canceled. */ });
+    if (url.pathname.endsWith("/acquisition")) {
+      if (!options.cockpit) return json({}, 404);
+      if (options.cockpit==="denied") return json({},403);
+      return json(demo(url.searchParams,options.cockpit));
+    }
     if (url.pathname.endsWith("/application-funnel")) {
       const period = response(url.searchParams, actor, false).period;
       const report = { period, small_groups_hidden: false, minimum: 5, rows: [] as ApplicationCohort[] };
@@ -220,6 +226,20 @@ test("UltraFlex offer reports each platform and stage against landing dates only
   await expect(creative("Google Performance Max · English asset")).toHaveText(["46", "0", "8", "3", "Unknown", "2", "$48.00", "$6.00", "$16.00", "Unknown", "$24.00"]);
   await expect(creative("Google Search · English search")).toHaveText(["29", "11", "5", "2", "1", "1", "$75.00", "$15.00", "$37.50", "$75.00", "$75.00"]);
   await expect(creative("Unattributed")).toHaveText(["46", "4", "0", "0", "Unknown", "0", "Unknown", "N/A", "N/A", "Unknown", "N/A"]);
+  const compare = panel.getByRole("combobox", { name: "Compare", exact: true });
+  const bar = (name: string) => panel.getByRole("article", { name, exact: true }).locator("strong");
+  await expect(panel).toContainText("Spend matched for 3 of 5 paid rows");
+  await expect(bar("Facebook · Image B")).toHaveText("37.5%");
+  await compare.focus();
+  await compare.press("ArrowDown");
+  await expect(bar("Facebook · Image B")).toHaveText("32.6%");
+  await expect(bar("Google Performance Max · English asset")).toHaveText("0%");
+  await expect(bar("Meta · placement unknown · Image B")).toHaveText("No data");
+  await compare.press("ArrowDown");
+  await expect(bar("Google Search · English search")).toHaveText("20%");
+  await expect(bar("Unattributed")).toHaveText("N/A");
+  await compare.press("Home");
+  await expect(bar("Facebook · Image B")).toHaveText("37.5%");
   expect(requests).toEqual([{ path: "/api/v1/admin/ai-underwriter-leads/ultraflex-offer",
     params: { date_from: "2026-12-01", date_to: "2026-12-05", timezone: "America/New_York" }, actor: "staff-a" }]);
   expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
@@ -237,6 +257,20 @@ test("UltraFlex offer reports each platform and stage against landing dates only
   }
   await panel.screenshot({ path: test.info().outputPath("offer-report.png") });
   await page.setViewportSize(viewport);
+  await page.locator("#root").evaluate(el => {
+    el.classList.add("app");
+    el.setAttribute("data-dark", "1");
+    el.style.display = "block";
+    el.style.height = "auto";
+    document.body.style.background = getComputedStyle(el).backgroundColor;
+  });
+  await expect(panel).toHaveCSS("background-color", "rgb(20, 28, 38)");
+  await panel.evaluate(el => el.scrollIntoView({ block: "start" }));
+  await expect(creative("Facebook · Image B").last()).toBeInViewport();
+  await (viewport.width < 600 ? page : panel).screenshot({ path: test.info().outputPath("offer-obsidian.png") });
+  await panel.locator("summary").press("Enter");
+  await expect(panel.getByText(/Operations supplies reviewed daily USD spend/)).toBeVisible();
+  expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   await page.getByLabel("Overview reporting period").selectOption("last_30");
   await expect(panel.getByRole("alert")).toContainText("Offer reporting is unavailable.");
   await expect(panel.getByRole("article")).toHaveCount(0);
@@ -486,15 +520,116 @@ test("Reporting links reach Ads with custom dates, no directory filters or file 
   await expect(page.getByRole("region", { name: "Google Search" })).toContainText("core_en");
   await expect(page.locator("body")).toContainText("Files created Dec 3, 2026 – Dec 3, 2026");
   expect(reportReads(f).at(-1)?.params).toMatchObject({ date_from: "2026-12-03", date_to: "2026-12-03", timezone: "America/New_York" });
+  expect(reportReads(f).some(r=>r.params.include_campaigns==="false")).toBe(true);
   for (const r of reportReads(f)) {
     expect(r.params).not.toHaveProperty("partner_user_id");
     expect(r.params).not.toHaveProperty("q");
-    expect(r.params.include_campaigns).not.toBe("false");
+    if (r.params.date_from==="2026-12-03") expect(r.params.include_campaigns).not.toBe("false");
   }
   expect(tableReads(f)).toHaveLength(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath("ads-custom.png"), fullPage: true });
   expect(f.errors).toEqual([]);
+});
+
+test.describe("Acquisition cockpit",()=>{
+  const cards=(page:Page)=>page.getByRole("group",{name:"Select a metric"});
+  const checkWidth=async(page:Page)=>expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  test("Staff Ads page under both themes with scoped drilldown", async ({ page }, info) => {
+    const f = await fixture(page,{ads:true,partner:true,cockpit:"normal"});
+    await expect(cards(page)).toBeVisible();
+    await expect(page.getByText("UltraFlex files by start date")).toBeVisible();
+    for (const dark of ["0","1"]) {
+      await page.locator("#root").evaluate((e, theme) => {
+        e.classList.add("app"); e.style.display = "block"; e.style.height = "auto"; e.dataset.dark = theme;
+        document.body.style.background=getComputedStyle(e).backgroundColor;
+      }, dark);
+      await checkWidth(page);
+      await page.screenshot({path: info.outputPath("ads-" + dark + ".png"), fullPage: true });
+    }
+    await cards(page).getByRole("button",{name:/Submissions/}).click();
+    const cursor=page.getByRole("slider",{name:"Submissions by period"});
+    await cursor.focus();await cursor.press("Home");await cursor.press("ArrowRight");
+    await expect(cursor).toHaveAttribute("aria-valuetext",/Dec 2 .*Nov 4/);
+    await cursor.press("Escape");
+    await page.getByText("View data table").click();
+    await expect(page.getByRole("table",{name:"Submissions"}).locator("tbody tr")).toHaveCount(28);
+    await checkWidth(page);
+    await page.getByText("View data table").click();
+    await page.getByRole("button",{name:"Campaigns",exact:true}).click();
+    await expect(page.getByRole("table",{name:"Campaigns performance"})).toContainText("UltraFlex Search");
+    await page.getByRole("button",{name:"Ad IDs",exact:true}).click();
+    await page.getByRole("searchbox").fill("90071992547409930");
+    await page.getByRole("button",{name:/Ad 90071992547409930/}).click();
+    const dialog=page.getByRole("dialog");
+    await expect(dialog).toContainText("Ad group ID");
+    await expect(dialog).toContainText("90071992547409930");
+    await page.screenshot({path:info.outputPath("drill.png")});
+    await dialog.getByRole("button",{name:"Filter report to Google Search"}).click();
+    await expect(page.getByRole("combobox",{name:"Acquisition source"})).toHaveValue("google_search");
+    await expect(cards(page)).toBeVisible();
+    await expect(page.getByRole("table",{name:"Sources performance"}).locator("tbody tr")).toHaveCount(1);
+    expect(f.reads.at(-1)?.params).toMatchObject({source:"google_search",product:"ultraflex",compare:"true",date_from:"2026-12-01"});
+    expect(f.reads.every(r=>r.path.endsWith("/acquisition")&&!r.params.partner_user_id&&!r.params.q)).toBe(true);
+    expect(f.errors).toEqual([]);
+  });
+  test("Date comparison, weekly bins, export boundaries and product handoff",async({page},info)=>{
+    const f=await fixture(page,{ads:true,cockpit:"normal"});
+    await page.getByLabel("Trend interval").selectOption("week");
+    await expect(page.getByRole("heading",{name:"7-day trend"})).toBeVisible();
+    await page.getByLabel("Compare prior period").uncheck();
+    await expect(cards(page)).toBeVisible();
+    await expect(cards(page)).not.toContainText("vs prior");
+    await page.getByRole("button",{name:"Export trend"}).click();
+    const download=page.waitForEvent("download");
+    await page.getByRole("button",{name:"Download CSV"}).click();
+    const csv=await readFile(await (await download).path(),"utf8");
+    expect(csv.trim().split("\n")).toHaveLength(5);
+    expect(csv).not.toMatch(/prior|900719|email|id,|example.test/);
+    await page.getByLabel("Overview reporting period").selectOption("last_60");
+    await expect(cards(page)).toBeVisible();
+    await page.getByRole("button",{name:"Offer visits",exact:true}).click();
+    await page.getByRole("button",{name:"Costs",exact:true}).click();
+    await expect(cards(page)).toContainText("$14.00");
+    await checkWidth(page);
+    await page.locator("summary").filter({hasText:"Data coverage"}).click();
+    await page.getByRole("button",{name:/CPLUnavailable|CPL Unavailable/}).click();
+    await expect(page.getByText(/Requires a defined lead/)).toBeVisible();
+    await page.screenshot({path:info.outputPath("spend.png"),fullPage:true});
+    await page.getByRole("button",{name:"EZ Term",exact:true}).click();
+    await expect(cards(page)).toContainText("Verified saves");
+    await expect(page.getByLabel("Acquisition source")).toHaveCount(0);
+    await page.getByRole("button",{name:"Playbook",exact:true}).click();
+    await expect(cards(page)).toContainText("Signups");
+    await page.getByLabel("Overview reporting period").selectOption("custom");
+    await page.getByLabel("Overview from date").fill("2026-11-01");
+    await page.getByLabel("Overview through date").fill("2026-11-02");
+    await page.getByRole("button",{name:"Apply",exact:true}).click();
+    await expect(cards(page)).toBeVisible();
+    expect(f.reads.at(-1)?.params).toMatchObject({date_from:"2026-11-01",date_to:"2026-11-02",compare:"false",product:"playbook"});
+    await page.evaluate(()=>(window as unknown as {changeActor:(v:object)=>void}).changeActor({role:"broker"}));
+    await expect(cards(page)).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText("Only authorized staff");
+    expect(f.errors).toEqual([]);
+  });
+  for (const mode of ["empty","small","missing","malformed","private","denied"] as const) test(mode+" never reveals suppressed numbers or private labels",async({page})=>{
+    const f=await fixture(page,{ads:true,cockpit:mode});
+    if(mode==="empty") await expect(page.getByRole("status")).toContainText("No recorded activity");
+    else if(mode==="small") {
+      await expect(cards(page)).toContainText("Hidden");
+      await expect(page.getByRole("button",{name:"Export trend"})).toBeDisabled();
+    } else if(mode==="missing"){
+      await page.getByRole("button",{name:"Offer visits",exact:true}).click();
+      await expect(cards(page)).toContainText("Unavailable");
+    } else {
+      await expect(page.getByRole("alert")).toContainText("Could not verify");
+      await expect(page.getByRole("region",{name:"Campaigns"})).toHaveCount(0);
+      await expect(cards(page)).toHaveCount(0);
+    }
+    await expect(page.locator("body")).not.toContainText("@example.test");
+    expect(f.reads.every(r=>r.path.endsWith("/acquisition"))).toBe(true);
+    expect(f.errors).toEqual([]);
+  });
 });
 
 test.describe("Ads campaign cohorts", () => {

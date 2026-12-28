@@ -54,7 +54,7 @@ function money(value: unknown): value is number {
 
 // Verify the server's rounded value independently using whole cents. Never
 // recompute a missing rate from unrelated rows or the general Meta report.
-function validRate(spend: number | null, total: number, rate: number | null) {
+export function validRate(spend: number | null, total: number, rate: number | null) {
   if (spend === null || !total) return rate === null;
   if (!money(rate)) return false;
   const cents = BigInt(Math.round(spend * 100));
