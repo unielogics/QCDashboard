@@ -17,6 +17,7 @@ test.beforeAll(async () => {
       data: window.viewer, isLoading: false, authReady: true, authScope: "fixture:session"
     });
     export const useAITasks = () => ({data: []});
+    export const useAuthedApi = () => async () => { throw new Error("Unexpected staff query"); };
     export const useContractStatus = () => ({data: {required: false}});
   `;
   const mocks: Record<string, string> = {

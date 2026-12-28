@@ -23,6 +23,9 @@ import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
 import { conciergeInbox, conciergePath, validIntake } from "@/lib/concierge";
 import { ConciergeInbox } from "./ConciergeInbox";
+import { LeadResponseCenter } from "./LeadResponseCenter";
+import { useResponseAccess } from "./LeadResponseContext";
+import { responseInbox, responseTarget } from "@/lib/leadResponseLinks";
 import { LIVE_MESSAGE_QUERY_OPTIONS, type UnifiedCommunicationThread, type UnifiedContactPage } from "@/lib/communications";
 import { NewMessageDrawer } from "./NewMessageDrawer";
 import { UnifiedThreadConversation } from "./UnifiedThreadConversation";
@@ -56,6 +59,17 @@ export function UnifiedMessagesInbox() {
   const route = useSearchParams();
   const { data: me, authScope } = useCurrentUser();
   const desk = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
+  const { duty, loading, retry } = useResponseAccess();
+  if (route.getAll("view").includes("response")) {
+    const intakeId = route.get("intake_id");
+    if (loading) return <p role="status">Checking duty access…</p>;
+    if (!desk || !me || !duty || duty.actorId !== me.id || authScope !== duty.authScope || !responseTarget(route)) {
+      return <div className="empty">Lead response unavailable. {retry && !duty && <Btn onClick={retry}>Retry</Btn>}
+        <BtnLink href="/messages">All messages</BtnLink></div>;
+    }
+    return <LeadResponseCenter key={`${authScope}:${me.id}:${me.role}:${intakeId}`} actorId={me.id}
+      admin={me.role === Role.SUPER_ADMIN} authScope={authScope} intakeId={intakeId} />;
+  }
   // Keep normal contacts and conversation bodies out of this view entirely.
   if (route.get("view") === "concierge") {
     const intakeId = route.get("intake_id");
@@ -70,14 +84,16 @@ export function UnifiedMessagesInbox() {
 function ConciergeAlert() {
   const api = useAuthedApi();
   const { data: me, authScope } = useCurrentUser();
+  const { duty, loading } = useResponseAccess();
   const alerts = useQuery({
     queryKey: ["concierge-deadlines", authScope, me?.id, me?.role],
-    enabled: Boolean(me?.id && authScope),
+    enabled: Boolean(me?.id && authScope && !duty && !loading),
     queryFn: ({ signal }) => api<{waiting: number; overdue: number}>(conciergePath + "/alerts", { signal }),
     refetchInterval: 15_000, retry: false, gcTime: 0, refetchOnWindowFocus: "always",
   });
-  const counts = alerts.isError || alerts.isPaused ? null : alerts.data;
+  const counts = alerts.isError || alerts.isPaused || duty || loading ? null : alerts.data;
   return <>
+    {duty && <BtnLink href={responseInbox} size="sm" variant="pri">Lead Response Center</BtnLink>}
     <BtnLink href={conciergeInbox} size="sm"><Icon name="spark" size={14} /> Application concierge</BtnLink>
     {counts && counts.waiting > 0 && <span role="status">
       <CellChip tone={counts.overdue ? "bad" : "warn"}>{counts.waiting} awaiting follow-up · {counts.overdue} overdue</CellChip>

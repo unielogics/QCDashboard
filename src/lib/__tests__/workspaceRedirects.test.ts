@@ -72,6 +72,18 @@ describe("workspace sign-in through the production SSR proxy", () => {
     expect(await locationFor("/profile/notifications")).toBe("https://app.example.test/");
   });
 
+  it("retains only the canonical response task through both sign-in redirects", async () => {
+    const path = "/messages?view=response&intake_id=171cf821-67ff-4d15-a922-ca43bd41777e";
+    const destination = "https://app.example.test" + path;
+    const signIn = new URL((await locationFor(path + "&token=discard&redirect_url=https://outside.example"))!);
+    expect(signIn.searchParams.get("redirect_url")).toBe(destination);
+    session.userId = "operator";
+    session.role = "loan_exec";
+    expect(await locationFor(signIn.pathname + signIn.search)).toBe(destination);
+    signIn.searchParams.set("redirect_url", destination + "&intake_id=bad");
+    expect(await locationFor(signIn.pathname + signIn.search)).toBe("https://app.example.test/");
+  });
+
   it("keeps the admin activity destination across sign-in without forwarding email parameters", async () => {
     const target = "https://app.example.test/?workspace=connection-activity";
     const signIn = new URL((await locationFor("/?workspace=connection-activity&item_id=discard&token=discard"))!);

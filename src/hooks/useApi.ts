@@ -509,28 +509,32 @@ export function useSendRoomReminder() {
 }
 
 export function useNotifications(status: "all" | "unread" = "all") {
-  const devUser = useDevUser();
+  const identity = currentUserIdentity(useConsoleAuth(), useDevUser());
   const apiCall = useAuthedApi();
   return useQuery({
-    queryKey: ["notifications", status, devUser],
-    queryFn: () => apiCall<NotificationList>(`/notifications?status=${status}&limit=1`),
+    queryKey: ["notifications", status, identity],
+    queryFn: ({ signal }) => apiCall<NotificationList>(`/notifications?status=${status}&limit=1`, { signal }),
+    enabled: Boolean(identity),
+    gcTime: 0,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
 }
 
 export function useNotificationFeed(group: NotificationGroup | null, status: "all" | "unread") {
-  const devUser = useDevUser();
+  const identity = currentUserIdentity(useConsoleAuth(), useDevUser());
   const apiCall = useAuthedApi();
   return useInfiniteQuery({
-    queryKey: ["notifications", "feed", group, status, devUser],
+    queryKey: ["notifications", "feed", group, status, identity],
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => apiCall<NotificationList>(
+    queryFn: ({ pageParam, signal }) => apiCall<NotificationList>(
       `/notifications?group=${group}&status=${status}&limit=20&offset=${pageParam}`,
+      { signal },
     ),
     getNextPageParam: (page) => page.items.length > 0 && page.offset + page.items.length < page.total
       ? page.offset + page.items.length : undefined,
-    enabled: group !== null,
+    enabled: group !== null && Boolean(identity),
+    gcTime: 0,
     refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });

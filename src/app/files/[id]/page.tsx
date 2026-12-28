@@ -22,6 +22,9 @@ import { FileWorkspaceProvider } from "@/components/file/FileWorkspaceContext";
 import { RequestedFundingProgram } from "@/components/file/RequestedFundingProgram";
 import { BlueprintTypeChange } from "@/components/file/BlueprintTypeChange";
 import { UltraFlexDraftProgress } from "@/components/file/UltraFlexDraftProgress";
+import { useResponseAccess } from "@/components/communications/LeadResponseContext";
+import { responseLink } from "@/lib/leadResponseLinks";
+import { validIntake } from "@/lib/concierge";
 
 const LIST_HREF = "/admin/ai-underwriter-leads";
 
@@ -42,6 +45,7 @@ export default function FilePage() {
   const communicationChannel = requestedChannel === "client" || requestedChannel === "email" || requestedChannel === "updates" || requestedChannel === "partner" || requestedChannel === "internal" ? requestedChannel : requestedChannel === "sms" ? "client" : "underwriter";
   const definition = SECTION_DEFINITIONS[section];
   const { data: me, isLoading: meLoading, authScope } = useCurrentUser();
+  const { duty } = useResponseAccess();
   const isDesk = me?.role === Role.SUPER_ADMIN || me?.role === Role.LOAN_EXEC;
   const canGovern = me?.role === Role.SUPER_ADMIN;
   const [notice, setNotice] = useState("");
@@ -74,6 +78,11 @@ export default function FilePage() {
     <FileWorkspaceProvider value={{ intakeId: leadId, profileId: file.detail?.application_profile_id, pageMode: false }}><div className="file-page">
       <div className="file-page-bar">
         <Link href={LIST_HREF} className="linky file-page-back"><Icon name="chevL" size={14} /> All files</Link>
+        {duty?.actorId === me.id && duty.authScope === authScope && validIntake(leadId)
+          && file.detail?.intake.id === leadId && !file.detail.intake.archived_at
+          && file.detail.intake.workspace_state !== "archived" && !file.detail.intake.client_contact_suppressed && (
+          <Link prefetch={false} href={responseLink(leadId)} className="linky file-page-back">Lead response</Link>
+        )}
         {fileSuggestions.length > 0 || suggestionsOpen ? (
           <button type="button" className="linky file-page-back" aria-expanded={suggestionsOpen} onClick={() => setSuggestionsOpen((value) => !value)}>
             <Icon name="spark" size={13} /> {fileSuggestions.length === 1 ? "1 AI suggestion waiting" : `${fileSuggestions.length} AI suggestions waiting`} · {suggestionsOpen ? "Hide" : "Review"}
