@@ -5,6 +5,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { FilesOverviewRead } from "../src/lib/filesOverview";
+import type { ApplicationCohort } from "../src/lib/applicationFunnel";
 
 // Actual Files and Ads pages, reporting controls/cards and scoped query hook. Every API
 // request is synthetic; the overview represents rows beyond this table page.
@@ -44,7 +45,7 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { acquisition?: boolean; ads?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+async function fixture(page: Page, options: { acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date("2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
@@ -65,6 +66,27 @@ async function fixture(page: Page, options: { acquisition?: boolean; ads?: boole
     const actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
     reads.push({ path: url.pathname, params: Object.fromEntries(url.searchParams), actor });
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => { /* Obsolete scoped reads are canceled. */ });
+    if (url.pathname.endsWith("/application-funnel")) {
+      const period = response(url.searchParams, actor, false).period;
+      const report = { period, small_groups_hidden: false, minimum: 5, rows: [] as ApplicationCohort[] };
+      if (!options.funnel) return json(report);
+      if (period.date_from !== "2026-12-01") return json({ ...report, rows: [{ source: "private@example.test" }] });
+      const stage = (reached: number, median_minutes: number | null = null) => ({ reached, median_minutes });
+      report.rows.push({
+        product: "ultraflex", source: "google_search", starts: 120, unavailable: [],
+        milestones: {
+          verified: stage(105, 1), verification: stage(105, 1), access: stage(100, 2), business: stage(90),
+          bank: stage(70), plaid: stage(50, 6), manual: stage(25), statements: stage(58), bank_check: stage(52, 23),
+          roster: stage(46), owner_ids: stage(38), submitted: stage(30, 95), reviewed: stage(18, 1650), funded: null,
+        },
+        gaps: { verified: 15, verification: 0, access: 5, business: 10, bank: 20, statements: 12,
+          bank_check: 6, roster: 6, owner_ids: 8, submitted: 8, other: 0 },
+      }, {
+        product: "ez_term", source: "unknown", starts: 15, unavailable: [], gaps: {},
+        milestones: { verified: stage(15), submitted: stage(10, 18), reviewed: null, funded: stage(0) },
+      });
+      return json(report);
+    }
     if (url.pathname.endsWith("/overview")) {
       if (state.mode === "error") return json({ detail: "Synthetic overview unavailable." }, 503);
       if (state.mode === "malformed") return json({ files: { total: 999 } });
@@ -123,6 +145,38 @@ const pipelineValue = (page: Page) => earningsRegion(page, "Pipeline").locator("
 const value = (page: Page, name: string) => name === "Potential earnings" ? earningsRegion(page, "Selected period").locator("strong") : card(page, name).locator(":scope > strong");
 const reportReads = (f: Awaited<ReturnType<typeof fixture>>) => f.reads.filter(row => row.path.endsWith("/overview"));
 const tableReads = (f: Awaited<ReturnType<typeof fixture>>) => f.reads.filter(row => row.path === "/api/v1/admin/ai-underwriter-leads");
+
+test("Application drop-off compares verified saves and staged starts without private rows", async ({ page }, info) => {
+  const mobile = (page.viewportSize()?.width ?? 0) <= 540;
+  const f = await fixture(page, { ads: true, funnel: true, partner: true, dark: info.project.name === "compact-1280" });
+  const section = page.getByRole("region", { name: "Application drop-off", exact: true });
+  const selected = section.getByRole("region", { name: "Selected source" });
+  await expect(selected).toContainText("90 of 120 unfinished · 75%");
+  await expect(selected).toContainText("20 · 22.2%");
+  await expect(section).toContainText("Funding confirmed");
+  await expect(section).toContainText("Hidden");
+  await expect(selected).toContainText("1.6 hr");
+  await expect(section.getByText("All owner IDs received", { exact: true }).last()).toBeVisible();
+  expect(f.reads.filter(item => item.path.endsWith("/application-funnel"))).toEqual([{
+    actor: "staff-a", path: "/api/v1/admin/ai-underwriter-leads/application-funnel",
+    params: { date_from: "2026-12-01", date_to: "2026-12-05", timezone: "America/New_York" },
+  }]);
+  expect(tableReads(f)).toHaveLength(0);
+  expect(await section.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await section.screenshot({ path: info.outputPath("application-funnel.png") });
+  if (mobile) await section.getByRole("combobox", { name: "Source" }).selectOption("ez_term/unknown");
+  else await section.getByRole("button", { name: /EZ Term/ }).click();
+  await expect(selected).toContainText("5 of 15 unfinished · 33.3%");
+  await expect(selected).not.toContainText("Secure PIN");
+  await page.getByLabel("Overview reporting period").selectOption("last_30");
+  await expect(section.getByRole("alert")).toContainText("Application stages are unavailable");
+  await expect(section).not.toContainText("private@example.test");
+  await expect(selected).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as { changeActor: (change: object) => void }).changeActor({ role: "broker" }));
+  await expect(section).toHaveCount(0);
+  expect(f.errors).toEqual([]);
+});
 
 test("UltraFlex offer reports each platform and stage against landing dates only", async ({ page }) => {
   const f = await fixture(page, { ads: true, partner: true });

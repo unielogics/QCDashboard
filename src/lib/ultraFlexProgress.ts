@@ -44,7 +44,7 @@ const guides = new Map([
 
 const stages = new Map([
   ["started", "Business and contact"], ["verification", "Contact verification"],
-  ["pin", "Secure access"], ["banking", "Bank statements"],
+  ["pin", "Secure access"], ["business", "Business confirmation"], ["banking", "Bank statements"],
   ["application", "Owners and final review"], ["enhanced", "Enhanced review"],
   ["submitted", "Submitted"],
 ]);

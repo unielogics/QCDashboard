@@ -78,6 +78,8 @@ async function fixture(page: Page, role = "super_admin") {
     if (url.pathname === "/app.js") return route.fulfill({ contentType: "application/javascript", body: script });
     if (url.pathname === "/app.css") return route.fulfill({ contentType: "text/css", body: css });
     requests.push(url.pathname + url.search);
+    if (url.pathname === "/api/v1/communications/concierge/alerts" && req.method() === "GET")
+      return route.fulfill({ json: { waiting: 3, overdue: 1 } });
     if (url.pathname === "/api/v1/communications/contacts") return route.fulfill({ json: { items: [], total: 0, unread_total: 0 } });
     if (url.pathname === "/api/v1/communications/concierge" && req.method() === "GET") {
       if (state.denied) return route.fulfill({ status: 403, json: { detail: "sensitive error" } });
@@ -98,6 +100,12 @@ async function fixture(page: Page, role = "super_admin") {
         return route.fulfill({ status: 409, json: { detail: "sensitive error" } });
       }
       if (body.action === "claim") { item.owner_id = "staff"; item.handoff = true; }
+      if (body.action === "sms_recorded") {
+        item.can_record_sms = false;
+        item.draft = null;
+        item.due_at = null;
+        item.timeline.unshift({ event: "sms_recorded", at: now });
+      }
       if (body.action === "suggest") item.ai_assisted = true;
       if (body.action === "retry") item.status = "paused";
       if (body.action === "release") { item.owner_id = null; item.handoff = false; item.status = "draft"; }
@@ -115,6 +123,7 @@ async function fixture(page: Page, role = "super_admin") {
 test("Messages → queue → exact file, scoped takeover, suggested draft and handoff", async ({ page }) => {
   const f = await fixture(page);
   await page.goto(origin + "/messages");
+  await expect(page.getByText("3 awaiting follow-up · 1 overdue")).toBeVisible();
   await page.getByRole("link", { name: "Application concierge" }).click();
   await expect(page.getByRole("heading", { name: "Application concierge" })).toBeVisible();
   await expect(page.getByText(/70.0%/)).toBeVisible();
@@ -218,6 +227,25 @@ test("recovery restores a failed draft only, release does not replay it", async 
   await page.getByRole("button", { name: "Release to queue" }).click();
   await expect(page.getByRole("button", { name: "Take over" })).toBeVisible();
   expect(f.posts).toEqual([{ action: "retry", version: 3 }, { action: "release", version: 4 }]);
+  expect(f.errors).toEqual([]);
+});
+
+test("a completed staff SMS is attested once without a sender or a delivery claim", async ({ page }) => {
+  const f = await fixture(page);
+  Object.assign(f.item, { can_record_sms: true, channel: "sms", whatsapp: false });
+  await page.goto(origin + detail);
+  const button = page.getByRole("button", { name: "Record completed first SMS" });
+  await expect(button).toHaveCount(0);
+  await page.getByRole("button", { name: "Take over" }).click();
+  await button.click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(f.posts).toHaveLength(1);
+  await button.click();
+  await page.getByRole("button", { name: "Confirm SMS already sent" }).click();
+  await expect(page.getByText("Response logged", { exact: true })).toBeVisible();
+  await expect(button).toHaveCount(0);
+  expect(f.posts).toEqual([{ action: "claim", version: 3 }, { action: "sms_recorded", version: 4 }]);
+  expect(f.item.accepted_at || f.item.delivered_at).toBeNull();
   expect(f.errors).toEqual([]);
 });
 

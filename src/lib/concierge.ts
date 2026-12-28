@@ -4,7 +4,7 @@ export const conciergeInbox = "/messages?view=concierge";
 export const conciergePath = "/communications/concierge";
 export const PAGE_SIZE = 25;
 
-export type ConciergeAction = "claim" | "handoff" | "release" | "escalate" | "callback_done" | "suggest" | "retry";
+export type ConciergeAction = "claim" | "handoff" | "release" | "escalate" | "callback_done" | "suggest" | "retry" | "sms_recorded";
 export type ConciergeLead = {
   intake_id: string;
   profile_id: string | null;
@@ -15,6 +15,7 @@ export type ConciergeLead = {
   completed: string[];
   progress: Record<string, string>;
   verified: boolean;
+  can_record_sms?: boolean;
   locale: "en" | "es";
   sms: boolean;
   whatsapp: boolean;
@@ -41,6 +42,7 @@ export type ConciergeLead = {
 };
 
 export type ConciergeMetrics = {
+  staff_sms_recorded?: number;
   eligible: number;
   contacted: number;
   p50_seconds: number | null;
@@ -91,7 +93,7 @@ const labels = new Map(Object.entries({
   preferences: "Contact choices saved", welcome: "Welcome", callback_requested: "Callback requested",
   inbound: "Reply received", suppressed: "Contact blocked", inactive: "Inactive", resumed: "Resumed",
   claim: "Claimed by staff", handoff: "Staff handoff", release: "Released", escalate: "Escalated",
-  callback_done: "Callback recorded", suggest: "Draft suggested", retry: "Retry requested",
+  callback_done: "Callback recorded", suggest: "Draft suggested", retry: "Retry requested", sms_recorded: "Staff SMS recorded",
   accepted: "Provider accepted", delivered: "Delivered", failed: "Failed", uncertain: "Delivery unknown",
   draft: "Draft", closed: "Closed", paused: "Paused", pending: "Pending", dead_letter: "Needs retry review",
   sms: "SMS", whatsapp: "WhatsApp", callback: "Callback", assisted: "Messaging opt-in",
@@ -122,7 +124,7 @@ export function duration(seconds: number | null) {
 
 export function responseClock(item: ConciergeLead, now: number, coverageOpen: boolean) {
   if (leadClosed(item)) return { text: conciergeLabel(item.status), overdue: false };
-  if (!item.due_at) return { text: item.callback_at || item.accepted_at ? "Response logged" : coverageOpen ? "No deadline" : "Outside coverage", overdue: false };
+  if (!item.due_at) return { text: item.callback_at || item.accepted_at || item.timeline?.some(event => event.event === "sms_recorded") ? "Response logged" : coverageOpen ? "No deadline" : "Outside coverage", overdue: false };
   const delay = (Date.parse(item.due_at) - now) / 1000;
   if (!Number.isFinite(delay)) return { text: "Check deadline", overdue: false };
   if (!coverageOpen) return { text: "Outside coverage", overdue: false };
