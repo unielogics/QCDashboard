@@ -90,6 +90,7 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
     mutations: [] as { method: string; path: string; body: Record<string, unknown> }[],
     scopeIds: [] as string[],
     loanScopeIds: [] as string[],
+    portalEnabled: false,
     facilities: [] as Array<{ id: string; label: string; profile_id: string; status: string }>,
     scopes: [
       { profile_id: "profile-1", dealer_id: null, business_name: "North Valley Logistics LLC", source_kind: "intake", vertical: "mca" },
@@ -149,7 +150,7 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
             enabled_for_user: state.scopeIds.includes(scope.profile_id ?? scope.dealer_id!),
           })),
           invitation_status: null, invitation_error: null, access_history: [],
-          loan_facility_ids: state.loanScopeIds, available_loan_facilities: state.facilities, loan_portal_enabled: false,
+          loan_facility_ids: state.loanScopeIds, available_loan_facilities: state.facilities, loan_portal_enabled: state.portalEnabled,
         } });
       }
     } else {
@@ -576,6 +577,34 @@ test("Loans access requires explicit facilities and shows rollout status before 
   await expect(page.getByRole("dialog", { name: "Access updated" })).toBeVisible();
   expect(state.mutations).toHaveLength(1);
   expect(state.mutations[0].body).toMatchObject({ account_types: ["loans"], loan_facility_ids: ["facility-one"] });
+});
+
+test("adding Loans shows both workspaces and only grants the selected loan", async ({ page }) => {
+  const state = await fixture(page);
+  state.portalEnabled = true;
+  state.facilities = [
+    { id: "facility-one", label: "Operating loan", profile_id: "profile-1", status: "closed" },
+    { id: "facility-two", label: "Equipment loan", profile_id: "profile-1", status: "closed" },
+  ];
+  await manage(page, client.client_name).click();
+  const drawer = clientDialog(page);
+  await product(page, "Loans").click();
+  await expect(drawer).not.toContainText("Portal rollout is off");
+  await expect(drawer).toContainText("Select the closed loans this customer can manage.");
+  await drawer.getByRole("checkbox", { name: /Operating loan/ }).check();
+  await checkWidth(page);
+  const summary = "Funding for files and applications. Loans for payment schedules and support.";
+  await expect(drawer).toContainText(summary);
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  const panel = reviewDialog(page);
+  await expect(panel).toContainText(summary);
+  await expect(panel).toContainText("Operating loan");
+  await expect(panel).not.toContainText("Equipment loan");
+  await panel.getByLabel("Reason for change").fill("Enable servicing for the operating loan");
+  await panel.getByRole("button", { name: "Apply changes" }).click();
+  await expect(page.getByRole("dialog", { name: "Access updated" })).toBeVisible();
+  expect(state.mutations).toHaveLength(1);
+  expect(state.mutations[0].body).toMatchObject({ account_types: ["funding", "loans"], loan_facility_ids: ["facility-one"] });
 });
 
 test("Loans scope can remove an unavailable saved assignment without losing other capabilities", async ({ page }) => {

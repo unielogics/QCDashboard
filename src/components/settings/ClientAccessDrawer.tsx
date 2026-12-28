@@ -84,10 +84,18 @@ function accessVersion(detail: ClientAccessDetail) {
 
 function opensIn(products: ProductAccountType[], suspended: boolean) {
   if (suspended) return "Sign-in blocked while suspended";
+  if (products.includes("loans")) {
+    if (products.includes("audit")) return products.includes("funding")
+      ? "Capital OS first. The client can also open Funding and Loans."
+      : "Capital OS first. The client can switch to Loans for payment schedules and support.";
+    return products.includes("funding")
+      ? "Funding for files and applications. Loans for payment schedules and support."
+      : "Loans for payment schedules and support.";
+  }
   if (products.includes("audit")) return products.includes("funding")
     ? "Capital OS first. The client can switch to loan files and applications."
     : "Capital OS for the selected businesses only.";
-  return products.includes("funding") ? "Funding for loan files and applications." : products.includes("loans") ? "Loans for the explicitly selected facilities." : "Choose at least one workspace.";
+  return products.includes("funding") ? "Funding for loan files and applications." : "Choose at least one workspace.";
 }
 
 export function ClientAccessDrawer({ row, onClose }: { row: Target | null; onClose: () => void }) {
@@ -377,8 +385,9 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
             <span><b>Audit (Capital OS)</b> opens banking and readiness monitoring for selected businesses.</span>
             <span><b>Loans</b> opens servicing, payment reports, documents and support for selected closed loans.</span>
           </div>
-          <Callout tone={suspended || !scopeValid ? "warn" : "acc"}>
-            {changed && <b>Proposed access · </b>}{scopeValid ? opensIn(products, suspended) : "Choose the businesses this login can open in Capital OS."}
+          <Callout tone={suspended || !scopeValid || !loanScopeValid ? "warn" : "acc"}>
+            {changed && <b>Proposed access · </b>}{!loanScopeValid ? "Select the closed loans this customer can manage."
+              : !scopeValid ? "Choose the businesses this login can open in Capital OS." : opensIn(products, suspended)}
           </Callout>
         </Panel></div>
 
