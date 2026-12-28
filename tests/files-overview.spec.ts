@@ -48,7 +48,10 @@ type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy
 type Read = { path: string; params: Record<string, string>; actor: string };
 async function fixture(page: Page, options: { cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date(options.cockpit?"2026-12-28T16:15:00Z":"2026-12-05T16:00:00Z"));
-  await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = { id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true }; }, options.blocked ?? false);
+  await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = {
+    id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true,
+    account_status: "active", can_access_funding: true, consoles:[{key:"funding"}],
+  }; }, options.blocked ?? false);
   const reads: Read[] = [], errors: string[] = [];
   const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
   page.on("pageerror", error => errors.push(error.message));
@@ -67,6 +70,7 @@ async function fixture(page: Page, options: { cockpit?: AcquisitionMode; acquisi
     const actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
     reads.push({ path: url.pathname, params: Object.fromEntries(url.searchParams), actor });
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => { /* Obsolete scoped reads are canceled. */ });
+    if (url.pathname==="/api/v1/reports/financials") return json({},404);
     if (url.pathname.endsWith("/acquisition")) {
       if (!options.cockpit) return json({}, 404);
       if (options.cockpit==="denied") return json({},403);
@@ -535,6 +539,67 @@ test("Reporting links reach Ads with custom dates, no directory filters or file 
 test.describe("Acquisition cockpit",()=>{
   const cards=(page:Page)=>page.getByRole("group",{name:"Select a metric"});
   const checkWidth=async(page:Page)=>expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  test("Delivery, fees and ROAS use closed dates and the selected source",async({page},info)=>{
+    const f=await fixture(page,{ads:true,cockpit:"finance"});
+    const group=page.getByRole("group",{name:"Card group"});
+    const choose=(name:string)=>group.getByRole("button",{name,exact:true}).click();
+    await choose("Delivery");
+    await expect(cards(page)).toContainText("Unavailable");
+    await page.getByRole("button",{name:"Through yesterday"}).click();
+    await expect(cards(page)).toContainText("$1.75");
+    expect(f.reads.at(-1)?.params).toMatchObject({financials:"true",date_to:"2026-12-27",source:"all"});
+    await choose("Costs");
+    await expect(cards(page)).toContainText("Unavailable");
+    await page.getByLabel("Acquisition source").selectOption("google_search");
+    await expect(cards(page)).toContainText("$14.00");
+    for(const theme of ["0","1"]){
+      await page.locator("#root").evaluate((e,t)=>{
+        e.classList.add("app"); e.style.display="block"; e.style.height="auto"; e.dataset.dark=t;
+        document.body.style.background=getComputedStyle(e).backgroundColor;
+      },theme);
+      for(const panel of ["Delivery","Costs","Revenue"]){
+        await choose(panel);
+        if(panel==="Revenue"){
+          await expect(cards(page)).toContainText("×");
+          await cards(page).getByRole("button",{name:/Collected fees/}).click();
+          await expect(page.getByRole("slider",{name:"Collected fees by period"})).toBeVisible();
+        }
+        await checkWidth(page);
+        await page.screenshot({path:info.outputPath(panel+"-"+theme+".png"),fullPage:true});
+      }
+    }
+    await page.getByRole("button",{name:"Ad IDs",exact:true}).click();
+    await page.getByRole("button",{name:/Ad 90071992547409930/}).click();
+    const dialog=page.getByRole("dialog");
+    await expect(dialog).toContainText("Cash ROAS");
+    await expect(dialog).toContainText("$1.75");
+    await page.keyboard.press("Escape");
+    await page.locator("summary").filter({hasText:"Data coverage"}).click();
+    await expect(page.getByText(/Google Search · exported/)).toBeVisible();
+    await page.getByRole("button",{name:"Offer visits",exact:true}).click();
+    await choose("Revenue");
+    await expect(cards(page)).toContainText("Cash ROAS");
+    await page.getByRole("button",{name:"EZ Term",exact:true}).click();
+    await choose("Revenue");
+    await expect(group.getByRole("button",{name:"Delivery"})).toHaveCount(0);
+    await expect(cards(page)).not.toContainText("ROAS");
+    expect(f.reads.every(r=>r.path.endsWith("/acquisition")&&r.params.financials==="true")).toBe(true);
+    expect(f.errors).toEqual([]);
+  });
+  test("An unconfigured ad feed never hides confirmed principal", async({page},info)=>{
+    await fixture(page,{ads:true,cockpit:"noFeed"});
+    await page.getByRole("button",{name:"Delivery",exact:true}).click();
+    await expect(page.getByText("No reviewed ad export connected").first()).toBeVisible();
+    await expect(cards(page)).not.toContainText("$0");
+    await page.screenshot({path:info.outputPath("no-export.png"),fullPage:true});
+    await page.getByRole("button",{name:"Revenue",exact:true}).click();
+    await expect(cards(page)).toContainText("$");
+    await expect(cards(page)).toContainText("Unavailable");
+    await checkWidth(page);
+    await page.evaluate(()=>(window as unknown as {changeActor:(v:object)=>void}).changeActor({can_access_funding:false}));
+    await expect(page.getByRole("alert")).toContainText("Only authorized staff");
+    await expect(cards(page)).toHaveCount(0);
+  });
   test("Staff Ads page under both themes with scoped drilldown", async ({ page }, info) => {
     const f = await fixture(page,{ads:true,partner:true,cockpit:"normal"});
     await expect(cards(page)).toBeVisible();

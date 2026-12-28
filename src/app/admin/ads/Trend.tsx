@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { fields, measureState, type Acquisition, type Metric } from "@/lib/acquisitionReport";
+import { availableFields, measureState, type Acquisition, type Metric } from "@/lib/acquisitionReport";
 import { definition, display, displayDate, label, span } from "./metrics";
 import s from "./cockpit.module.css";
 
@@ -48,9 +48,9 @@ export function Trend({data,metric,change}:{data:Acquisition; metric:Metric; cha
   const [at,setAt]=useState<number|null>(null);
   const id=useId().replace(/:/g,"");
   const now=current.series, prev=previous?.series, n=now.length;
-  const values=now.map(b=>b.metrics[metric]), old=prev?.map(b=>b.metrics[metric]);
+  const values=now.map(b=>b.metrics[metric]??null), old=prev?.map(b=>b.metrics[metric]??null);
   const nums=[...values,...(old??[])].filter((x):x is number=>x!==null);
-  const cost=metric.endsWith("_usd"), max=scale(Math.max(...nums,0),cost);
+  const cost=metric.endsWith("_usd"), max=scale(Math.max(...nums,0),cost||metric==="collected_roas");
   const atIndex = at==null ? n-1 : Math.min(n-1,at);
   const x=n===1 ? 50 : atIndex/(n-1)*100;
   const detail=(idx:number) => span(now[idx])+" · "+display(now[idx].metrics,metric)+
@@ -62,7 +62,7 @@ export function Trend({data,metric,change}:{data:Acquisition; metric:Metric; cha
     <div className={s.flex}>
       <h2>{grain} trend</h2>
       <select className={s.select} aria-label="Chart metric" value={metric} onChange={e=>change(e.target.value as Metric)}>
-        {fields[product].map(k=><option key={k} value={k}>{label(product,k)}</option>)}
+        {availableFields(data).map(k=><option key={k} value={k}>{label(product,k)}</option>)}
       </select>
     </div>
     <div className={s.legend}>
@@ -70,7 +70,7 @@ export function Trend({data,metric,change}:{data:Acquisition; metric:Metric; cha
     </div>
     {nums.length ? <div className={s.chart}>
       {[0,1,2,3,4].map(i=><div aria-hidden key={i} className={s.rule} style={{top:25*i+"%"}}>
-        <span>{cost?"$":""}{compact.format((4-i)*max/4)}</span></div>)}
+        <span>{cost?"$":""}{compact.format((4-i)*max/4)}{metric==="collected_roas"?"×":""}</span></div>)}
       <Line values={values} max={max} id={id} />
       {old&&<Line values={old} max={max} prior id={id} />}
       {now.map((b,i)=> {
@@ -94,7 +94,7 @@ export function Trend({data,metric,change}:{data:Acquisition; metric:Metric; cha
       </div>}
     </div> : <div className={s.noPlot}>
       <strong>{now.some(b=>b.metrics.hidden.includes(metric))?"Small groups are hidden":"No trend available"}</strong>
-      <p>{cost ? "Costs need complete spend coverage and a measurable denominator." : "Try a wider interval or choose another metric."}</p>
+      <p>{metric.includes("fees")||metric==="funded_volume_usd" ? "Amounts require confirmed funding, complete records and a publishable group." : cost || metric==="collected_roas" ? "Check coverage for the entire period and select a paid source for acquisition costs." : "Try a wider interval or choose another metric."}</p>
     </div>}
     <div className={s.note}>
       {definition(product,metric)}

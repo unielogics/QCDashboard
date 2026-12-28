@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api";
 import { SOURCES } from "@/lib/applicationFunnel";
 import { acquisitionPath, canGroupWeeks, isAcquisition, PRODUCTS, sourcesFor, type Filter, type Metric, type Product } from "@/lib/acquisitionReport";
 import { cohort } from "./metrics";
-import { Workspace } from "./Workspace";
+import { Workspace, type Panel } from "./Workspace";
 import s from "./cockpit.module.css";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { ApplicationFunnel } from "@/components/operator/ApplicationFunnel";
@@ -79,7 +79,8 @@ export default function AdsPage() {
   const viewer = useCurrentUser();
   if (!viewer.authReady || viewer.isLoading) return <p role="status">Checking access…</p>;
   const {id,role,account_status:status} = viewer.data ?? {};
-  if (!viewer.authScope || !id || (role!=="super_admin" && role!=="loan_exec") || (status && status!=="active"))
+  if (!viewer.authScope || !id || (role!=="super_admin" && role!=="loan_exec") || status!=="active" ||
+      viewer.data?.can_access_funding!==true || (viewer.data.consoles!==undefined&&!viewer.data.consoles?.some(c=>c.key==="funding")))
     return <p role="alert">Only authorized staff can view Ads.</p>;
   const actor=[viewer.authScope,id,role].join("/");
   return <Ads actor={actor}/>;
@@ -90,7 +91,7 @@ function Ads({actor}:{actor:string}) {
   const [today,setToday]=useState(filesOverviewToday);
   const [product,setProduct]=useState<Product>("ultraflex");
   const [metric,changeMetric]=useState<Metric>("starts");
-  const [costs,showCosts]=useState(false);
+  const [panel,setPanel]=useState<Panel>("Activity");
   const [source,setSource]=useState<Filter>("all");
   const [compare,setCompare]=useState(true);
   const [weekly,setWeekly]=useState(false);
@@ -140,6 +141,11 @@ function Ads({actor}:{actor:string}) {
       <div className={s.heading}>
         <h1>Ads</h1>
         <div className={s.tools}>
+          {!legacy&&data?.delivery?.origin==="reviewed_snapshot"&&range.to>=today&&<button type="button" className={s.action}
+            onClick={()=>{
+              const yesterday=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+              setPeriod({preset:"custom",from:range.from<yesterday?range.from:yesterday,to:yesterday});
+            }}>Through yesterday</button>}
           <FilesOverviewPeriodControl value={period} today={today} onChange={setPeriod} />
           {!legacy&&<button type="button" className={s.action} onClick={refresh} disabled={!path||report.isFetching}
             aria-label="Refresh acquisition report" title="Refresh acquisition report"><Icon name="refresh" aria-hidden /></button>}
@@ -155,7 +161,7 @@ function Ads({actor}:{actor:string}) {
         <div className={s.filters}>
           <div role="group" aria-label="Reporting population" className={s.toggle}>
             {(Object.keys(PRODUCTS) as Product[]).map(k=><button type="button" key={k} aria-pressed={product===k}
-              onClick={()=>{if(k!==product){setProduct(k);setSource("all");changeMetric(cohort[k].overview[0]);showCosts(false);}}}>{PRODUCTS[k]}</button>)}
+              onClick={()=>{if(k!==product){setProduct(k);setSource("all");changeMetric(cohort[k].overview[0]);setPanel("Activity");}}}>{PRODUCTS[k]}</button>)}
           </div>
           <div className={s.tools}>
             {product!=="ez_term"&&<select aria-label="Acquisition source" className={s.select} value={source}
@@ -177,9 +183,9 @@ function Ads({actor}:{actor:string}) {
           !data ? <div role="status" className={s.message}>Loading acquisition metrics…</div> :
           <>
             <Workspace key={actor+path} data={data} filter={setSource} metric={metric} change={changeMetric}
-              costs={costs} showCosts={showCosts}/>
+              panel={panel} setPanel={setPanel}/>
             {(product==="ultraflex"||product==="ez_term")&&<ApplicationFunnel key={product+source} range={range} product={product} source={source}/>}
-            {product==="offer"&&(hidden ? <section className={s.coverage}><OfferMethod/></section> :
+            {product==="offer"&&(!data.delivery||data.delivery.origin==="unconfigured")&&(hidden ? <section className={s.coverage}><OfferMethod/></section> :
               <UltraFlexOfferReport range={range} source={source} minimum={data.minimum}/>)}
           </>}
       </>}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { Drawer } from "@/components/ds/Drawer";
 import { SOURCES } from "@/lib/applicationFunnel";
-import { fields, placementKey, type Acquisition, type Dimension, type Metric, type Placement, type Source } from "@/lib/acquisitionReport";
+import { availableFields, placementKey, type Acquisition, type Dimension, type Metric, type Placement, type Source } from "@/lib/acquisitionReport";
 import { cohort, comparison, definition, display, label, numeric, span } from "./metrics";
 import s from "./cockpit.module.css";
 
@@ -25,7 +25,7 @@ const rank=(a:number|null,b:number|null,desc:boolean)=> a===null ? b===null?0:1 
 function Mix({ data, pick }: { data: Acquisition; pick: (r:Placement)=>void }) {
   const key=cohort[data.product].funnel[0];
   const total=data.current.totals[key];
-  const rows=data.current.sources.slice().sort((a,b)=>rank(a.metrics[key],b.metrics[key],true));
+  const rows=data.current.sources.slice().sort((a,b)=>rank(a.metrics[key]??null,b.metrics[key]??null,true));
   // Do not draw a pie with a partial denominator or derive a hidden remainder.
   if (!total || rows.length<2 || rows.some(r=>r.metrics[key]===null) ||
       rows.reduce((sum,r)=>sum+r.metrics[key]!,0)!==total) return null;
@@ -47,16 +47,16 @@ function Mix({ data, pick }: { data: Acquisition; pick: (r:Placement)=>void }) {
   </div>;
 }
 
-export function Breakdown({ data, filter }: {data: Acquisition; filter:(source:Source)=>void}) {
+export function Breakdown({ data, filter, columns }: {data: Acquisition; columns?: Metric[]; filter:(source:Source)=>void}) {
   const {current, product, previous}=data;
-  const defaultKey=cohort[product].funnel[0];
+  const defaultKey=columns?.[0]??cohort[product].funnel[0];
   const [dim,setDim]=useState<Dimension>("sources");
   const [sort,setSort]=useState<Metric>(defaultKey), [desc,setDesc]=useState(true);
   const [selection,select]=useState<{dim:Dimension;key:string}>();
   const [q,query]=useState("");
   const [limit,setLimit]=useState(10);
-  const featured:Metric[]= product==="offer" ? ["landing_visits","spend_usd","starts","submitted","funded"] :
-    product==="ultraflex"? ["starts","verified","bank","submitted","funded"] : cohort[product].overview;
+  const featured:Metric[]= columns??(product==="offer" ? ["landing_visits","spend_usd","starts","submitted","funded"] :
+    product==="ultraflex"? ["starts","verified","bank","submitted","funded"] : cohort[product].overview);
   const term=q.trim().toLowerCase();
   const rows=current[dim].filter(r=>{
     if (!term) return true;
@@ -66,7 +66,7 @@ export function Breakdown({ data, filter }: {data: Acquisition; filter:(source:S
     return [dim==="ads"?campaigns[r.campaign!]:nameOf(r,dim),r.campaign,r.content,
       creative[r.content??""],SOURCES[r.source]].join(" ").toLowerCase().includes(term);
   })
-    .sort((a,b)=>rank(a.metrics[sort],b.metrics[sort],desc)||nameOf(a,dim).localeCompare(nameOf(b,dim)));
+    .sort((a,b)=>rank(a.metrics[sort]??null,b.metrics[sort]??null,desc)||nameOf(a,dim).localeCompare(nameOf(b,dim)));
   const selected=selection&&current[selection.dim].find(r=>placementKey(r)===selection.key);
   const matched=selection&&previous?.[selection.dim].find(r=>placementKey(r)===selection.key);
   const search=dim==="ads"?"Search exact IDs or campaign":dim==="sources"?"Find a source":"Find a campaign";
@@ -121,7 +121,7 @@ export function Breakdown({ data, filter }: {data: Acquisition; filter:(source:S
           "Small groups are hidden. Try a wider date range." : dim==="ads"?"No publishable ad identifiers for this view." :
           dim==="campaigns"?"No recognized campaign and creative pairs for this view.":"No sources to report for this period."}</p>}
         {limit<rows.length&&<button className={s.action} onClick={()=>setLimit(x=>x+10)}>Show more</button>}
-        <p className={s.note}>{dim==="ads"?"QC keeps identifiers as supplied. Ad-level spend is unavailable. ":
+        <p className={s.note}>{dim==="ads"?"QC keeps identifiers as supplied. Spend needs an exact match at this level. ":
           dim==="campaigns"?"Each row shows a tagged creative on one source. ":"Choose a source to inspect its metrics. "}
           {current.groups_hidden&&"Some groups are hidden. "}Tags alone cannot verify an ad click.</p>
       </div>
@@ -135,7 +135,7 @@ export function Breakdown({ data, filter }: {data: Acquisition; filter:(source:S
           ["Ad ID",selected.ad_id]] as const).map(([name,value])=>value?<p key={name}>{name} · <b>{value}</b></p>:null)}
         {previous&&!matched&&<p>No visible matching group for the prior period.</p>}
         <table><thead><tr><th>Metric</th><th>Current</th>{matched&&<th>Prior</th>}</tr></thead>
-          <tbody>{fields[product].map(k=><tr key={k}><th scope="row" title={definition(product,k)}>{label(product,k)}</th>
+          <tbody>{availableFields(data).map(k=><tr key={k}><th scope="row" title={definition(product,k)}>{label(product,k)}</th>
             <td>{display(selected.metrics,k)}</td>{matched&&<td>{display(matched.metrics,k)}</td>}</tr>)}</tbody></table>
         <p>Hidden values protect small groups. Unavailable values lack comparable evidence.</p>
         {data.source!==selected.source&&<button type="button" className={s.action} onClick={()=>{select(undefined);filter(selected.source);}}>
