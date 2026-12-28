@@ -105,7 +105,7 @@ async function fixture(page: Page, actor = "admin") {
     assistant_accepted_at: null, assistant_delivered_at: null, callback_requested_at: null, callback_completed_at: null,
     timeline: [{ event: "verified_start", at: started }],
   };
-  const state = { item, alertCount: 1, status: 200, conflict: false, empty: false, reconnect: false, now,
+  const state = { item, alertCount: 1, status: 200, conflict: false, empty: false, reconnect: false, single: false, now,
     writes: [] as {version: number; action: ResponseAction}[], reads: [] as string[], errors: [] as string[], streams: [] as string[] };
   page.on("pageerror", e => state.errors.push(e.message));
   await page.addInitScript(value => {
@@ -158,6 +158,15 @@ async function fixture(page: Page, actor = "admin") {
         coverage_open: true, push_enabled: false, metrics: { ...outcomes, open: 1, unclaimed: 1, missed: 2,
           oldest_seconds: 64, p50_seconds: 30, p90_seconds: 90, connected_within_120_pct: 60, connected_p50_seconds: 32,
           connected_p90_seconds: 96, push_failures: 0, sources: [{source:"google", ...outcomes}] } };
+      if (state.single && json.metrics) {
+        const one = { eligible: 1, attempted: 1, connected: 1, within_120_pct: 100, completed_after_contact: 1,
+          assistant_eligible: 0, assistant_attempted: 0, assistant_accepted: 0, assistant_delivered: 0, assistant_within_120_pct: null,
+          callback_requested: 1, callback_completed: 1, callback_within_120_pct: 100 };
+        json.push_enabled = true;
+        json.metrics = { ...json.metrics, ...one, push_failures: 1, connected_within_120_pct: 100, missed: 0, unclaimed: 0,
+          p50_seconds: 64, p90_seconds: 64, connected_p50_seconds: 64, connected_p90_seconds: 64,
+          open: 0, oldest_seconds: 0, sources: [{source:"direct", ...one}] };
+      }
       return route.fulfill({ json });
     }
     if (url.pathname === endpoint + "/" + taskId && request.method() === "POST") {
@@ -328,6 +337,62 @@ test("manual creation requires explicit review for an eligible untracked file", 
   await button(page,"Confirm add").click();
   await expect(button(page,"Claim")).toBeVisible();
   expect(f.writes).toEqual([{action:"manual",version:0}]);
+  expect(f.errors).toEqual([]);
+});
+
+test("single-file metrics distinguish push configuration from delivery", async ({page}, info) => {
+  const f = await fixture(page);
+  f.single = true;
+  f.alertCount = 0;
+  f.item.mode = "callback";
+  f.item.source = "direct";
+  f.item.kind = "callback";
+  f.item.channel = null;
+  f.item.last_event = "connected";
+  f.item.last_event_at = now;
+  f.item.callback_requested_at = started;
+  f.item.callback_completed_at = f.item.attempted_at = f.item.connected_at = now;
+  f.item.owner_id = "admin";
+  f.item.allowed_actions = ["close", "release"];
+  await page.goto(origin + queue);
+  await page.getByText(/Response performance/).click();
+  await expect(page.getByText(/Push configured/)).toBeVisible();
+  await expect(page.getByText("1 push failure")).toBeVisible();
+  await expect(page.getByText(/^1 attempt · p50/)).toBeVisible();
+  await expect(page.getByText(/^1 conversation · p50/)).toBeVisible();
+  await expect(page.getByText("1 eligible file")).toBeVisible();
+  await expect(page.getByText(/^1 human attempt ·/)).toBeVisible();
+  await expect(page.getByText(/^1 conversation · 1 submitted/)).toBeVisible();
+  await expect(page.getByText(/Push enabled|Delivery confirmed/)).toHaveCount(0);
+  await fit(page);
+  await page.screenshot({path:info.outputPath("metrics.png")});
+  f.single = false;
+  await button(page,"Refresh").click();
+  await expect(page.getByText(/Push off/)).toBeVisible();
+  await expect(page.getByText("0 push failures")).toBeVisible();
+  await expect(page.getByText(/^4 attempts · p50/)).toBeVisible();
+  await expect(page.getByText(/^3 conversations · p50/)).toBeVisible();
+  await expect(page.getByText("5 eligible files")).toBeVisible();
+  await expect(page.getByText(/^4 human attempts ·/)).toBeVisible();
+  await expect(page.getByText(/^3 conversations · 1 submitted/)).toBeVisible();
+  expect(f.errors).toEqual([]);
+});
+
+test("switching file links rejects a stale response and clears the prior file actions", async ({page}) => {
+  const f = await fixture(page);
+  await page.goto(origin + detail);
+  await expect(button(page,"Copy resume link")).toBeVisible();
+  await expect(page.getByRole("link",{name:"Open file"})).toHaveAttribute("href","/files/"+taskId);
+  await page.evaluate(path => {
+    history.pushState({}, "", path);
+    window.dispatchEvent(new Event("route"));
+  },queue+"&intake_id=12345678-8765-4098-9000-000000000002");
+  await expect(page.getByText(/Queue unavailable/)).toBeVisible();
+  await expect(page.getByText(/Continúe|La conexión/)).toHaveCount(0);
+  await expect(button(page,"Copy resume link")).toHaveCount(0);
+  await expect(page.getByRole("link",{name:/Open file|Open concierge/})).toHaveCount(0);
+  await expect(button(page,"Claim")).toHaveCount(0);
+  expect(f.writes).toEqual([]);
   expect(f.errors).toEqual([]);
 });
 

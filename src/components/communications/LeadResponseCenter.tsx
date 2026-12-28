@@ -27,21 +27,25 @@ function percent(value: number | null) {
   return value !== null && Number.isFinite(value) ? `${value.toFixed(1)}%` : "—";
 }
 
+function countLabel(count: number, singular: string) {
+  return `${count} ${singular}${count === 1 ? "" : "s"}`;
+}
+
 function Metrics({ data: m }: { data: ResponseMetrics }) {
   return <details className={styles.metrics}>
     <summary>Response performance · {m.unclaimed} unclaimed now · {m.missed} missed overall</summary>
     <div className={styles.stack}>
       <div className={styles.numbers}>
-        <div><strong>{m.open} waiting</strong><span>Oldest {duration(m.oldest_seconds)}</span><span>{m.push_failures} push failures</span></div>
+        <div><strong>{m.open} waiting</strong><span>Oldest {duration(m.oldest_seconds)}</span><span>{countLabel(m.push_failures, "push failure")}</span></div>
         <div><strong>{percent(m.assistant_within_120_pct)}</strong><span>Provider acceptance within 2 min of assistant eligibility</span>
           <span>{m.assistant_eligible} eligible · {m.assistant_attempted} attempted · {m.assistant_accepted} accepted · {m.assistant_delivered} delivered</span></div>
         <div><strong>{percent(m.callback_within_120_pct)}</strong><span>Callback within 2 min of request</span>
           <span>{m.callback_requested} requested · {m.callback_completed} recorded</span></div>
         <div><strong>{percent(m.within_120_pct)}</strong><span>First human attempt within 2 min</span>
-          <span>{m.attempted} attempts · p50 {duration(m.p50_seconds)} · p90 {duration(m.p90_seconds)}</span></div>
+          <span>{countLabel(m.attempted, "attempt")} · p50 {duration(m.p50_seconds)} · p90 {duration(m.p90_seconds)}</span></div>
         <div><strong>{percent(m.connected_within_120_pct)}</strong><span>Human conversation within 2 min</span>
-          <span>{m.connected} conversations · p50 {duration(m.connected_p50_seconds)} · p90 {duration(m.connected_p90_seconds)}</span></div>
-        <div><strong>{m.completed_after_contact}</strong><span>Submitted after conversation</span><span>{m.eligible} eligible files</span></div>
+          <span>{countLabel(m.connected, "conversation")} · p50 {duration(m.connected_p50_seconds)} · p90 {duration(m.connected_p90_seconds)}</span></div>
+        <div><strong>{m.completed_after_contact}</strong><span>Submitted after conversation</span><span>{countLabel(m.eligible, "eligible file")}</span></div>
       </div>
       <p>Missed overall counts files without provider acceptance, a completed callback or a human conversation within 120 seconds of the first eligible event. It includes late responses and closed files. The overdue count in the top alert covers only tasks still waiting.</p>
       <p>Human response rates count every eligible file once, including unanswered files. A callback or conversation also counts as a human attempt. Both human timers start at the first eligible event. The assistant rate covers files eligible for messaging. The callback rate covers files with a callback request.</p>
@@ -49,8 +53,8 @@ function Metrics({ data: m }: { data: ResponseMetrics }) {
         <h3>By source</h3>
         {m.sources.map(row => <div key={row.source} className={styles.source}>
           <strong>{responseLabel(row.source)} · {row.eligible} eligible</strong>
-          <span>{row.attempted} human attempts · {percent(row.within_120_pct)} in 2 min</span>
-          <span>{row.connected} conversations · {row.completed_after_contact} submitted after conversation</span>
+          <span>{countLabel(row.attempted, "human attempt")} · {percent(row.within_120_pct)} in 2 min</span>
+          <span>{countLabel(row.connected, "conversation")} · {row.completed_after_contact} submitted after conversation</span>
           {row.assistant_eligible > 0 && <span>Assistant · {percent(row.assistant_within_120_pct)} accepted in 2 min</span>}
           {row.callback_requested > 0 && <span>Callbacks · {percent(row.callback_within_120_pct)} completed in 2 min</span>}
         </div>)}
@@ -269,7 +273,7 @@ export function LeadResponseCenter({ actorId, authScope, admin, intakeId }: Cent
       </>}
       meta={data && <>
         <CellChip tone={data.coverage_open ? "ok" : "warn"}>{data.coverage_open ? "Within coverage" : "Outside coverage"}</CellChip>
-        <span>2 min from first event · {data.push_enabled ? "Push enabled" : "Push off"}</span>
+        <span>2 min from first event · {data.push_enabled ? "Push configured" : "Push off"}</span>
       </>} />
     {error && <p className={styles.error} role="alert">{error}</p>}
     {unavailable ? <p role="alert">Queue unavailable. Refresh to check access and activity.</p> :
@@ -286,7 +290,7 @@ export function LeadResponseCenter({ actorId, authScope, admin, intakeId }: Cent
               onClick={() => { setOffset(0); setView(filter); setError(""); }}>
               {filter[0].toUpperCase() + filter.slice(1)}
             </Btn>)}
-            <span>{data.total} {data.total === 1 ? "task" : "tasks"}</span>
+            <span>{countLabel(data.total, "task")}</span>
           </div>
           {admin && data.metrics && <Metrics data={data.metrics} />}
           <section aria-label="Response queue" className={styles.queue}>
