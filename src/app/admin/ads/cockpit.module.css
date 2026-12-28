@@ -32,6 +32,10 @@
 .context .tools { font-size:12px; gap:14px; }
 .message { display:flex; align-items:center; flex-wrap:wrap; gap:8px; border-radius:9px; margin:0; padding:10px 14px; color:var(--ink2); background:var(--sunken); }
 .message[role=alert] { color:var(--danger); background: var(--danger-tint); }
+.evidence { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; border-inline-start:3px solid var(--plot); padding:4px 12px; color:var(--muted); font:400 13px/1.5 var(--fb); }
+.evidence strong { color:var(--ink); font-weight:620; }
+.coverage code { overflow-wrap:anywhere; }
+.context .tools>.toggle button { white-space:nowrap; }
 .board,.breakdown,.coverage { background:var(--surface); box-shadow:var(--sh1); border:1px solid var(--line); border-radius:var(--r); min-width:0; }
 .cards { display:grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-bottom:1px solid var(--line); }
 .cards button { display:grid; align-content:start; text-align:left; gap:6px; padding:18px var(--panel-pad); color:var(--muted);
@@ -154,7 +158,8 @@
   .cards button:nth-child(n+3) { border-radius:0; border-top:1px solid var(--line); }
   .cards button { padding:12px; gap:4px; }
   .cards strong[data-blank=true] { font-size:16px; }
-  .cards strong { font-size:23px; }
+  .cards strong { font-size:clamp(17px,5.8cqw,23px); }
+  .context .tools>.toggle button { font-size:12px; padding-inline:5px; }
   .filters>.toggle { display:grid; grid-template-columns:1fr 1fr; width:100%; }
   .toggle button { min-height:38px; padding-inline:8px; }
   .filters .tools { width:100%; }

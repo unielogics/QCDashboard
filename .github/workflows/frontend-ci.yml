@@ -68,6 +68,7 @@ jobs:
           src/lib/__tests__/filesOverview.test.ts
           src/lib/__tests__/applicationFunnel.test.ts
           src/lib/__tests__/acquisitionReport.test.ts
+          src/lib/__tests__/executiveFinancials.test.ts
           src/lib/__tests__/closeHistory.test.ts
           src/components/operator/__tests__/UltraFlexOfferReport.test.ts
           src/lib/__tests__/ultraFlexProgress.test.ts
@@ -297,6 +298,10 @@ jobs:
           src/app/pipeline/components/AgentLeadModal.tsx
           src/app/rates/page.tsx
           src/app/reports/page.tsx
+          src/app/reports/FinancialSummary.tsx
+          src/app/reports/financials.ts
+          src/lib/__tests__/executiveFinancials.fixture.ts
+          src/lib/__tests__/executiveFinancials.test.ts
           src/app/reports/closeHistory.ts
           src/app/admin/ads/Breakdown.tsx
           src/app/admin/ads/Trend.tsx

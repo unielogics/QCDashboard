@@ -4,12 +4,30 @@ import { useState, useRef, type RefObject } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { SOURCES } from "@/lib/applicationFunnel";
-import { acquisitionCsv, fields, type Acquisition, type Metric, type Source } from "@/lib/acquisitionReport";
+import { acquisitionCsv, availableFields, money, delivery, ledger, type Acquisition, type Metric, type Source } from "@/lib/acquisitionReport";
 import { cohort, label, definition, comparison, display, span } from "./metrics";
 import { Trend } from "./Trend";
 import { Breakdown } from "./Breakdown";
 import s from "./cockpit.module.css";
 
+export type Panel="Activity"|"Delivery"|"Costs"|"Revenue";
+const et=(time:string)=>new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"America/New_York"}).format(new Date(time))+" ET";
+function evidence({delivery:info,current,source}: Acquisition) {
+  if(!info) return "";
+  if(info.origin==="legacy_offer") return "Offer spend only · no publisher click or exact ad export";
+  if(info.origin==="unconfigured") return "No reviewed ad export connected";
+  if(info.origin==="invalid") return "Import failed validation · costs withheld";
+  if(info.origin==="not_applicable") return "No verified ad mapping for EZ Term";
+  if(source!=="all" && !info.source_as_of[source]) return "No ad export for this source";
+  if(current.totals.spend_usd==null) return "Export available · no complete match for this period";
+  return "Reviewed daily delivery · USD";
+}
+function figure(data:Acquisition,k:Metric) {
+  const value=data.current.totals[k];
+  if (value!=null && k.endsWith("_usd") && value>=100000)
+    return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",notation:"compact",maximumFractionDigits:2}).format(value);
+  return display(data.current.totals,k);
+}
 const native = [
   ["Impressions", "The platform’s count of served ads."],
   ["Ad clicks", "The platform’s click count. QC records Apply clicks separately."],
@@ -21,10 +39,18 @@ function Coverage({data,element}:{data:Acquisition; element: RefObject<HTMLDetai
   const [index,choose]=useState(0);
   return <details className={s.coverage} ref={element}>
     <summary>Data coverage <span>Native ads & qualification</span></summary>
-    <p>QC measures on-site activity. This report has no native impressions or ad-click feed.
-      {data.product==="offer"?" Spend and unit costs require complete, reviewed USD records for the offer.":" For matched spend, select Offer visits."}</p>
+    {!data.delivery&&<p>QC measures on-site activity. This report has no native impressions or ad-click feed.
+      {data.product==="offer"?" Spend and unit costs require complete, reviewed USD records for the offer.":" For matched spend, select Offer visits."}</p>}
+    {data.delivery&&<>
+      <p>{evidence(data)}. Costs require a reviewed export for every finished New York day and every paid placement, including days with no activity. Select one paid source to isolate its acquisition costs.</p>
+      {Object.entries(data.delivery.source_as_of).map(([key,time])=><p key={key}><b>{SOURCES[key as Source]}</b> · exported {et(time)}</p>)}
+      <p>Operations can validate the private daily USD export with <code>scripts.check_acquisition_spend</code>. Keep platform totals, IDs and destinations aligned. Never include applicant details.</p>
+      <p>Google clicks and Meta clicks (all) can differ. Spend covers paid placements only. Costs per outcome and cash ROAS require a matched paid cohort. UltraFlex files and offer visits may overlap.</p>
+      {(data.product==="ultraflex"||data.product==="offer")&&<p>UltraFlex counts staged applications by start date. Offer visits group applications by landing date and can include older submission receipts. Keep these totals separate.</p>}
+      <p>Only confirmed funded files with complete evidence contribute fee totals. Net receipts include posted collections less completed refunds on current obligations. Later payments update the original cohort. See Executive Reports for cash by posting date.</p>
+    </>}
     <div>{native.map(([name],i)=><button type="button" key={name} aria-pressed={i===index} onClick={()=>choose(i)}>
-      {name}<b>Unavailable</b></button>)}</div>
+      {name}<b>{i<3&&data.delivery?display(data.current.totals,delivery[i]):"Unavailable"}</b></button>)}</div>
     <p role="status">{native[index][1]}</p>
   </details>;
 }
@@ -63,7 +89,7 @@ function Export({data,metric}:{data:Acquisition;metric:Metric}) {
     window.setTimeout(()=>URL.revokeObjectURL(uri),1000);
   }
   return <>
-    <button type="button" className={s.action} onClick={()=>review(data)} disabled={!data.current.series.some(b=>b.metrics[metric]!==null)}>
+    <button type="button" className={s.action} onClick={()=>review(data)} disabled={!data.current.series.some(b=>b.metrics[metric]!=null)}>
       <Icon name="download" size={15} aria-hidden/>Export trend
     </button>
     <ConfirmDialog open={snapshot===data} title="Download aggregate metrics" onConfirm={save}
@@ -73,51 +99,66 @@ function Export({data,metric}:{data:Acquisition;metric:Metric}) {
   </>;
 }
 
-export function Workspace({data,filter,metric,change,costs,showCosts}:{
+export function Workspace({data,filter,metric,change,panel,setPanel}:{
   data:Acquisition;filter:(source:Source)=>void;metric:Metric;change:(metric:Metric)=>void;
-  costs:boolean;showCosts:(value:boolean)=>void;
+  panel:Panel;setPanel:(value:Panel)=>void;
 }) {
   const {product,current,previous}=data;
   const coverage=useRef<HTMLDetailsElement>(null);
-  const featured: Metric[]=product==="offer"&&costs?
-    ["spend_usd","cost_per_start_usd","cost_per_submission_usd","cost_per_funded_usd"]:cohort[product].overview;
-  const allHidden=fields[product].every(k=>current.totals[k]===null);
-  const empty=fields[product].every(k=>current.totals[k]===0||current.totals[k]===null)&&!current.totals.hidden.length;
+  const groups: Partial<Record<Panel,Metric[]>>={Activity:cohort[product].overview};
+  if(data.delivery&&product!=="ez_term") groups.Delivery=["spend_usd",...delivery];
+  if(product==="offer" || (data.delivery && product!=="ez_term"))
+    groups.Costs=product==="playbook"?["spend_usd","cost_per_submission_usd","cost_per_funded_usd","cpc_usd"]:[...money];
+  if(data.delivery) groups.Revenue=product==="ez_term"?["funded",...ledger.slice(0,3)]:[...ledger];
+  const selected=groups[panel]?panel:"Activity";
+  const featured=groups[selected]!;
+  const supported=availableFields(data);
+  const plotted=supported.includes(metric)?metric:featured[0];
+  function chooseChart(key:Metric) {
+    if(!featured.includes(key))setPanel((Object.keys(groups) as Panel[]).find(group=>groups[group]!.includes(key))??"Activity");
+    change(key);
+  }
+  const allHidden=supported.every(k=>current.totals[k]==null);
+  const empty=supported.every(k=>current.totals[k]===0||current.totals[k]==null)&&!current.totals.hidden.length;
   return <>
     <div className={s.context}>
       <div><strong>{cohort[product].basis}</strong> · {span(current.period,true)} · New York</div>
       <div className={s.tools}>
-        {product==="offer"&&<div className={s.toggle} role="group" aria-label="Card group">
-          <button type="button" aria-pressed={!costs} onClick={()=>{showCosts(false);change("landing_visits");}}>Activity</button>
-          <button type="button" aria-pressed={costs} onClick={()=>{showCosts(true);change("spend_usd");}}>Costs</button>
+        {Object.keys(groups).length>1&&<div className={s.toggle} role="group" aria-label="Card group">
+          {(Object.keys(groups) as Panel[]).map(tab=><button type="button" key={tab} aria-pressed={selected===tab}
+            onClick={()=>{setPanel(tab);change(groups[tab]![0]);}}>{tab}</button>)}
         </div>}
-        <span>Updated {new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"short",timeZone:"America/New_York"}).format(new Date(data.generated_at))} ET</span>
-        <Export key={metric} data={data} metric={metric}/>
+        <span>Updated {et(data.generated_at)}</span>
+        <Export key={plotted} data={data} metric={plotted}/>
       </div>
     </div>
     {(current.groups_hidden||allHidden||empty||current.totals.hidden.length>0)&&<div className={s.message} role="status">
       {empty?"No recorded activity in this period.": "QC hides small groups and related counts to protect privacy. Try a longer period."}
     </div>}
+    {data.delivery&&selected!=="Activity"&&<div className={s.evidence}>
+      {selected==="Revenue"?<><strong>Confirmed funded files</strong><span>Fees reflect cumulative outcomes for this cohort.{product!=="ez_term"&&" Cash ROAS uses net fees collected per dollar spent."}</span></>:
+        <><strong>{evidence(data)}</strong><span>{current.totals.spend_usd==null?"Missing coverage stays unavailable. Check Data coverage below.":"Platform clicks differ from clicks on QC’s Apply button. Select a paid source for unit costs."}</span></>}
+    </div>}
     <div className={s.board}>
       <div className={s.cards} role="group" aria-label="Select a metric">
         {featured.map(k=>{
           const diff=previous&&comparison(current.totals,previous.totals,k);
-          const missing=current.totals[k]===null;
-          return <button type="button" key={k} aria-pressed={metric===k} onClick={()=>change(k)}
-              title={definition(product,k)}>
-            <span>{label(product,k)}</span><strong data-blank={missing}>{display(current.totals,k)}</strong>
+          const missing=current.totals[k]==null;
+          return <button type="button" key={k} aria-pressed={plotted===k} onClick={()=>change(k)}
+              title={display(current.totals,k)+" · "+definition(product,k)}>
+            <span>{label(product,k)}</span><strong data-blank={missing} aria-label={display(current.totals,k)}>{figure(data,k)}</strong>
             {diff?<span className={s.delta}><b data-tone={diff.tone}>{diff.text}</b>
               {diff.text!=="No comparison"&&<span>vs prior</span>}</span>:null}
           </button>;
         })}
       </div>
       <div className={s.plots}>
-        <Trend key={metric} data={data} metric={metric} change={change}/>
-        <Performance data={data} metric={metric} change={change}/>
+        <Trend key={plotted} data={data} metric={plotted} change={chooseChart}/>
+        <Performance data={data} metric={plotted} change={chooseChart}/>
       </div>
     </div>
-    {(product==="ultraflex"||product==="offer")&&<div className={s.underPlot}>
-      <span>{product==="offer"?"Spend requires a complete daily match.":"For matched spend and acquisition costs, select Offer visits."}</span>
+    {(data.delivery||product==="ultraflex"||product==="offer")&&<div className={s.underPlot}>
+      <span>{data.delivery?evidence(data):product==="offer"?"Spend requires a complete daily match.":"For matched spend and acquisition costs, select Offer visits."}</span>
       <button type="button" onClick={()=>{
         if(coverage.current){
           coverage.current.open=true;
@@ -126,7 +167,7 @@ export function Workspace({data,filter,metric,change,costs,showCosts}:{
         }
       }}>Ad clicks, CPC &amp; CPL</button>
     </div>}
-    <Breakdown data={data} filter={filter}/>
+    <Breakdown key={selected} data={data} filter={filter} columns={data.delivery&&selected!=="Activity"?featured:undefined}/>
     <Coverage data={data} element={coverage}/>
   </>;
 }

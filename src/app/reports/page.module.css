@@ -18,10 +18,9 @@
   box-shadow: var(--sh1);
   border-radius: var(--r);
 }
-.metrics, .revenue { display: grid; padding: 20px 0; }
-.metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.metrics > div, .revenue > div { padding-inline: clamp(14px, 2cqi, 24px); }
-.metrics > div + div, .revenue > div + div { border-left: 1px solid var(--line); }
+.metrics, .feeTotals { display: grid; padding: 20px 0; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.metrics > div, .feeTotals > div { padding-inline: clamp(14px, 2cqi, 24px); }
+.metrics > div + div, .feeTotals > div + div { border-left: 1px solid var(--line); }
 .metrics dd, .readout strong { font: 660 clamp(20px, 2.6cqi, 30px)/1.2 var(--fh); letter-spacing: -.035em; margin: 6px 0 3px; }
 .metrics dd { margin-bottom: 0; }
 .metrics dd span { display: block; margin-top: 3px; letter-spacing: normal; }
@@ -45,7 +44,7 @@
 }
 .switcher button:hover { color: var(--ink); }
 .switcher button[aria-pressed="true"] { color: var(--accent); background: var(--surface); box-shadow: var(--sh1); }
-.overview button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.overview button:focus-visible, .reconcile summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .readout { display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: baseline; }
 .readout strong { margin: 0; font-size: 23px; }
 .chart {
@@ -100,32 +99,80 @@
 .table td i { background: var(--accent); height: 100%; border-radius: inherit; display: block; }
 .table tr[data-funded] td i { background: var(--petrol); }
 .table + p { margin-top: auto; }
-.revenue { grid-template-columns: minmax(0, .75fr) repeat(2, minmax(0, 1fr)); margin-top: 14px; }
-.revenue strong { display: block; font: 640 19px/1.4 var(--fh); letter-spacing: -.02em; margin: 4px 0; }
-.revenue > div:last-child strong { color: var(--muted); font-weight: 550; }
-.revenue h2 { margin-bottom: 5px; }
+.revenue { margin-top: 14px; --inset: clamp(14px, 2cqi, 24px); }
+.revenue > .row { padding: 16px var(--inset) 0; }
+.revenue > p[role] { margin: 12px var(--inset) 0; padding: 7px 10px; background: var(--sunken); border-radius: 7px; }
+.feeTotals { padding-block: 16px; }
+.feeTotals strong { display: block; font: 650 clamp(18px, 2.3cqi, 26px)/1.3 var(--fh); letter-spacing: -.03em; margin: 4px 0; }
+.feeTotals > div:first-child strong { color: var(--petrol); }
+.feeTotals > div:last-child strong { color: var(--ink2); }
+.collection {
+  display: flex;
+  gap: 6px 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 var(--inset) 14px;
+  font-size: 12px;
+}
+.collection b { font-weight: 620; color: var(--petrol); }
+.collection > div { height: 8px; border-radius: 4px; background: var(--sunken); flex: 1 0 min(110px, 100%); }
+.collection i { display: block; height: 100%; border-radius: inherit; background: var(--petrol); }
+.reconcile { border-top: 1px solid var(--line); padding-inline: var(--inset); }
+.reconcile summary { cursor: pointer; color: var(--accent); font: 580 12px/1.4 var(--fb); padding: 12px 0; }
+.reconcile > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 36px; margin: 4px 0 12px; }
+.reconcile dl { margin: 0; }
+.reconcile dl > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding-block: 4px; }
+.reconcile dl > div:last-child { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 650; }
+.reconcile dd { margin: 0; text-align: right; }
+.cash { margin: 14px 0 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cash h3 { color: var(--ink); font: 650 15px/1.4 var(--fh); }
+.cash b { margin-left: 5px; color: var(--petrol); font: 650 18px/1.2 var(--fh); }
+.cash > p { margin-top: 4px; }
+.cash > p[role] { margin: 10px 0; padding: 8px 12px; background: var(--sunken); border-radius: 7px; }
+.cash table { width: 100%; margin: 12px 0; font-size: 12px; border-collapse: collapse; table-layout: fixed; }
+.cash tr { border-bottom: 1px solid var(--line); }
+.cash th, .cash td { padding: 6px 0 6px 10px; text-align: right; }
+.cash th { font-weight: 550; color: var(--ink2); }
+.cash th:first-child { text-align: left; padding-left: 0; }
+.cash td:nth-child(5) { font-weight: 650; }
+.cash td span { display: none; }
+.cash td div { position: relative; margin-left: 6px; height: 10px; border-radius: 3px; background: var(--sunken); }
+.cash td div::before { content: ""; position: absolute; inset: -2px auto -2px 50%; width: 1px; background: var(--muted); }
+.cash td i { position: absolute; left: 50%; height: 100%; background: var(--petrol); border-radius: 2px; }
+.cash td i[data-negative="true"] { left: auto; right: 50%; background: var(--accent); }
 .overview .empty { padding: 24px; margin: auto 0; text-align: center; }
 .overview .stamp { margin-top: 12px; text-align: right; }
 @container (max-width: 890px) {
   .charts { grid-template-columns: 1fr; }
-  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
-  .metrics > div:nth-child(3) { border-left: none; }
-  .revenue { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .revenue > div:first-child { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 5px 14px; flex-wrap: wrap; padding-bottom: 12px; }
-  .revenue > div:nth-child(2) { border: none; }
+  .metrics, .feeTotals { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
+  .metrics > div:nth-child(3), .feeTotals > div:nth-child(3) { border-left: none; }
+  .collection p { flex-basis: 100%; }
+}
+@container (max-width: 640px) {
+  .reconcile > div { grid-template-columns: minmax(0, 1fr); }
+  .cash thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .cash tbody { display: block; }
+  .cash tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 6px; padding: 10px 0; }
+  .cash th, .cash td { text-align: left; padding: 0; }
+  .cash td span { display: block; color: var(--muted); font-size: 11px; }
+  .cash td:nth-child(5) { grid-area: 1 / 3; text-align: right; }
+  .cash td:nth-child(5) span { display: inline; }
+  .cash td:nth-child(6) { grid-area: 1 / 2; align-self: center; }
+  .cash td div { margin: 0; }
 }
 @container (max-width: 520px) {
-  .metrics, .revenue { padding-block: 14px; }
-  .metrics dd { font-size: clamp(16px, 5.8cqi, 24px); }
+  .metrics, .feeTotals { padding-block: 14px; }
+  .metrics dd, .feeTotals strong { font-size: clamp(16px, 5.8cqi, 24px); }
   .metrics span { font-size: 11.5px; }
   .table td:nth-child(3) { padding-inline: 8px; width: 18%; }
   .table tr th:first-child { width: 35%; }
   .chart { gap: 3px; font-size: 10.5px; }
   .plot button > span > span { display: none; }
   .plot button i { border-radius: 2px 2px 0 0; }
-  .revenue { grid-template-columns: 1fr; gap: 10px; }
-  .revenue > div:first-child { padding-bottom: 0; }
-  .revenue > div + div { border: none; }
-  .revenue h2 { margin-bottom: 0; }
   .switcher button { min-height: 38px; }
+  .collection b { flex-basis: 100%; }
+}
+@container (max-width: 315px) {
+  .metrics, .feeTotals { grid-template-columns: minmax(0, 1fr); }
+  .metrics > div + div, .feeTotals > div + div { border-left: none; }
 }

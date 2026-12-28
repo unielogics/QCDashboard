@@ -8,6 +8,54 @@ import { comparison } from "../../app/admin/ads/metrics";
 const scope:Scope={product:"ultraflex",source:"all",compare:true,range:{from:"2026-12-01",to:"2026-12-28"}};
 const get=(s:Scope=scope)=>demo(new URLSearchParams(acquisitionPath(s)!.split("?")[1]));
 
+const closed: Scope={...scope,source:"google_search",range:{from:"2026-12-01",to:"2026-12-27"}};
+const financial=(s=closed, mode:"finance"|"noFeed"="finance")=>
+  demo(new URLSearchParams(acquisitionPath(s)!.split("?")[1]),mode);
+
+describe("reviewed delivery and confirmed outcomes",()=>{
+  it.each(["ultraflex","offer","ez_term","playbook"] as const)("retains independent series for %s",product=>{
+    const s:Scope={...closed,source:"all",product};
+    const r=financial(s);
+    expect(isAcquisition(r,s)).toBe(true);
+    expect(r.current.totals.funded_volume_usd).toBeGreaterThan(0);
+    if(product!=="offer")expect(r.current.totals.collected_roas).toBeNull();
+    expect(isAcquisition(financial(s,"noFeed"),s)).toBe(true);
+  });
+  it("rejects premature delivery, fabricated revenue, bad rates and ID-less ad rows",()=>{
+    let a=financial();
+    expect(isAcquisition(a,closed)).toBe(true);
+    expect(a.current.ads[0].metrics.cpc_usd).toBe(1.75);
+    a.delivery!.source_as_of.google_search="2026-12-28T04:59:59Z";
+    expect(isAcquisition(a,closed)).toBe(false);
+    a=financial();a.current.totals.collected_roas=99;
+    expect(isAcquisition(a,closed)).toBe(false);
+    a=financial();a.current.totals.cpc_usd=1.74;
+    expect(isAcquisition(a,closed)).toBe(false);
+    a=financial();a.current.totals.ad_clicks=null;
+    expect(isAcquisition(a,closed)).toBe(false);
+    a=financial();a.current.totals.collected_fees_usd=null;
+    expect(isAcquisition(a,closed)).toBe(false);
+    a=financial();Object.assign(a.current.ads[0],{ad_id:null,ad_group_id:null,campaign_id:null});
+    expect(isAcquisition(a,closed)).toBe(false);
+    a=financial();Object.assign(a.delivery!.source_as_of,{private:"2026-12-28T08:00:00Z"});
+    expect(isAcquisition(a,closed)).toBe(false);
+  });
+  it("isolates fee suppression and rejects values inferred from a hidden funded count",()=>{
+    const a=financial();
+    const m=a.current.series[0].metrics;
+    m.funded=null;m.hidden=["funded"];m.cost_per_funded_usd=null;
+    expect(isAcquisition(a,closed)).toBe(false);
+    m.funded_volume_usd=m.collected_fees_usd=m.earned_fees_usd=m.collected_roas=null;
+    m.hidden.push("collected_fees_usd");
+    expect(isAcquisition(a,closed)).toBe(true);
+    const csv=acquisitionCsv(a,"collected_fees_usd");
+    expect(csv).toContain("collected_fees_usd,,Hidden");
+    expect(csv).not.toMatch(/900719|profile|@|campaign_id/);
+    expect(isAcquisition(financial(scope),scope)).toBe(true);
+    expect(financial(scope).current.totals.spend_usd).toBeNull();
+  });
+});
+
 describe("acquisition date and product scopes",()=>{
   it.each(["ultraflex","offer","ez_term","playbook"] as const)("accepts %s in the matching scope",product=>{
     const opts={...scope,product};

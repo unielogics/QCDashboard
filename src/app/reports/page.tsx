@@ -1,19 +1,22 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { PageHeader } from "@/components/ds";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { ReportTabs } from "@/components/operator/ReportTabs";
 import { navForRole } from "@/components/shell/nav.config";
-import { useCurrentUser, useDashboardReport, useLoans } from "@/hooks/useApi";
+import { useAuthedApi, useCurrentUser, useDashboardReport, useLoans } from "@/hooks/useApi";
 import { useFilesOverview } from "@/hooks/useFilesOverview";
 import { LoanStage, LoanStageOptions, LoanType } from "@/lib/enums.generated";
 import { filesOverviewRange, filesOverviewToday } from "@/lib/filesOverview";
 import { QC_FMT } from "@/lib/fmt";
-import type { DashboardReport, Loan } from "@/lib/types";
+import type { DashboardReport } from "@/lib/types";
 import { closeHistory } from "./closeHistory";
+import { FinancialSummary } from "./FinancialSummary";
+import { isExecutiveFinancials, noun, percent, usd, type ExecutiveFinancials } from "./financials";
 import styles from "./page.module.css";
 
 const TYPE_LABELS: Record<string, string> = {
@@ -25,12 +28,17 @@ const TYPE_LABELS: Record<string, string> = {
   [LoanType.CASH_OUT_REFI]: "Cash-Out Refi",
 };
 
-const usd = (n?: number | null) => n == null || !Number.isFinite(n) ? "—" : QC_FMT.usd(n, n % 1 ? 2 : 0);
-const noun = (n: number, word = "loan") => QC_FMT.num(n) + " " + word + (n === 1 ? "" : "s");
-const percent = (n: number) => n.toLocaleString("en-US", { style: "percent", maximumFractionDigits: 1 });
-
-function FundingChart({ loans, today }: { loans: Loan[]; today: string }) {
-  const { months, omitted } = useMemo(() => closeHistory(loans, today), [loans, today]);
+function FundingChart({ history, ledger, today }: {
+  history: ReturnType<typeof closeHistory>;
+  ledger?: ExecutiveFinancials;
+  today: string;
+}) {
+  const months = ledger ? ledger.funding.months.map(row => ({
+    key: row.month, count: row.profiles, value: row.principal_usd,
+    label: new Date(row.month + "-01T12:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }),
+  })) : history.months;
+  const title = ledger ? "Confirmed funding" : "Funded loans by close date";
+  const unit = ledger ? "confirmation" : "loan";
   const [selected, select] = useState(11);
   const [volume, setVolume] = useState(true);
   const current = months[selected];
@@ -39,12 +47,12 @@ function FundingChart({ loans, today }: { loans: Loan[]; today: string }) {
   const step = 10 ** Math.floor(Math.log10(high || 1));
   const scale = Math.max(2, Math.ceil(high / (2 * step)) * step * 2);
   const tick = (value: number) => volume ? usd(value).replace(/,000,000$/, "M").replace(/,000$/, "k") : QC_FMT.num(value);
-  const through = new Date(today + "T12:00:00Z").toLocaleDateString("en-US", {
+  const through = new Date((ledger?.through ?? today) + "T12:00:00Z").toLocaleDateString("en-US", {
     year: "numeric", month: "short", day: "numeric", timeZone: "UTC",
   });
-  return <section aria-label="Funded loans by close date" className={styles.panel}>
+  return <section aria-label={title} className={styles.panel}>
     <div className={styles.row}>
-      <h2>Funded loans by close date</h2>
+      <h2>{title}</h2>
       <div role="group" aria-label="Chart measure" className={styles.switcher}>
         <button type="button" aria-pressed={volume} onClick={() => setVolume(true)}>Volume</button>
         <button type="button" aria-pressed={!volume} onClick={() => setVolume(false)}>Count</button>
@@ -52,14 +60,14 @@ function FundingChart({ loans, today }: { loans: Loan[]; today: string }) {
     </div>
     {months.some(m => m.count > 0) ? <>
       <div className={styles.readout} aria-live="polite" aria-atomic="true">
-        <strong>{current.value === null ? "Unavailable" : usd(current.value)}</strong>
-        <span>{current.label} · {noun(current.count)}{selected === 11 ? " to date" : ""}</span>
+        <strong>{volume ? usd(current.value) : noun(current.count, unit)}</strong>
+        <span>{current.label} · {volume ? noun(current.count, unit) : usd(current.value)}{selected === 11 ? " to date" : ""}</span>
       </div>
       <div className={styles.chart} role="group" aria-label="Monthly loan totals">
         <div className={styles.axis} aria-hidden>{[scale, scale / 2, 0].map(n => <span key={n}>{tick(n)}</span>)}</div>
         <div className={styles.plot}>
           {months.map((m, i) => <button key={m.key} type="button" aria-pressed={i === selected}
-            aria-label={m.label + ", " + noun(m.count) + ", " + (m.value === null ? "amount unavailable" : usd(m.value))}
+            aria-label={m.label + ", " + noun(m.count, unit) + ", " + (m.value === null ? "amount unavailable" : usd(m.value))}
             onClick={() => select(i)} onFocus={() => select(i)} onMouseEnter={() => select(i)}
             onKeyDown={e => {
               if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -72,9 +80,12 @@ function FundingChart({ loans, today }: { loans: Loan[]; today: string }) {
           </button>)}
         </div>
       </div>
-    </> : <p className={styles.empty}>No funded loans have a recorded close date in the past 12 months.</p>}
-    <p>{months[0].label} – {through} ET · Only loans currently marked funded.</p>
-    {omitted > 0 && <p>{noun(omitted)} excluded for missing, invalid or future close dates.</p>}
+    </> : <p className={styles.empty}>{ledger ? "No confirmed funding in the past 12 months." : "No funded loans have a recorded close date in the past 12 months."}</p>}
+    <p>{months[0].label} – {through} ET · {ledger ? "Principal by actual funding date." : "Loan register · Only loans currently marked funded."}</p>
+    {ledger ? <p>{ledger.funding.profiles
+      ? "All dates · " + usd(ledger.funding.principal_usd) + " across " + noun(ledger.funding.profiles, "confirmation")
+      : "Only actual funding confirmations count here. Register stages are reported separately."}</p>
+      : history.omitted > 0 && <p>{noun(history.omitted)} excluded for missing, invalid or future close dates.</p>}
   </section>;
 }
 
@@ -102,25 +113,7 @@ function LoanBreakdown({ report }: { report: DashboardReport }) {
         <td>{usd(r.value)}</td>
       </tr>)}</tbody>
     </table> : <p className={styles.empty}>No loans in this portfolio.</p>}
-    <p>Active and funded loans across all dates.</p>
-  </section>;
-}
-
-function Fees({ query }: { query: ReturnType<typeof useFilesOverview> }) {
-  const fees = query.data?.pipeline_earnings;
-  const partial = fees?.total_amount == null && Boolean(fees?.known_count);
-  const known = partial ? fees?.known_subtotal : fees?.total_amount;
-  return <section aria-label="Fee revenue" className={styles.revenue} aria-busy={query.isFetching}>
-    <div><h2>Fee revenue</h2><p>Active and approved files · All dates</p></div>
-    <div>
-      <h3>Projected fees{partial && " · Known subtotal"}</h3>
-      <strong>{known != null ? usd(known) : query.isLoading ? "Loading…" : "Unavailable"}</strong>
-      {fees ? <p>{fees.known_count} of {noun(fees.open_file_count, "open file")} with USD estimates
-        {fees.unknown_count > 0 && " · " + fees.unknown_count + " unknown"}
-        {fees.excluded_currency_count > 0 && " · " + fees.excluded_currency_count + " excluded for currency"}</p>
-        : query.isError ? <p role="alert">Could not load projected fees.</p> : <p>Active and approved files</p>}
-    </div>
-    <div><h3>Earned revenue</h3><strong>Unavailable</strong><p>QC has no verified earnings total here. Fee estimates stay separate.</p></div>
+    <p>Loan register · Active and funded stages across all dates.</p>
   </section>;
 }
 
@@ -128,29 +121,42 @@ export default function ReportsPage() {
   const viewer = useCurrentUser();
   if (!viewer.authReady || viewer.isLoading) return <p role="status">Checking access…</p>;
   const nav = navForRole(viewer.data?.role);
-  if (!viewer.authScope || !viewer.data?.id || (viewer.data.account_status && viewer.data.account_status!=="active") ||
+  const operator = ["super_admin", "loan_exec"].includes(viewer.data?.role ?? "");
+  if (!viewer.authScope || !viewer.data?.id || viewer.data.account_status !== "active" ||
+      (operator && (viewer.data.can_access_funding !== true ||
+        (viewer.data.consoles !== undefined && !viewer.data.consoles?.some(c => c.key === "funding")))) ||
       ![...nav.groups, ...nav.tools].some(group => group.items.some(item => item.href === "/reports"))) {
     return <p role="alert">Reports are unavailable for this account.</p>;
   }
-  return <ExecutiveReport key={viewer.authScope + "/" + viewer.data.id + "/" + viewer.data.role} />;
+  const identity = viewer.authScope + "/" + viewer.data.id + "/" + viewer.data.role;
+  return <ExecutiveReport key={identity} identity={identity} operator={operator} />;
 }
 
-function ExecutiveReport() {
+function ExecutiveReport({ identity, operator }: { identity: string; operator: boolean }) {
   const loanQuery = useLoans();
   const reportQuery = useDashboardReport();
   const today = filesOverviewToday();
   const fees = useFilesOverview({}, filesOverviewRange({ preset: "current_month" }, today));
+  const api = useAuthedApi();
+  const financials = useQuery({
+    queryKey: ["reports", "financials", identity],
+    enabled: operator, retry: false, gcTime: 0, staleTime: 0, refetchInterval: 60_000,
+    queryFn: async ({ signal }) => {
+      const data = await api<unknown>("/reports/financials", { signal, retryDelaysMs: [] });
+      if (signal.aborted || !isExecutiveFinancials(data)) throw new Error("Unable to verify the current ledger.");
+      return data;
+    },
+  });
+  const ledger = operator && !financials.isError ? financials.data : undefined;
   const loans = loanQuery.isError ? undefined : loanQuery.data;
-  const fundedYtd = useMemo(() => {
-    if (!loans) return null;
-    // Keep the KPI on the same New York cut-off as the chart. A scheduled
-    // future closing date cannot contribute to the current year to date.
-    const inYear = closeHistory(loans, today).months.filter(m => m.key.startsWith(today.slice(0, 4)));
-    return inYear.some(m=>m.incomplete) ? null : inYear.reduce((sum,m)=>sum+m.cents,0)/100;
-  }, [loans,today]);
+  const history = useMemo(() => closeHistory(loans ?? [], today), [loans, today]);
+  const inYear = history.months.filter(m => m.key.startsWith(today.slice(0, 4)));
+  // Scoped users see register close dates. Never fill a missing confirmation with a register amount.
+  const fundedYtd = operator ? ledger?.funding.ytd_principal_usd :
+    !loans || inYear.some(m => m.incomplete) ? null : inYear.reduce((sum, m) => sum + m.cents, 0) / 100;
   const report = reportQuery.isError ? undefined : reportQuery.data;
   const [exportReviewOpen, setExportReviewOpen] = useState(false);
-  const busy = loanQuery.isFetching || reportQuery.isFetching || fees.isFetching;
+  const busy = loanQuery.isFetching || reportQuery.isFetching || fees.isFetching || financials.isFetching;
   const updated = Math.min(loanQuery.dataUpdatedAt, reportQuery.dataUpdatedAt);
   const dscr = loans?.flatMap(l => l.dscr !== null && Number.isFinite(l.dscr) ? [l.dscr] : []);
   const avgDscr = dscr?.length ? dscr.reduce((s, n) => s + n, 0) / dscr.length : null;
@@ -159,6 +165,7 @@ function ExecutiveReport() {
     void loanQuery.refetch();
     void reportQuery.refetch();
     if (fees.allowed) void fees.refetch();
+    if (operator) void financials.refetch();
   };
 
   function exportPipelineCsv() {
@@ -190,17 +197,19 @@ function ExecutiveReport() {
       <dl className={styles.metrics}>
         <div><dt>Active pipeline</dt><dd>{usd(report?.pipeline_value)}
           <span>{report ? noun(report.pipeline_count, "active loan") : "All dates"}</span></dd></div>
-        <div><dt>Funded YTD</dt><dd>{usd(fundedYtd)}<span>By loan close date</span></dd></div>
+        <div><dt>Funded YTD</dt><dd>{usd(fundedYtd)}<span>{!operator ? "By loan close date" :
+          ledger ? noun(ledger.funding.ytd_profiles, "confirmation") : "Confirmed principal"}</span></dd></div>
         <div><dt>Pull-through</dt><dd>{report?.pull_through == null ? "—" : percent(report.pull_through)}
-          <span>{funded != null && report ? funded + " of " + noun(funded + report.pipeline_count) + " funded" : "Across all dates"}</span></dd></div>
+          <span>{funded != null && report ? funded + " of " + noun(funded + report.pipeline_count) + " marked funded" : "Across all dates"}</span></dd></div>
         <div><dt>Average DSCR</dt><dd>{avgDscr == null ? "—" : avgDscr.toFixed(2) + "×"}
           <span>{dscr ? noun(dscr.length) + " with DSCR" : "Debt service coverage"}</span></dd></div>
       </dl>
+      {operator && <FinancialSummary report={ledger} loading={financials.isFetching} failed={financials.isError} projections={fees} />}
       <div className={styles.charts}>
-        {loans && <FundingChart loans={loans} today={today} />}
+        {(ledger || (loans && (!operator || financials.isError))) && <FundingChart key={ledger ? "ledger" : "register"}
+          history={history} ledger={ledger} today={today} />}
         {report && <LoanBreakdown report={report} />}
       </div>
-      {fees.allowed && <Fees query={fees} />}
       {report && loans && updated > 0 && <p className={styles.stamp}>
         Loan data refreshed {new Date(updated).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ET
       </p>}
