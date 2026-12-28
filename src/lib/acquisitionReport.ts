@@ -36,6 +36,7 @@ export type Dimension = typeof dimensionKeys[number];
 export function sourcesFor(product: Product): Source[] {
   const all = Object.keys(SOURCES) as Source[];
   if (product === "ez_term") return ["unknown"];
+  if (product === "playbook") return all.filter(k => !k.startsWith("google_"));
   if (product === "offer") return all.filter(k => !["referral", "direct", "organic"].includes(k));
   return all;
 }
@@ -105,6 +106,7 @@ function validRow(r: Placement, dim: Dimension, scope: Scope, minimum: number) {
   if (dim === "sources") return r.campaign === null && r.content === null;
   if (dim === "ads" && (!ids.some(Boolean) || money.some(k => r.metrics[k] !== null))) return false;
   const google = r.source === "google_search" || r.source === "google_pmax";
+  if ((scope.product === "playbook") !== (r.campaign === "underwriting_secrets")) return false;
   if (google ? r.adset_id !== null || r.campaign !== (r.source === "google_search" ? "ultraflex_search" : "ultraflex_pmax")
     : r.ad_group_id !== null || !["facebook","instagram","meta"].includes(r.source)) return false;
   return isPaidCampaign({ source: google ? "google" : "meta", medium: google ? "cpc" : "paid_social", campaign: r.campaign, content: r.content });

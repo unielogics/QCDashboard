@@ -57,8 +57,15 @@ export function Breakdown({ data, filter }: {data: Acquisition; filter:(source:S
   const [limit,setLimit]=useState(10);
   const featured:Metric[]= product==="offer" ? ["landing_visits","spend_usd","starts","submitted","funded"] :
     product==="ultraflex"? ["starts","verified","bank","submitted","funded"] : cohort[product].overview;
-  const rows=current[dim].filter(r=>!q.trim()||[nameOf(r,dim),r.ad_id,r.adset_id,r.ad_group_id,r.campaign_id,
-    r.campaign,r.content,creative[r.content??""],SOURCES[r.source]].join(" ").toLowerCase().includes(q.trim().toLowerCase()))
+  const term=q.trim().toLowerCase();
+  const rows=current[dim].filter(r=>{
+    if (!term) return true;
+    if (dim==="ads" && /^\d+$/.test(term)) {
+      return [r.ad_id,r.adset_id,r.ad_group_id,r.campaign_id].includes(term);
+    }
+    return [dim==="ads"?campaigns[r.campaign!]:nameOf(r,dim),r.campaign,r.content,
+      creative[r.content??""],SOURCES[r.source]].join(" ").toLowerCase().includes(term);
+  })
     .sort((a,b)=>rank(a.metrics[sort],b.metrics[sort],desc)||nameOf(a,dim).localeCompare(nameOf(b,dim)));
   const selected=selection&&current[selection.dim].find(r=>placementKey(r)===selection.key);
   const matched=selection&&previous?.[selection.dim].find(r=>placementKey(r)===selection.key);

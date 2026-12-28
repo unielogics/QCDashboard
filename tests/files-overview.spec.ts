@@ -559,6 +559,12 @@ test.describe("Acquisition cockpit",()=>{
     await page.getByRole("button",{name:"Campaigns",exact:true}).click();
     await expect(page.getByRole("table",{name:"Campaigns performance"})).toContainText("UltraFlex Search");
     await page.getByRole("button",{name:"Ad IDs",exact:true}).click();
+    await page.getByRole("searchbox").fill("9007199254740993");
+    await expect(page.getByText("No matching groups.")).toBeVisible();
+    await page.getByRole("searchbox").fill(" 6004 ");
+    await expect(page.getByRole("table",{name:"Ad IDs performance"}).locator("tbody tr")).toHaveCount(2);
+    await page.getByRole("searchbox").fill("UltraFlex Search");
+    await expect(page.getByRole("table",{name:"Ad IDs performance"}).locator("tbody tr")).toHaveCount(1);
     await page.getByRole("searchbox").fill("90071992547409930");
     await page.getByRole("button",{name:/Ad 90071992547409930/}).click();
     const dialog=page.getByRole("dialog");

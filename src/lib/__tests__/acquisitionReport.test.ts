@@ -39,6 +39,16 @@ describe("acquisition date and product scopes",()=>{
     r=get();r.current.totals.signups=123;
     expect(isAcquisition(r,scope)).toBe(false);
   });
+  it("keeps IDs and totals stable under filters and excludes campaigns from another product",()=>{
+    const a=get().current,fb=get({...scope,source:"facebook",weekly:true}).current;
+    expect(fb.ads[0]).toEqual(a.ads.find(row=>row.source==="facebook"));
+    expect(fb.totals).toEqual(a.sources.find(row=>row.source==="facebook")!.metrics);
+    expect(get({...scope,source:"direct"}).current.totals.starts).toBe(0);
+    expect(get({...scope,weekly:true}).current.totals).toEqual(a.totals);
+    const playbook:Scope={...scope,product:"playbook"}, data=get(playbook);
+    Object.assign(data.current.ads[0],{campaign:"ultraflex_retarget",content:"video_a"});
+    expect(isAcquisition(data,playbook)).toBe(false);
+  });
   it("requires a real, unsuppressed denominator and matched spend",()=>{
     const opts:Scope={...scope,product:"offer"};
     let r=get(opts);
