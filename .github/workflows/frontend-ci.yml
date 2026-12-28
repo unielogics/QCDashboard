@@ -66,6 +66,8 @@ jobs:
           src/lib/__tests__/scopedRoomRequest.test.ts
           src/lib/__tests__/dealEconomics.test.ts
           src/lib/__tests__/filesOverview.test.ts
+          src/lib/__tests__/applicationFunnel.test.ts
+          src/lib/__tests__/ultraFlexProgress.test.ts
           src/lib/__tests__/merchantApplication.test.ts
           src/lib/__tests__/ultraflexStaff.test.ts
           src/lib/__tests__/concierge.test.ts
@@ -753,6 +755,11 @@ jobs:
           src/app/pipeline/page.tsx
           tests/funding-opportunities.spec.ts
           src/lib/filesOverview.ts
+          src/components/operator/ApplicationFunnel.tsx
+          src/lib/applicationFunnel.ts
+          src/lib/ultraFlexProgress.ts
+          src/lib/__tests__/applicationFunnel.test.ts
+          src/lib/__tests__/ultraFlexProgress.test.ts
           src/lib/fileStatusDrilldown.ts
           src/lib/__tests__/fileStatusDrilldown.test.ts
           src/lib/__tests__/filesOverview.test.ts
@@ -791,6 +798,9 @@ jobs:
 
       - name: Verify application concierge with synthetic inquiries
         run: pnpm exec playwright test tests/concierge.spec.ts --project=compact-1280 --project=mobile-390
+
+      - name: Verify application drop-off with synthetic cohorts
+        run: pnpm exec playwright test tests/files-overview.spec.ts -g "Application drop-off" --project=compact-1280 --project=mobile-390
 
       - name: Verify Super Admin partner cockpit with synthetic firm APIs
         run: >-
