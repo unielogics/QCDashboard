@@ -11,6 +11,8 @@ import {
   useNotifications,
 } from "@/hooks/useApi";
 import { alertPath } from "@/lib/alertLinks";
+import { taskNotification } from "@/lib/leadResponse";
+import { useResponseAccess } from "@/components/communications/LeadResponseContext";
 import type { Notification, NotificationGroup } from "@/lib/types";
 import styles from "./NotificationCenter.module.css";
 import { useSessionActivity } from "./SessionActivityProvider";
@@ -31,6 +33,7 @@ export function NotificationCenter() {
   const [status, setStatus] = useState<"all" | "unread">("unread");
   const [error, setError] = useState<string | null>(null);
   const counts = useNotifications();
+  const { duty } = useResponseAccess();
   const activity = useSessionActivity();
   const localUnread = activity.items.filter(item => item.readAt === null).length;
   const unreadCount = (key: NotificationGroup) => {
@@ -45,7 +48,9 @@ export function NotificationCenter() {
   const items = [...new Map((feed.data?.pages.flatMap((page) => page.items) ?? [])
     .map((item) => [item.id, item])).values()];
   const rows = [
-    ...items.map(item => ({ kind: "remote" as const, item, time: Date.parse(item.created_at) || 0 })),
+    ...items.map(item => taskNotification(item, !feed.isError && !feed.isPaused ? duty?.actorId : undefined))
+      .filter((item): item is Notification => item !== null)
+      .map(item => ({ kind: "remote" as const, item, time: Date.parse(item.created_at) || 0 })),
     ...(open === "general" ? activity.items.filter(item => status === "all" || item.readAt === null)
       .map(item => ({ kind: "local" as const, item, time: item.createdAt })) : []),
   ].sort((a, b) => b.time - a.time);

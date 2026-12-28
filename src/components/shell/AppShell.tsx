@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { MobileBottomNav } from "./MobileBottomNav";
 import TopBar from "./TopBar";
+import { LeadResponseAlert, LeadResponseProvider } from "@/components/communications/LeadResponseAccess";
 import AIRail from "./AIRail";
 import GlobalSearch from "./GlobalSearch";
 import { useUI, readPersistedSidebar, readPersistedTheme } from "@/store/ui";
@@ -334,22 +335,25 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
           page taller than the viewport. Without min-height:0 the column
           grows to fit children's content and the whole document scrolls. */}
       <div style={{ display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 }}>
-        <TopBar />
-        {/* The rail is a flex SIBLING of the scroll area, not a grid column.
-            As a column it animated grid-template-columns and reflowed the page
-            underneath every time Elara opened. */}
-        <div style={{ display: "flex", minWidth: 0, minHeight: 0, flex: 1 }}>
-          <main
-            className="content content--wide"
-            style={{ flex: 1, minWidth: 0, overflowY: "auto", overflowX: "hidden" }}
-          >
-          {/* Above the page, not inside it: the prompt has to be visible
-              wherever you land, not only on one screen you might not open. */}
-            <MfaBanner />
-            {children}
-          </main>
-          <AIRail />
-        </div>
+        <LeadResponseProvider>
+          <TopBar />
+          <LeadResponseAlert />
+          {/* The rail is a flex SIBLING of the scroll area, not a grid column.
+              As a column it animated grid-template-columns and reflowed the page
+              underneath every time Elara opened. */}
+          <div style={{ display: "flex", minWidth: 0, minHeight: 0, flex: 1 }}>
+            <main
+              className="content content--wide"
+              style={{ flex: 1, minWidth: 0, overflowY: "auto", overflowX: "hidden" }}
+            >
+              {/* Above the page, not inside it: the prompt has to be visible
+                  wherever you land, not only on one screen you might not open. */}
+              <MfaBanner />
+              {children}
+            </main>
+            <AIRail />
+          </div>
+        </LeadResponseProvider>
       </div>
       <MobileBottomNav />
       <GlobalSearch />

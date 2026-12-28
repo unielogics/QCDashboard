@@ -1,5 +1,6 @@
 import { Role } from "@/lib/enums.generated";
 import { pipelineReviewTarget } from "@/lib/pipelineReviews";
+import { responseTarget } from "@/lib/leadResponseLinks";
 import type { User } from "@/lib/types";
 
 type ClientAccess = Pick<User, "role" | "account_status" | "can_access_funding" | "can_access_audit" | "consoles">
@@ -41,6 +42,7 @@ export function clientSignInTarget(value: string | null, origin: string): string
     // Preserve only a canonical path. The destination still enforces access.
     const rawPath = value.split(/[?#]/, 1)[0];
     if (rawPath === url.pathname || rawPath === origin + url.pathname) {
+      if (url.pathname === "/messages") return responseTarget(url.searchParams);
       if (url.pathname === "/admin/ai-underwriter-leads" || url.pathname === "/profile/notifications") return url.pathname;
       const [, collection, id, ...rest] = url.pathname.split("/");
       if ((collection === "files" || collection === "clients") && !rest.length && id && FILE_ID.test(id)) return url.pathname;
