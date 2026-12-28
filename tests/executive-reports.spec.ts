@@ -119,6 +119,7 @@ for (const dark of [false, true]) test("Executive report " + (dark ? "Obsidian" 
   await expect(page.getByRole("heading", {name:"Reports", exact:true})).toBeVisible();
   await expect(page.getByRole("link", {name:"Reports"})).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("link", {name:"Ads"})).toHaveAttribute("href", "/admin/ads");
+  await expect(page.locator("dl > div > dt + dd > span")).toHaveCount(4);
   await expect(page.locator("body")).toContainText("37 active loans");
   await expect(page.getByRole("region", { name: "Fee revenue" })).toContainText("$148,250");
   await expect(page.locator("body")).toContainText("Known subtotal");

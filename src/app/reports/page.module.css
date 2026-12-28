@@ -23,6 +23,8 @@
 .metrics > div, .revenue > div { padding-inline: clamp(14px, 2cqi, 24px); }
 .metrics > div + div, .revenue > div + div { border-left: 1px solid var(--line); }
 .metrics dd, .readout strong { font: 660 clamp(20px, 2.6cqi, 30px)/1.2 var(--fh); letter-spacing: -.035em; margin: 6px 0 3px; }
+.metrics dd { margin-bottom: 0; }
+.metrics dd span { display: block; margin-top: 3px; letter-spacing: normal; }
 .metrics div:first-child dd { color: var(--accent); }
 .metrics div:nth-child(2) dd, .readout strong { color: var(--petrol); }
 .charts { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); margin-top: 14px; }

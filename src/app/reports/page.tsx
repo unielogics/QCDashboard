@@ -188,11 +188,13 @@ function ExecutiveReport() {
       {reportQuery.isError || loanQuery.isError ? <p role="alert">Some loan figures are unavailable. Refresh reports to try again.</p>
         : !report || !loans ? <p role="status">Loading loan figures…</p> : null}
       <dl className={styles.metrics}>
-        <div><dt>Active pipeline</dt><dd>{usd(report?.pipeline_value)}</dd><span>{report ? noun(report.pipeline_count, "active loan") : "All dates"}</span></div>
-        <div><dt>Funded YTD</dt><dd>{usd(fundedYtd)}</dd><span>By loan close date</span></div>
-        <div><dt>Pull-through</dt><dd>{report?.pull_through == null ? "—" : percent(report.pull_through)}</dd>
-          <span>{funded != null && report ? funded + " of " + noun(funded + report.pipeline_count) + " funded" : "Across all dates"}</span></div>
-        <div><dt>Average DSCR</dt><dd>{avgDscr == null ? "—" : avgDscr.toFixed(2) + "×"}</dd><span>{dscr ? noun(dscr.length) + " with DSCR" : "Debt service coverage"}</span></div>
+        <div><dt>Active pipeline</dt><dd>{usd(report?.pipeline_value)}
+          <span>{report ? noun(report.pipeline_count, "active loan") : "All dates"}</span></dd></div>
+        <div><dt>Funded YTD</dt><dd>{usd(fundedYtd)}<span>By loan close date</span></dd></div>
+        <div><dt>Pull-through</dt><dd>{report?.pull_through == null ? "—" : percent(report.pull_through)}
+          <span>{funded != null && report ? funded + " of " + noun(funded + report.pipeline_count) + " funded" : "Across all dates"}</span></dd></div>
+        <div><dt>Average DSCR</dt><dd>{avgDscr == null ? "—" : avgDscr.toFixed(2) + "×"}
+          <span>{dscr ? noun(dscr.length) + " with DSCR" : "Debt service coverage"}</span></dd></div>
       </dl>
       <div className={styles.charts}>
         {loans && <FundingChart loans={loans} today={today} />}
