@@ -66,6 +66,13 @@ describe("Lead Response Center", () => {
     expect(assistantStatus({ ...accepted, assistant_status: "delivered", assistant_delivered_at: null })).toBe("Check receipt");
   });
 
+  it("labels all canonical acquisition sources and follow-up events without showing raw tags", () => {
+    expect(["google_search", "google_pmax", "facebook", "instagram", "meta", "referral", "direct", "organic", "unknown"]
+      .map(responseLabel)).toEqual(["Google Search", "Google Performance Max", "Facebook", "Instagram", "Meta", "Referral", "Direct", "Organic", "Unknown"]);
+    expect(["assistant_eligible", "callback_requested", "paused", "archived"].map(responseLabel))
+      .toEqual(["Assistant eligible", "Callback requested", "Paused", "Archived"]);
+  });
+
   it("keeps callback timing and attestation separate and restricted to its current owner", () => {
     const requested: ResponseItem = { ...task, mode: "callback", callback_requested_at: "2026-12-28T15:01:20Z",
       owner_id: "staff", allowed_actions: ["callback_done"] };
@@ -77,7 +84,11 @@ describe("Lead Response Center", () => {
     const called = { ...requested, callback_completed_at: "2026-12-28T15:01:32Z" };
     expect(canAct(called, "staff", "callback_done")).toBe(false);
     expect(callbackTime(called, now(130))).toBe("Callback logged · 12s");
-    expect(responseTime(called, now(130)).text).toBe("Missed · 10s over");
+    expect(responseTime(called, now(130)).text).toBe("Target met");
+    expect(responseMode(called)).toBe("Callback complete");
+    expect(responseTime({ ...called, callback_completed_at: task.due_at }, now(160)).text).toBe("Target met");
+    expect(responseTime({ ...called, callback_completed_at: "2026-12-28T15:02:01Z" }, now(160)).text).toBe("Late response");
+    expect(responseTime({ ...called, mode: "exception" }, now(130)).text).toBe("Missed · 10s over");
   });
 
   it("discards arbitrary notification text and destinations, and hides another recipient", () => {

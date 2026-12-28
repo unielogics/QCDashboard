@@ -29,13 +29,13 @@ export type ResponseItem = {
 };
 type Outcomes = {
   eligible: number; attempted: number; connected: number; within_120_pct: number | null; completed_after_contact: number;
+  assistant_eligible: number; assistant_attempted: number; assistant_accepted: number; assistant_delivered: number; assistant_within_120_pct: number | null;
+  callback_requested: number; callback_completed: number; callback_within_120_pct: number | null;
 };
 export type ResponseMetrics = Outcomes & {
   open: number; unclaimed: number; missed: number; oldest_seconds: number;
   p50_seconds: number | null; p90_seconds: number | null; connected_within_120_pct: number | null;
   connected_p50_seconds: number | null; connected_p90_seconds: number | null;
-  assistant_eligible: number; assistant_attempted: number; assistant_accepted: number; assistant_delivered: number; assistant_within_120_pct: number | null;
-  callback_requested: number; callback_completed: number; callback_within_120_pct: number | null;
   push_failures: number; sources: (Outcomes & {source: string})[];
 };
 export type ResponsePage = {
@@ -80,6 +80,7 @@ const labels = new Map(Object.entries({
   takeover: "Ownership changed", attempt: "Human attempt", connected: "Conversation",
   close: "Closed", resume: "Resumed", backup: "Backup", supervisor: "Supervisor", missed: "Missed target",
   opened: "Opened", acknowledged: "Acknowledged", submitted: "Submitted", suppressed: "Contact blocked",
+  assistant_eligible: "Assistant eligible", callback_requested: "Callback requested", paused: "Paused", archived: "Archived",
   assistant_accepted: "Assistant message accepted", assistant_delivered: "Assistant delivery receipt",
   assistant_failed: "Assistant message failed", assistant_attempted: "Assistant attempt", callback_done: "Callback recorded",
 }));
@@ -90,6 +91,7 @@ export function responseLabel(code: string) {
 
 export function responseMode(item: ResponseItem) {
   if (item.mode === "assistant") return "Assistant first";
+  if (item.mode === "callback" && item.callback_completed_at) return "Callback complete";
   if (item.mode === "callback" || item.mode === "exception") return "Staff needed";
   return "Review only";
 }
@@ -124,6 +126,13 @@ export function responseTime(item: ResponseItem, now: number) {
   const left = (due - now) / 1000;
   if (item.connected_at) return { text: "Conversation logged", tone: "ok" } as const;
   if (item.status === "closed") return { text: "Closed", tone: "mut" } as const;
+  // The lead deadline starts at the first eligible event. The callback's
+  // request-to-call interval is shown separately by callbackTime.
+  if (item.mode === "callback" && item.callback_completed_at) {
+    const completed = Date.parse(item.callback_completed_at);
+    if (!Number.isFinite(completed) || !Number.isFinite(due)) return { text: "Check deadline", tone: "warn" } as const;
+    return completed <= due ? { text: "Target met", tone: "ok" } as const : { text: "Late response", tone: "warn" } as const;
+  }
   if (item.mode === "assistant" && item.assistant_accepted_at) {
     const seconds = (Date.parse(item.assistant_accepted_at) - started) / 1000;
     return { text: `Accepted in ${duration(seconds)}`, tone: seconds > 120 ? "warn" : "ok" } as const;

@@ -151,11 +151,11 @@ async function fixture(page: Page, actor = "admin") {
       return route.fulfill({ json });
     }
     if (url.pathname === endpoint) {
-      const outcomes = { eligible: 5, attempted: 4, connected: 3, within_120_pct: 80, completed_after_contact: 1 };
+      const outcomes = { eligible: 5, attempted: 4, connected: 3, within_120_pct: 80, completed_after_contact: 1,
+        assistant_eligible: 4, assistant_attempted: 3, assistant_accepted: 2, assistant_delivered: 1, assistant_within_120_pct: 50,
+        callback_requested: 3, callback_completed: 2, callback_within_120_pct: 66.7 };
       const json: ResponsePage = { now: state.now, items: state.empty ? [] : [item], total: state.empty ? 0 : 1,
         coverage_open: true, push_enabled: false, metrics: { ...outcomes, open: 1, unclaimed: 1, missed: 2,
-          assistant_eligible: 4, assistant_attempted: 3, assistant_accepted: 2, assistant_delivered: 1, assistant_within_120_pct: 50,
-          callback_requested: 3, callback_completed: 2, callback_within_120_pct: 66.7,
           oldest_seconds: 64, p50_seconds: 30, p90_seconds: 90, connected_within_120_pct: 60, connected_p50_seconds: 32,
           connected_p90_seconds: 96, push_failures: 0, sources: [{source:"google", ...outcomes}] } };
       return route.fulfill({ json });
@@ -208,6 +208,13 @@ test("Messages opens the queue, exact file and separate truthful human actions",
   await fit(page);
   await page.screenshot({path:info.outputPath("queue.png")});
   await page.getByText(/Response performance/).click();
+  await expect(page.getByText(/2 missed overall/)).toBeVisible();
+  await expect(page.getByText("Provider acceptance within 2 min of assistant eligibility")).toBeVisible();
+  await expect(page.getByText("First human attempt within 2 min")).toBeVisible();
+  await expect(page.getByText("Human conversation within 2 min")).toBeVisible();
+  await expect(page.getByText("Callback within 2 min of request")).toBeVisible();
+  await expect(page.getByText("Assistant · 50.0% accepted in 2 min")).toBeVisible();
+  await expect(page.getByText("Callbacks · 66.7% completed in 2 min")).toBeVisible();
   await expect(page.getByText("80.0%", {exact:true})).toBeVisible();
   await expect(page.getByText("50.0%", {exact:true})).toBeVisible();
   await expect(page.getByText("66.7%", {exact:true})).toBeVisible();
@@ -368,6 +375,8 @@ test("callback needs current owner and explicit attestation, with separate conve
   expect(f.writes).toEqual([{action:"claim",version:1}]);
   await button(page,"Confirm callback").click();
   await expect(page.getByText("Callback logged · 15s")).toBeVisible();
+  await expect(page.getByText("Target met")).toBeVisible();
+  await expect(page.getByText(/s left|Missed ·|Staff needed/)).toHaveCount(0);
   await expect(button(page,"Record conversation")).toBeVisible();
   await expect(page.getByText(/Conversation logged|Continúe/)).toHaveCount(0);
   expect(f.writes).toEqual([{action:"claim",version:1},{action:"callback_done",version:2}]);

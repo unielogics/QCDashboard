@@ -29,27 +29,30 @@ function percent(value: number | null) {
 
 function Metrics({ data: m }: { data: ResponseMetrics }) {
   return <details className={styles.metrics}>
-    <summary>Response performance · {m.unclaimed} unclaimed · {m.missed} missed</summary>
+    <summary>Response performance · {m.unclaimed} unclaimed now · {m.missed} missed overall</summary>
     <div className={styles.stack}>
       <div className={styles.numbers}>
-        <div><strong>{m.open} open</strong><span>Oldest {duration(m.oldest_seconds)}</span><span>{m.push_failures} push failures</span></div>
-        <div><strong>{percent(m.assistant_within_120_pct)}</strong><span>Assistant accepted within 2 min</span>
+        <div><strong>{m.open} waiting</strong><span>Oldest {duration(m.oldest_seconds)}</span><span>{m.push_failures} push failures</span></div>
+        <div><strong>{percent(m.assistant_within_120_pct)}</strong><span>Provider acceptance within 2 min of assistant eligibility</span>
           <span>{m.assistant_eligible} eligible · {m.assistant_attempted} attempted · {m.assistant_accepted} accepted · {m.assistant_delivered} delivered</span></div>
-        <div><strong>{percent(m.callback_within_120_pct)}</strong><span>Callback within 2 min</span>
+        <div><strong>{percent(m.callback_within_120_pct)}</strong><span>Callback within 2 min of request</span>
           <span>{m.callback_requested} requested · {m.callback_completed} recorded</span></div>
-        <div><strong>{percent(m.within_120_pct)}</strong><span>Attempt within 2 min</span>
+        <div><strong>{percent(m.within_120_pct)}</strong><span>First human attempt within 2 min</span>
           <span>{m.attempted} attempts · p50 {duration(m.p50_seconds)} · p90 {duration(m.p90_seconds)}</span></div>
-        <div><strong>{percent(m.connected_within_120_pct)}</strong><span>Conversation within 2 min</span>
+        <div><strong>{percent(m.connected_within_120_pct)}</strong><span>Human conversation within 2 min</span>
           <span>{m.connected} conversations · p50 {duration(m.connected_p50_seconds)} · p90 {duration(m.connected_p90_seconds)}</span></div>
-        <div><strong>{m.completed_after_contact}</strong><span>Completed after contact</span><span>{m.eligible} eligible files</span></div>
+        <div><strong>{m.completed_after_contact}</strong><span>Submitted after conversation</span><span>{m.eligible} eligible files</span></div>
       </div>
-      <p>Each eligible file counts once, including unanswered files. Human times start at the first eligible event. Callback times start at the request. Assistant acceptance and delivery are separate from human attempts and conversations.</p>
+      <p>Missed overall counts files without provider acceptance, a completed callback or a human conversation within 120 seconds of the first eligible event. It includes late responses and closed files. The overdue count in the top alert covers only tasks still waiting.</p>
+      <p>Human response rates count every eligible file once, including unanswered files. A callback or conversation also counts as a human attempt. Both human timers start at the first eligible event. The assistant rate covers files eligible for messaging. The callback rate covers files with a callback request.</p>
       {m.sources.length > 0 && <section aria-label="Response by source">
         <h3>By source</h3>
         {m.sources.map(row => <div key={row.source} className={styles.source}>
           <strong>{responseLabel(row.source)} · {row.eligible} eligible</strong>
           <span>{row.attempted} human attempts · {percent(row.within_120_pct)} in 2 min</span>
-          <span>{row.connected} conversations · {row.completed_after_contact} completed after contact</span>
+          <span>{row.connected} conversations · {row.completed_after_contact} submitted after conversation</span>
+          {row.assistant_eligible > 0 && <span>Assistant · {percent(row.assistant_within_120_pct)} accepted in 2 min</span>}
+          {row.callback_requested > 0 && <span>Callbacks · {percent(row.callback_within_120_pct)} completed in 2 min</span>}
         </div>)}
       </section>}
     </div>
@@ -163,7 +166,7 @@ function Detail(props: ItemProps) {
         <p>Due {timestamp(item.due_at)} · {conciergeLabel(item.channel)}</p>
         {item.mode === "assistant" && !item.owner_id && <p>Routine messages need no claim. Take over only when a staff response is needed.</p>}
         <div className={styles.row}><Actions {...props} /></div>
-        <p>This queue grants no contact permission. Record only work you already performed. An attempt leaves the conversation clock running.</p>
+        <p>This queue grants no contact permission. Record only work you already performed. Logging an attempt alone keeps the timer running.</p>
         <div className={styles.row}>
           <Btn disabled>Call</Btn><Btn disabled>Text</Btn>
           <span>Calling and messaging blocked until QC •1951 is verified for this channel.</span>
