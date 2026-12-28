@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { useCurrentUser, useGoogleConnection } from "@/hooks/useApi";
-import { isActive, navForRole, type NavItem } from "./nav.config";
+import { isActive, navForUser, type NavItem } from "./nav.config";
 import { ToolsDrawer } from "./ToolsDrawer";
 import { useNavBadges } from "./useNavBadges";
 
@@ -21,9 +21,9 @@ function uniqueItems(items: NavItem[]): NavItem[] {
 export function MobileBottomNav() {
   const pathname = usePathname() || "/";
   const { data: user } = useCurrentUser();
-  const { data: googleConn } = useGoogleConnection();
+  const { data: googleConn } = useGoogleConnection(!!user && !((user.role === "client" || user.role === "dealer") && !user.can_access_funding));
   const [toolsOpen, setToolsOpen] = useState(false);
-  const nav = navForRole(user?.role);
+  const nav = navForUser(user);
   const badges = useNavBadges(user?.role);
 
   const items = useMemo(

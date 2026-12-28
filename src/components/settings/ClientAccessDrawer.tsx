@@ -19,7 +19,7 @@ import styles from "./ClientAccessDrawer.module.css";
 type Target = Pick<ClientAccessDirectoryRow, "subject_kind" | "subject_id">;
 type Action = "save" | "resend" | "sessions";
 
-const PRODUCTS: ProductAccountType[] = ["funding", "audit"];
+const PRODUCTS: ProductAccountType[] = ["funding", "audit", "loans"];
 const productLabel = (products: ProductAccountType[]) => PRODUCTS.filter(p => products.includes(p)).map(labelize).join(" + ") || "None";
 const scopeKey = (scope: AuditBusinessScope) => scope.profile_id ? "profile:" + scope.profile_id : "dealer:" + scope.dealer_id;
 const toggle = <T,>(items: T[], value: T) => items.includes(value) ? items.filter(item => item !== value) : [...items, value];
@@ -76,6 +76,7 @@ function accessVersion(detail: ClientAccessDetail) {
   return JSON.stringify([
     clientAccessRowId(s), s.user_id, s.client_id, s.email, s.client_name, s.account_status,
     s.login_state, productLabel(s.account_types),
+    [...(detail.loan_facility_ids ?? [])].sort(), detail.available_loan_facilities, detail.loan_portal_enabled,
     detail.audit_scopes.map(scope => [scopeKey(scope), scope.dealer_id, scope.business_name, scope.enabled_for_user,
       scope.source_kind, scope.source_id, scope.bucket_id, scope.vertical]).sort(),
   ]);
@@ -86,7 +87,7 @@ function opensIn(products: ProductAccountType[], suspended: boolean) {
   if (products.includes("audit")) return products.includes("funding")
     ? "Capital OS first. The client can switch to loan files and applications."
     : "Capital OS for the selected businesses only.";
-  return products.includes("funding") ? "Funding for loan files and applications." : "Choose at least one workspace.";
+  return products.includes("funding") ? "Funding for loan files and applications." : products.includes("loans") ? "Loans for the explicitly selected facilities." : "Choose at least one workspace.";
 }
 
 export function ClientAccessDrawer({ row, onClose }: { row: Target | null; onClose: () => void }) {
@@ -141,6 +142,7 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
   const [name, setName] = useState(subject.client_name);
   const [products, setProducts] = useState(subject.account_types);
   const [selection, setSelection] = useState(() => assigned.map(scopeKey));
+  const [loanSelection, setLoanSelection] = useState(initial.loan_facility_ids ?? []);
   const initiallySuspended = subject.account_status === "suspended" || subject.login_state === "suspended";
   const [suspended, setSuspended] = useState(initiallySuspended);
   const [reason, setReason] = useState("");
@@ -167,19 +169,23 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
   }, []);
 
   const hasAudit = products.includes("audit");
+  const hasLoans = products.includes("loans");
+  const selectedLoans = hasLoans && !suspended ? loanSelection : (initial.loan_facility_ids ?? []);
+  const loanScopeValid = !hasLoans || suspended || (selectedLoans.length > 0 && selectedLoans.every(id => initial.available_loan_facilities?.some(loan => loan.id === id)));
   // The API retains the associations while Audit or the login is disabled.
   // Only an active Audit grant can replace the remembered business list.
   const editingScopes = hasAudit && !suspended;
   const selected = editingScopes ? initial.audit_scopes.filter(scope => selection.includes(scopeKey(scope))) : assigned;
   const removed = assigned.filter(scope => !selected.includes(scope));
   const changed = productLabel(products) !== productLabel(subject.account_types) || suspended !== initiallySuspended
-    || removed.length > 0 || selected.some(scope => !scope.enabled_for_user);
+    || removed.length > 0 || selected.some(scope => !scope.enabled_for_user)
+    || JSON.stringify([...selectedLoans].sort()) !== JSON.stringify([...(initial.loan_facility_ids ?? [])].sort());
   const reasonValid = reason.trim().length >= 3 && reason.trim().length <= 500;
   const identityValid = !isNew || (subject.subject_kind !== "user" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && !!name.trim());
   const selectable = (scope: AuditBusinessScope) => Boolean(scope.profile_id || (!isNew && scope.dealer_id && scope.enabled_for_user));
   const scopeValid = !editingScopes || (selected.length > 0 && selected.every(selectable));
   const unchanged = !isNew && !changed;
-  const canReview = identityValid && scopeValid && (suspended || products.length > 0) && !unchanged;
+  const canReview = identityValid && scopeValid && loanScopeValid && (suspended || products.length > 0) && !unchanged;
   const stale = !detail.data || !matchesTarget(row, detail.data.subject) || accessVersion(initial) !== accessVersion(detail.data);
   const locked = busy || stale || Boolean(detail.error);
   const canResend = subject.login_state === "invited" || subject.login_state === "invite_failed";
@@ -191,7 +197,8 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
     : [productLabel(subject.account_types), subject.account_types.includes("audit") ? businessCount(assigned) : ""].filter(Boolean).join(" · ");
   function reviewGuidance() {
     if (!identityValid) return { text: "Enter the client’s name and a valid invitation email.", target: "identity", link: "Edit details" };
-    if (!suspended && !products.length) return { text: "Select Funding, Audit or both to enable sign-in.", target: "products", link: "Choose access" };
+    if (!suspended && !products.length) return { text: "Select Funding, Audit or Loans to enable sign-in.", target: "products", link: "Choose access" };
+    if (!loanScopeValid) return { text: "Choose at least one linked, closed loan to enable Loans.", target: "loans", link: "Choose loans" };
     if (!scopeValid) return initial.audit_scopes.some(selectable)
       ? { text: "Choose at least one business to enable Audit.", target: "businesses", link: "Choose businesses" }
       : { text: "Link a business file first or turn off Audit.", target: "businesses", link: "Business options" };
@@ -236,6 +243,7 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
       const grants = {
         account_types: PRODUCTS.filter(product => products.includes(product)),
         audit_profile_ids: hasAudit ? selected.flatMap(scope => scope.profile_id ? [scope.profile_id] : []) : [],
+        ...(hasLoans && !suspended ? { loan_facility_ids: selectedLoans } : {}),
         reason: note,
       };
       let response: AccessMutationResult;
@@ -324,6 +332,8 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
           {showDraft && <ReviewRow label="Current access" value={currentAccess} />}
           <ReviewRow label={showDraft ? "After confirmation" : "Account"} value={reviewedSuspension ? "Sign-in blocked" : productLabel(reviewedProducts)} />
           <ReviewRow label="Opens in" value={opensIn(reviewedProducts, reviewedSuspension)} />
+          {(showDraft ? selectedLoans : initial.loan_facility_ids ?? []).length > 0 && <ReviewRow label="Loan facilities" value={(showDraft ? selectedLoans : initial.loan_facility_ids ?? []).map(id => initial.available_loan_facilities?.find(loan => loan.id === id)?.label ?? shortId(id)).join("; ")} />}
+          {reviewedProducts.includes("loans") && !initial.loan_portal_enabled && <Callout tone="warn">Loans access will be saved. Customer entry remains unavailable until the portal rollout is enabled.</Callout>}
           {reviewedProducts.includes("audit") && !reviewedSuspension
             ? <ScopeReview label="Audit businesses" scopes={reviewedScopes} />
             : reviewedScopes.length > 0 && <ScopeReview label="Assignments retained" scopes={reviewedScopes} />}
@@ -365,11 +375,27 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
           <div id={descriptionId} className={styles.hints}>
             <span><b>Funding</b> opens this client’s loan files, applications and documents.</span>
             <span><b>Audit (Capital OS)</b> opens banking and readiness monitoring for selected businesses.</span>
+            <span><b>Loans</b> opens servicing, payment reports, documents and support for selected closed loans.</span>
           </div>
           <Callout tone={suspended || !scopeValid ? "warn" : "acc"}>
             {changed && <b>Proposed access · </b>}{scopeValid ? opensIn(products, suspended) : "Choose the businesses this login can open in Capital OS."}
           </Callout>
         </Panel></div>
+
+        {hasLoans && <div data-access="loans"><Panel title="Loan access" sub={`${selectedLoans.length} selected`}>
+          {!initial.loan_portal_enabled && <Callout tone="warn">Portal rollout is off. You can configure access now; customer entry remains unavailable.</Callout>}
+          <p className="sub">Select each closed facility this customer can service. Funding and Audit access remain separate.</p>
+          {(initial.available_loan_facilities ?? []).map(loan => <label className={cx("itemrow", styles.scope)} key={loan.id}>
+            <input type="checkbox" checked={selectedLoans.includes(loan.id)} disabled={suspended} onChange={() => setLoanSelection(ids => toggle(ids, loan.id))} />
+            <span><b>{loan.label}</b><span className="sub">File {shortId(loan.profile_id)} · {loan.status}</span></span>
+          </label>)}
+          {selectedLoans.filter(id => !initial.available_loan_facilities?.some(loan => loan.id === id)).map(id => <label className={cx("itemrow", styles.scope)} key={id}>
+            <input type="checkbox" checked disabled={suspended} onChange={() => setLoanSelection(ids => ids.filter(value => value !== id))} />
+            <span><b>Unavailable loan · {shortId(id)}</b><span className="sub">This facility is no longer eligible. Remove its saved assignment before enabling Loans.</span></span>
+          </label>)}
+          {!initial.available_loan_facilities?.length && <p role="status">No linked, closed loans are available for this customer.</p>}
+          {suspended && <p className="sub">Loan assignments stay on file during suspension.</p>}
+        </Panel></div>}
 
         {hasAudit && <BusinessPicker scopes={initial.audit_scopes} selected={selected}
           suspended={suspended} selectable={selectable} addBusiness={addBusiness}

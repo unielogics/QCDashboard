@@ -801,12 +801,14 @@ export const PrepayPenaltyOptions = [
 
 export const ProductAccountType = {
   FUNDING: "funding",
-  AUDIT: "audit"
+  AUDIT: "audit",
+  LOANS: "loans"
 } as const;
 export type ProductAccountType = (typeof ProductAccountType)[keyof typeof ProductAccountType];
 export const ProductAccountTypeOptions = [
   { value: "funding", label: "Funding" },
-  { value: "audit", label: "Audit" }
+  { value: "audit", label: "Audit" },
+  { value: "loans", label: "Loans" }
 ] as const;
 
 export const PropertyType = {

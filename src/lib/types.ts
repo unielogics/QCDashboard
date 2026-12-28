@@ -19,6 +19,8 @@ export interface User {
   account_status: "active" | "suspended";
   can_access_funding: boolean;
   can_access_audit: boolean;
+  can_access_loans?: boolean;
+  loan_portal_enabled?: boolean;
   // An operator's own contact details. Both production agreements name the
   // relationship manager and their phone.
   phone?: string | null;
@@ -322,7 +324,7 @@ export interface Document extends DocumentVersionMetadata {
   document_has_pending_version?: boolean;
 }
 
-export type ProductAccountType = "funding" | "audit";
+export type ProductAccountType = "funding" | "audit" | "loans";
 export type ClientLoginState = "no_login" | "invited" | "active" | "suspended" | "invite_failed" | "passcode";
 
 export interface ClientAccessDirectoryRow {
@@ -390,6 +392,9 @@ export interface ClientAccessHistoryItem {
 }
 
 export interface ClientAccessDetail {
+  loan_facility_ids?: string[];
+  available_loan_facilities?: Array<{ id: string; label: string; profile_id: string; status: string }>;
+  loan_portal_enabled?: boolean;
   subject: ClientAccessDirectoryRow;
   entitlements: ProductEntitlement[];
   audit_scopes: AuditBusinessScope[];
@@ -399,6 +404,7 @@ export interface ClientAccessDetail {
 }
 
 export interface AccessMutationResult {
+  loan_facility_ids?: string[];
   user_id: string;
   account_types: ProductAccountType[];
   account_status: string;

@@ -416,6 +416,20 @@ export function navForRole(role: string | undefined | null): RoleNav {
   return NAV_BY_ROLE[role] ?? MINIMAL;
 }
 
+export function navForUser(user: import("@/lib/types").User | undefined): RoleNav {
+  const nav = navForRole(user?.role);
+  if (!user || (user.role !== Role.CLIENT && user.role !== Role.DEALER)) return nav;
+  const loans = user.account_status === "active" && user.can_access_loans === true && user.loan_portal_enabled === true;
+  if (!loans) return nav;
+  const item: NavItem = { label: "Loans", href: "/loan-portal", icon: "layers" };
+  if (!user.can_access_funding) return {
+    shellLabel: "Customer portal", roleLabel: "Client", tools: [],
+    groups: [{ id: "servicing", label: "My account", items: [item, { label: "Messages", href: "/messages", icon: "chat" }] }],
+    scopeNote: "Your assigned loans, payment schedule and loan support.",
+  };
+  return { ...nav, groups: nav.groups.map((group, index) => index ? group : { ...group, items: [...group.items, item] }) };
+}
+
 /** True when `href` should render as the active nav item for `pathname`. */
 export function isActive(item: NavItem, pathname: string): boolean {
   if (item.match === "exact" || item.href === "/") return pathname === item.href;

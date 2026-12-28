@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortfolioWires } from "@/components/loan-portal/StaffPortal";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Btn, BtnLink, Callout, CellChip, Empty, Input, Kpi, KpiRow, Loading, PageHeader, Panel, Select, Sub, Table, Td, Tr } from "@/components/ds";
@@ -44,6 +45,7 @@ export default function LoanPortfolioPage() {
       <Kpi label="Due this month" value={amount(data.summary.due_this_month_cents)} sub={calendarDate(data.as_of) !== "—" ? "As of " + calendarDate(data.as_of) : undefined} />
       <Kpi label="Past due" value={amount(data.summary.past_due_cents)} tone={data.summary.past_due_cents ? "bad" : "mut"} sub={data.summary.overdue_count + (data.summary.overdue_count === 1 ? " overdue loan" : " overdue loans")} />
     </KpiRow>}
+    {user && <PortfolioWires userId={user.id} />}
     <Panel title="Loan register" noPad>
       <form className={styles.filters} onSubmit={submit}>
         <Input maxLength={180} value={search} aria-label="Search loans" placeholder="Search business or borrower" onChange={(e) => setSearch(e.target.value)} />

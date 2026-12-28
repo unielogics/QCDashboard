@@ -68,7 +68,9 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
     // when its query is polling correctly.
     cache: cache ?? (method === "GET" ? "no-store" : undefined),
     headers: {
-      "Content-Type": "application/json",
+      // A multipart upload needs the browser's generated boundary.
+      ...(typeof FormData !== "undefined" && rest.body instanceof FormData
+        ? {} : { "Content-Type": "application/json" }),
       ...(safeDevUser ? { "X-Dev-User": safeDevUser } : {}),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       ...headers,
