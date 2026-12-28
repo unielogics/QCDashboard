@@ -30,6 +30,7 @@ function ResponseMetrics({ metrics: m, health }: Pick<ConciergePage, "metrics" |
     <div><h3>First contact</h3>
       <strong>{percent(m.within_120_pct)} <small>within 2 min</small></strong>
       <span>{m.contacted} contacted · {m.eligible} eligible</span>
+      {m.staff_sms_recorded !== undefined && <span>{m.staff_sms_recorded} first texts recorded by staff</span>}
       <span>p50 {duration(m.p50_seconds)} · p90 {duration(m.p90_seconds)}</span>
     </div>
     <div><h3>Response to replies</h3>
@@ -89,6 +90,8 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
   const closed = leadClosed(item);
   const channel = draftChannel(item);
   const canRecord = !closed && mine && item.verified && item.callback_requested;
+  const canRecordText = mine && item.can_record_sms === true && channel === "SMS" && !!item.draft && !!item.due_at
+    && !item.accepted_at && !item.delivered_at && !item.callback_requested;
   const canRetry = mine && channel && item.status === "dead_letter";
   const canManage = !closed && (!item.owner_id || mine);
 
@@ -143,13 +146,15 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
           <CellChip tone={item.sms ? "pet" : "mut"}>SMS {item.sms ? "opted in" : "off"}</CellChip>
           <CellChip tone={item.whatsapp ? "pet" : "mut"}>WhatsApp {item.whatsapp ? "opted in" : "off"}</CellChip>
         </div>
-        {channel ? <>
+        {channel && (item.draft || canRetry) ? <>
           <strong>{channel} draft · {item.ai_assisted ? "AI assisted" : "Standard wording"}</strong>
           {item.draft && <blockquote lang={item.locale} className={styles.draft}>{item.draft}</blockquote>}
+          <p>The link opens secure recovery. Only the authenticated applicant can see their checklist. Keep financial details and ID documents out of messages.</p>
           {!aiAvailable && <p>AI suggestions are off. Staff can review the standard wording.</p>}
           {mine && <div className={styles.row}>
             {aiAvailable && <Btn disabled={!!busy} onClick={() => void act("suggest")}>{busy === "suggest" ? "Preparing…" : "Suggest with AI"}</Btn>}
             {canRetry && <Btn disabled={!!busy} onClick={() => void act("retry")}>Restore failed draft</Btn>}
+            {canRecordText && <Btn disabled={!!busy} onClick={() => setAttestVersion(item.version)}>Record completed first SMS</Btn>}
           </div>}
         </> : <p>No messaging draft available for this file.</p>}
         {item.callback_requested && item.verified && !closed && <>
@@ -177,18 +182,23 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
       <div className={styles.stack}>
         <dl className={styles.facts}>
           <div><dt>Inquiry</dt><dd>{timestamp(item.started_at)}</dd></div>
+          <div><dt>First SMS recorded by staff</dt><dd>{timestamp(item.timeline.find(entry => entry.event === "sms_recorded")?.at ?? null)}</dd></div>
           <div><dt>Provider accepted</dt><dd>{timestamp(item.accepted_at)}</dd></div>
           <div><dt>Delivery receipt</dt><dd>{timestamp(item.delivered_at)}</dd></div>
           <div><dt>Reply received</dt><dd>{timestamp(item.reply_at)}</dd></div>
           <div><dt>First staff callback</dt><dd>{timestamp(item.callback_at)}</dd></div>
         </dl>
-        <p>Acceptance confirms provider intake. A delivery receipt is separate.</p>
+        <p>A staff record captures when the action was logged. Provider acceptance and carrier delivery require separate receipts.</p>
         <details>
           <summary>Activity log</summary>
           {item.timeline.map(({ event, at }, index) => <div key={index} className="kv"><span>{conciergeLabel(event)}</span>{timestamp(at)}</div>)}
         </details>
       </div>
     </Panel>
+    <ConfirmDialog open={canRecordText && attestVersion !== null && attestVersion === item.version}
+      title="Record a completed text" body={`I already sent the first SMS for ${fileName(item)} from the authorized QC business line ending in 1951 after checking the contact and permission. This records my action without sending a message or claiming delivery.`}
+      confirmLabel="Confirm SMS already sent" onClose={() => setAttestVersion(null)} busy={!!busy}
+      onConfirm={() => void act("sms_recorded")} />
     <ConfirmDialog open={canRecord && attestVersion !== null && attestVersion === item.version}
       title="Record a staff callback" body={`I completed the requested callback for ${fileName(item)} from the QC business line ending in 1951. This logs the call without dialing.`}
       confirmLabel="Confirm completed call" onClose={() => setAttestVersion(null)} busy={!!busy}
@@ -218,7 +228,7 @@ export function ConciergeInbox({ authScope, actorId, intakeId }: { authScope: st
     coverageOpen: data?.coverage_open ?? false,
   };
   return <div className={styles.page}>
-    <PageHeader eyebrow="Messages · UltraFlex / 24-month EZ" title="Application concierge"
+    <PageHeader eyebrow="Messages · UltraFlex · 24 months" title="Application concierge"
       actions={<>
         {intakeId && <Link prefetch={false} className="btn" href={conciergeInbox}>All inquiries</Link>}
         <Link prefetch={false} className="btn" href="/messages">All messages</Link>
@@ -226,7 +236,7 @@ export function ConciergeInbox({ authScope, actorId, intakeId }: { authScope: st
       </>}
       meta={data && <>
         <CellChip tone={data.coverage_open ? "ok" : "warn"}>{data.coverage_open ? "Within coverage" : "Outside coverage"}</CellChip>
-        <span>2-minute target · Drafts only · QC •1951</span>
+        <span>2 staffed minutes · Drafts only · QC •1951</span>
         <span>SMS {data.transport.sms === "ready" ? "ready" : "blocked"} · Calls blocked · WhatsApp blocked</span>
       </>} />
     {stale ? <p role="alert">The current queue is unavailable. Refresh to check access and activity.</p> :
@@ -237,7 +247,7 @@ export function ConciergeInbox({ authScope, actorId, intakeId }: { authScope: st
           <ResponseMetrics metrics={data.metrics} health={data.health} />
           <details className={styles.explanation}>
             <summary>How response times are measured</summary>
-            <p>First contact counts provider acceptance or a recorded callback. Percentages include unanswered inquiries. Response times show the median (p50) and 90th percentile (p90) for answered requests.</p>
+            <p>The deadline counts staffed time. Response times use elapsed time to the first provider acceptance, staff-recorded initial text or completed callback. A draft never counts as contact. Percentages include unanswered inquiries. The median (p50) and 90th percentile (p90) use answered requests.</p>
           </details>
           <Panel title="Inquiries" sub={`${data.total} total`} noPad>
             {items.map(item => <QueueRow key={item.intake_id} actorId={actorId} item={item} clock={clock} />)}

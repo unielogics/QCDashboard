@@ -1,0 +1,76 @@
+.panel {
+  container-type: inline-size;
+  flex-shrink: 0;
+  min-width: 0;
+  margin-bottom: 12px;
+  padding: 0 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  box-shadow: var(--sh1);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.panel > div { padding-bottom: 14px; }
+.panel h2, .panel h3, .panel h4 { font: 650 16px/1.4 var(--fh); margin: 0; }
+.panel h2 button {
+  width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between;
+  text-align: left; cursor: pointer; gap: 8px;
+}
+.panel h2 svg { flex-shrink: 0; }
+.panel h3 { margin: 16px 0 10px; }
+.panel h4 { font-size: 14px; margin-bottom: 6px; }
+.panel button:focus-visible, .panel summary:focus-visible, .panel select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.panel p { margin: 4px 0 0; color: var(--muted); font: 400 12px/1.5 var(--fb); }
+.panel h2 + div > p:first-child { margin: 0 0 12px; }
+.picker { display: none; }
+.sources { display: grid; gap: 5px; }
+.source {
+  display: grid; width: 100%; align-items: end;
+  grid-template-columns: minmax(145px, 1.4fr) repeat(5,minmax(0,1fr)) minmax(110px,1fr);
+  gap: 6px 12px; cursor: pointer; border: 1px solid var(--line); text-align: right; padding: 10px 14px;
+  border-radius: 8px; font: 650 16px/1.45 var(--fh);
+}
+.source[aria-pressed="true"] { background: var(--accent-100); border-color: var(--accent-400); box-shadow: inset 3px 0 var(--accent); }
+.source:hover { border-color: var(--accent); }
+.source small { display: block; font: 500 12px/1.3 var(--fb); color: var(--muted); margin-bottom: 3px; }
+.name { text-align: left; font-size: 14px; align-self: center; }
+.completion { color: var(--accent); position: relative; }
+.rail { display: block; width: 100%; height: 6px; background: var(--line); border-radius: 12px; overflow: hidden; }
+.rail i { display: block; height: 100%; border-radius: 12px; background: var(--accent); }
+.completion .rail { height: 3px; position: absolute; bottom: -4px; }
+.grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+.grid > div:first-child { padding: 14px; background: var(--sunken2); border: 1px solid var(--line); border-radius: 8px; }
+.kpi { font-size: 14px; margin: 4px 0; }
+.kpi strong { font: 650 26px/1.15 var(--fh); margin-right: 4px; color: var(--accent); }
+.gaps { margin: 12px 0 0; padding: 0; list-style: none; }
+.gaps li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px; font-size: 13px; margin-bottom: 12px; }
+.gaps li strong { font-weight: 600; }
+.gaps li .rail { grid-column: 1 / -1; }
+.detail table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.detail th, .detail td { background: transparent; padding: 5px 4px; text-align: right; border-bottom: 1px solid var(--line); font-weight: 500; white-space: normal; }
+.detail th:first-child { padding-left: 0; text-align: left; }
+.detail thead th { color: var(--muted); font: 500 12px/1.35 var(--fb); letter-spacing: 0; text-transform: none; }
+.detail td[colspan] { color: var(--muted); }
+.notes { font-size: 13px; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
+.notes summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+@container (max-width: 920px) {
+  .source { grid-template-columns: minmax(145px,1.5fr) repeat(3,minmax(0,1fr)); }
+  .source .name { grid-row: 1 / 3; }
+}
+@container (max-width: 740px) {
+  .grid { grid-template-columns: minmax(0,1fr); gap: 15px; }
+}
+@container (max-width: 540px) {
+  .picker { display: grid; gap: 4px; font-weight: 500; }
+  .picker select { min-width: 0; width: 100%; padding: 8px; min-height: 44px; border-radius: 7px; background: var(--surface); border: 1px solid var(--line2); }
+  .source[aria-pressed="false"] { display: none; }
+  .source { grid-template-columns: repeat(2,minmax(0,1fr)); text-align: left; }
+  .source .name { grid-row: auto; grid-column: span 2; }
+  .detail td, .detail th { font-size: 12px; padding: 7px 3px; }
+  .detail td:last-child { padding-right: 0; }
+  .grid > div:first-child { padding: 10px; }
+}

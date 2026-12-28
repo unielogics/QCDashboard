@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ActionIcon } from "@/components/ds/ActionIcon";
+import { ApplicationFunnel } from "@/components/operator/ApplicationFunnel";
 import { FilesOverviewPeriodControl } from "@/components/operator/FilesOverview";
 import { ReportTabs } from "@/components/operator/ReportTabs";
 import { UltraFlexOfferReport } from "@/components/operator/UltraFlexOfferReport";
@@ -64,6 +65,7 @@ export default function AdsPage() {
       <h1>Ads</h1>
       <FilesOverviewPeriodControl value={period} today={today} onChange={setPeriod} />
     </div>
+    <ApplicationFunnel range={range} />
     <UltraFlexOfferReport range={range} />
     <section className={styles.report} aria-label="Campaigns" aria-busy={report.isFetching}>
       <h2>Files by campaign</h2>

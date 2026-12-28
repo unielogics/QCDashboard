@@ -21,7 +21,7 @@ import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { useUI } from "@/store/ui";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
-import { conciergeInbox, validIntake } from "@/lib/concierge";
+import { conciergeInbox, conciergePath, validIntake } from "@/lib/concierge";
 import { ConciergeInbox } from "./ConciergeInbox";
 import { LIVE_MESSAGE_QUERY_OPTIONS, type UnifiedCommunicationThread, type UnifiedContactPage } from "@/lib/communications";
 import { NewMessageDrawer } from "./NewMessageDrawer";
@@ -65,6 +65,24 @@ export function UnifiedMessagesInbox() {
     return <ConciergeInbox key={`${authScope}:${me.id}:${me.role}:${intakeId}`} authScope={authScope} actorId={me.id} intakeId={intakeId} />;
   }
   return <ContactInbox showConcierge={desk} />;
+}
+
+function ConciergeAlert() {
+  const api = useAuthedApi();
+  const { data: me, authScope } = useCurrentUser();
+  const alerts = useQuery({
+    queryKey: ["concierge-deadlines", authScope, me?.id, me?.role],
+    enabled: Boolean(me?.id && authScope),
+    queryFn: ({ signal }) => api<{waiting: number; overdue: number}>(conciergePath + "/alerts", { signal }),
+    refetchInterval: 15_000, retry: false, gcTime: 0, refetchOnWindowFocus: "always",
+  });
+  const counts = alerts.isError || alerts.isPaused ? null : alerts.data;
+  return <>
+    <BtnLink href={conciergeInbox} size="sm"><Icon name="spark" size={14} /> Application concierge</BtnLink>
+    {counts && counts.waiting > 0 && <span role="status">
+      <CellChip tone={counts.overdue ? "bad" : "warn"}>{counts.waiting} awaiting follow-up · {counts.overdue} overdue</CellChip>
+    </span>}
+  </>;
 }
 
 function ContactInbox({ showConcierge }: { showConcierge: boolean }) {
@@ -138,7 +156,7 @@ function ContactInbox({ showConcierge }: { showConcierge: boolean }) {
         lede="Every person you talk to — in-system chat, email, and SMS — grouped by contact, newest first."
         actions={<div className="row"><Btn variant="pri" onClick={() => setComposeOpen(true)}><Icon name="plus" size={14} /> New message</Btn><PageActionMenu label="Message actions" items={[{ label: "Open Elara tasks", onSelect: openElaraTasks }, { label: "Open files", href: "/admin/ai-underwriter-leads" }, { label: "Open dealer messages", href: "/admin/dealer-messages" }]} /></div>}
         meta={<><CellChip tone="acc">{contacts.data?.total ?? 0} contacts</CellChip><CellChip tone={(contacts.data?.unread_total ?? 0) ? "warn" : "mut"}>{contacts.data?.unread_total ?? 0} unread</CellChip>
-          {showConcierge && <BtnLink href={conciergeInbox} size="sm"><Icon name="spark" size={14} /> Application concierge</BtnLink>}
+          {showConcierge && <ConciergeAlert />}
         </>}
       />
       <div className="global-inbox">

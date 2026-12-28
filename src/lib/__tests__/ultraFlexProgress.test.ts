@@ -10,12 +10,12 @@ describe("UltraFlex staff progress", () => {
   it("filters all pipeline pages using the draft stage only", async () => {
     const page = (...stages: string[]) => ({
       items: stages.map(stage => ({ id: stage, ultraflex_progress_stage: stage })),
-      rollup: { total: 8 },
+      rollup: { total: 9 },
     }) as UnifiedFilePage;
     const rows = await completePipeline(page("enhanced", "submitted", "unknown"), async () =>
-      page("started", "verification", "pin", "banking", "application"));
+      page("started", "verification", "pin", "business", "banking", "application"));
     expect(rows.items.filter(row => reviewMatches(row, "ultraflex_incomplete")).map(row => row.id))
-      .toEqual(["started", "verification", "pin", "banking", "application"]);
+      .toEqual(["started", "verification", "pin", "business", "banking", "application"]);
     expect(reviewMatches({ public_page: "/es/ultraflex" }, "ultraflex_incomplete")).toBe(false);
     expect(reviewMatches({ ultraflex_progress_stage: "application" }, "attention")).toBe(false);
   });
