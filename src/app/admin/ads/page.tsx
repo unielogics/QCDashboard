@@ -8,6 +8,7 @@ import { SOURCES } from "@/lib/applicationFunnel";
 import { acquisitionPath, canGroupWeeks, isAcquisition, PRODUCTS, sourcesFor, type Filter, type Metric, type Product } from "@/lib/acquisitionReport";
 import { cohort } from "./metrics";
 import { Workspace, type Panel } from "./Workspace";
+import { MetaSpendPanel } from "./MetaSpendPanel";
 import s from "./cockpit.module.css";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { ApplicationFunnel } from "@/components/operator/ApplicationFunnel";
@@ -138,8 +139,11 @@ function Ads({actor}:{actor:string}) {
   return <>
     <ReportTabs active="ads" />
     <div className={s.root}>
+      <h1>Ads</h1>
+      {!(report.error instanceof ApiError && [401, 403].includes(report.error.status)) &&
+        <MetaSpendPanel key={actor} actor={actor}/>}
       <div className={s.heading}>
-        <h1>Ads</h1>
+        <h2>QC acquisition</h2>
         <div className={s.tools}>
           {!legacy&&data?.delivery?.origin==="reviewed_snapshot"&&range.to>=today&&<button type="button" className={s.action}
             onClick={()=>{

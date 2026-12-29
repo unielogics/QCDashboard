@@ -46,13 +46,13 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+async function fixture(page: Page, options: { meta?: () => { body: unknown; status?: number }; cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date(options.cockpit?"2026-12-28T16:15:00Z":"2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = {
     id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true,
     account_status: "active", can_access_funding: true, consoles:[{key:"funding"}],
   }; }, options.blocked ?? false);
-  const reads: Read[] = [], errors: string[] = [];
+  const reads: Read[] = [], metaReads: Read[] = [], errors: string[] = [];
   const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
   page.on("pageerror", error => errors.push(error.message));
   const response = (params: URLSearchParams, actor: string, feeSaved: boolean): FilesOverviewRead => {
@@ -68,8 +68,14 @@ async function fixture(page: Page, options: { cockpit?: AcquisitionMode; acquisi
     if (!url.pathname.startsWith("/api/v1/")) return route.fulfill(url.pathname === "/app.js" ? { contentType: "text/javascript", body: script } : url.pathname === "/app.css" ? { contentType: "text/css", body: css } : url.pathname === "/globals.css" ? { contentType: "text/css", body: globals } : url.pathname === "/extras.css" ? { contentType: "text/css", body: extras } : { contentType: "text/html", body: `<!doctype html><html data-theme="${options.dark ? "dark" : "light"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"><link rel="stylesheet" href="/extras.css"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>` });
     expect(request.method()).toBe("GET");
     const actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
-    reads.push({ path: url.pathname, params: Object.fromEntries(url.searchParams), actor });
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => { /* Obsolete scoped reads are canceled. */ });
+    if (url.pathname === "/api/v1/admin/ai-underwriter-leads/meta-spend") {
+      expect(url.search).toBe("");
+      metaReads.push({ path: url.pathname, params: {}, actor });
+      const response = options.meta?.() ?? { body: {}, status: 404 };
+      return json(response.body, response.status);
+    }
+    reads.push({ path: url.pathname, params: Object.fromEntries(url.searchParams), actor });
     if (url.pathname==="/api/v1/reports/financials") return json({},404);
     if (url.pathname.endsWith("/acquisition")) {
       if (!options.cockpit) return json({}, 404);
@@ -146,7 +152,7 @@ async function fixture(page: Page, options: { cockpit?: AcquisitionMode; acquisi
   });
   await page.goto(`${ORIGIN}${options.ads ? "/admin/ads" : "/admin/ai-underwriter-leads"}${options.partner ? "?partner=partner-example" : ""}`);
   if (!options.blocked && !options.ads) { await expect(page.getByRole("table", { name: "AI intake files", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible(); }
-  return { reads, errors, state };
+  return { reads, metaReads, errors, state };
 }
 const overview = (page: Page) => page.getByRole("region", { name: "Files overview", exact: true });
 const card = (page: Page, name: string) => overview(page).getByRole("article", { name, exact: true });
@@ -507,6 +513,7 @@ test("Ads denies nonoperators before any aggregate request", async ({ page }) =>
   await expect(page.getByRole("alert")).toContainText("Only authorized staff");
   await expect(page.getByRole("navigation", { name: "Reporting" })).toHaveCount(0);
   expect(f.reads).toHaveLength(0);
+  expect(f.metaReads).toHaveLength(0);
 });
 
 test("Reporting links reach Ads with custom dates, no directory filters or file rows", async ({ page }, info) => {
@@ -539,6 +546,124 @@ test("Reporting links reach Ads with custom dates, no directory filters or file 
 test.describe("Acquisition cockpit",()=>{
   const cards=(page:Page)=>page.getByRole("group",{name:"Select a metric"});
   const checkWidth=async(page:Page)=>expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  const metaPanel = (page: Page) => page.getByRole("region", { name: "Meta account spend" });
+  const metaDays = Array.from({ length: 12 }, (_, i) => ({
+    day: "2026-12-" + String(i + 1).padStart(2, "0"),
+    spend_cents: [400, 1000, 0, 425, 450, 750, 100, 1400, 2200, 400, 825, 1800][i],
+  }));
+  const metaReport = {
+    source: "meta_api", recorded_at: "2026-12-13T14:35:00Z", date_from: "2026-12-01", date_to: "2026-12-12",
+    spend_cents: metaDays.reduce((sum, row) => sum + row.spend_cents, 0), clicks: 204, impressions: 10980,
+    days: metaDays,
+    campaigns: [
+      { campaign_id: "90071992547409999", label: null, spend_cents: 7650 },
+      { campaign_id: "90071992547409990", label: null, spend_cents: 2100 },
+    ],
+  };
+  const synced = { automation: "scheduled", error: null, last_attempt_at: "2026-12-13T14:30:00Z", report: metaReport };
+  async function bothThemes(page: Page, info: import("@playwright/test").TestInfo, scenario: string) {
+    for (const t of ["0","1"]) {
+      await page.locator("#root").evaluate((e, theme) => {
+        e.classList.add("app"); e.style.display = "block"; e.style.height = "auto"; e.dataset.dark = theme;
+        document.body.style.background = getComputedStyle(e).backgroundColor;
+      }, t);
+      await checkWidth(page);
+      await expect.poll(() => metaPanel(page).evaluate(n => n.scrollWidth - n.clientWidth)).toBeLessThanOrEqual(1);
+      await page.screenshot({ path: info.outputPath("meta-" + scenario + (t === "1" ? "-obsidian" : "-light") + ".png") });
+    }
+  }
+
+  test("Meta account delivery has a separate window, keyboard daily chart and campaign amounts", async ({page}, info) => {
+    const f = await fixture(page, { ads: true, cockpit: "noFeed", partner: true, meta: () => ({ body: synced }) });
+    const section = metaPanel(page);
+    await expect(section).toContainText("Meta-reported spend");
+    await expect(section).toContainText("Verified daily delivery from Meta");
+    await expect(section).toContainText("Dec 1 – Dec 12, 2026 ET");
+    await expect(section).toContainText("204 clicks (all)");
+    await expect(section).toContainText("10,980 impressions");
+    await expect(section).toContainText("Daily refresh scheduled");
+    await expect(cards(page)).toBeVisible();
+    await bothThemes(page, info, "daily");
+    await section.getByLabel("Meta chart period").selectOption("7");
+    await expect(section).toContainText("Chart · Dec 6 – Dec 12, 2026 ET");
+    const point = section.getByRole("slider", { name: "Meta daily spend" });
+    await point.focus();
+    await point.press("Home");
+    await expect(point).toHaveAttribute("aria-valuetext", "Dec 6, 2026 · $7.50");
+    await point.press("Escape");
+    await page.getByLabel("Acquisition source").selectOption("google_search");
+    await page.getByRole("button", {name:"Delivery", exact:true}).click();
+    await expect(cards(page)).toContainText("Unavailable");
+    await expect(section).toContainText("$97.50");
+    await section.getByText("Campaign breakdown (2)").press("Enter");
+    await expect(section.getByRole("table", { name: "Meta spend by campaign" })).toContainText("90071992547409999");
+    await section.getByText("Daily amounts (12)").click();
+    await expect(section.getByRole("table", { name: "Meta daily amounts" }).locator("tbody tr")).toHaveCount(12);
+    await expect(section.getByRole("table", { name:"Meta daily amounts" })).toContainText("$0.00");
+    await checkWidth(page);
+    expect(f.metaReads).toEqual([{ path:"/api/v1/admin/ai-underwriter-leads/meta-spend", params:{}, actor:"staff-a" }]);
+    await page.evaluate(() => (window as unknown as {changeActor:(v:object)=>void}).changeActor({role:"broker"}));
+    await expect(section).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+  });
+
+  test("Meta period totals never imply daily amounts, clicks or matched product costs", async ({page}, info) => {
+    const periodReport = { ...metaReport, source: "reported", clicks: null, impressions: null, days: [],
+      campaigns: ["Prior campaign", "Awareness", "Retargeting", "Follower acquisition"].map((label,i) =>
+        ({ label, campaign_id: null, spend_cents:[6130,2230,990,400][i] })) };
+    const f = await fixture(page, { ads: true, cockpit: "noFeed", meta: () => ({
+      body: { report: periodReport, automation: "unconfigured", last_attempt_at: null, error: null },
+    }) });
+    const section = metaPanel(page);
+    await expect(section).toContainText("Reported totals · Ad rows pending verification");
+    await expect(section).toContainText("62.9% of spend");
+    await expect(section).toContainText("Daily refresh awaits a read-only Meta connection");
+    await expect(section).not.toContainText("impressions");
+    await expect(section).not.toContainText("clicks");
+    await expect(section.getByRole("slider")).toHaveCount(0);
+    await expect(section.getByRole("combobox")).toHaveCount(0);
+    await expect(cards(page)).toBeVisible();
+    await bothThemes(page, info, "summary");
+    await section.getByText("Campaign breakdown (4)").click();
+    await expect(section).toContainText("Follower acquisition");
+    await expect(section).toContainText("$61.30");
+    await expect(section.getByRole("table")).toHaveCount(1);
+    await bothThemes(page, info, "campaigns");
+    await page.getByRole("button", {name:"EZ Term", exact:true}).click();
+    await expect(section).toContainText("$97.50");
+    await expect(cards(page)).not.toContainText("$97.50");
+    expect(f.metaReads).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+  });
+
+  test("Meta sparse delivery, failed sync and private response guards preserve other reports", async ({page}) => {
+    let reply: {body: unknown; status?: number} = { body: { ...synced, error:"authorization", automation:"attention",
+      report: { ...metaReport, days:metaDays.filter(item => item.spend_cents !== 0) } } };
+    const f = await fixture(page, { ads: true, cockpit: "normal", meta: () => reply });
+    const section = metaPanel(page);
+    await expect(section).toContainText("11 of 12 dates reported");
+    await expect(section).toContainText("Check read-only Meta access");
+    await expect(section).toContainText("$97.50");
+    await expect(section.getByRole("slider")).toHaveCount(0);
+    await section.getByText("Campaign breakdown (2)").click();
+    await section.getByText("Daily amounts (11)").click();
+    await expect(section.getByRole("table", { name:"Meta daily amounts" })).not.toContainText("$0.00");
+    reply = { body: { ...synced, report: null } };
+    await section.getByRole("button", { name:"Reload Meta report" }).click();
+    await expect(section).toContainText("No spend report available yet");
+    await expect(section).not.toContainText("$");
+    reply = { body: { ...synced, email:"private@example.test" } };
+    await section.getByRole("button", { name:"Reload Meta report" }).click();
+    await expect(section.getByRole("alert")).toContainText("Could not verify");
+    await expect(section).not.toContainText("private@example.test");
+    await expect(section).not.toContainText("$97.50");
+    reply = { body: {}, status:403 };
+    await page.evaluate(() => (window as unknown as {changeActor:(v:object)=>void}).changeActor({id:"staff-b",role:"loan_exec"}));
+    await expect.poll(() => f.metaReads.at(-1)?.actor).toBe("staff-b");
+    await expect(section).toHaveCount(0);
+    await expect(cards(page)).toBeVisible();
+    expect(f.errors).toEqual([]);
+  });
   test("Delivery, fees and ROAS use closed dates and the selected source",async({page},info)=>{
     const f=await fixture(page,{ads:true,cockpit:"finance"});
     const group=page.getByRole("group",{name:"Card group"});
