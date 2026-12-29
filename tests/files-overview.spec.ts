@@ -7,6 +7,7 @@ import path from "node:path";
 import type { FilesOverviewRead } from "../src/lib/filesOverview";
 import type { ApplicationCohort } from "../src/lib/applicationFunnel";
 import { demo, type Mode as AcquisitionMode } from "./fixtures/acquisition";
+import { syntheticGoogle } from "./fixtures/googleSpend";
 
 // Actual Files and Ads pages, reporting controls/cards and scoped query hook. Every API
 // request is synthetic; the overview represents rows beyond this table page.
@@ -46,13 +47,15 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { search?: () => {body: unknown; status?: number}; meta?: () => { body: unknown; status?: number }; cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
-  await page.clock.setFixedTime(new Date(options.cockpit?"2026-12-28T16:15:00Z":"2026-12-05T16:00:00Z"));
+type Snapshot = () => {body: unknown; status?: number};
+async function fixture(page: Page, options: { google?: Snapshot; polling?: boolean; search?: Snapshot; meta?: Snapshot; cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+  if(options.polling) await page.clock.install({time:new Date("2026-12-28T16:15:00Z")});
+  else await page.clock.setFixedTime(new Date(options.cockpit?"2026-12-28T16:15:00Z":"2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = {
     id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true,
     account_status: "active", can_access_funding: true, consoles:[{key:"funding"}],
   }; }, options.blocked ?? false);
-  const reads: Read[] = [], metaReads: Read[] = [], searchReads: Read[] = [], errors: string[] = [];
+  const reads: Read[] = [], metaReads: Read[] = [], searchReads: Read[] = [], googleReads: Read[] = [], errors: string[] = [];
   const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
   page.on("pageerror", error => errors.push(error.message));
   const response = (params: URLSearchParams, actor: string, feeSaved: boolean): FilesOverviewRead => {
@@ -69,6 +72,12 @@ async function fixture(page: Page, options: { search?: () => {body: unknown; sta
     expect(request.method()).toBe("GET");
     const actor = request.headers().authorization?.replace("Bearer ", "") ?? "";
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body }).catch(() => { /* Obsolete scoped reads are canceled. */ });
+    if (url.pathname === "/api/v1/admin/ai-underwriter-leads/google-spend") {
+      expect(url.search).toBe("");
+      googleReads.push({path:url.pathname,params:{},actor});
+      const response = options.google?.() ?? {body:{},status:404};
+      return json(response.body,response.status);
+    }
     if (url.pathname === "/api/v1/admin/ai-underwriter-leads/meta-spend") {
       expect(url.search).toBe("");
       metaReads.push({ path: url.pathname, params: {}, actor });
@@ -157,7 +166,7 @@ async function fixture(page: Page, options: { search?: () => {body: unknown; sta
   });
   await page.goto(`${ORIGIN}${options.ads ? "/admin/ads" : "/admin/ai-underwriter-leads"}${options.partner ? "?partner=partner-example" : ""}`);
   if (!options.blocked && !options.ads) { await expect(page.getByRole("table", { name: "AI intake files", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible(); }
-  return { reads, metaReads, searchReads, errors, state };
+  return { reads, metaReads, searchReads, googleReads, errors, state };
 }
 const overview = (page: Page) => page.getByRole("region", { name: "Files overview", exact: true });
 const card = (page: Page, name: string) => overview(page).getByRole("article", { name, exact: true });
@@ -520,6 +529,7 @@ test("Ads denies nonoperators before any aggregate request", async ({ page }) =>
   expect(f.reads).toHaveLength(0);
   expect(f.metaReads).toHaveLength(0);
   expect(f.searchReads).toHaveLength(0);
+  expect(f.googleReads).toHaveLength(0);
 });
 
 test("Reporting links reach Ads with custom dates, no directory filters or file rows", async ({ page }, info) => {
@@ -552,6 +562,101 @@ test("Reporting links reach Ads with custom dates, no directory filters or file 
 test.describe("Acquisition cockpit",()=>{
   const cards=(page:Page)=>page.getByRole("group",{name:"Select a metric"});
   const checkWidth=async(page:Page)=>expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  const googlePanel=(page:Page)=>page.getByRole("region",{name:"Google Ads account spend"});
+  const dollar=(usd:number)=>usd.toLocaleString("en-US",{style:"currency",currency:"USD"});
+  test("Google Ads delivery separates account totals from closed Search costs and drillthrough",async({page},info)=>{
+    const report=syntheticGoogle();
+    const f=await fixture(page,{ads:true,cockpit:"finance",partner:true,
+      google:()=>({body:{status:"ready",report}}),meta:()=>({body:synced})});
+    const section=googlePanel(page);
+    await expect(section).toContainText("Closed through Dec 27, 2026");
+    await expect(section).toContainText("Observed Dec 28, 2026, 10:05 AM ET");
+    await expect(section).toContainText(dollar(report.spend_cents/100+50));
+    await expect(section).toContainText("$50.00 provisional for Dec 28");
+    await expect(section).toContainText((report.clicks+15).toLocaleString("en-US"));
+    await expect(section).toContainText((report.impressions+200).toLocaleString("en-US"));
+    const cost=section.getByRole("group",{name:"UltraFlex Search cost per verified contact"});
+    await expect(cost).toContainText(dollar(report.search!.cost_per_verified_usd!));
+    await expect(cost).toContainText(dollar(report.search_delivery.spend_cents/100));
+    await expect(cost).not.toContainText(dollar(report.spend_cents/100+50));
+    await expect(metaPanel(page)).toContainText("$97.50");
+    const summary=section.locator("summary");
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    const channels=section.getByRole("table",{name:"Google Ads closed channels"});
+    await expect(channels).toContainText("Performance Max");
+    await expect(channels).toContainText("$98.00");
+    await expect(channels).toContainText(dollar(report.spend_cents/100));
+    await expect(section.getByRole("table",{name:"Google Ads daily delivery"}).locator("tbody tr")).toHaveCount(8);
+    for(const theme of ["0","1"]){
+      await page.locator("#root").evaluate((e,t)=>{
+        e.classList.add("app");e.style.display="block";e.style.height="auto";e.dataset.dark=t;
+      },theme);
+      await checkWidth(page);
+      expect(await section.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await section.locator('[role="region"]').evaluateAll(rows=>rows.every(n=>n.scrollWidth<=n.clientWidth+1))).toBe(true);
+      await section.screenshot({path:info.outputPath("google-ads-"+theme+".png")});
+    }
+    await page.getByRole("button",{name:"EZ Term",exact:true}).click();
+    await expect(cards(page)).toContainText("Verified saves");
+    await cost.getByRole("button",{name:/View Search costs/}).click();
+    await expect(page.getByRole("heading",{name:"QC acquisition"})).toBeFocused();
+    await expect(cards(page)).toContainText(dollar(report.search_delivery.spend_cents/100));
+    await expect(page.getByRole("group",{name:"Search cost per verified contact",exact:true}))
+      .toContainText(dollar(report.search!.cost_per_verified_usd!));
+    expect(f.reads.at(-1)?.params).toMatchObject({product:"ultraflex",source:"google_search",
+      date_from:"2026-12-21",date_to:"2026-12-27",compare:"false",financials:"true"});
+    expect(f.googleReads).toEqual([{path:"/api/v1/admin/ai-underwriter-leads/google-spend",params:{},actor:"staff-a"}]);
+    expect(f.errors).toEqual([]);
+  });
+  test("Google Ads delivery keeps small, zero and unmatched costs unavailable and rejects private responses",async({page})=>{
+    const report=syntheticGoogle();
+    const hidden={...report.search,verified:null,cost_per_verified_usd:null};
+    let body:unknown={status:"ready",report:{...report,search:hidden}};
+    const f=await fixture(page,{ads:true,cockpit:"noFeed",google:()=>({body})});
+    const section=googlePanel(page);
+    const reload=page.getByRole("button",{name:"Reload Google Ads report"});
+    await expect(section).toContainText("Contact count withheld for privacy");
+    body={status:"ready",report:{...report,search:{...hidden,verified:0}}};
+    await reload.click();
+    await expect(section).toContainText("No verified contacts");
+    body={status:"ready",report:{...report,search:null,provisional:null}};
+    await reload.click();
+    await expect(section).toContainText("Requires a complete match");
+    await expect(section).not.toContainText("provisional");
+    await expect(section.getByRole("button",{name:/View Search costs/})).toHaveCount(0);
+    body={status:"ready",report:{...report,owner:"private@example.test"}};
+    await reload.click();
+    await expect(page.getByRole("alert")).toContainText("Could not verify Google Ads");
+    await expect(page.locator("body")).not.toContainText("private@example.test");
+    await expect(section).toHaveCount(0);
+    body={status:"unconfigured",report:null};
+    await reload.click();
+    await expect(reload).toHaveCount(0);
+    await expect(cards(page)).toBeVisible();
+    expect(f.errors).toEqual([]);
+  });
+  test("Google Ads delivery polls QC at five minutes, tracks New York midnight and clears on role change",async({page})=>{
+    const report=syntheticGoogle();
+    let reply:ReturnType<Snapshot>={body:{status:"ready",report}};
+    const f=await fixture(page,{ads:true,cockpit:"finance",google:()=>reply,polling:true});
+    const section=googlePanel(page);
+    await expect(section).toContainText("provisional");
+    reply={body:{status:"ready",report:{...report,provisional:null}}};
+    await page.clock.fastForward(301000);
+    await expect.poll(()=>f.googleReads.length).toBe(2);
+    await expect(section).not.toContainText("provisional");
+    await page.clock.setSystemTime(new Date("2026-12-29T05:01:00Z"));
+    await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+    await expect.poll(()=>f.googleReads.length).toBeGreaterThanOrEqual(3);
+    await expect(section).toContainText("1 day behind");
+    reply={body:{},status:403};
+    await page.evaluate(()=>(window as unknown as {changeActor:(v:object)=>void}).changeActor({id:"staff-b",role:"loan_exec"}));
+    await expect.poll(()=>f.googleReads.at(-1)?.actor).toBe("staff-b");
+    await expect(section).toHaveCount(0);
+    await expect(cards(page)).toBeVisible();
+    expect(f.errors).toEqual([]);
+  });
   test("Opt-in Search visits stay separate from file costs and follow staff access, scope and dates", async ({page},info)=>{
     const row = {content:"core_en",page:"direct",locale:"en",device:"wide",campaign_id:"90071992547409931234",
       ad_group_id:"456",ad_id:"90071992547409930009",visits:48,apply:28,amount:36,init:17,contact:null};

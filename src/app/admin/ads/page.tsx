@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@/components/design-system/Icon";
 import { ApiError } from "@/lib/api";
@@ -9,6 +9,7 @@ import { acquisitionPath, canGroupWeeks, isAcquisition, PRODUCTS, sourcesFor, ty
 import { cohort } from "./metrics";
 import { Workspace, type Panel } from "./Workspace";
 import { MetaSpendPanel } from "./MetaSpendPanel";
+import { GoogleSpendPanel } from "./GoogleSpendPanel";
 import { SearchPanel } from "./SearchPanel";
 import s from "./cockpit.module.css";
 import { ActionIcon } from "@/components/ds/ActionIcon";
@@ -89,6 +90,7 @@ export default function AdsPage() {
 }
 
 function Ads({actor}:{actor:string}) {
+  const acquisitionHeading=useRef<HTMLHeadingElement>(null);
   const [period,setPeriod]=useState<FilesOverviewPeriod>({preset:"current_month"});
   const [today,setToday]=useState(filesOverviewToday);
   const [product,setProduct]=useState<Product>("ultraflex");
@@ -132,6 +134,16 @@ function Ads({actor}:{actor:string}) {
     [...windowData.sources,...windowData.campaigns].some(r=>r.metrics.hidden.length>0));
   useEffect(()=>{ if(data===null) setOriginal(true); },[data]);
   const legacy=original||data===null;
+  function viewSearchCosts(closed: FilesOverviewRange) {
+    const target=acquisitionPath({product:"ultraflex",source:"google_search",range:closed,compare:false});
+    if (!target) return;
+    void client.invalidateQueries({queryKey:["acquisition-report",actor,target],exact:true});
+    setPeriod({preset:"custom",...closed});
+    setProduct("ultraflex");setSource("google_search");setCompare(false);setWeekly(false);
+    setPanel("Costs");changeMetric("spend_usd");
+    acquisitionHeading.current?.focus();
+    acquisitionHeading.current?.scrollIntoView({block:"center"});
+  }
   function refresh() {
     void report.refetch();
     for (const prefix of ["application-funnel","ultraflex-offer","ultraflex-search"])
@@ -142,9 +154,12 @@ function Ads({actor}:{actor:string}) {
     <div className={s.root}>
       <h1>Ads</h1>
       {!(report.error instanceof ApiError && [401, 403].includes(report.error.status)) &&
-        <MetaSpendPanel key={actor} actor={actor}/>}
+        <>
+          <GoogleSpendPanel actor={actor} today={today} open={!legacy&&data ? viewSearchCosts : undefined}/>
+          <MetaSpendPanel key={actor} actor={actor}/>
+        </>}
       <div className={s.heading}>
-        <h2>QC acquisition</h2>
+        <h2 ref={acquisitionHeading} tabIndex={-1}>QC acquisition</h2>
         <div className={s.tools}>
           {!legacy&&data?.delivery?.origin==="reviewed_snapshot"&&range.to>=today&&<button type="button" className={s.action}
             onClick={()=>{
