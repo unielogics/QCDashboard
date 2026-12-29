@@ -108,8 +108,11 @@ export function assistantStatus(item: ResponseItem) {
 
 export function canAct(item: ResponseItem, actorId: string, action: ResponseAction) {
   if (!item.allowed_actions.includes(action)) return false;
+  if (action === "attempt" || action === "connected" || action === "callback_done") {
+    if (!item.verified || item.suppressed || item.status !== "open" || item.owner_id !== actorId) return false;
+  }
   if (action === "callback_done") {
-    return item.owner_id === actorId && !!item.callback_requested_at && !item.callback_completed_at && item.status === "open";
+    return !!item.callback_requested_at && !item.callback_completed_at;
   }
   return action !== "manual";
 }

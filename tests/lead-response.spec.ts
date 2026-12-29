@@ -243,6 +243,7 @@ test("Messages opens the queue, exact file and separate truthful human actions",
   await button(page,"Copy resume link").click();
   expect(await page.evaluate(() => Reflect.get(window, "copied"))).toBe(resume);
   await button(page,"Record attempt").click();
+  await expect(page.getByText(/separately verified QC channel with permission/)).toBeVisible();
   await expect(button(page,"Confirm my attempt")).toBeVisible();
   expect(f.writes).toEqual([{action:"claim",version:1}]);
   await button(page,"Confirm my attempt").click();
@@ -437,6 +438,8 @@ test("callback needs current owner and explicit attestation, with separate conve
   await button(page,"Claim").click();
   await button(page,"Record callback").click();
   await expect(page.getByText(/I completed the requested callback/)).toBeVisible();
+  await expect(page.getByText(/separately verified as active and authorized for calls/)).toBeVisible();
+  await expect(page.getByText(/1951/)).toHaveCount(0);
   expect(f.writes).toEqual([{action:"claim",version:1}]);
   await button(page,"Confirm callback").click();
   await expect(page.getByText("Callback logged · 15s")).toBeVisible();
@@ -445,6 +448,22 @@ test("callback needs current owner and explicit attestation, with separate conve
   await expect(button(page,"Record conversation")).toBeVisible();
   await expect(page.getByText(/Conversation logged|Continúe/)).toHaveCount(0);
   expect(f.writes).toEqual([{action:"claim",version:1},{action:"callback_done",version:2}]);
+  expect(f.errors).toEqual([]);
+});
+
+test("opt-out takes precedence over stale contact actions, guidance and old drafts", async ({page}) => {
+  const f = await fixture(page);
+  Object.assign(f.item, { owner_id: "admin", allowed_actions: ["attempt","connected","callback_done","release"],
+    callback_requested_at: started, guidance: "Call 862.384.1951", draft: "Contact QC •1951" });
+  await page.goto(origin + detail);
+  await expect(button(page,"Record callback")).toBeVisible();
+  await expect(page.getByText(/1951/)).toHaveCount(0);
+  f.item.suppressed = true;
+  await button(page,"Refresh").click();
+  await expect(page.getByText("Contact blocked")).toBeVisible();
+  for (const action of ["Record callback","Record conversation","Record attempt","Copy resume link"])
+    await expect(button(page,action)).toHaveCount(0);
+  expect(f.writes).toEqual([]);
   expect(f.errors).toEqual([]);
 });
 

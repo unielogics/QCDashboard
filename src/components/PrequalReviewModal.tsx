@@ -35,6 +35,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useUI } from "@/store/ui";
 import { Icon } from "@/components/design-system/Icon";
 import { QC_FMT } from "@/lib/fmt";
+import { contactPhone } from "@/lib/qcContact";
 import { Btn, CellChip, CG, Field, IconBtn, Input, Linky, Note, Textarea, WarnLine, type ChipTone } from "@/components/ds";
 import {
   useApprovePrequalRequest,
@@ -316,7 +317,7 @@ export function PrequalReviewModal({ open, onClose, request: requestProp, borrow
       letterhead?.officer_title?.trim() ||
       "Qualified Commercial LLC",
     email: currentUser.data?.email?.trim() || null,
-    phone: currentUser.data?.phone?.trim() || null,
+    phone: contactPhone(currentUser.data?.phone) || null,
     signatureUrl: savedSignature?.preview_url ?? null,
   };
   const missingIssuerData = [

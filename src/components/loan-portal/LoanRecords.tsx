@@ -6,6 +6,7 @@ import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { amount, calendarDate, stateLabel } from "@/lib/loanServicing";
 import { loanPath, portalError, type PortalDetail, type Preferences } from "@/lib/loanPortal";
+import { contactPhone, QC_SUPPORT_EMAIL } from "@/lib/qcContact";
 import { PrivateFile } from "./WireFiles";
 import { Status, WireDetails } from "./PortalControls";
 import s from "./portal.module.css";
@@ -105,6 +106,8 @@ export function Documents({ loan }: LoanProps) {
 }
 
 export function SupportLinks({ loan }: LoanProps) {
+  const phone = contactPhone(loan.support.phone);
+  const email = loan.support.email?.trim() || QC_SUPPORT_EMAIL;
   return <section className={s.card + " " + s.support} id="loan-support" tabIndex={-1}>
     <h2>Loan support</h2>
     <Link href={"/messages?loan=" + encodeURIComponent(loan.id)} prefetch={false} className={s.withIcon}>
@@ -112,10 +115,10 @@ export function SupportLinks({ loan }: LoanProps) {
         ? "Read " + loan.support.unread_count + (loan.support.unread_count === 1 ? " new reply" : " new replies")
         : "Message the servicing team"}
     </Link>
-    {loan.support.phone && <a className={s.withIcon} href={"tel:" + loan.support.phone.replace(/[^+\d]/g, "")}>
-      <Icon name="phone" />{loan.support.phone}</a>}
-    {loan.support.email && <a className={s.withIcon} href={"mailto:" + loan.support.email}>
-      <Icon name="mail" />{loan.support.email}</a>}
+    {phone && <a className={s.withIcon} href={"tel:" + phone.replace(/[^+\d]/g, "")}>
+      <Icon name="phone" />{phone}</a>}
+    <a className={s.withIcon} href={"mailto:" + email}>
+      <Icon name="mail" />{email}</a>
   </section>;
 }
 

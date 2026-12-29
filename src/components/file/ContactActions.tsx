@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "@/components/design-system/Icon";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { dialogPortalHost } from "@/lib/dialogStack";
+import { contactPhone } from "@/lib/qcContact";
 
 /** "+17028632888" as "+1 (702) 863-2888"; anything that is not a US number as typed. */
 export function formatPhone(value: string | null | undefined): string {
@@ -30,7 +31,7 @@ export function formatPhone(value: string | null | undefined): string {
 
 /** The tel: link for a number, or null when it is not one worth dialling. */
 export function telHref(value: string | null | undefined): string | null {
-  const raw = (value ?? "").trim();
+  const raw = contactPhone(value);
   const digits = raw.replace(/\D/g, "");
   if (digits.length < 7) return null;
   if (raw.startsWith("+")) return `tel:+${digits}`;
@@ -236,7 +237,7 @@ export function PhoneContact({
   label?: string;
 }) {
   const [copyState, copy] = useCopied();
-  const shown = formatPhone(phone);
+  const shown = formatPhone(contactPhone(phone));
   const dial = telHref(phone);
   if (!shown) {
     return (

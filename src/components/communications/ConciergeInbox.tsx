@@ -7,6 +7,7 @@ import { Btn, CellChip, PageHeader, Panel } from "@/components/ds";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { useAuthedApi } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
+import { mentionsRetiredLine } from "@/lib/qcContact";
 import {
   PAGE_SIZE, conciergeInbox, conciergeLabel, conciergeLink, conciergePath, draftChannel,
   duration, leadClosed, responseClock, scopedItems,
@@ -78,9 +79,10 @@ function QueueRow({ item, actorId, clock }: { item: ConciergeLead; actorId: stri
   </Link>;
 }
 
-type LeadProps = { item: ConciergeLead; actorId: string; clock: Clock; aiAvailable: boolean; refresh: () => Promise<unknown> };
+type LeadProps = { item: ConciergeLead; actorId: string; clock: Clock; aiAvailable: boolean;
+  transport: ConciergePage["transport"]; refresh: () => Promise<unknown> };
 
-function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
+function LeadDetail({ item, actorId, clock, aiAvailable, transport, refresh }: LeadProps) {
   const api = useAuthedApi();
   const inFlight = useRef(false);
   const [busy, setBusy] = useState<ConciergeAction | null>(null);
@@ -88,15 +90,16 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
   const [error, setError] = useState("");
   const mine = item.owner_id === actorId;
   const closed = leadClosed(item);
-  const channel = draftChannel(item);
-  const canRecord = !closed && mine && item.verified && item.callback_requested;
-  const canRecordText = mine && item.can_record_sms === true && channel === "SMS" && !!item.draft && !!item.due_at
+  const channel = mentionsRetiredLine(item.draft) ? null : draftChannel(item);
+  const canRecord = transport?.call === "ready" && !closed && mine && item.verified && item.callback_requested;
+  const canRecordText = transport?.sms === "ready" && mine && item.can_record_sms === true && channel === "SMS" && !!item.draft && !!item.due_at
     && !item.accepted_at && !item.delivered_at && !item.callback_requested;
   const canRetry = mine && channel && item.status === "dead_letter";
   const canManage = !closed && (!item.owner_id || mine);
 
   async function act(action: ConciergeAction) {
     if (!canManage || inFlight.current) return;
+    if ((action === "sms_recorded" && !canRecordText) || (action === "callback_done" && !canRecord)) return;
     inFlight.current = true;
     setBusy(action);
     setError("");
@@ -142,6 +145,7 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
 
     <Panel title="Outreach" sub="Draft only">
       <div className={styles.stack}>
+        <p>Calls and texts are disabled here. Never use a retired, personal or unverified line.</p>
         <div className={styles.row}>
           <CellChip tone={item.sms ? "pet" : "mut"}>SMS {item.sms ? "opted in" : "off"}</CellChip>
           <CellChip tone={item.whatsapp ? "pet" : "mut"}>WhatsApp {item.whatsapp ? "opted in" : "off"}</CellChip>
@@ -158,9 +162,8 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
           </div>}
         </> : <p>No messaging draft available for this file.</p>}
         {item.callback_requested && item.verified && !closed && <>
-          <p>For a requested callback, verify the contact in the file and use the QC business phone ending in 1951 during coverage.</p>
           <div className={styles.row}>
-            <Btn disabled>Call from •1951 unavailable</Btn>
+            <Btn disabled>Calling unavailable</Btn>
             {canRecord && <Btn disabled={!!busy} onClick={() => setAttestVersion(item.version)}>Record completed callback</Btn>}
           </div>
         </>}
@@ -174,7 +177,7 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
         <dl className={styles.facts}>
           {Object.entries(item.progress).map(([key, value]) => <div key={key}><dt>{conciergeLabel(key)}</dt><dd>{conciergeLabel(value)}</dd></div>)}
         </dl>
-        {item.guidance && <div><strong>Secure portal guidance</strong><p lang={item.locale}>{item.guidance}</p></div>}
+        {item.guidance && !mentionsRetiredLine(item.guidance) && <div><strong>Secure portal guidance</strong><p lang={item.locale}>{item.guidance}</p></div>}
       </div>
     </Panel>
 
@@ -196,11 +199,11 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
       </div>
     </Panel>
     <ConfirmDialog open={canRecordText && attestVersion !== null && attestVersion === item.version}
-      title="Record a completed text" body={`I already sent the first SMS for ${fileName(item)} from the authorized QC business line ending in 1951 after checking the contact and permission. This records my action without sending a message or claiming delivery.`}
+      title="Record a completed text" body={`I already sent the first SMS for ${fileName(item)} from a QC line I separately verified as active and authorized for SMS, after checking contact and permission. I used no retired, personal or unverified line. This records my action without sending a message or claiming delivery.`}
       confirmLabel="Confirm SMS already sent" onClose={() => setAttestVersion(null)} busy={!!busy}
       onConfirm={() => void act("sms_recorded")} />
     <ConfirmDialog open={canRecord && attestVersion !== null && attestVersion === item.version}
-      title="Record a staff callback" body={`I completed the requested callback for ${fileName(item)} from the QC business line ending in 1951. This logs the call without dialing.`}
+      title="Record a staff callback" body={`I completed the requested callback for ${fileName(item)} from a QC line I separately verified as active and authorized for calls. I used no retired, personal or unverified line. This logs the call without dialing.`}
       confirmLabel="Confirm completed call" onClose={() => setAttestVersion(null)} busy={!!busy}
       onConfirm={() => void act("callback_done")} />
   </div>;
@@ -236,12 +239,12 @@ export function ConciergeInbox({ authScope, actorId, intakeId }: { authScope: st
       </>}
       meta={data && <>
         <CellChip tone={data.coverage_open ? "ok" : "warn"}>{data.coverage_open ? "Within coverage" : "Outside coverage"}</CellChip>
-        <span>2 staffed minutes · Drafts only · QC •1951</span>
-        <span>SMS {data.transport.sms === "ready" ? "ready" : "blocked"} · Calls blocked · WhatsApp blocked</span>
+        <span>2 staffed minutes · Drafts only</span>
+        <span>SMS {data.transport?.sms === "ready" ? "ready" : "blocked"} · Calls {data.transport?.call === "ready" ? "ready" : "blocked"} · WhatsApp {data.transport?.whatsapp === "ready" ? "ready" : "blocked"}</span>
       </>} />
     {stale ? <p role="alert">The current queue is unavailable. Refresh to check access and activity.</p> :
       !data ? <p role="status">Loading inquiries…</p> :
-      intakeId ? items.length === 1 ? <LeadDetail item={items[0]} actorId={actorId} clock={clock} aiAvailable={data.ai_available} refresh={query.refetch} /> :
+      intakeId ? items.length === 1 ? <LeadDetail item={items[0]} actorId={actorId} clock={clock} aiAvailable={data.ai_available} transport={data.transport} refresh={query.refetch} /> :
         <p>No concierge inquiry is available for this file.</p> :
         <div className={styles.stack}>
           <ResponseMetrics metrics={data.metrics} health={data.health} />

@@ -14,6 +14,7 @@ import {
   type ResponseAction, type ResponseItem, type ResponseMetrics, type ResponsePage,
 } from "@/lib/leadResponse";
 import { responseInbox, responseLink } from "@/lib/leadResponseLinks";
+import { mentionsRetiredLine } from "@/lib/qcContact";
 import styles from "./LeadResponse.module.css";
 
 function timestamp(value: string | null) {
@@ -70,9 +71,9 @@ const owner = (item: ResponseItem, actor: string) =>
 const review = {
   release: ["Hand off", "Return this file to the duty team. The original deadline stays in place.", "Confirm handoff"],
   takeover: ["Take over", "Replace the current owner and acknowledge this file. Coordinate with the previous owner before making contact.", "Confirm takeover"],
-  attempt: ["Record attempt", "I personally made a meaningful contact attempt using an authorized channel and the QC line ending in 1951. A claim, a draft, an automated message or a receipt does not qualify.", "Confirm my attempt"],
-  callback_done: ["Record callback", "I completed the requested callback from the authorized QC line ending in 1951. I will record a two-way conversation separately if we spoke.", "Confirm callback"],
-  connected: ["Record conversation", "I personally had a two-way conversation with this applicant through an authorized channel. I verified their identity before discussing the file.", "Confirm conversation"],
+  attempt: ["Record attempt", "I personally attempted contact through a separately verified QC channel with permission. I used no retired, personal or unverified line. Claims, drafts, automated messages and receipts do not count.", "Confirm my attempt"],
+  callback_done: ["Record callback", "I completed the requested callback from a QC line I separately verified as active and authorized for calls. I used no retired, personal or unverified line. This only logs the completed call. I will record a two-way conversation separately if we spoke.", "Confirm callback"],
+  connected: ["Record conversation", "I personally had a two-way conversation through a separately verified, authorized QC channel. I used no retired, personal or unverified line. I verified the applicant’s identity before discussing the file.", "Confirm conversation"],
   close: ["Close task", "End active follow-up for this task. This keeps the response history and leaves the application unchanged.", "Confirm close"],
   resume: ["Resume task", "Return this task to the duty queue. Review its history before making contact.", "Confirm resume"],
   manual: ["Add to queue", "Create a response task for this existing file and alert the duty team. This does not authorize customer contact.", "Confirm add"],
@@ -132,12 +133,12 @@ function FileGuidance({ item }: { item: ResponseItem }) {
   const [state, copy] = useCopied();
   const resume = safeResume(item);
   const canDraft = item.status === "open" && item.verified && !item.suppressed
-    && (item.channel === "sms" || item.channel === "whatsapp") && !!item.draft;
+    && (item.channel === "sms" || item.channel === "whatsapp") && !!item.draft && !mentionsRetiredLine(item.draft);
   return <Panel title="Application progress" sub={item.locale === "es" ? "Spanish" : "English"}>
     <div className={styles.stack}>
       <strong>{conciergeLabel(item.stage)}</strong>
       <p>Missing · {item.missing.map(conciergeLabel).join(", ") || "None listed"}</p>
-      <p>{item.guidance}</p>
+      {!mentionsRetiredLine(item.guidance) && <p>{item.guidance}</p>}
       {canDraft && <>
         <strong>{conciergeLabel(item.channel)} draft</strong>
         <blockquote className={styles.draft}>{item.draft}</blockquote>
@@ -173,7 +174,7 @@ function Detail(props: ItemProps) {
         <p>This queue grants no contact permission. Record only work you already performed. Logging an attempt alone keeps the timer running.</p>
         <div className={styles.row}>
           <Btn disabled>Call</Btn><Btn disabled>Text</Btn>
-          <span>Calling and messaging blocked until QC •1951 is verified for this channel.</span>
+          <span>Calls and texts are disabled here. Never use a retired, personal or unverified line.</span>
         </div>
       </div>
     </Panel>

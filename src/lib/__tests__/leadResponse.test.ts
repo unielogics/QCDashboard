@@ -80,6 +80,12 @@ describe("Lead Response Center", () => {
     expect(callbackTime(requested, now(90))).toBe("Callback requested · 10s ago");
     expect(canAct(requested, "staff", "callback_done")).toBe(true);
     expect(canAct(requested, "other", "callback_done")).toBe(false);
+    for (const action of ["attempt","connected","callback_done"] as const) {
+      const legacy = { ...requested, allowed_actions: [action] };
+      expect(canAct({ ...legacy, suppressed: true }, "staff", action)).toBe(false);
+      expect(canAct({ ...legacy, verified: false }, "staff", action)).toBe(false);
+      expect(canAct({ ...legacy, status: "closed" }, "staff", action)).toBe(false);
+    }
     expect(canAct({ ...requested, callback_requested_at: null }, "staff", "callback_done")).toBe(false);
     const called = { ...requested, callback_completed_at: "2026-12-28T15:01:32Z" };
     expect(canAct(called, "staff", "callback_done")).toBe(false);

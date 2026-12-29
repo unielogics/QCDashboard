@@ -63,7 +63,8 @@ async function sampleImage(page: Page) {
 const staffBase = "/loan-portal/staff/first";
 const loanBase = "/loan-portal/loans/first";
 
-async function fixture(page: Page, options: { existing?: boolean; processing?: boolean; retry?: boolean } = {}) {
+async function fixture(page: Page, options: { existing?: boolean; processing?: boolean; retry?: boolean;
+  support?: { email: string | null; phone: string | null } } = {}) {
   const posts: { url:string; body:string }[] = [];
   const image = await sampleImage(page);
   let seen = false;
@@ -127,7 +128,7 @@ async function fixture(page: Page, options: { existing?: boolean; processing?: b
           const scheduled = first && sequence === 5 ? 5075000 : 75000;
           return {id:"i" + sequence,sequence,due_date:"2027-0" + sequence + "-05",amount_cents:scheduled,paid_cents:paid,remaining_cents:scheduled-paid,status:paid===scheduled?"paid":paid?"partial":sequence===1?"due_today":"upcoming"};
         }),
-        support:{email:"help@example.test",phone:"800-555-0100"},preferences:{email:true,sms:false},
+        support:options.support ?? {email:"help@example.test",phone:"800-555-0100"},preferences:{email:true,sms:false},
         reports:submitted && first ? [reportCustomer()] : [],
         history:confirmed ? [{id:"report",method:"wire",status:"received",amount_cents:100000,credited_cents:100000,receipt_path:loanBase + "/receipts/report",date:"2027-01-05",allocations:[{sequence:1,component:"interest",amount_cents:75000},{sequence:2,component:"interest",amount_cents:25000}]}] : [],
         documents:[{title:"Signed agreement",download_path:loanBase + "/documents/agreement"}],
@@ -319,6 +320,22 @@ test("processing ACH prevents approval and settings save the per-loan method", a
   await page.getByRole("button",{name:"Save allocation settings"}).click();
   await expect(page.getByText("Allocation settings saved · Version 2")).toBeVisible();
   expect(JSON.parse(posts[0].body)).toMatchObject({version:1,extra_principal_method:"recast",allocation_order:["fees","interest","principal"]});
+});
+
+for (const [variant, phone] of [
+  ["formatted", "+1 (862) 384-1951"],
+  ["encoded dial link", "tel:%2B18623841951;ext=45"],
+  ["messaging link", "https://api.whatsapp.com/send?phone=18623841951&text=ref1"],
+]) test("loan support omits retired contact and keeps secure support available · " + variant, async ({ page }) => {
+  const posts = await fixture(page, { support: { email: null, phone } });
+  await page.goto(origin + "/portal");
+  await expect(page.getByRole("link", {name:"support@qualifiedcommercial.com"}))
+    .toHaveAttribute("href", "mailto:support@qualifiedcommercial.com");
+  await expect(page.locator('a[href^="tel:"],a[href^="sms:"]')).toHaveCount(0);
+  await expect(page.locator("#loan-support")).not.toContainText("1951");
+  await page.getByRole("link", {name:"Message the servicing team"}).click();
+  await expect(page.getByLabel("Loan support", {exact:true})).toHaveValue("first");
+  expect(posts).toEqual([]);
 });
 
 test("loan support retains the selected loan, routes replies, and keeps applications separate", async ({page}, info) => {

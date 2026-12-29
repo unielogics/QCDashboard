@@ -1,4 +1,5 @@
 import { ActionIcon } from "@/components/ds/ActionIcon";
+import { contactPhone } from "@/lib/qcContact";
 // Self-contained primitives on the shared design tokens (no app imports).
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DESK_ONLY_KEYS, FIELD_BY_KEY, REQUIRED_HINT, SPONSOR_KEYS, TERM_SHEET_KEYS, fieldRequiredNow, isBlank, optionPairs, type FieldDef, type FieldOptions } from "./schema";
@@ -339,7 +340,7 @@ export function Field({ ctx, k, label, kind, options, placeholder, span, scope, 
           // Unconditionally: a manager with no phone on file blanks the field
           // and the callout names them, instead of silently keeping the
           // previous manager's number under this one's name.
-          ctx.set("rm_phone", member.phone ?? "");
+          ctx.set("rm_phone", contactPhone(member.phone));
           // The employer is the manager's linked business relationship profile.
           if (member.company_name) ctx.set("rm_employer", member.company_name);
         }

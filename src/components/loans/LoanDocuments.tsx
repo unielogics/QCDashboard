@@ -10,6 +10,7 @@ import { ExecutedContractPicker } from "@/components/servicing/ExecutedContractP
 import { Btn, BtnLink, Callout, Loading, Panel, Sub } from "@/components/ds";
 import { useAuthedApi, useCurrentUser } from "@/hooks/useApi";
 import { amount, calendarDate, type ServicingDetail } from "@/lib/loanServicing";
+import { contactPhone } from "@/lib/qcContact";
 import styles from "@/app/loans/servicing.module.css";
 
 export function LoanDocument({ path, kind = "pdf", title, format = "PDF" }: { path: string; kind?: "signed_url" | "pdf"; title: string; format?: "PDF" | "file" }) {
@@ -84,13 +85,14 @@ function ResourceLink({href, label}: {href?: string | null; label: string}) {
 
 export function LoanReferences({loan, onFiled}: {loan: ServicingDetail; onFiled:()=>Promise<void>}) {
   const contact = loan.contact;
+  const phone = contactPhone(contact?.phone);
   return <aside className={styles.stack} aria-label="Loan records">
     <Panel title="Loan records">
       <div className={styles.resources}>
         {contact && <div className={styles.resource}><div><small>Contact</small>
           <ResourceLink href={contact.href} label={contact.name || loan.borrower_name || "View contact"} />
           {contact.email && <Sub><a href={"mailto:" + contact.email}>{contact.email}</a></Sub>}
-          {contact.phone && <Sub><a href={"tel:" + contact.phone}>{contact.phone}</a></Sub>}</div></div>}
+          {phone && <Sub><a href={"tel:" + phone}>{phone}</a></Sub>}</div></div>}
         {loan.file && <div className={styles.resource}><span>Application file</span><ResourceLink href={loan.file.href} label={loan.file.href ? "Open file" : loan.file.id} /></div>}
         {loan.bucket && (loan.bucket.href ? <div className={styles.resource}><span>Document bucket</span><ResourceLink href={loan.bucket.href} label={loan.bucket.name || "Open bucket"} /></div> : <LinkedBucket profileId={loan.profile_id} bucket={loan.bucket} />)}
         {loan.listings.map((item) => <div key={item.id} className={styles.resource}><div><small>Listing{item.ref ? " · " + item.ref : ""}</small><ResourceLink href={item.href} label={item.name || "View listing"} /></div></div>)}

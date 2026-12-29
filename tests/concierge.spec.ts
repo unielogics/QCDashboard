@@ -66,7 +66,8 @@ function inquiry(): ConciergeLead {
 async function fixture(page: Page, role = "super_admin") {
   const posts: unknown[] = [], requests: string[] = [], errors: string[] = [];
   const item = inquiry();
-  const state = { conflict: false, denied: false, coverage: true, ai: true };
+  const state = { conflict: false, denied: false, coverage: true, ai: true,
+    transport: { sms: "blocked", call: "blocked", whatsapp: "blocked" } };
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
@@ -84,7 +85,7 @@ async function fixture(page: Page, role = "super_admin") {
     if (url.pathname === "/api/v1/communications/concierge" && req.method() === "GET") {
       if (state.denied) return route.fulfill({ status: 403, json: { detail: "sensitive error" } });
       const response: ConciergePage = {
-        now, ai_available: state.ai, coverage_open: state.coverage, transport: { sms: "blocked", call: "blocked", whatsapp: "blocked" },
+        now, ai_available: state.ai, coverage_open: state.coverage, transport: state.transport,
         health: { oldest_seconds: 62, errors: 0, duplicates: 1, paused: true }, items: [item], total: 1,
         metrics: { eligible: 10, contacted: 8, p50_seconds: 31, p90_seconds: 135, within_120_pct: 70, replies: 2,
           reply_p50_seconds: 35, reply_p90_seconds: 101, reply_within_120_pct: 100, submitted: 4, completed: 3, human_review: 1 },
@@ -230,14 +231,36 @@ test("recovery restores a failed draft only, release does not replay it", async 
   expect(f.errors).toEqual([]);
 });
 
+test("blocked channels cannot attest to phone activity or offer outdated guidance", async ({page}) => {
+  const f = await fixture(page);
+  Object.assign(f.item, { owner_id: "staff", can_record_sms: true, channel: "sms", whatsapp: false });
+  await page.goto(origin + detail);
+  await expect(page.getByText(/SMS draft/)).toBeVisible();
+  await expect(page.getByRole("button", {name: "Record completed first SMS"})).toHaveCount(0);
+  f.item.draft = "Call +1 (862) 384-1951. STOP to opt out.";
+  f.item.guidance = "Use QC •1951";
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByText(/No messaging draft/)).toBeVisible();
+  Object.assign(f.item, { callback_requested: true, channel: "callback", sms: false });
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByRole("button", { name: "Calling unavailable" })).toBeDisabled();
+  await expect(page.getByText(/1951/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Record completed callback" })).toHaveCount(0);
+  expect(f.posts).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
 test("a completed staff SMS is attested once without a sender or a delivery claim", async ({ page }) => {
   const f = await fixture(page);
+  f.state.transport.sms = "ready";
   Object.assign(f.item, { can_record_sms: true, channel: "sms", whatsapp: false });
   await page.goto(origin + detail);
+  await expect(page.getByText(/SMS ready · Calls blocked · WhatsApp blocked/)).toBeVisible();
   const button = page.getByRole("button", { name: "Record completed first SMS" });
   await expect(button).toHaveCount(0);
   await page.getByRole("button", { name: "Take over" }).click();
   await button.click();
+  await expect(page.getByText(/separately verified as active and authorized for SMS/)).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(f.posts).toHaveLength(1);
   await button.click();
@@ -251,14 +274,17 @@ test("a completed staff SMS is attested once without a sender or a delivery clai
 
 test("manual callback requires a claim and an explicit attestation, with no dial or send", async ({ page }) => {
   const f = await fixture(page);
+  f.state.transport.call = "ready";
   f.state.coverage = false;
   Object.assign(f.item, { callback_requested: true, callback_at: now, channel: "callback", sms: false, whatsapp: false, handoff: true });
   await page.goto(origin + detail);
+  await expect(page.getByText(/SMS blocked · Calls ready · WhatsApp blocked/)).toBeVisible();
   await expect(page.getByText("Outside coverage").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "Call from •1951 unavailable" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Calling unavailable" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Record completed callback" })).toHaveCount(0);
   await page.getByRole("button", { name: "Take over" }).click();
   await page.getByRole("button", { name: "Record completed callback" }).click();
+  await expect(page.getByText(/separately verified as active and authorized for calls/)).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(f.posts).toHaveLength(1);
   await page.getByRole("button", { name: "Record completed callback" }).click();

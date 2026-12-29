@@ -74,6 +74,7 @@ import { PeopleAccessSection } from "@/components/settings/PeopleAccessSection";
 import { FundingProgramsSection } from "@/components/settings/FundingProgramsSection";
 import { BlueprintConfigurationHealth } from "@/components/settings/FundingProgramBlueprintSettings";
 import { BlueprintBrandingSection, defaultBlueprintBranding } from "@/components/settings/BlueprintBrandingSection";
+import { isRetiredLine } from "@/lib/qcContact";
 import { CreditLinkingSection } from "@/components/settings/CreditLinkingSection";
 import { SignedFormsApprovalSection } from "@/components/settings/SignedFormsApprovalSection";
 import { ChatgptProductFeedSection } from "@/components/settings/ChatgptProductFeedSection";
@@ -313,6 +314,10 @@ export default function SettingsPage() {
 
   const handleSaveSection = async (sectionKey: keyof AppSettingsData) => {
     if (!draft || !canEdit) return;
+    if (sectionKey === "blueprint_branding" && isRetiredLine(draft.blueprint_branding?.support_phone)) {
+      flash("Clear the retired phone number before saving.", true);
+      return;
+    }
     try {
       const saved = await update.mutateAsync({ [sectionKey]: draft[sectionKey] } as Parameters<typeof update.mutateAsync>[0]);
       // Take the server's echo of the block we just sent. If the backend
@@ -2217,7 +2222,7 @@ function withDefaults(data: AppSettingsData): AppSettingsData {
       show_ltv_toggle: true,
     },
     letterhead: data.letterhead ?? defaultLetterhead(),
-    blueprint_branding: { ...defaultBlueprintBranding(), ...data.blueprint_branding },
+    blueprint_branding: defaultBlueprintBranding(data.blueprint_branding),
     email_footer: data.email_footer ?? defaultEmailFooter(),
     file_updates: data.file_updates ?? defaultFileUpdates(),
     auto_review: { ...defaultAutoReview(), ...(data.auto_review ?? {}) },
