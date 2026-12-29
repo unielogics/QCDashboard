@@ -94,12 +94,12 @@ test.beforeAll(async () => {
   css = result.outputFiles.find((file: { path: string }) => file.path.endsWith(".css")).contents;
 });
 
-async function fixture(page: Page, access: "dual" | "funding" | "audit" | "loans" | "audit-loans" | "all" = "dual", locale = "en") {
+async function fixture(page: Page, access: "dual" | "funding" | "audit" | "loans" | "audit-loans" | "all" = "dual", locale = "en", role?: string) {
   const funding = ["dual", "funding", "all"].includes(access);
   const hasAudit = ["dual", "audit", "audit-loans", "all"].includes(access);
   const loans = ["loans", "audit-loans", "all"].includes(access);
   const viewer = {
-    id: "viewer", role: hasAudit && !funding ? "dealer" : "client", name: "Alex Test", ui_locale: locale,
+    id: "viewer", role: role ?? (hasAudit && !funding ? "dealer" : "client"), name: "Alex Test", ui_locale: locale,
     account_status: "active", can_access_funding: funding, can_access_audit: hasAudit,
     can_access_loans: loans, loan_portal_enabled: loans,
     account_types: [...(funding ? ["funding"] : []), ...(hasAudit ? ["audit"] : []), ...(loans ? ["loans"] : [])],
@@ -138,6 +138,28 @@ async function fixture(page: Page, access: "dual" | "funding" | "audit" | "loans
     return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script>window.viewer=${JSON.stringify(viewer)};</script><script src="/fixture.js"></script>` });
   });
 }
+
+test("multi-console staff can switch from the Funding header at phone and desktop widths", async ({ page }) => {
+  await fixture(page, "dual", "en", "loan_exec");
+  await page.goto(origin + "/pipeline");
+  const trigger = page.getByRole("button", { name: "Switch view" });
+  await expect(trigger).toBeInViewport();
+  await expect(trigger).toHaveAccessibleDescription("Funding");
+  await trigger.click();
+  const menu = page.getByRole("menu", { name: "Switch view" });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await expect(menu.getByRole("menuitem", { name: "Funding" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "Audit" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(audit + "/");
+});
+
+test("single-console staff have no redundant switcher", async ({ page }) => {
+  await fixture(page, "funding", "en", "regional_manager");
+  await page.goto(origin + "/pipeline");
+  await expect(page.getByRole("button", { name: "Alerts" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Switch view" })).toHaveCount(0);
+});
 
 test("clients with both products start in Audit and keep explicit loan and application destinations", async ({ page }) => {
   await fixture(page);
