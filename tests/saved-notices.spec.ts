@@ -42,7 +42,7 @@ test("successful notice closes after three seconds but Alerts retains read/unrea
   await expect(page.getByText("Saved and updated.", { exact: true })).toBeVisible();
   await page.clock.runFor(2900); await expect(page.getByLabel("Background saves", { exact: true })).toBeVisible();
   await page.clock.runFor(200); await expect(page.getByLabel("Background saves", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: /general notifications/i }).click();
+  await page.getByRole("button", { name: /^(\d+ unread )?(general )?notifications$/i }).click();
   const alert = page.getByRole("article", { name: "Example balance saved" }); await expect(alert).toBeVisible();
   await alert.getByRole("button", { name: "Mark read", exact: true }).click(); await expect(alert).toHaveCount(0);
   await page.getByRole("button", { name: "All", exact: true }).click(); await expect(alert).toContainText("Read");
@@ -58,7 +58,7 @@ test("saving and uncertain errors never auto-dismiss or become success alerts", 
   await page.evaluate(() => { window.fixtureSaveMode = "error"; window.finishSave(); });
   await expect(page.getByText("Not confirmed saved. Review your retained draft.", { exact: true })).toBeVisible();
   await page.clock.runFor(10_000); await expect(page.getByRole("button", { name: "Confirm save", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "General notifications", exact: true }).click(); await expect(page.getByRole("article")).toHaveCount(0);
+  await page.getByRole("button", { name: /^(general )?notifications$/i }).click(); await expect(page.getByRole("article")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 test("cross-tab notices use exact scope, dedupe event IDs, expire, and remain linked in Alerts", async ({ page }) => {
@@ -71,7 +71,7 @@ test("cross-tab notices use exact scope, dedupe event IDs, expire, and remain li
   }, cross);
   await expect(page.getByText("Changes were saved in another tab.", { exact: true })).toHaveCount(1);
   await page.clock.runFor(3100); await expect(page.getByText("Changes were saved in another tab.", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: /general notifications/i }).click();
+  await page.getByRole("button", { name: /^(\d+ unread )?(general )?notifications$/i }).click();
   const alert = page.getByRole("article", { name: "Changes saved in another tab" }); await expect(alert).toHaveCount(1);
   await alert.getByRole("button", { name: /View file/ }).click();
   expect(await page.evaluate(() => window.destinations)).toEqual(["/files/intake-a/workspace?tool=forms"]);
@@ -85,7 +85,7 @@ test("account changes clear private alert history and suppress late old-session 
   await expect(page.getByText("Saving… You can continue working.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Switch account", exact: true }).click(); await page.evaluate(() => window.finishSave()); await page.waitForTimeout(50);
   await expect(page.getByLabel("Background saves", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "General notifications", exact: true }).click(); await expect(page.getByRole("article")).toHaveCount(0); expect(errors).toEqual([]);
+  await page.getByRole("button", { name: /^(general )?notifications$/i }).click(); await expect(page.getByRole("article")).toHaveCount(0); expect(errors).toEqual([]);
 });
 test("same-page navigation awaits all retained tool guards and exposes pending state", async ({ page }) => {
   const errors = await setup(page); await page.evaluate(() => { window.fixtureHoldFlush = true; });

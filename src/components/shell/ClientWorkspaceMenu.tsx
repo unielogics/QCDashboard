@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import styles from "./TopBar.module.css";
 import { PageActionMenu, type PageActionMenuItem } from "@/components/ds/PageActionMenu";
 import { APPLICATIONS_PATH, LOAN_FILES_PATH, LOAN_PORTAL_PATH, NEW_APPLICATION_PATH } from "@/lib/clientWorkspaces";
 
@@ -22,6 +23,12 @@ export function ClientWorkspaceMenu({ auditUrl, locale, funding = true, servicin
   const active = pathname === LOAN_PORTAL_PATH || !funding ? (es ? "Préstamos" : "Loans") : pathname === APPLICATIONS_PATH ? applications
     : pathname === NEW_APPLICATION_PATH ? (es ? "Nueva solicitud" : "New application")
     : loans;
-  return <PageActionMenu items={items} showLabel triggerLabel={active}
+  const compact = active === loans && es ? "Expedientes"
+    : active === applications ? (es ? "Solicitudes" : "Applications")
+    : pathname === NEW_APPLICATION_PATH ? (es ? "Solicitar" : "Apply") : active;
+  return <PageActionMenu items={items} showLabel triggerLabel={<span title={active}>
+      <span className={styles.fullWorkspace}>{active}</span>
+      <span className={styles.shortLabel}>{compact}</span>
+    </span>}
     label={es ? "Cambiar de espacio de trabajo" : "Switch workspace"} />;
 }

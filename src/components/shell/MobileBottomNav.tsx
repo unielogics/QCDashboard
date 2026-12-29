@@ -2,21 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { useCurrentUser, useGoogleConnection } from "@/hooks/useApi";
-import { isActive, navForUser, type NavItem } from "./nav.config";
+import { isActive, navForUser } from "./nav.config";
+import { mobileNavigation } from "./mobileNavigation";
 import { ToolsDrawer } from "./ToolsDrawer";
 import { useNavBadges } from "./useNavBadges";
-
-function uniqueItems(items: NavItem[]): NavItem[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    if (seen.has(item.href)) return false;
-    seen.add(item.href);
-    return true;
-  });
-}
 
 export function MobileBottomNav() {
   const pathname = usePathname() || "/";
@@ -26,15 +18,11 @@ export function MobileBottomNav() {
   const nav = navForUser(user);
   const badges = useNavBadges(user?.role);
 
-  const items = useMemo(
-    () =>
-      uniqueItems(
-        nav.groups
-          .flatMap((group) => group.items)
-          .filter((item) => item.requires !== "gmail" || Boolean(googleConn?.gmail_connected)),
-      ),
-    [googleConn?.gmail_connected, nav.groups],
-  );
+  const { items, overflow } = mobileNavigation(nav, !!googleConn?.gmail_connected);
+  const more = [...overflow, ...nav.tools];
+  const extraCount = overflow.flatMap(group => group.items)
+    .reduce((sum, item) => sum + (item.badge ? badges[item.badge] ?? 0 : 0), 0);
+  const moreActive = more.some(group => group.items.some(item => isActive(item, pathname)));
 
   return (
     <>
@@ -44,24 +32,28 @@ export function MobileBottomNav() {
             const active = isActive(item, pathname);
             const count = item.badge ? badges[item.badge] ?? 0 : 0;
             return (
-              <Link key={item.href} href={item.href} className={active ? "on" : ""}>
+              <Link key={item.href} href={item.href} className={active ? "on" : ""}
+                aria-label={item.label} aria-current={active ? "page" : undefined}>
                 <span className="mobile-bottom-nav-icon">
                   <Icon name={item.icon} size={18} />
                   {count > 0 ? <span className="mobile-bottom-nav-badge">{count > 99 ? "99+" : count}</span> : null}
                 </span>
-                <span>{item.label}</span>
+                <span>{item.href === "/" ? "Home" : item.href === "/client/dealer-intakes" ? "Readiness" : item.label}</span>
               </Link>
             );
           })}
-          {nav.tools.length > 0 ? (
-            <button type="button" onClick={() => setToolsOpen(true)}>
-              <span className="mobile-bottom-nav-icon"><Icon name="more" size={18} /></span>
+          {more.length > 0 ? (
+            <button type="button" className={moreActive || toolsOpen ? "on" : ""}
+              aria-haspopup="dialog" aria-expanded={toolsOpen} onClick={() => setToolsOpen(true)}>
+              <span className="mobile-bottom-nav-icon"><Icon name="more" size={18} />
+                {extraCount > 0 && <span className="mobile-bottom-nav-badge">{extraCount > 99 ? "99+" : extraCount}</span>}
+              </span>
               <span>More</span>
             </button>
           ) : null}
         </div>
       </nav>
-      <ToolsDrawer open={toolsOpen} onClose={() => setToolsOpen(false)} groups={nav.tools} />
+      <ToolsDrawer open={toolsOpen} onClose={() => setToolsOpen(false)} groups={more} badges={badges} />
     </>
   );
 }

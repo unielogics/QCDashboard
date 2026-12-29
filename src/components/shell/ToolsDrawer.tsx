@@ -16,16 +16,21 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { restoreTransientFocus } from "@/lib/focusManagement";
 import type { ToolGroup } from "./nav.config";
+import type { NavBadges } from "./useNavBadges";
+import { usePathname } from "next/navigation";
 
 export function ToolsDrawer({
   open,
   onClose,
   groups,
+  badges,
 }: {
   open: boolean;
   onClose: () => void;
   groups: ToolGroup[];
+  badges?: NavBadges;
 }) {
+  const pathname = usePathname();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -87,6 +92,7 @@ export function ToolsDrawer({
         <div className="hd mb">
           <h2>All tools</h2>
           <span className="lede">Everything not on your daily desk.</span>
+          {badges && <button type="button" className="btn iconbtn" onClick={onClose} aria-label="Close tools"><Icon name="x" size={18} /></button>}
         </div>
 
         <div className="grid">
@@ -99,12 +105,14 @@ export function ToolsDrawer({
               <div className="lbl toolgrp">{g.label}</div>
               <div className="grid cols-auto g6">
                 {g.items.map((it) => (
-                  <Link key={it.href} href={it.href} className="toollink" onClick={() => onCloseRef.current()}>
+                  <Link key={it.href} href={it.href} className="toollink"
+                    aria-current={pathname === it.href ? "page" : undefined} onClick={() => onCloseRef.current()}>
                     <Icon name={it.icon} size={17} />
                     <span className="grow">
                       <b>{it.label}</b>
                       {it.desc && <span className="sub">{it.desc}</span>}
                     </span>
+                    {it.badge && badges?.[it.badge] ? <span className="cnt sm">{badges[it.badge]}</span> : null}
                   </Link>
                 ))}
               </div>

@@ -10,12 +10,6 @@ import { useCurrentUser } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
 import { isReferralPartner } from "@/lib/roleAccess";
 
-// The ⌘K palette. Restyled onto `.panel` / `.panel-h` / `.pick` / `.kbd`;
-// the scrim and its top-anchored placement stay inline because a command
-// palette hangs from the top of the viewport, which no class in the sheet
-// describes, and it sits at z-index 100 — deliberately above `.drawer-scrim`
-// (60) so it can be opened from inside a dialog.
-
 export default function GlobalSearch() {
   const open = useUI((s) => s.searchOpen);
   const setOpen = useUI((s) => s.setSearchOpen);
@@ -26,7 +20,7 @@ export default function GlobalSearch() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const { data: user } = useCurrentUser();
   const isDealerPartner = isReferralPartner(user?.role);
-  const { data: groups } = useGlobalSearch(isDealerPartner ? "" : q);
+  const { data: groups, isFetching, isError, refetch } = useGlobalSearch(isDealerPartner ? "" : q);
 
   useEffect(() => { if (!open) setQ(""); }, [open]);
 
@@ -103,13 +97,7 @@ export default function GlobalSearch() {
   if (!open) return null;
 
   return (
-    <div
-      onClick={() => setOpen(false)}
-      style={{
-        position: "fixed", inset: 0, background: "rgba(15,23,32,0.34)", zIndex: 820,
-        display: "flex", alignItems: "flex-start", justifyContent: "center", paddingTop: "10vh",
-      }}
-    >
+    <div className="cmdk-scrim" onClick={() => setOpen(false)}>
       <div
         ref={dialogRef}
         role="dialog"
@@ -118,8 +106,6 @@ export default function GlobalSearch() {
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className="panel cmdk"
-        // The palette's own measurements, not a system step.
-        style={{ width: 720, maxHeight: "70vh" }}
       >
         <div className="panel-h">
           <Icon name="search" size={16} />
@@ -131,7 +117,13 @@ export default function GlobalSearch() {
             className="grow cmdk-in"
             aria-label="Search"
           />
-          <button type="button" onClick={() => setOpen(false)} aria-label="Close search" className="btn sm iconbtn">
+          {q && <button type="button" onClick={() => {
+            setQ("");
+            searchInputRef.current?.focus({ preventScroll: true });
+          }} aria-label="Clear search" className="cmdk-clear">
+            <Icon name="x" size={16} />
+          </button>}
+          <button type="button" onClick={() => setOpen(false)} aria-label="Close search" className="btn sm iconbtn cmdk-close">
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -153,7 +145,15 @@ export default function GlobalSearch() {
               </div>
             </div>
           )}
-          {!isDealerPartner && groups?.length === 0 && q.trim().length >= 2 && (
+          {!isDealerPartner && q.trim().length >= 2 && !groups && isFetching && (
+            <div className="cmdk-empty sub" role="status">Searching…</div>
+          )}
+          {!isDealerPartner && q.trim().length >= 2 && isError && (
+            <div className="cmdk-empty" role="alert">
+              Couldn’t load search results. <button type="button" className="btn sm" onClick={() => void refetch()}>Try again</button>
+            </div>
+          )}
+          {!isDealerPartner && !isError && groups?.length === 0 && q.trim().length >= 2 && (
             <div className="cmdk-empty sub">
               No matches for &ldquo;{q}&rdquo;.
             </div>

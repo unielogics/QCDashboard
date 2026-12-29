@@ -1609,13 +1609,36 @@ button.pick { width: 100%; text-align: left; }
 .topsearch > .grow { text-align: left; }
 .themebtn-l { white-space: nowrap; }
 
+@media (min-width: 761px) and (max-width: 900px) {
+  /* Tablet keeps the sidebar, but the only brand link lives in the header. */
+  .app .side > .brand { display: none; }
+  .app .side > .navtoggle { width: 44px; height: 44px; margin-block: 8px; }
+}
 @media (max-width: 760px) {
-  .app, .app.app--collapsed { display: block; height: 100vh; }
+  .app, .app.app--collapsed { display: block; min-height: 100dvh; }
   .app .side { display: none; }
-  .app > div:nth-child(2) { height: 100vh; }
-  .content--wide { max-width: none; --pad-y: 14px; --pad-x: 14px; }
-  .content { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
-  .top { display: none; }
+  .app > div:nth-child(2) { height: 100dvh; }
+  .content--wide { max-width: none; --pad-y: 16px; --pad-x: 12px; }
+  .content { padding-bottom: calc(92px + env(safe-area-inset-bottom)); scroll-padding-bottom: 92px; }
+  .content .pagehead { margin-bottom: 18px; }
+  .pagehead .ckrow { gap: 8px; }
+  .pagehead .ckrow > :not(.sp) { min-width: 0; max-width: 100%; }
+  .pagehead h1, .pagehead h1.dashboard-greeting { font-size: 25px; line-height: 1.16; letter-spacing: -.025em; overflow-wrap: anywhere; }
+  .pagehead .lede, .dashboard-head .ckrow > .sub { font-size: 13px; line-height: 1.5; }
+  .pagehead .lede { margin-top: 6px; }
+  .pagehead .ckrow .btn, .panel-h .btn, .content .table-workspace__focus-button {
+    min-height: 44px; min-width: 44px; justify-content: center;
+    border-radius: 10px; font-size: 13px; line-height: 1.25;
+  }
+  .content :is(input, select, textarea).field { min-height: 44px; max-width: 100%; font-size: 16px; }
+  .content .kpis { gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr)); }
+  .content .kpi { border-radius: 12px; padding: 12px; }
+  .content .kpi .knum { font-size: clamp(20px, 5vw, 25px); white-space: normal; overflow-wrap: anywhere; }
+  .content .pipeline-economics-card { border-radius: 12px; padding: 14px; }
+  .content .pipeline-economics-earnings { grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; }
+  .content .panel-h { padding: 12px 14px; gap: 8px; }
+  .content .panel-b { padding: 14px; }
+  .content .panel-h :is(h2, h3) { overflow-wrap: anywhere; }
 }
 
 .mobile-bottom-nav { display: none; }
@@ -1628,42 +1651,51 @@ button.pick { width: 100%; text-align: left; }
     bottom: 0;
     z-index: 55;
     display: block;
-    padding: 7px 10px calc(7px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--line2);
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: blur(14px);
-    box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.18);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: 0 -4px 14px rgba(15, 23, 32, 0.05);
   }
   .mobile-bottom-nav-scroll {
     display: flex;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    gap: 2px;
   }
-  .mobile-bottom-nav-scroll::-webkit-scrollbar { display: none; }
   .mobile-bottom-nav a,
   .mobile-bottom-nav button {
-    min-width: 72px;
-    flex: 0 0 auto;
+    min-width: 0;
+    flex: 1 1 0;
     border: 0;
-    border-radius: 14px;
-    padding: 7px 9px 6px;
+    border-radius: 10px;
+    padding: 5px 1px;
+    min-height: 48px;
     background: transparent;
     color: var(--muted);
     text-decoration: none;
     font: inherit;
     font-size: 10.5px;
-    font-weight: 800;
+    font-weight: 600;
     line-height: 1.15;
     display: grid;
     place-items: center;
     gap: 3px;
     cursor: pointer;
   }
-  .mobile-bottom-nav a.on {
-    background: var(--accent-100);
-    color: var(--accent);
+  .mobile-bottom-nav :is(a, button) > span:last-child {
+    min-width: 0; max-width: 100%; overflow-wrap: anywhere;
   }
+  .mobile-bottom-nav :is(a, button).on {
+    background: var(--sunken);
+    color: var(--petrol);
+  }
+  .app .navmore-p {
+    width: calc(100vw - 20px); top: auto; bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 14px; max-height: calc(100dvh - 36px); overscroll-behavior: contain;
+  }
+  .navmore-p .hd { display: flex; align-items: center; justify-content: space-between; }
+  .navmore-p .hd .lede { display: none; }
+  .navmore-p .hd .btn { width: 44px; height: 44px; }
+  .navmore-p .toollink { min-height: 44px; }
+  .navmore-p .toollink[aria-current="page"] { color: var(--petrol); background: var(--sunken); }
   .mobile-bottom-nav-icon {
     position: relative;
     display: inline-grid;
@@ -1712,11 +1744,6 @@ button.pick { width: 100%; text-align: left; }
   .clientfile-row > :nth-child(6),
   .clientfile-row > :nth-child(7) {
     display: none;
-  }
-  .top { flex-wrap: wrap; padding: 10px 14px; gap: 8px; }
-  .topsearch {
-    order: 10; width: 100% !important; flex: 1 0 100%;
-    min-width: 0; justify-content: flex-start;
   }
   .themebtn {
     width: 30px; height: 30px; padding: 0;
@@ -1909,7 +1936,12 @@ button.pick { width: 100%; text-align: left; }
    A dialog that hangs from the TOP of the viewport rather than its middle, at
    a z-index above `.drawer-scrim` so it can be opened from inside a drawer.
    Same shape of exception as `.navmore-p` above. */
-.cmdk { box-shadow: var(--sh2); }
+.cmdk-scrim {
+  position: fixed; inset: 0; z-index: 820; background: rgba(15,23,32,0.34);
+  display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh;
+}
+.cmdk { width: 720px; max-height: 70vh; box-shadow: var(--sh2); }
+.cmdk-clear { display: none; }
 .cmdk-in { font-size: 15px; background: transparent; outline: none; color: var(--ink); }
 .cmdk-b { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
 .cmdk-empty { padding: 24px; text-align: center; }
@@ -1921,6 +1953,35 @@ button.pick { width: 100%; text-align: left; }
 .cmdk-hit-t { font-size: 13px; font-weight: 700; color: var(--ink); }
 .cmdk-f { padding: 10px 16px; border-top: 1px solid var(--line); background: var(--sunken2); }
 .cmdk-f-note { margin-left: auto; font-style: italic; }
+@media (max-width: 900px) {
+  .cmdk-scrim {
+    padding: 8px 10px 0;
+    background: linear-gradient(var(--surface) 61px, transparent 61px);
+  }
+  .cmdk-scrim .cmdk {
+    width: 100%; max-height: calc(100dvh - 84px); gap: 6px;
+    border: none; border-radius: 0; background: transparent; box-shadow: none; overflow: visible;
+  }
+  .cmdk .panel-h {
+    flex: none; flex-wrap: nowrap; height: 44px; padding: 0 0 0 10px; gap: 8px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .cmdk .panel-h:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-100); }
+  .cmdk .cmdk-in { font-size: 16px; min-width: 0; padding: 0; border: 0; }
+  .app .cmdk .cmdk-in:focus-visible { outline: none; box-shadow: none; }
+  .cmdk .cmdk-clear, .cmdk .cmdk-close {
+    display: grid; place-items: center; width: 44px; height: 44px;
+    background: transparent; color: var(--muted); border: none; padding: 0;
+  }
+  .cmdk-clear + .cmdk-close { display: none; }
+  .cmdk .cmdk-b {
+    flex: 0 1 auto; background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: var(--sh2); overscroll-behavior: contain; overflow-wrap: anywhere;
+  }
+  .cmdk .cmdk-grp { padding: 6px 0; }
+  .cmdk .pick { min-height: 44px; white-space: normal; }
+  .cmdk .cmdk-f { display: none; }
+}
 /* `.row` is a 10px gap; a key and its caption belong closer together. */
 .kbdhint { gap: 6px; }
 
@@ -1967,7 +2028,7 @@ button.pick { width: 100%; text-align: left; }
    lets the document grow past the viewport and scroll as a whole. The console
    pins the shell to exactly the viewport so `main.content` is the only
    scroller — otherwise the sticky topbar and `.ckhead` scroll away with it. */
-.app { height: 100vh; }
+.app { height: 100vh; height: 100dvh; }
 
 /* Hidden table headings/captions are positioned absolutely. Keep their
    containing block inside the scroll area so they cannot extend the document

@@ -266,7 +266,7 @@ test("real SSE reconnect refreshes the shell and bell opens only a safe, current
   await page.goto(origin + queue);
   await expect(page.getByText("2 awaiting response · 1 unclaimed")).toBeVisible({ timeout: 5000 });
   expect(f.streams.some(id => /^ready:[0-9]+$/.test(id))).toBe(true);
-  await page.getByRole("button", { name: /unread general notifications/ }).click();
+  await page.getByRole("button", { name: /unread (general )?notifications/ }).click();
   const signal = page.getByRole("dialog").getByRole("button", {name:/Lead response needed/});
   await expect(signal).toHaveCount(1);
   await expect(page.getByText(/private marker/)).toHaveCount(0);
@@ -277,7 +277,7 @@ test("real SSE reconnect refreshes the shell and bell opens only a safe, current
   await page.evaluate(() => { Object.assign(window, {actor:"broker"}); window.dispatchEvent(new Event("actor")); });
   await expect(page.getByText(/Lead response unavailable/)).toBeVisible();
   await expect(page.getByText(/awaiting response|Continúe/)).toHaveCount(0);
-  await page.getByRole("button", { name: /unread general notifications/ }).click();
+  await page.getByRole("button", { name: /unread (general )?notifications/ }).click();
   await expect(page.getByText(/private marker|Lead response needed/)).toHaveCount(0);
   expect(f.errors).toEqual([]);
 });
