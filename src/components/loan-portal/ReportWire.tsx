@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { amount, calendarDate, dollarsToCents } from "@/lib/loanServicing";
-import { loanPath, portalError, type LoanPreview, type PortalDetail, type PreviewRequest, type WireReport } from "@/lib/loanPortal";
+import { loanPath, portalError, type LoanPreview, type PortalDetail, type PreviewRequest, type TransferMethod, type WireReport } from "@/lib/loanPortal";
 import { WireProof } from "./WireFiles";
 import { AchLocked, LoanSummary, useWireCommand } from "./PortalControls";
 import s from "./portal.module.css";
@@ -31,7 +31,7 @@ function AllocationPreview({ loan, cents, principal, userId }: {
   const data = preview.data;
   return <section aria-live="polite" className={s.notice}>
     <h3>Estimated after confirmation</h3>
-    {preview.error ? <p>{portalError(preview.error, "Estimate unavailable. Staff will verify how the wire applies.")}</p>
+    {preview.error ? <p>{portalError(preview.error, "Estimate unavailable. Staff will verify how the transfer applies.")}</p>
       : !data || settled !== cents ? <p>Calculating…</p>
       : <>
         <dl className={s.pairs}>
@@ -51,9 +51,13 @@ function AllocationPreview({ loan, cents, principal, userId }: {
   </section>;
 }
 
-export function ReportWire({ loan, userId, onCancel, onSaved }: {
+export function ReportWire({ loan, userId, onCancel, onSaved, initialMethod }: {
+  initialMethod: TransferMethod;
   loan: PortalDetail; userId: string; onCancel: () => void; onSaved: (report: WireReport) => void;
 }) {
+  const [method, setMethod] = useState(initialMethod);
+  const isAch = method === "ach";
+  const unavailable = !loan.can_report || (isAch && !loan.ach_available);
   const due = loan.amount_due_cents ?? (loan.past_due_cents || loan.next_due_cents || 0);
   const [value, setValue] = useState(due > 0 ? (due / 100).toFixed(2) : "");
   const [date, setDate] = useState(loan.as_of.slice(0, 10));
@@ -66,11 +70,12 @@ export function ReportWire({ loan, userId, onCancel, onSaved }: {
   const firstDay = loan.closed_on.slice(0, 10);
   const today = loan.as_of.slice(0, 10);
   const command = useWireCommand(loanPath(loan.id) + "/reports", onSaved);
-  const valid = loan.can_report && cents && file && reference.trim() && date >= firstDay && date <= today;
+  const valid = !unavailable && cents && file && reference.trim() && date >= firstDay && date <= today;
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!cents || !file || (!valid && !command.uncertain)) return;
     void command.send({
+      transfer_method: method,
       amount_cents: cents, sent_on: date, reference: reference.trim(), proof: file,
       extra_to_principal: directToPrincipal, idempotency_key: crypto.randomUUID(),
     });
@@ -80,13 +85,19 @@ export function ReportWire({ loan, userId, onCancel, onSaved }: {
       <Icon name="arrowL" />Loan overview
     </button></div>
     <header className={s.heading}>
-      <h1>Report a wire payment</h1>
-      <p>Enter the details of a wire you’ve already sent. We’ll confirm receipt before applying it to your loan.</p>
+      <h1>{isAch ? "Report a bank ACH payment" : "Report a wire payment"}</h1>
+      <p>Report a transfer you’ve already sent through your bank. We’ll confirm receipt before applying it to your loan.</p>
     </header>
     <div className={s.split}>
       <form className={s.card} onSubmit={submit} onChange={command.clearError}>
         <fieldset disabled={command.locked} className={s.stack}>
           <h2 className={s.stepTitle}><span>1</span>Transfer details</h2>
+          {(loan.ach_available || isAch) && <label>Transfer method
+            <select aria-label="Transfer method" value={method} onChange={event => setMethod(event.target.value as TransferMethod)}>
+              <option value="wire">Wire</option>
+              <option value="ach" disabled={!loan.ach_available}>Bank ACH</option>
+            </select>
+          </label>}
           <div className={s.fields}>
             <label>Amount sent ($)
               <input type="text" aria-label="Amount sent" inputMode="decimal" required value={value}
@@ -102,7 +113,7 @@ export function ReportWire({ loan, userId, onCancel, onSaved }: {
             : <label className={s.check}><input type="checkbox" checked={principal} onChange={e => setPrincipal(e.target.checked)} />
               Apply any extra to principal and recalculate future payments
             </label>)}
-          <label>Bank wire reference
+          <label>{isAch ? "Bank ACH reference" : "Bank wire reference"}
             <input required autoComplete="off" placeholder="Reference from your bank" value={reference}
               maxLength={200} onChange={e => setReference(e.target.value)} />
           </label>
@@ -116,7 +127,7 @@ export function ReportWire({ loan, userId, onCancel, onSaved }: {
           <WireProof file={file} onChange={proof => { setFile(proof); command.clearError(); }} disabled={command.locked} />
         </fieldset>
         <AllocationPreview loan={loan} cents={cents} principal={directToPrincipal} userId={userId} />
-        {!loan.can_report && <p role="alert" className={s.warning}>Reporting is unavailable for this loan. Contact support for assistance.</p>}
+        {unavailable && <p role="alert" className={s.warning}>Reporting is unavailable for this transfer. Contact support for assistance.</p>}
         {command.error && <p role="alert" className={s.error}>{command.error}</p>}
         <div className={s.row}>
           <button type="button" className={s.secondary} disabled={command.locked} onClick={onCancel}>Cancel</button>

@@ -19,6 +19,7 @@ test.beforeAll(async () => {
     alias: { "@": path.join(root, "src") }, external: ["/images/*", "/fonts/*", "/icons/*"],
     define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(origin) },
     plugins: [{ name: "staff-session", setup(build: { onResolve: Function; onLoad: Function }) {
+      build.onResolve({ filter: /^@\/components\/loan-portal\/CustomerPortalSettings$/ }, () => ({ path: "CustomerPortalSettings", namespace: "tools" }));
       build.onResolve({ filter: /^@\/components\/loans\/(LoanPayments|LoanDocuments|LoanCollectionPolicy|LoanCommunications|LoanEconomics)$/ }, (args: { path: string }) => ({ path: args.path.split("/").at(-1), namespace: "tools" }));
       build.onLoad({ filter: /.*/, namespace: "tools" }, (args: { path: string }) => ({ resolveDir: root, loader: "tsx", contents: `export function ${args.path === "LoanDocuments" ? "LoanReferences" : args.path}(){return <div>Existing staff tool</div>}` }));
       build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "router", namespace: "fixture" }));
@@ -77,8 +78,10 @@ async function setup(page: Page, options: { uploadFailure?: boolean; memberError
     if (apiPath === base + "/documents" && method === "GET") return json({ bucket: { id: "bucket-1", name: "Pilot Hotel documents" }, items: [nativeDocument, ...[...linked].map(id => ({ id: "bucket:" + id, kind: "bucket", title: id === "file-new" ? "Investor update.txt" : "Appraisal.pdf", file_name: "Appraisal.pdf", content_type: "application/pdf", size_bytes: 1024, created_at: "2026-12-02", can_unlink: true, bucket_file_id: id, download_kind: "signed_url", download_path: base + "/documents/bucket%3A" + id + "/url" }))] });
     if (apiPath === base + "/document-candidates") {
       const q = url.searchParams.get("q") ?? "";
-      return json({ items: q && !"appraisal.pdf".includes(q.toLowerCase()) ? [] : [{ id: "file-a", file_name: "Appraisal.pdf", content_type: "application/pdf", size_bytes: 1024, created_at: "2026-11-01", linked: linked.has("file-a") }], has_more: false });
+      return json({ items: q && !"appraisal.pdf".includes(q.toLowerCase()) ? [] : [{ id: "file-a", file_name: "Appraisal.pdf", content_type: "application/pdf", size_bytes: 1024, created_at: "2026-11-01", preview_path: "/application-profiles/profile-1/evidence/files/file-a/url", linked: linked.has("file-a") }], has_more: false });
     }
+    if (apiPath === "/application-profiles/profile-1/evidence/files/file-a/url" && method === "GET")
+      return json({ url: "https://files.example.test/preview.pdf", expires_in: 60 });
     if (apiPath === base + "/documents/upload-init") return json({ file_id: "file-new", upload_url: origin + "/storage/new-file", required_headers: { "Content-Type": "text/plain" } });
     if (apiPath === base + "/documents/upload-complete") {
       completionCalls++;
@@ -138,10 +141,16 @@ test("shared documents link and unlink while exact loan documents stay automatic
   await page.getByRole("tab", { name: "Investor documents", exact: true }).click();
   await expect(page.getByText("Accepted terms v2", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Unlink investor document Accepted/ })).toHaveCount(0);
-  await page.getByLabel("Bucket file", { exact: true }).selectOption("file-a");
+  const trigger = page.getByRole("button", { name: "Bucket file", exact: true });
+  const picker = page.getByRole("dialog", { name: "Bucket file file picker" });
+  await trigger.click();
+  await picker.getByRole("option", { name: /Appraisal\.pdf/ }).click();
+  await picker.getByRole("button", { name: "Use file", exact: true }).click();
   await page.getByRole("button", { name: "Link selected file" }).click();
   await expect(page.getByRole("button", { name: "Unlink investor document Appraisal.pdf" })).toBeVisible();
-  await expect(page.getByRole("option", { name: /Appraisal.pdf · already shared/ })).toHaveJSProperty("disabled", true);
+  await trigger.click();
+  await expect(picker.getByRole("option", { name: /Appraisal\.pdf.*Already shared/ })).toBeDisabled();
+  await picker.getByRole("button", { name: "Cancel", exact: true }).click();
   const popupEvent = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Open investor document Appraisal.pdf" }).click();
   const popup = await popupEvent;
@@ -184,6 +193,7 @@ test("underwriters retain staff tools without investor management tabs or reques
   await page.goto(origin + "/loans/servicing/facility-1?underwriter=1");
   await expect(page.getByRole("tab", { name: "Payments", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: /Investor/ })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Customer access" })).toHaveCount(0);
   expect(fixture.calls.some(call => call.path.startsWith("/capital/"))).toBeFalsy();
 });
 

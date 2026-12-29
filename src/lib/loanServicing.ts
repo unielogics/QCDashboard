@@ -49,7 +49,7 @@ export interface ServicingInstallment {
   can_record_manual: boolean; manual_blocker: string | null;
 }
 export interface ServicingPayment {
-  id: string; installment_id: string; method: "manual" | "plaid_ach" | "client_credit" | "wire"; amount_cents: number;
+  id: string; installment_id: string; method: "manual" | "plaid_ach" | "client_credit" | "wire" | "external_ach"; amount_cents: number;
   status: string; date: string; reference: string | null; proof_path?: string | null;
   credited_cents: number; refunded_cents?: number; component?: string;
 }

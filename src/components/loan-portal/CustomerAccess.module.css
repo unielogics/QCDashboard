@@ -1,0 +1,20 @@
+.panel { display:grid; gap:16px; padding:20px; background:var(--surface,#fff); border:1px solid var(--line,#dfe5ed); border-radius:14px; min-width:0; }
+.heading,.identity { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.heading h2 { margin:0 0 6px; font-size:18px; }
+.heading p,.identity p { margin:0; color:var(--muted,#64748b); font-size:13px; overflow-wrap:anywhere; }
+.identity h3 { margin:0 0 5px; font-size:15px; overflow-wrap:anywhere; }
+.customer { display:grid; gap:14px; padding:16px; border:1px solid var(--line,#dfe5ed); border-radius:10px; min-width:0; }
+.facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:0; }
+.facts dt { color:var(--muted,#64748b); font-size:12px; margin-bottom:4px; }
+.facts dd { margin:0; font-size:13px; font-weight:600; }
+.status,.enabled { border-radius:20px; background:var(--sunken,#f1f5f9); padding:5px 9px; font-size:12px; font-weight:600; }
+.enabled { background:#e5f5ed; color:#17653d; }
+.notice { padding:12px; background:#fff7e7; border:1px solid #efddb2; border-radius:8px; color:#725015; font-size:13px; line-height:1.5; }
+.notice a { color:inherit; text-decoration:underline; }
+.hint { margin:0; font-size:12px; line-height:1.5; color:var(--muted,#64748b); }
+.actions { display:flex; flex-wrap:wrap; gap:8px; }
+.primary,.secondary { min-height:40px; border:1px solid var(--line,#dfe5ed); padding:9px 12px; border-radius:8px; background:var(--surface,#fff); color:var(--ink,#17283f); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.primary { background:var(--accent,#176ac4); border-color:var(--accent,#176ac4); color:#fff; }
+.primary:disabled,.secondary:disabled { cursor:default; opacity:.55; }
+.primary:focus-visible,.secondary:focus-visible { outline:2px solid var(--accent,#176ac4); outline-offset:2px; }
+@media(max-width:600px) { .panel,.customer { padding:14px; } .facts { grid-template-columns:1fr; gap:10px; } .facts > div { display:flex; justify-content:space-between; gap:16px; } .primary,.secondary { min-height:44px; } .actions > button { flex:1; } }

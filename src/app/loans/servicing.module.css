@@ -1,7 +1,12 @@
 .page {display: grid; gap: 16px; min-width: 0; align-content: start;}
 .metrics {margin: 0;}
 .loanTabs {display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);}
-.loanTabs button {padding: 10px 12px; border-radius: 7px; color: var(--muted); font-weight: 650; font-size: 13px;}
+.loanTabs button {padding: 10px 12px; border-radius: 7px; border: 0; background: transparent; cursor: pointer; color: var(--muted); font-weight: 650; font-size: 13px; font-family: inherit;}
+.loanTabs button:hover {color: var(--accent); background: var(--sunken);}
+@media (max-width: 680px) {
+  .loanTabs {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 6px;}
+  .loanTabs button {min-height: 44px; height: 100%; padding: 7px 5px; line-height: 1.3;}
+}
 .loanTabs button[aria-selected="true"] {color: var(--accent); background: var(--accent-100);}
 .loanTabs button:focus-visible {outline: 2px solid var(--accent); outline-offset: 2px;}
 .loanTabPanel {min-width: 0; scroll-margin-top: 16px;}

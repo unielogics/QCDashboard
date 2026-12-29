@@ -35,7 +35,7 @@ describe("wire transport", () => {
     vi.stubGlobal("fetch", fetchMock);
     const body = reportForm({
       amount_cents: 12507, extra_to_principal: false, reference: "A-7", proof: pdf,
-      sent_on: "2026-10-18", idempotency_key: "wire-id",
+      sent_on: "2026-10-18", idempotency_key: "wire-id", transfer_method: "wire",
     });
     await api("/loan-portal/loans/id/reports", { method: "POST", body, authToken: "fixture" });
     const options: RequestInit = fetchMock.mock.calls[0][1];
@@ -45,6 +45,7 @@ describe("wire transport", () => {
     expect(body.get("extra_to_principal")).toBe("false");
     expect(body.get("proof")).toBe(pdf);
     expect(body.get("idempotency_key")).toBe("wire-id");
+    expect(body.get("transfer_method")).toBe("wire");
     await api("/loan-portal/loans/id/preview", { method: "POST", body: "{}" });
     expect(fetchMock.mock.calls[1][1].headers).toEqual({ "Content-Type": "application/json" });
   });
