@@ -40,6 +40,9 @@ export function NotificationCenter() {
     const remote = counts.data?.unread_counts?.[key];
     return remote === undefined ? key === "general" && localUnread ? localUnread : undefined : remote + (key === "general" ? localUnread : 0);
   };
+  const total = GROUPS.reduce((sum, item) => sum + (unreadCount(item.key) ?? 0), 0);
+  const mobileGroup = unreadCount("general") ? "general"
+    : GROUPS.find(item => unreadCount(item.key))?.key ?? "general";
   const feed = useNotificationFeed(open, status);
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
@@ -75,13 +78,17 @@ export function NotificationCenter() {
     };
   }, [open]);
 
-  function toggle(key: NotificationGroup, button: HTMLButtonElement) {
-    trigger.current = button;
+  function selectGroup(key: NotificationGroup) {
     setError(null);
     markAllRead.reset();
-    if (open === key) { setOpen(null); return; }
     setStatus((unreadCount(key) ?? 0) > 0 ? "unread" : "all");
     setOpen(key);
+  }
+
+  function toggle(key: NotificationGroup, button: HTMLButtonElement) {
+    trigger.current = button;
+    if (open === key) { setOpen(null); return; }
+    selectGroup(key);
   }
 
   function openNotification(item: Notification) {
@@ -109,6 +116,16 @@ export function NotificationCenter() {
 
   return (
     <div ref={wrapper} className={styles.center}>
+      <button type="button" className={cx("btn", styles.bell)}
+        aria-label={total ? `${total} unread notifications` : counts.isError ? "Notifications, count unavailable" : "Notifications"}
+        title="Notifications" aria-haspopup="dialog" aria-expanded={!!open}
+        aria-controls={open ? "notification-center-panel" : undefined}
+        onClick={event => toggle(open ?? mobileGroup, event.currentTarget)}>
+        <Icon name="bell" size={18} />
+        {total > 0 || counts.isError ? (
+          <span aria-hidden="true">{total > 99 ? "99+" : total || "!"}</span>
+        ) : null}
+      </button>
       <div className={styles.triggers} role="group" aria-label="Communication and general alerts">
         {GROUPS.map((item) => {
           const count = unreadCount(item.key);
@@ -138,6 +155,15 @@ export function NotificationCenter() {
             </div>
             <button className="btn sm iconbtn" type="button" aria-label="Close alerts" onClick={() => { setOpen(null); trigger.current?.focus(); }}><Icon name="x" size={14} /></button>
           </header>
+          <div className={styles.channels} role="group" aria-label="Notification channels">
+            {GROUPS.map(({ key, label }) => {
+              const count = unreadCount(key);
+              return <button key={key} type="button" aria-pressed={open === key}
+                onClick={() => { if (open !== key) selectGroup(key); }}>
+                {label}{count ? <span>{count > 99 ? "99+" : count}</span> : null}
+              </button>;
+            })}
+          </div>
           <div className={styles.toolbar}>
             <div className="seg" role="group" aria-label="Alert status">
               <button className={status === "unread" ? "on" : ""} type="button" aria-pressed={status === "unread"} onClick={() => setStatus("unread")}>Unread</button>
@@ -152,7 +178,7 @@ export function NotificationCenter() {
           </div>
           {markAllRead.isError ? <div className={styles.error} role="alert">Could not mark these alerts read. Try again.</div> : null}
           {error ? <div className={styles.error} role="alert">{error}</div> : null}
-          <div className={styles.list} aria-busy={feed.isFetching}>
+          <div key={open} className={styles.list} aria-busy={feed.isFetching}>
             {feed.isPending ? <div className={styles.empty}>Loading alerts…</div> : null}
             {feed.isError ? <div className={styles.empty} role="alert">
               Alerts could not be loaded.

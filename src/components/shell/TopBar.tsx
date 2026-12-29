@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { QCMark } from "@/components/QCMark";
 import { Icon } from "@/components/design-system/Icon";
 import { useUI } from "@/store/ui";
 import {
@@ -14,7 +16,7 @@ import { usePrimaryShortcutLabel } from "@/lib/platformShortcuts";
 import { cx } from "@/components/ds";
 import { ConsoleSwitcher } from "./ConsoleSwitcher";
 import { ClientWorkspaceMenu } from "./ClientWorkspaceMenu";
-import { clientWorkspaces } from "@/lib/clientWorkspaces";
+import { clientWorkspaces, LOAN_PORTAL_PATH } from "@/lib/clientWorkspaces";
 import { NotificationCenter } from "./NotificationCenter";
 import styles from "./TopBar.module.css";
 
@@ -41,6 +43,7 @@ export default function TopBar() {
   // (but they're not borrowers, so the "borrower-view" badge below stays
   // client-only).
   const isDealerPartner = isReferralPartner(user?.role);
+  const es = user?.ui_locale === "es";
   const pendingTasks = tasks.filter((task) => task.status === "pending").length;
 
   useEffect(() => {
@@ -56,6 +59,13 @@ export default function TopBar() {
 
   return (
     <header ref={header} className={cx("top", styles.bar)}>
+      <Link
+        href={servingOnly ? LOAN_PORTAL_PATH : isDealerPartner ? "/broker/ai-underwriter-leads" : "/"}
+        className={styles.home}
+        aria-label={servingOnly ? (es ? "Inicio de préstamos" : "Loans home") : (es ? "Inicio de Funding" : "Funding home")}
+      >
+        <QCMark size={34} />
+      </Link>
       {/* Sidebar collapse toggle (lifted from sidebar footer to topbar per design) */}
       <button
         type="button"
@@ -63,18 +73,19 @@ export default function TopBar() {
         aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         aria-pressed={collapsed}
         title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        className="btn sm iconbtn"
+        className={cx("btn sm iconbtn", styles.collapse)}
       >
         <Icon name="filter" size={14} />
       </button>
 
-      {/* Search trigger — fixed-width 360px per design */}
       {!servingOnly && <button
         type="button"
         onClick={() => isDealerPartner ? router.push("/broker/buckets") : setSearchOpen(true)}
         className={cx("btn topsearch", styles.search)}
+        aria-haspopup={isDealerPartner ? undefined : "dialog"}
       >
         <Icon name="search" size={14} />
+        <span className={styles.shortLabel}>{es ? "Buscar" : "Search"}</span>
         <span className="grow">{isDealerPartner ? "Search your files and document rooms…" : "Search loans, clients, properties…"}</span>
         {!isDealerPartner ? <span className="kbd">{searchShortcutLabel}</span> : null}
       </button>}
@@ -87,7 +98,7 @@ export default function TopBar() {
         </span>
       )}
 
-      <span className="sp" />
+      <span className={cx("sp", !servingOnly && styles.spacer)} />
 
       {!fixedLight && <button
         type="button"
@@ -95,7 +106,7 @@ export default function TopBar() {
         aria-label={theme === "dark" ? "Switch to light theme" : "Switch to Obsidian theme"}
         aria-pressed={theme === "dark"}
         title={theme === "dark" ? "Light theme" : "Obsidian theme"}
-        className={cx("btn", "sm", "themebtn", theme === "dark" && "tone-acc")}
+        className={cx("btn", "sm", "themebtn", styles.tool, theme === "dark" && "tone-acc")}
       >
         <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
         <span className="themebtn-l">{theme === "dark" ? "Light" : "Obsidian"}</span>
@@ -116,10 +127,11 @@ export default function TopBar() {
           type="button"
           onClick={() => setAiOpen(!aiOpen)}
           aria-pressed={aiOpen}
-          className={cx("btn", aiOpen && "tone-pet")}
+          className={cx("btn", styles.tool, aiOpen && "tone-pet")}
+          aria-label={pendingTasks > 0 ? `Elara, ${pendingTasks} pending` : "Elara"}
         >
           <Icon name="bolt" size={14} />
-          Elara
+          <span>Elara</span>
           {!aiOpen && pendingTasks > 0 && <span className="cnt sm pet">{pendingTasks}</span>}
         </button>
       )}

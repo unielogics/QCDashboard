@@ -41,6 +41,7 @@ export interface NavGroup {
 }
 
 export interface ToolItem {
+  badge?: BadgeKey;
   label: string;
   icon: string;
   href: string;

@@ -53,13 +53,14 @@ test.beforeAll(async () => {
       import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
       import { usePathname } from "next/navigation";
       import TopBar from "@/components/shell/TopBar";
+      import GlobalSearch from "@/components/shell/GlobalSearch";
       import Profile from "@/app/profile/page";
       import Settings from "@/app/profile/notifications/page";
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       function App() {
         const path = usePathname();
         return path.startsWith("/profile") ? <main className="content content--wide">
-          {path === "/profile" ? <Profile/> : <Settings/>}</main> : <TopBar/>;
+          {path === "/profile" ? <Profile/> : <Settings/>}</main> : <><TopBar/><GlobalSearch/></>;
       }
       createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><App/></QueryClientProvider>);
     ` },
@@ -122,6 +123,10 @@ async function fixture(page: Page, actor = "admin") {
       return route.fulfill({ json: state.preferences });
     }
     if (url.pathname === "/api/v1/ai-tasks") return route.fulfill({ json: [] });
+    if (url.pathname === "/api/v1/search") return route.fulfill({ json: [{
+      client_id: "client-1", client_name: "Sample Company",
+      items: [{ id: "loan-1", kind: "loan", title: "Sample Company term loan" }],
+    }] });
     if (url.pathname === "/api/v1/notifications") {
       const items = [
         { id: "example-1", title: "New QC file", deep_link: "/files/example", event_type: "qc_new_lead" },
@@ -300,7 +305,7 @@ test("the Alerts bell opens QC file, report and contact destinations and marks o
   const state = await fixture(page);
   await page.goto(origin + "/bell");
   for (const [title, destination] of [["New QC file", "/files/example"], ["QC daily activity", "/admin/ai-underwriter-leads"], ["New contact request", "/clients/example"]]) {
-    await page.getByRole("button", { name: /unread general notifications/ }).click();
+    await page.getByRole("button", { name: /unread (general )?notifications/ }).click();
     if (title === "QC daily activity") {
       await expect(page.getByRole("dialog").getByText(/^New files 3/)).toHaveCSS("white-space", "pre-line");
     }
@@ -308,4 +313,38 @@ test("the Alerts bell opens QC file, report and contact destinations and marks o
     await expect(page).toHaveURL(origin + destination);
   }
   await expect.poll(() => state.marked).toEqual(["/api/v1/notifications/example-1/read", "/api/v1/notifications/example-2/read", "/api/v1/notifications/example-3/read"]);
+});
+
+test("mobile header keeps search and three notification channels in one row", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile-390");
+  const state = await fixture(page);
+  await page.goto(origin + "/bell");
+  const bell = page.getByRole("button", { name: "3 unread notifications" });
+  const search = page.getByRole("button", { name: "Search", exact: true });
+  const dialog = page.getByRole("dialog");
+  for (const width of [320, 390, 820]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(page.getByRole("link", { name: "Funding home" })).toHaveAttribute("href", "/");
+    await expect(bell).toBeVisible();
+    expect((await page.locator("header.top").boundingBox())!.height).toBeLessThanOrEqual(62);
+    await search.click();
+    const input = dialog.getByRole("textbox", { name: "Search" });
+    await expect(input).toBeFocused();
+    expect((await dialog.boundingBox())!.width).toBeGreaterThanOrEqual(width - 24);
+    await input.fill("Sample");
+    await expect(dialog.getByText("Sample Company term loan")).toBeVisible();
+    await dialog.getByRole("button", { name: "Clear search" }).click();
+    await expect(input).toHaveValue("");
+    await dialog.getByRole("button", { name: "Close search" }).click();
+    await bell.click();
+    for (const channel of ["SMS", "Email", "Alerts"]) {
+      const button = dialog.getByRole("group", { name: "Notification channels" }).getByRole("button", { name: new RegExp(channel) });
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+    }
+    await expect(dialog.getByText("QC daily activity")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await dialog.getByRole("button", { name: "Close alerts" }).click();
+  }
+  expect(state.marked).toEqual([]);
 });
