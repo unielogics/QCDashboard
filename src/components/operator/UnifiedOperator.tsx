@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { TableWorkspace } from "@/components/ds/TableWorkspace";
 import { fileHref } from "@/lib/fileRoutes";
 import { Role } from "@/lib/enums.generated";
-import { AcquisitionFilter, SourceBadge } from "@/components/file/FileAcquisition";
+import { AcquisitionFilter, SourceBadge, FieldAttribution } from "@/components/file/FileAcquisition";
 import { PublicPage, ReviewBadges } from "./PipelineReview";
 import { playbookHref, reviewHref, sourceHref, sourcePath, REVIEW_FILTERS, type DeliveryFilter, type ReviewFilter } from "@/lib/pipelineReviews";
 import styles from "./PipelineReview.module.css";
@@ -224,6 +224,20 @@ export function UnifiedOperatorFilters({
   );
 }
 
+function FileActivity({row}:{row: UnifiedFileRow}) {
+  function stamp(value?:string|null) {
+    if(!value || !Number.isFinite(Date.parse(value)))return null;
+    return new Date(value).toLocaleString("en-US",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+  }
+  const added=stamp(row.created_at), changed=stamp(row.updated_at);
+  const business = row.business_name && row.business_name !== (row.title||row.label) ? row.business_name : null;
+  return <div className="sub" style={{marginBlock:4,whiteSpace:"normal",overflowWrap:"anywhere"}}>
+    {business && <div>{business}</div>}
+    {added && <div>Added {added}</div>}
+    {changed && changed!==added && <div>Updated {changed}</div>}
+  </div>;
+}
+
 export function UnifiedFilesTable({
   rows,
   empty = "No files match these filters.",
@@ -288,10 +302,11 @@ export function UnifiedFilesTable({
             <Link href={operatorFileHref(row)} className="linky" onClick={event => event.stopPropagation()} prefetch={false}>{principalName(row.title || row.label) || "Name needed"}</Link>
             <div className="sub num">{row.ref || row.id}</div>
             <UnifiedFundingAmounts row={row} />
+            <FileActivity row={row} />
             {showOpportunity && <ReviewBadges name={row.title || row.label} source={row} intakeId={row.intake_id} showDelivery={currentUser?.role === Role.SUPER_ADMIN} />}
           </Td>
           <Td><CellChip tone={verticalTone(row.vertical)}>{row.vertical_label}</CellChip></Td>
-          <Td><CellChip tone={originTone(row.origin)}>{row.origin_label}</CellChip>{showOpportunity && <><SourceBadge value={row.acquisition} /><PublicPage source={row} /></>}</Td>
+          <Td><CellChip tone={originTone(row.origin)}>{row.origin_label}</CellChip>{showOpportunity && <><SourceBadge value={row.acquisition} /><FieldAttribution assist={row.field_assist} /><PublicPage source={row} /></>}</Td>
           <Td><UnifiedStageMeter row={row} /></Td>
           {showEconomics ? <Td>
             <div className="file-forecast-cell">
@@ -336,8 +351,9 @@ export function UnifiedFileSummaryCard({ row, onLinkBucketIntake, onEditEconomic
           <CellChip tone={row.health_tone}>{row.health}</CellChip>
         </div>
       </Link>
+      <FileActivity row={row} />
       {showEconomics && <ReviewBadges compact name={row.title || row.label} source={row} intakeId={row.intake_id} showDelivery={currentUser?.role === Role.SUPER_ADMIN} />}
-      {showEconomics && <><SourceBadge value={row.acquisition} /><PublicPage source={row} compact /></>}
+      {showEconomics && <><SourceBadge value={row.acquisition} /><FieldAttribution assist={row.field_assist} /><PublicPage source={row} compact /></>}
       {showEconomics ? <div style={{ marginTop: 10 }}><FileFeeEconomics row={row} compact name={row.title || row.label} {...(row.source_kind === "bucket" && !row.profile_id ? { onEdit: onLinkBucketIntake ? () => onLinkBucketIntake(row) : undefined, actionLabel: `Link funding file for ${row.title || row.label}`, hint: "Link a funding file to set fees and a loan amount." } : { onEdit: onEditEconomics ? () => onEditEconomics(row) : undefined })} /></div> : null}
       <FileClosingMilestone milestone={row.closing_milestone} />
       <FundingOpportunityCell summary={row.funding_opportunity} profileId={row.profile_id} name={row.title || row.label} intakeId={row.intake_id} href={operatorFileHref(row)} onOpen={onOpenOpportunity} />

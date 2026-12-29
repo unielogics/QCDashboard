@@ -24,7 +24,7 @@ test.beforeAll(async () => {
     "@/components/ds": "export const Btn=({children,onClick,disabled})=><button onClick={onClick} disabled={disabled}>{children}</button>;export const Panel=({children,title})=><section><h1>{title}</h1>{children}</section>;export const StatusLine=({children})=><div>{children}</div>;export const PageHeader=()=>null;export const Field=({children,label})=><label>{label}{children}</label>;export const Input=props=><input {...props}/>;",
     "@/components/application/Pfs413Form": "export const Pfs413Form=({value,onChange})=>{window.formMounted=true;return <div>Fictional financial statement editor<label>Existing draft owner<input value={value.owner_name||''} onChange={event=>onChange({...value,owner_name:event.target.value})}/></label></div>};",
   };
-  const keep = new Set(["@/components/room/SecureSsnPanel", "@/components/room/RoomPinFields", "@/components/room/RoomPinSetup", "@/components/room/RoomBrand", "@/components/room/FormRoom", "@/components/QCMark", "@/components/design-system/Icon", "@/components/intake/OnboardingConsent", "@/components/intake/LanguagePickerScreen", "@/components/intake/IntelligenceCharts", "@/components/design-system/cssVars", "@/components/intake/chatActionTargets"]);
+  const keep = new Set(["@/components/room/FieldIdentity", "@/components/room/SecureSsnPanel", "@/components/room/RoomPinFields", "@/components/room/RoomPinSetup", "@/components/room/RoomBrand", "@/components/room/FormRoom", "@/components/QCMark", "@/components/design-system/Icon", "@/components/intake/OnboardingConsent", "@/components/intake/LanguagePickerScreen", "@/components/intake/IntelligenceCharts", "@/components/design-system/cssVars", "@/components/intake/chatActionTargets"]);
   const exports: Record<string, string[]> = {
     "@/components/InlineImages": ["InlineImageStrip"],
     "@/components/application/LockedEvidenceStatus": ["LockedEvidenceBadge"],
@@ -38,7 +38,10 @@ test.beforeAll(async () => {
     import React from'react';import{createRoot}from'react-dom/client';import Room from'@/app/buckets/request/[token]/page';import Dealer from'@/app/dealer-ai-underwriter/page';import RealEstate from'@/app/funding-review/page';import Mca from'@/app/mca-refinance-intake/page';import Pfs from'@/app/client/financial-forms/page';
     window.requests=[];window.childrenMounted=[];window.chosen=new URLSearchParams(location.search).get('configured')==='1';window.failPin=false;window.formMounted=false;window.requirePinOnSubmit=false;
     const ssnDemo=new URLSearchParams(location.search).has("ssns"); window.ssnReceipts=[];
-    const minimal={capabilities:ssnDemo?["secure_ssns"]:[],room_kind:new URLSearchParams(location.search).get('kind')||'application',bucket:{name:'Fictional client file'},recipient_name:'Fictional client',requires_passcode:true,allow_notes:true,passcode_needs_setup:!window.chosen,requested_documents:[],files:[]};
+    const minimal={capabilities:ssnDemo?["secure_ssns"]:[],room_kind:new URLSearchParams(location.search).get('kind')||'application',bucket:{name:'Fictional client file'},recipient_name:'Fictional client',requires_passcode:true,allow_notes:true,passcode_needs_setup:!window.chosen,requested_documents:new URLSearchParams(location.search).has("field")?[
+      {id:"ask-bank",name:"Bank statements",required:false,allow_multiple_files:true,status:"requested",requirement_key:"field_bank"},
+      {id:"ask-id",name:"Photo identification",required:false,allow_multiple_files:true,status:"requested",requirement_key:"field_identity"}
+    ]:[],files:[]};
     const state={business_name:'Fictional client file',owners:[],verification:{ownership_complete:true,ownership_total:100,owner_contact_complete:true,business_banking_complete:true,bank_connection_count:1,bank_statement_months:6,owner_credit_complete:true,required_credit_owner_count:0,completed_credit_owner_count:0},precall:null,capabilities:['application']};
     window.fixtureApi=async(path,init={})=>{const response=await fetch(path.startsWith('/api/')?path:'/api/v1'+path,init);const data=await response.json();if(!response.ok){const error=new Error(typeof data.detail==='string'?data.detail:data.detail?.message||'Fictional request failed');error.body=data;throw error}return data};
     window.fetch=async(url,init={})=>{const pathname=new URL(url,location.origin).pathname;const method=init.method||'GET';const body=init.body?JSON.parse(init.body):null;window.requests.push({path:pathname,method,body});let status=200,data={};
@@ -78,6 +81,27 @@ test.beforeAll(async () => {
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", error => console.log("Fictional PIN browser error:", error.message));
   await page.route("https://required-pin.test/**", route => route.fulfill({ contentType: route.request().url().endsWith("fixture.js") ? "application/javascript" : "text/html", body: route.request().url().endsWith("fixture.js") ? script : "<html><body><div id='root'></div><script src='/fixture.js'></script></body></html>" }));
+});
+
+test("field room protects ID capture and targets the correct bank and identity requests", async ({ page }) => {
+  await page.goto("https://required-pin.test/buckets/request/fictional-room?kind=application&configured=1&field=1&tab=documents");
+  const camera = page.locator('input[capture="environment"]');
+  await expect(camera).toHaveCount(0);
+  await page.getByLabel("Room PIN", { exact: true }).fill("638274");
+  await page.getByRole("button", { name: "Open application room", exact: true }).click();
+  const type = page.getByLabel("Identification type");
+  await expect(type).toBeVisible();
+  await expect(camera).toHaveCount(0);
+  await type.selectOption("state-id");
+  await camera.setInputFiles({name:"fixture.jpg",mimeType:"image/jpeg",buffer:Buffer.from("synthetic")});
+  await page.getByLabel(/Upload bank statement PDFs/).setInputFiles({name:"month.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-test")});
+  const targets=page.locator("select").filter({has:page.locator('option[value="ask-bank"]')});
+  await expect(targets).toHaveCount(2);
+  await expect(targets.first()).toHaveValue("ask-id");
+  await expect(targets.first()).toBeDisabled();
+  await expect(targets.last()).toHaveValue("ask-bank");
+  await expect(targets.last().locator('option[value="ask-id"]')).toHaveCount(0);
+  expect(await page.evaluate(()=>JSON.stringify([sessionStorage,localStorage,location.href]))).not.toMatch(/638274|state-id|month.pdf/);
 });
 
 test("a client shares two masked SSNs from the PIN room", async ({ page }) => {
