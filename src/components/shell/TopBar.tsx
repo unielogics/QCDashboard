@@ -102,7 +102,7 @@ export default function TopBar() {
       </button>}
 
       {/* The same login opens its available consoles and any administrator previews. */}
-      <div className={cx(styles.views, user?.role === Role.SUPER_ADMIN && styles.adminViews, spaces && (spaces.funding || spaces.loans) && styles.clientViews)}>
+      <div className={cx(styles.views, spaces && (spaces.funding || spaces.loans) && styles.clientViews)}>
         {spaces && (spaces.funding || spaces.loans)
           ? <ClientWorkspaceMenu auditUrl={spaces.auditUrl} funding={spaces.funding} servicing={spaces.loans} locale={user?.ui_locale ?? "en"} />
           : <ConsoleSwitcher consoles={user?.consoles} current="funding" role={user?.role} />}

@@ -191,8 +191,16 @@ test("legacy links open the matching firm selector and cross-type firm links can
 
 test("loan executives cannot load firm data from the Super Admin workspace", async ({ page }) => {
   const calls = await open(page, "/", { role: "loan_exec" });
-  await expect(page.getByRole("navigation", { name: "Consoles" }).getByRole("link", { name: "Field Desk" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Switch view" })).toHaveCount(0);
+  const switcher = page.getByRole("button", { name: "Switch view" });
+  await expect(switcher).toHaveText("Funding");
+  await switcher.press("ArrowDown");
+  const menu = page.getByRole("menu", { name: "Switch view" });
+  await expect(menu.getByRole("menuitem", { name: "Funding" })).toHaveAttribute("aria-current", "page");
+  await expect(menu.getByRole("menuitem", { name: "Field Desk" })).toBeFocused();
+  await expect(menu.getByRole("group", { name: "Partner accounts" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(switcher).toBeFocused();
   await page.goto(origin + workspacePath + "?account=broker&firm=" + agency);
   await expect(page.getByText("The partner workspace is available to Super Admins.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "My files" })).toHaveCount(0);
