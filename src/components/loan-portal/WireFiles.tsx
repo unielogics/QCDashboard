@@ -105,7 +105,8 @@ export function WireProof({ file, onChange, disabled, pdfOnly = false }: {
   </div>;
 }
 
-export function PrivateFile({ path, filename, label, preview = false, disabled = false }: {
+export function PrivateFile({ path, filename, label, preview = false, disabled = false, onPreview }: {
+  onPreview?: () => void;
   path: string; filename: string; label: string; preview?: boolean; disabled?: boolean;
 }) {
   const api = useAuthedApi();
@@ -124,6 +125,7 @@ export function PrivateFile({ path, filename, label, preview = false, disabled =
       if (!/^(application\/pdf|image\/(jpeg|webp|png))$/i.test(blob.type.split(";")[0])) throw new Error();
       if (preview) {
         setFile(blob);
+        onPreview?.();
       } else {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);

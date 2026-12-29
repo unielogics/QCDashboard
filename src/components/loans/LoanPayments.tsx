@@ -80,7 +80,7 @@ export function LoanPayments({loan, user}: {loan:ServicingDetail; user:User}) {
       {data.history.length ? <Table keyboardScroll caption="Recorded payments" cols={[{label:"Date"},{label:"Method / reference"},{label:"Amount",align:"r"},{label:"Status"},{label:"Proof"}]}>
         {data.history.slice(historyPage * paymentPageSize, (historyPage + 1) * paymentPageSize).map((entry) => <Tr key={entry.id}>
           <Td>{calendarDate(entry.date)}</Td>
-          <Td>{entry.method === "manual" ? "Manual" : entry.method === "client_credit" ? "Client credit · noncash" : entry.method === "wire" ? "Wire" : "Plaid ACH"}
+          <Td>{entry.method === "manual" ? "Manual" : entry.method === "client_credit" ? "Client credit · noncash" : entry.method === "wire" ? "Wire" : entry.method === "external_ach" ? "Bank ACH" : "Plaid ACH"}
             <Sub>{entry.reference}</Sub>
             {entry.component && <Sub>{stateLabel(entry.component)} allocation · Installment {data.installments.find(row => row.id === entry.installment_id)?.sequence ?? "—"}</Sub>}
           </Td>

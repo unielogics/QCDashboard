@@ -22,6 +22,7 @@ test.beforeAll(async () => {
     alias: { "@": path.join(root, "src") }, external: ["/images/*", "/fonts/*", "/icons/*"],
     define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(origin) },
     plugins: [{ name: "report-staff-session", setup(build: { onResolve: Function; onLoad: Function }) {
+      build.onResolve({ filter: /^@\/components\/loan-portal\/CustomerPortalSettings$/ }, () => ({ path: "CustomerPortalSettings", namespace: "tools" }));
       build.onResolve({ filter: /^@\/components\/loans\/(LoanPayments|LoanDocuments|LoanCollectionPolicy|LoanCommunications|LoanEconomics|LoanInvestorAccess|LoanInvestorDocuments)$/ }, (args: { path: string }) => ({ path: args.path.split("/").at(-1), namespace: "tools" }));
       build.onLoad({ filter: /.*/, namespace: "tools" }, (args: { path: string }) => ({ resolveDir: root, loader: "tsx", contents: `export function ${args.path === "LoanDocuments" ? "LoanReferences" : args.path}(){return <div>Existing staff tool</div>}` }));
       build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: "router", namespace: "fixture" }));
@@ -92,8 +93,9 @@ test("Actions groups the loan tools with keyboard navigation and outside dismiss
   const menu = page.getByRole("menu", { name: "Actions", exact: true });
   const sale = menu.getByRole("menuitem", { name: "List for sale", exact: true });
   const report = menu.getByRole("menuitem", { name: "Print report", exact: true });
-  await expect(menu.getByRole("menuitem")).toHaveCount(2);
-  await expect(sale).toBeFocused();
+  const access = menu.getByRole("menuitem", { name: "Manage customer access", exact: true });
+  await expect(menu.getByRole("menuitem")).toHaveCount(3);
+  await expect(access).toBeFocused();
   const bounds = await menu.boundingBox();
   const viewport = page.viewportSize()!;
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
@@ -103,14 +105,18 @@ test("Actions groups the loan tools with keyboard navigation and outside dismiss
     x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, Math.ceil(tabs!.y + tabs!.height + 12)),
   } });
   await page.keyboard.press("End"); await expect(report).toBeFocused();
-  await page.keyboard.press("Home"); await expect(sale).toBeFocused();
+  await page.keyboard.press("Home"); await expect(access).toBeFocused();
+  await page.keyboard.press("ArrowDown"); await expect(sale).toBeFocused();
   await page.keyboard.press("ArrowDown"); await expect(report).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0); await expect(trigger).toBeFocused();
   await trigger.click(); await expect(menu).toBeVisible();
   await page.mouse.click(2, 2); await expect(menu).toHaveCount(0);
-  await trigger.click(); await expect(sale).toBeFocused();
-  await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
+  await trigger.click(); await expect(access).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab", { name: "Customer access" })).toHaveAttribute("aria-selected", "true");
+  await trigger.click(); await expect(access).toBeFocused();
+  await page.keyboard.press("End"); await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Download investor report" });
   await expect(dialog).toBeVisible();
   await expect(menu).toHaveCount(0);

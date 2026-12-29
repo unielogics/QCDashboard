@@ -11,6 +11,7 @@
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
+.portal.staffSettings {max-width: none;}
 .portal * {min-width: 0;}
 .portal button {font-family: inherit;}
 .portal :is(.textButton, .primary, .reviewLink), .tabs button {border: 0;}
@@ -185,6 +186,7 @@
   .dropHint {display: none;}
   .drop {padding: 12px;}
   .portal .primary {width: 100%;}
+  .overview .actions .secondary {width: 100%;}
   .portal .row .selector {width: 100%;}
   .tabs button {padding: 6px; font-size: 12px;}
   .portal .schedule :is(th, td) {font-size: 12px;}

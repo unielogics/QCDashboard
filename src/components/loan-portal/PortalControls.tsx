@@ -61,6 +61,7 @@ export function Status({ status }: { status: string }) {
 export function WireDetails({ report }: { report: WireReport }) {
   return <div className={s.stack}>
     <dl className={s.pairs}>
+      <dt>Method</dt><dd>{report.transfer_method === "ach" ? "Bank ACH" : "Wire"}</dd>
       <dt>Amount reported</dt><dd>{amount(report.amount_cents)}</dd>
       <dt>Date sent</dt><dd>{calendarDate(report.sent_on)}</dd>
       <dt>Reference</dt><dd>{report.reference}</dd>
@@ -81,7 +82,7 @@ export function WireDetails({ report }: { report: WireReport }) {
 export function AchLocked() {
   return <button className={s.locked} disabled type="button">
     <span className={s.iconBox}><Icon name="lock" size={19} /></span>
-    <span className={s.flex}><strong>ACH payment</strong><small>Currently unavailable</small></span>
+    <span className={s.flex}><strong>In-app ACH payment</strong><small>Currently unavailable</small></span>
     <span className={s.tag}>Locked</span>
   </button>;
 }

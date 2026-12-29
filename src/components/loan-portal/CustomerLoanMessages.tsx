@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Btn, Callout, Loading } from "@/components/ds";
 import { useAuthedApi } from "@/hooks/useApi";
-import { loanLabel, loanPath, portalError, type PortalLoan } from "@/lib/loanPortal";
+import { loanLabel, loanOption, loanPath, portalError, type PortalLoan } from "@/lib/loanPortal";
 import style from "./messages.module.css";
 
 type Thread = PortalLoan & { unread_count: number };
@@ -41,7 +41,7 @@ export function CustomerLoanMessages({ userId, funding, children }: {
         <select aria-label="Loan support" value={active?.id || ""} onChange={e => select(e.target.value)}>
           {!active && <option value="" disabled>Choose a loan</option>}
           {items.map(t => <option key={t.id} value={t.id}>
-            {loanLabel(t)}{t.unread_count ? " · " + t.unread_count + " new" : ""}
+            {loanOption(t)}{t.unread_count ? " · " + t.unread_count + " new" : ""}
           </option>)}
         </select>
       </label>

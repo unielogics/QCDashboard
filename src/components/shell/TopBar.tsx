@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { QCMark } from "@/components/QCMark";
@@ -115,7 +115,7 @@ export default function TopBar() {
       {/* The same login opens its available consoles and any administrator previews. */}
       <div className={cx(styles.views, spaces && (spaces.funding || spaces.loans) && styles.clientViews)}>
         {spaces && (spaces.funding || spaces.loans)
-          ? <ClientWorkspaceMenu auditUrl={spaces.auditUrl} funding={spaces.funding} servicing={spaces.loans} locale={user?.ui_locale ?? "en"} />
+          ? <Suspense fallback={null}><ClientWorkspaceMenu auditUrl={spaces.auditUrl} funding={spaces.funding} servicing={spaces.loans} locale={user?.ui_locale ?? "en"} /></Suspense>
           : <ConsoleSwitcher consoles={user?.consoles} current="funding" role={user?.role} />}
       </div>
 
