@@ -77,6 +77,7 @@ jobs:
           src/lib/__tests__/ultraflexStaff.test.ts
           src/lib/__tests__/concierge.test.ts
           src/lib/__tests__/leadResponse.test.ts
+          src/lib/__tests__/ownerConsent.test.ts
           src/lib/__tests__/workspaceRedirects.test.ts
           src/lib/__tests__/fileStatusDrilldown.test.ts
           src/lib/__tests__/payments.test.ts

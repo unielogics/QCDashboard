@@ -168,6 +168,15 @@ const protectedMiddleware = clerkMiddleware(async (auth, req) => {
   // public origin and only the approved route parameters.
   if (!userId) {
     const { pathname, search } = req.nextUrl;
+    // Clerk signs the user in before sending an authorization request here.
+    // Never copy a stale consent query into a sign-in redirect or its logs.
+    if (pathname === "/oauth/consent") {
+      return new NextResponse("Sign in to QC, then restart the connection from Claude.", {
+        status: 401,
+        headers: { "Cache-Control": "private, no-store", "X-Frame-Options": "DENY",
+          "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow" },
+      });
+    }
     const target = clientSignInTarget(pathname + search, origin);
     if (target) return redirectToSignIn({ returnBackUrl: new URL(target, origin).href });
     return redirectToSignIn();
