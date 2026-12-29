@@ -46,7 +46,7 @@ import opportunityStyles from "./FundingOpportunityList.module.css";
 import { FileTableStatus, FileStatusUndoBar } from "@/components/operator/FileTableStatus";
 import { FileTableEin } from "@/components/file/FileTableEin";
 import { UltraFlexProgressSummary } from "@/components/file/UltraFlexProgressBar";
-import { AcquisitionFilter, SourceBadge } from "@/components/file/FileAcquisition";
+import { AcquisitionFilter, FieldAttribution, SourceBadge } from "@/components/file/FileAcquisition";
 import { adIdQuery, type AcquisitionSource } from "@/lib/fileAcquisition";
 import { PublicPage, ReviewBadges } from "@/components/operator/PipelineReview";
 import { playbookHref, reviewHref, sourceHref } from "@/lib/pipelineReviews";
@@ -693,7 +693,7 @@ export default function AdminAIUnderwriterLeadsPage() {
                       <div className="lead-contact-line sub">{presentContact(row.phone)}</div>
                     </td>
                     <td><FileCommunicationCounts intakeId={row.id} name={row.business_name || row.full_name} counts={communicationCountsByIntake.get(row.id)} loading={communicationCounts.isPending} unavailable={communicationCounts.isError} /></td>
-                    <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || (source.public_page ? "Public" : "Internal")}</div><div className="sub">{row.referral_source || unified?.dealer_name || null}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}{isIntakeOperator && <><SourceBadge value={row.acquisition ?? unified?.acquisition} /><PublicPage source={source} /></>}</td>
+                    <td><CellChip tone={unified ? originTone(unified.origin) : "mut"}>{row.opened_by_name || unified?.rep_name || unified?.origin_label || "House desk"}</CellChip><div className="sub">{row.opened_by_role || (source.public_page ? "Public" : "Internal")}</div><div className="sub">{row.referral_source || unified?.dealer_name || null}</div>{unified?.case_ref ? <small>{unified.case_ref}</small> : null}{isIntakeOperator && <><SourceBadge value={row.acquisition ?? unified?.acquisition} /><FieldAttribution assist={row.field_assist ?? unified?.field_assist} /><PublicPage source={source} /></>}</td>
                     <td>{readiness ? <div className="capital-readiness-list-summary"><div><b>{readiness.score == null ? "—" : Math.round(readiness.score)}</b><CellChip tone={capitalReadinessBandTone(readiness.band)}>{capitalReadinessBandLabel(readiness.band)}</CellChip></div><small>{readiness.evidence_coverage_pct == null ? "Coverage unavailable" : `${Math.round(readiness.evidence_coverage_pct)}% evidence coverage`}</small></div> : <span className="sub">Not calculated</span>}{isIntakeOperator && !manuallyArchived && (source.working_capital_review || source.playbook_lead)
                         ? <ReviewBadges source={source} intakeId={row.id} name={row.business_name || row.full_name} showDelivery={me?.role === Role.SUPER_ADMIN} />
                         : <div className="sub">{mcaReview && mcaReview.mode !== "automated_review" ? mcaReview.title : row.probability_status || "Awaiting review"}</div>}</td>

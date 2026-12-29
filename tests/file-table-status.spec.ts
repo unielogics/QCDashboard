@@ -38,7 +38,7 @@ test.beforeAll(async () => {
 });
 
 type Write = { path: string; actor: string; body: Record<string, unknown> };
-type FixtureOptions = { role?: string; legacy?: boolean; dark?: boolean; error?: "conflict" | "unavailable"; hold?: boolean };
+type FixtureOptions = { fieldAssist?: boolean; role?: string; legacy?: boolean; dark?: boolean; error?: "conflict" | "unavailable"; hold?: boolean };
 
 async function fixture(page: Page, options: FixtureOptions = {}) {
   await page.clock.install({ time: new Date("2026-12-07T16:00:00Z") });
@@ -46,7 +46,7 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
   const writes: Write[] = [], errors: string[] = [], reads: string[] = [];
   const state = { collecting: "collecting_docs", underwriting: "in_underwriting", resolveStatus: "collecting_docs", hideCollecting: false, failure: options.error ?? null as FixtureOptions["error"] | null, hold: options.hold ?? false, release: () => {}, holdResolve: false, releaseResolve: () => {} };
   page.on("pageerror", error => errors.push(error.message));
-  const row = (id: string, name: string, status: string, workspace = "active") => ({ id, profile_id: options.legacy && id === "collecting" ? null : `profile-${id}`, variant: "main_street_v1", bucket_id: `bucket-${id}`, bucket_name: "Synthetic room", full_name: "Fictional Owner", email: "owner@example.test", business_name: name, status: options.legacy && id === "collecting" ? "collecting_docs" : "reviewed", outcome_status: "submitted", underwriting_status: options.legacy && id === "collecting" ? null : status, workspace_state: workspace, archived_at: workspace === "archived" ? "2026-12-06T12:00:00Z" : null, preferred_language: "en", file_count: 4, missing_required_count: 2, requested_loan_amount: 100000, call_booked: false, created_at: "2026-12-03T12:00:00Z" });
+  const row = (id: string, name: string, status: string, workspace = "active") => ({ id, profile_id: options.legacy && id === "collecting" ? null : `profile-${id}`, variant: "main_street_v1", bucket_id: `bucket-${id}`, bucket_name: "Synthetic room", full_name: "Fictional Owner", email: "owner@example.test", business_name: name, field_assist: options.fieldAssist && id === "collecting" ? {rep_name:"Taylor Reed",program_key:"small_business_fast_working_capital",referral:"private-ref"} : null, status: options.legacy && id === "collecting" ? "collecting_docs" : "reviewed", outcome_status: "submitted", underwriting_status: options.legacy && id === "collecting" ? null : status, workspace_state: workspace, archived_at: workspace === "archived" ? "2026-12-06T12:00:00Z" : null, preferred_language: "en", file_count: 4, missing_required_count: 2, requested_loan_amount: 100000, call_booked: false, created_at: "2026-12-03T12:00:00Z" });
   const rows = () => [
     row("collecting", "Collecting Company", state.collecting, state.collecting === "closed_lost" ? "closed" : "active"),
     row("underwriting", "Underwriting Company", state.underwriting, state.underwriting === "closed_lost" ? "closed" : "active"),
@@ -74,6 +74,7 @@ async function fixture(page: Page, options: FixtureOptions = {}) {
       return json({ source_kind: "intake", source_id: id, profile_id: `profile-${id}`, underwriting_status: body.target_status, loan_id: null, loan_stage: null, created_loan: false });
     }
     expect(request.method()).toBe("GET"); reads.push(url.pathname);
+    if (/^\/api\/v1\/application-profiles\/profile-[a-z]+\/business-ein$/.test(url.pathname)) return json({ ein: null });
     if (url.pathname === "/api/v1/operator-files") return json({ items: [], rollup: {} });
     if (url.pathname.endsWith("/overview")) {
       const active = [state.collecting, state.underwriting].filter(status => ["collecting_docs", "in_underwriting"].includes(status)).length;
@@ -103,6 +104,15 @@ async function choose(page: Page, choice = "Close: client unresponsive", fileNam
   await expect(bar(page)).toBeVisible();
 }
 async function finish(page: Page) { await page.clock.runFor(5000); await page.clock.runFor(10); }
+
+test("Funding Files shows the Field Desk assist only on its exact intake row", async ({page}) => {
+  const f = await fixture(page,{fieldAssist:true});
+  const row=page.getByRole("row").filter({hasText:"Collecting Company"});
+  await expect(row).toContainText("Taylor Reed · UltraFlex");
+  await expect(row).not.toContainText("private-ref");
+  await expect(page.getByRole("row").filter({hasText:"Underwriting Company"})).not.toContainText("Taylor Reed");
+  expect(f.writes).toEqual([]);
+});
 
 test("unresponsive waits the entire five seconds and saves exactly once with its captured status and reason", async ({ page }, info) => {
   const f = await fixture(page); const before = f.reads.filter(path => path.endsWith("/overview")).length;
