@@ -46,13 +46,13 @@ test.beforeAll(async () => {
 
 type Mode = "partial" | "known" | "unknown" | "empty" | "period_empty" | "legacy" | "error" | "malformed";
 type Read = { path: string; params: Record<string, string>; actor: string };
-async function fixture(page: Page, options: { meta?: () => { body: unknown; status?: number }; cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
+async function fixture(page: Page, options: { search?: () => {body: unknown; status?: number}; meta?: () => { body: unknown; status?: number }; cockpit?: AcquisitionMode; acquisition?: boolean; ads?: boolean; funnel?: boolean; mode?: Mode; campaigns?: "mixed" | "meta" | "empty" | "invalid" | "pmax" | "search" | "mislabelled"; partner?: boolean; dark?: boolean; blocked?: boolean; large?: boolean } = {}) {
   await page.clock.setFixedTime(new Date(options.cockpit?"2026-12-28T16:15:00Z":"2026-12-05T16:00:00Z"));
   await page.addInitScript(blocked => { (window as unknown as { actor: object }).actor = {
     id: "staff-a", role: blocked ? "broker" : "super_admin", scope: "same-session", ready: true,
     account_status: "active", can_access_funding: true, consoles:[{key:"funding"}],
   }; }, options.blocked ?? false);
-  const reads: Read[] = [], metaReads: Read[] = [], errors: string[] = [];
+  const reads: Read[] = [], metaReads: Read[] = [], searchReads: Read[] = [], errors: string[] = [];
   const state = { mode: options.mode ?? "partial" as Mode, holdNext: false, release: () => {}, completed: 0, holdListNext: false, releaseList: () => {}, completedLists: 0 };
   page.on("pageerror", error => errors.push(error.message));
   const response = (params: URLSearchParams, actor: string, feeSaved: boolean): FilesOverviewRead => {
@@ -74,6 +74,11 @@ async function fixture(page: Page, options: { meta?: () => { body: unknown; stat
       metaReads.push({ path: url.pathname, params: {}, actor });
       const response = options.meta?.() ?? { body: {}, status: 404 };
       return json(response.body, response.status);
+    }
+    if (url.pathname === "/api/v1/admin/ai-underwriter-leads/ultraflex-search") {
+      searchReads.push({path:url.pathname,params:Object.fromEntries(url.searchParams),actor});
+      const response = options.search?.() ?? {body:{},status:404};
+      return json(response.body,response.status);
     }
     reads.push({ path: url.pathname, params: Object.fromEntries(url.searchParams), actor });
     if (url.pathname==="/api/v1/reports/financials") return json({},404);
@@ -152,7 +157,7 @@ async function fixture(page: Page, options: { meta?: () => { body: unknown; stat
   });
   await page.goto(`${ORIGIN}${options.ads ? "/admin/ads" : "/admin/ai-underwriter-leads"}${options.partner ? "?partner=partner-example" : ""}`);
   if (!options.blocked && !options.ads) { await expect(page.getByRole("table", { name: "AI intake files", exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "Example file 1", exact: true })).toBeVisible(); }
-  return { reads, metaReads, errors, state };
+  return { reads, metaReads, searchReads, errors, state };
 }
 const overview = (page: Page) => page.getByRole("region", { name: "Files overview", exact: true });
 const card = (page: Page, name: string) => overview(page).getByRole("article", { name, exact: true });
@@ -514,6 +519,7 @@ test("Ads denies nonoperators before any aggregate request", async ({ page }) =>
   await expect(page.getByRole("navigation", { name: "Reporting" })).toHaveCount(0);
   expect(f.reads).toHaveLength(0);
   expect(f.metaReads).toHaveLength(0);
+  expect(f.searchReads).toHaveLength(0);
 });
 
 test("Reporting links reach Ads with custom dates, no directory filters or file rows", async ({ page }, info) => {
@@ -546,6 +552,80 @@ test("Reporting links reach Ads with custom dates, no directory filters or file 
 test.describe("Acquisition cockpit",()=>{
   const cards=(page:Page)=>page.getByRole("group",{name:"Select a metric"});
   const checkWidth=async(page:Page)=>expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  test("Opt-in Search visits stay separate from file costs and follow staff access, scope and dates", async ({page},info)=>{
+    const row = {content:"core_en",page:"direct",locale:"en",device:"wide",campaign_id:"90071992547409931234",
+      ad_group_id:"456",ad_id:"90071992547409930009",visits:48,apply:28,amount:36,init:17,contact:null};
+    const data = {
+      period:{date_from:"2026-12-01",date_to:"2026-12-28",timezone:"America/New_York",
+        starts_at:"2026-12-01T05:00:00Z",ends_before:"2026-12-29T05:00:00Z"},
+      minimum:5,groups_hidden:false,rows:[row,{...row,content:"core_es",page:"loan_basics",
+        locale:"es",device:"compact",ad_id:null,visits:30,apply:20,amount:15,init:5,contact:5}],
+    };
+    let reply:{body:unknown;status?:number}={body:data};
+    const f=await fixture(page,{ads:true,partner:true,cockpit:"finance",search:()=>reply});
+    const panel=page.getByRole("region",{name:"Anonymous Search visits"});
+    const cost=page.getByRole("group",{name:"Search cost per verified contact"});
+    const source=page.getByLabel("Acquisition source");
+    await expect(panel).toContainText("Spanish campaign");
+    await expect(panel).toContainText("Visits before this report launched are unavailable");
+    await expect(panel).toContainText("Hidden");
+    await expect(panel).not.toContainText("$");
+    await expect(cost).toHaveCount(0);
+    expect(f.searchReads).toEqual([{path:"/api/v1/admin/ai-underwriter-leads/ultraflex-search",actor:"staff-a",
+      params:{date_from:"2026-12-01",date_to:"2026-12-28",timezone:"America/New_York"}}]);
+    await panel.getByText("Source labels").first().click();
+    await expect(panel).toContainText(row.ad_id);
+    for(const theme of ["0","1"]){
+      await page.locator("#root").evaluate((e,t)=>{
+        e.classList.add("app");e.style.display="block";e.style.height="auto";e.dataset.dark=t;
+      },theme);
+      await checkWidth(page);
+      expect(await panel.locator("dt,dd").evaluateAll(labels=>labels.every(el=>el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+      await panel.screenshot({path:info.outputPath("search-visits-"+theme+".png")});
+    }
+    await source.selectOption("google_pmax");
+    await expect(panel).toHaveCount(0);
+    await source.selectOption("google_search");
+    await expect(cost).toContainText("Unavailable");
+    data.period.date_to="2026-12-27";
+    data.period.ends_before="2026-12-28T05:00:00Z";
+    await page.getByRole("button",{name:"Through yesterday"}).click();
+    await expect(cost).toContainText("$");
+    await expect(panel).toContainText("Spanish campaign");
+    expect(f.searchReads.at(-1)?.params.date_to).toBe("2026-12-27");
+    const refresh=page.getByRole("button",{name:"Refresh acquisition report"});
+    reply={body:{...data,rows:[],groups_hidden:true}};
+    await refresh.click();
+    await expect(panel).toContainText("Small groups are hidden");
+    reply={body:{...data,rows:[{...row,ad_id:"private@example.test"}]}};
+    await refresh.click();
+    await expect(panel.getByRole("alert")).toContainText("Could not verify");
+    await expect(panel).not.toContainText("private@example.test");
+    await expect(panel).not.toContainText(row.ad_id);
+    reply={body:{},status:403};
+    await page.evaluate(() => (window as unknown as {changeActor:(v:object)=>void}).changeActor({id:"staff-b",role:"loan_exec"}));
+    await expect.poll(()=>f.searchReads.at(-1)?.actor).toBe("staff-b");
+    await expect(panel).toHaveCount(0);
+    await expect(cards(page)).toBeVisible();
+    expect(f.errors).toEqual([]);
+  });
+  test("Expired Search visits never query or truncate retained application reporting",async({page})=>{
+    const f=await fixture(page,{ads:true,cockpit:"noFeed"});
+    const panel=page.getByRole("region",{name:"Anonymous Search visits"});
+    await expect.poll(()=>f.searchReads.length).toBe(1);
+    await expect(panel).toHaveCount(0);
+    await page.getByLabel("Overview reporting period").selectOption("custom");
+    await page.getByLabel("Overview from date").fill("2025-12-27");
+    await page.getByLabel("Overview through date").fill("2025-12-28");
+    await page.getByRole("button",{name:"Apply",exact:true}).click();
+    await expect(panel).toContainText("last 366 calendar days");
+    await expect(cards(page)).toBeVisible();
+    expect(f.reads.at(-1)?.params).toMatchObject({date_from:"2025-12-27",date_to:"2025-12-28"});
+    await page.getByRole("button",{name:"Refresh acquisition report"}).click();
+    await expect(panel).toContainText("unavailable");
+    expect(f.searchReads).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+  });
   const metaPanel = (page: Page) => page.getByRole("region", { name: "Meta account spend" });
   const metaDays = Array.from({ length: 12 }, (_, i) => ({
     day: "2026-12-" + String(i + 1).padStart(2, "0"),
