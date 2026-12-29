@@ -15,7 +15,7 @@ const et=(time:string)=>new Intl.DateTimeFormat("en-US",{dateStyle:"medium",time
 function evidence({delivery:info,current,source}: Acquisition) {
   if(!info) return "";
   if(info.origin==="legacy_offer") return "Offer spend only · no publisher click or exact ad export";
-  if(info.origin==="unconfigured") return "No reviewed ad export connected";
+  if(info.origin==="unconfigured") return "No reviewed ad export connected to this cohort";
   if(info.origin==="invalid") return "Import failed validation · costs withheld";
   if(info.origin==="not_applicable") return "No verified ad mapping for EZ Term";
   if(source!=="all" && !info.source_as_of[source]) return "No ad export for this source";

@@ -68,6 +68,7 @@ jobs:
           src/lib/__tests__/filesOverview.test.ts
           src/lib/__tests__/applicationFunnel.test.ts
           src/lib/__tests__/acquisitionReport.test.ts
+          src/lib/__tests__/metaSpend.test.ts
           src/lib/__tests__/executiveFinancials.test.ts
           src/lib/__tests__/closeHistory.test.ts
           src/components/operator/__tests__/UltraFlexOfferReport.test.ts
@@ -304,6 +305,7 @@ jobs:
           src/lib/__tests__/executiveFinancials.test.ts
           src/app/reports/closeHistory.ts
           src/app/admin/ads/Breakdown.tsx
+          src/app/admin/ads/MetaSpendPanel.tsx
           src/app/admin/ads/Trend.tsx
           src/app/admin/ads/Workspace.tsx
           src/app/admin/ads/metrics.ts
@@ -311,6 +313,8 @@ jobs:
           src/components/operator/UltraFlexOfferReport.tsx
           src/components/operator/__tests__/UltraFlexOfferReport.test.ts
           src/lib/acquisitionReport.ts
+          src/lib/metaSpend.ts
+          src/lib/__tests__/metaSpend.test.ts
           src/lib/__tests__/acquisitionReport.test.ts
           src/lib/__tests__/closeHistory.test.ts
           tests/fixtures/acquisition.ts

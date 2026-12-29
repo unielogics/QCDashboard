@@ -10,7 +10,7 @@
 .root button, .root summary, .root select { cursor: pointer; }
 .root button:disabled { opacity: .6; cursor: default; }
 .root h1 { margin:0; font: 700 27px/1.2 var(--fh); letter-spacing: -.035em; }
-.root :is(.board,.breakdown) h2 { margin: 0; font: 650 18px/1.3 var(--fh); letter-spacing:-.025em; }
+.root :is(.heading,.board,.breakdown) h2 { margin: 0; font: 650 18px/1.3 var(--fh); letter-spacing:-.025em; }
 .flex,.tools,.filters,.context,.heading,.compare,.action,.toggle { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .flex,.heading,.context,.filters { justify-content:space-between; }
 .heading,.filters,.context,.tools { min-width:0; }
