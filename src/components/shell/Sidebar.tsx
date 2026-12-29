@@ -24,7 +24,7 @@ import { useUI } from "@/store/ui";
 import { SIGN_IN_URL } from "@/lib/appUrl";
 import { useCurrentUser, useGoogleConnection } from "@/hooks/useApi";
 import { Role } from "@/lib/enums.generated";
-import { isActive, navForRole, type NavItem } from "./nav.config";
+import { isActive, navForUser, type NavItem } from "./nav.config";
 import { useNavBadges } from "./useNavBadges";
 import { ToolsDrawer, useToolsHotkey } from "./ToolsDrawer";
 
@@ -33,7 +33,8 @@ export function Sidebar() {
   const router = useRouter();
   const clerk = useClerk();
   const { data: user } = useCurrentUser();
-  const { data: googleConn } = useGoogleConnection();
+  const servicingOnly = !!user && (user.role === Role.CLIENT || user.role === Role.DEALER) && !user.can_access_funding;
+  const { data: googleConn } = useGoogleConnection(!!user && !servicingOnly);
 
   const collapsed = useUI((s) => s.sidebarCollapsed);
   const setCollapsed = useUI((s) => s.setSidebarCollapsed);
@@ -44,7 +45,7 @@ export function Sidebar() {
   const openTools = useCallback(() => setToolsOpen(true), []);
   useToolsHotkey(openTools);
 
-  const nav = navForRole(user?.role);
+  const nav = navForUser(user);
   const badges = useNavBadges(user?.role);
 
   useEffect(() => {
@@ -190,7 +191,7 @@ export function Sidebar() {
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  router.push("/profile");
+                  router.push(servicingOnly ? "/account" : "/profile");
                 }}
               >
                 Open profile

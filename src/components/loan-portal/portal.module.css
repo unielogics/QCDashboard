@@ -1,0 +1,197 @@
+.portal {
+  container: portal / inline-size;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  width: 100%;
+  max-width: 1160px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.portal * {min-width: 0;}
+.portal button {font-family: inherit;}
+.portal :is(.textButton, .primary, .reviewLink), .tabs button {border: 0;}
+.textButton, .tabs button {background: transparent;}
+.portal .locked {font-size: 14px; line-height: 1.5;}
+.portal :is(button, a, summary, input, select, textarea):focus-visible {
+  outline: 3px solid var(--accent-400);
+  outline-offset: 3px;
+}
+.portal :is(button, summary):not(:disabled) {cursor: pointer;}
+.portal button:disabled {cursor: not-allowed;}
+.portal h1 {font-size: clamp(23px, 3cqw, 29px); line-height: 1.22;}
+.portal h2 {font-size: 17px; line-height: 1.38;}
+.portal h3 {font-size: 15px;}
+.portal :is(p, dl, dd, fieldset, ul) {margin: 0;}
+.portal fieldset {border: 0; padding: 0;}
+.portal strong {font-weight: 650;}
+.portal small, .caption, .muted, .heading > p {color: var(--muted); font-size: 13px;}
+.portal small {display: block; font-size: 12px; font-weight: 450;}
+.portal :is(a, summary) {font-weight: 600;}
+.portal a:hover, .portal .textButton:hover {text-decoration: underline; text-underline-offset: 3px;}
+.eyebrow {font-size: 11px; letter-spacing: .095em; text-transform: uppercase; font-weight: 700; color: var(--accent);}
+.region, .stack, .heading, .tight, .entry, .card, .divider {display: grid; align-content: start; gap: 14px;}
+.region {outline: 0; scroll-margin-top: 88px;}
+.heading, .tight, .entry, .divider {gap: 7px;}
+.split {display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(278px, 1fr); align-items: start; gap: 16px;}
+.split.review {grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);}
+.row, .actions, .stepTitle, .selected, .withIcon, .tabs, .reviewLink {display: flex; align-items: center; flex-wrap: wrap; gap: 10px;}
+.withIcon {flex-wrap: nowrap;}
+.row {justify-content: space-between;}
+.actions {gap: 8px;}
+.flex {flex: 1 1 110px;}
+.card, .locked, .tabs {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: clamp(16px, 2.35cqw, 24px);
+  box-shadow: var(--sh1);
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  padding: 4px 9px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+.tag[data-tone="ok"] {color: var(--ok); background: var(--ok-tint);}
+.tag[data-tone="bad"] {color: var(--danger); background: var(--danger-tint);}
+.tag[data-tone="info"] {color: var(--accent); background: var(--accent-100);}
+.tag[data-tone="warn"] {color: var(--warn); background: var(--warn-tint);}
+.primary, .secondary, .textButton, .tabs button, .reviewLink {
+  min-height: 40px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9px;
+  padding: 9px 15px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 650;
+}
+.portal .primary {background: var(--accent); color: var(--surface);}
+.portal .primary:not(:disabled):hover {background: var(--accent-700);}
+.secondary {background: var(--surface); border: 1px solid var(--line2); color: var(--ink2);}
+.secondary:not(:disabled):hover {background: var(--sunken2);}
+.textButton {padding: 3px 1px; color: var(--accent); min-height: 32px;}
+.portal :is(.primary, .secondary, .textButton):disabled {opacity: .54;}
+.tabs {padding: 5px; gap: 3px; border-radius: var(--r-sm);}
+.tabs button {flex: 1 1 auto; min-height: 36px; padding: 7px 10px; color: var(--muted);}
+.tabs button[aria-pressed="true"] {background: var(--accent-100); color: var(--accent);}
+.tabs button:hover {color: var(--accent);}
+.summary {gap: 8px;}
+.figure {font: 650 clamp(29px, 3.8cqw, 38px)/1.15 var(--fh); letter-spacing: -.04em;}
+.figure[data-past-due="true"] {color: var(--danger);}
+.portal .pairs {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: baseline; gap: 8px 12px; font-size: 13px;}
+.summary > .pairs, .divider, .entry, .allocations {border-top: 1px solid var(--line); padding-top: 14px;}
+.summary > .pairs {margin-top: 9px;}
+.pairs dt {color: var(--muted);}
+.pairs dd {text-align: right; font-weight: 650;}
+.locked {display: flex; align-items: center; flex-wrap: wrap; text-align: left; gap: 10px; color: var(--ink2);}
+.iconBox, .stepTitle span {display: grid; place-items: center; flex: none; height: 36px; width: 36px; border-radius: 10px; background: var(--accent-100); color: var(--accent);}
+.locked .iconBox {background: var(--sunken); color: var(--muted);}
+.stepTitle span {width: 25px; height: 25px; border-radius: 50%; font: 700 12px var(--fb);}
+.notice, .warning, .reviewLink, .success {padding: 12px; border-radius: var(--r-sm); font-size: 13px; color: var(--ink2); background: var(--accent-100);}
+.notice {display: grid; gap: 9px;}
+.notice h3 {color: var(--accent-700);}
+.warning, .reviewLink {background: var(--warn-tint); color: var(--warn);}
+.reviewLink {justify-content: flex-start; text-align: left; padding: 9px;}
+.reviewLink > strong {margin-inline-start: auto;}
+.success {background: var(--ok-tint); color: var(--ok);}
+.error {color: var(--danger); font-size: 13px;}
+.fields {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;}
+.portal label {display: grid; align-content: start; gap: 5px; font-size: 13px; color: var(--ink2); font-weight: 600;}
+.portal :is(input:not([type="checkbox"]):not([type="file"]), select, textarea) {
+  appearance: auto;
+  color: var(--ink);
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  min-height: 41px;
+  padding: 9px 11px;
+  font: 450 14px/1.5 var(--fb);
+  box-sizing: border-box;
+}
+.portal :is(input, select, textarea):disabled {background: var(--sunken2); color: var(--muted);}
+.portal input[aria-invalid="true"] {border-color: var(--danger);}
+.portal .row select.selector {width: auto; max-width: 100%; font-size: 13px;}
+.portal label.check {display: flex; align-items: flex-start; gap: 9px;}
+.check input {flex: none; width: 17px; height: 17px; accent-color: var(--accent); margin: 2px 0 0;}
+.drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100px;
+  padding: 18px;
+  text-align: left;
+  background: var(--sunken2);
+  border: 1.5px dashed var(--accent-400);
+  border-radius: var(--r-sm);
+  color: var(--accent);
+}
+.dropHint {color: var(--muted); font-size: 13px;}
+.drop[data-active=true], .drop:hover {background: var(--accent-100);}
+.selected {background: var(--sunken2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px;}
+.thumb {width: 52px; height: 52px; border-radius: 5px; border: 1px solid var(--line); object-fit: cover;}
+.proofImage {width: 100%; max-height: 480px; object-fit: contain;}
+.pdf {width: 100%; height: 430px; border: 1px solid var(--line2); border-radius: 8px;}
+.entry summary {display: flex; gap: 9px; flex-wrap: wrap; align-items: center;}
+.entry summary::before {content: "+"; color: var(--accent);}
+.entry[open] summary::before {content: "−";}
+.entry[open] summary {margin-bottom: 12px;}
+.portal details.card:not([open]) {gap: 0; padding-block: 15px;}
+.mobileSupport {display: none;}
+.support {scroll-margin-top: 90px;}
+.allocations {font-size: 13px;}
+.schedule {width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px;}
+.schedule :is(th, td) {padding: 12px 5px; text-align: right; vertical-align: middle;}
+.schedule thead th {padding-block: 4px 10px; color: var(--muted); font-size: 12px; font-weight: 600;}
+.schedule tbody tr {border-top: 1px solid var(--line);}
+.schedule th:first-child {text-align: left; width: 21%; font-weight: 600;}
+.schedule tr[data-open=true] {background: var(--accent-100);}
+@container portal (max-width: 940px) {
+  .schedule {display: grid; gap: 8px;}
+  .schedule thead {position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden;}
+  .schedule tbody {display: grid; gap: 8px;}
+  .schedule tbody tr {display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 9px; border: 1px solid var(--line); border-radius: 10px; padding: 12px;}
+  .schedule tbody :is(td, th) {text-align: left; padding: 0;}
+  .schedule tbody th:first-child {width: auto; grid-column: span 2;}
+  .schedule tbody td:last-child {grid-column: 3; grid-row: 1; text-align: right;}
+  .schedule td[data-label]::before {content: attr(data-label); display: block; font-size: 11px; color: var(--muted);}
+}
+@container portal (max-width: 790px) {
+  .split, .split.review {grid-template-columns: minmax(0, 1fr); gap: 14px;}
+  .overview > .stack {display: contents;}
+  .overview > .stack:first-child > .card:first-child {order: -2;}
+  .overview > .stack > .summary {order: -3;}
+  .overview > .stack > .locked {order: -1;}
+  .mobileSupport {display: inline-flex; font-size: 13px;}
+  .tabs {display: grid; grid-template-columns: 1fr 1fr;}
+  .portal :is(input:not([type="checkbox"]):not([type="file"]), select, textarea) {font-size: 16px;}
+}
+@container portal (max-width: 460px) {
+  .fields {grid-template-columns: minmax(0, 1fr);}
+  .dropHint {display: none;}
+  .drop {padding: 12px;}
+  .portal .primary {width: 100%;}
+  .portal .row .selector {width: 100%;}
+  .tabs button {padding: 6px; font-size: 12px;}
+  .portal .schedule :is(th, td) {font-size: 12px;}
+}
+@container portal (max-width: 340px) {
+  .schedule tbody tr {grid-template-columns: minmax(0, 1fr) auto; gap: 8px;}
+  .schedule tbody th:first-child {grid-column: 1;}
+  .schedule tbody td:last-child {grid-column: 2;}
+  .schedule tbody td[data-label] {grid-column: span 2; display: flex; justify-content: space-between; gap: 6px;}
+}

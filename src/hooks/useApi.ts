@@ -415,12 +415,13 @@ export function useClient(clientId: string | null | undefined) {
   });
 }
 
-export function useAITasks() {
+export function useAITasks(enabled = true) {
   const devUser = useDevUser();
   const apiCall = useAuthedApi();
   return useQuery({
     queryKey: ["aiTasks", devUser],
     queryFn: () => apiCall<AITask[]>("/ai-tasks"),
+    enabled,
   });
 }
 
@@ -7285,12 +7286,13 @@ export type GoogleConnectionStatus = {
   last_error?: string | null;
 };
 
-export function useGoogleConnection() {
+export function useGoogleConnection(enabled = true) {
   const devUser = useDevUser();
   const apiCall = useAuthedApi();
   return useQuery({
     queryKey: ["google-connection", devUser],
     queryFn: () => apiCall<GoogleConnectionStatus>("/google/connection"),
+    enabled,
   });
 }
 
@@ -7915,6 +7917,7 @@ export function useClientAccessDetail(
 }
 
 type ClientAccessInviteBody = {
+  loan_facility_ids?: string[];
   subject_kind: "client" | "intake";
   subject_id: string;
   email: string;
@@ -7950,6 +7953,7 @@ export function useUpdateClientAccess() {
       account_status: "active" | "suspended";
       audit_profile_ids: string[];
       audit_dealer_ids?: string[];
+      loan_facility_ids?: string[];
       reason: string;
     }) => apiCall<AccessMutationResult>(`/admin/client-access/users/${userId}`, {
       method: "PATCH",

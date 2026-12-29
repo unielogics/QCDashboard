@@ -48,7 +48,7 @@ function channelTone(channel: string): "acc" | "gold" | "mut" | "pet" {
 }
 
 function sourceLabel(thread: UnifiedCommunicationThread) {
-  return ({ loan: "Funding", dealer: "Audit", rep: "Rep", email: "Mailbox", sms: "SMS" } as Record<string, string>)[thread.source_kind] ?? thread.source_kind;
+  return ({ servicing: "Loan support", loan: "Funding", dealer: "Audit", rep: "Rep", email: "Mailbox", sms: "SMS" } as Record<string, string>)[thread.source_kind] ?? thread.source_kind;
 }
 
 function when(iso: string) {

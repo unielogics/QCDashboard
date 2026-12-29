@@ -5,6 +5,7 @@ import { Icon } from "@/components/design-system/Icon";
 import { Btn, CellChip, Input, Panel, WarnLine, cx } from "@/components/ds";
 import {
   useAIChatThreads,
+  useCurrentUser,
   useFindOrCreateChatThread,
   useLoans,
   useMessages,
@@ -21,6 +22,7 @@ import { useUI } from "@/store/ui";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { UnifiedMessagesInbox } from "@/components/communications/UnifiedMessagesInbox";
 import { ClientOfferInbox } from "@/components/client/ClientOfferInbox";
+import { CustomerLoanMessages } from "@/components/loan-portal/CustomerLoanMessages";
 
 // Per-role attribution for outbound messages. Architecture decision #6 —
 // Agent-side messages should be labeled from the Agent (the Borrower sees
@@ -62,6 +64,12 @@ const SPLIT: React.CSSProperties = {
 
 export default function MessagesPage() {
   const profile = useActiveProfile();
+  const { data: user } = useCurrentUser();
+  if (user?.can_access_loans && user.loan_portal_enabled) {
+    return <CustomerLoanMessages key={user.id} userId={user.id} funding={!!user.can_access_funding}>
+      <BorrowerMessagesView />
+    </CustomerLoanMessages>;
+  }
   const isClient = profile?.role === Role.CLIENT;
   if (isClient) {
     return <BorrowerMessagesView />;

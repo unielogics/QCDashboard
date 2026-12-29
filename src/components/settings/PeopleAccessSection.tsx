@@ -21,10 +21,10 @@ type Subject = Pick<ClientAccessDirectoryRow, "subject_kind" | "subject_id">;
 type Props = { initialClientId?: string | null; initialLoginId?: string | null; initialType?: PersonType };
 const teamId = (user: UserRow) => user.id;
 
-function Rights({ values, suspended }: { values: OperatorAccountAccessType[]; suspended: boolean }) {
+function Rights({ values, suspended }: { values: string[]; suspended: boolean }) {
   return <div className={styles.chips}>
     {values.length ? values.map(key => <CellChip key={key} tone={suspended ? "mut" : "acc"}>
-      {CONSOLE_LABELS[key] ?? labelize(key)}
+      {CONSOLE_LABELS[key as OperatorAccountAccessType] ?? labelize(key)}
     </CellChip>) : <span className="sub">No rights</span>}
   </div>;
 }
@@ -147,7 +147,7 @@ function Directory({ initialClientId, initialLoginId, initialType = "all", admin
         </Select>
         <Select aria-label="Access rights" value={rights} onChange={e => { setRights(e.target.value); setPage(1); }}>
           <option value="all">All rights</option><option value="funding">Funding only</option>
-          <option value="audit">Audit only</option><option value="both">Funding + Audit</option>
+          <option value="audit">Audit only</option><option value="both">Funding + Audit</option><option value="loans">Loans enabled</option>
           {type !== "client" && <><option value="field_desk">Field Desk</option><option value="capital">Capital Partners</option></>}
           <option value="none">No rights</option>
         </Select>
@@ -164,7 +164,7 @@ function Directory({ initialClientId, initialLoginId, initialType = "all", admin
         </Select>}
         {filtered && <Btn size="sm" onClick={clear}>Clear filters</Btn>}
       </div>
-      {type === "client" && <div className={styles.hint}>Select a client to grant Funding or Audit access. For a client without a login, you can review and send an invitation here.</div>}
+      {type === "client" && <div className={styles.hint}>Select a client to grant Funding, Audit or Loans access. For a client without a login, you can review and send an invitation here.</div>}
       {showTeam && staff.isError && <div role="alert" className="panel-b">Could not load the team. <Btn size="sm" onClick={() => void staff.refetch()}>Retry team</Btn></div>}
       {showClients && directory.isError && <div role="alert" className="panel-b">Could not load clients. <Btn size="sm" onClick={() => void directory.refetch()}>Retry clients</Btn></div>}
       <TableWorkspace title="People & access" ariaLabel="People & access directory" className="table-workspace--embedded"
