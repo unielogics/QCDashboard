@@ -15,7 +15,7 @@ export type FilesOverviewScope = { acquisition_source?: import("./fileAcquisitio
 export type FilesOverviewEarnings = { total_amount: number | null; known_subtotal: number; known_count: number; unknown_count: number; excluded_currency_count: number; open_file_count: number; currency: "USD" };
 type CampaignCohort =
   | Extract<PaidCampaign, { source: "meta" }>
-  | (Extract<PaidCampaign, { source: "google" }> & { tagged_files: number });
+  | (Extract<PaidCampaign, { source: "google"; content: "core_en" | "asset_en" }> & { tagged_files: number });
 export type FilesOverviewPaidCampaign<Source extends PaidCampaign["source"] = PaidCampaign["source"]> =
   Extract<CampaignCohort, { source: Source }> & {
     playbook_signups: number; playbook_converted: number; application_starts: number;
@@ -100,7 +100,8 @@ export function isFilesOverviewRead(value: unknown): value is FilesOverviewRead 
 }
 
 export function isFilesOverviewPaidCampaign(value: unknown): value is FilesOverviewPaidCampaign {
-  if (!isPaidCampaign(value)) return false;
+  // Spanish campaign cohorts are published only by the masked acquisition report.
+  if (!isPaidCampaign(value) || value.content === "core_es" || value.campaign === "ultraflex_es") return false;
   const row = value as Partial<FilesOverviewPaidCampaign>;
   const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
   const milestones = [row.application_starts, row.application_submissions, row.funding_confirmations];

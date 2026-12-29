@@ -1,4 +1,4 @@
-import { isPaidCampaign } from "./paidCampaign";
+import { isPaidPlacement } from "./paidCampaign";
 
 export const SOURCE_LABELS = {
   facebook: "Facebook",
@@ -46,10 +46,7 @@ export function acquisitionForDisplay(value?: FileAcquisition | null): FileAcqui
   }
   if (evidence !== "url_tagged") return base;
   const google = source === "google_pmax" || source === "google_search";
-  if (!google && source !== "meta" && source !== "facebook" && source !== "instagram") return base;
-  if (!isPaidCampaign({ source: google ? "google" : "meta", medium: google ? "cpc" : "paid_social", campaign: utm_campaign, content: utm_content })
-    || funnel !== (utm_campaign === "underwriting_secrets" ? "playbook" : "ultraflex")
-    || (source === "google_search") !== (utm_campaign === "ultraflex_search")) return base;
+  if (!isPaidPlacement(base.funnel, source, utm_campaign, utm_content)) return base;
   return {
     ...base, source, evidence, utm_campaign, utm_content,
     campaign_id: numericId(value.campaign_id), ad_id: numericId(value.ad_id),

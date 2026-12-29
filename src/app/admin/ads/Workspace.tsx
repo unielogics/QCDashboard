@@ -167,7 +167,7 @@ export function Workspace({data,filter,metric,change,panel,setPanel}:{
         }
       }}>Ad clicks, CPC &amp; CPL</button>
     </div>}
-    <Breakdown key={selected} data={data} filter={filter} columns={data.delivery&&selected!=="Activity"?featured:undefined}/>
+    <Breakdown data={data} filter={filter} columns={data.delivery&&selected!=="Activity"?featured:undefined}/>
     <Coverage data={data} element={coverage}/>
   </>;
 }

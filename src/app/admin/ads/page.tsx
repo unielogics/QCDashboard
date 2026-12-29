@@ -156,7 +156,7 @@ function Ads({actor}:{actor:string}) {
         </div>
       </div>
       {legacy ? <>
-        <p role="status" className={s.message}>The trend service is unavailable. Showing the original staff reports.
+        <p role="status" className={s.message}>The trend service is unavailable. Showing the original staff reports. Legacy campaign tables exclude Spanish campaigns.
           <button className={s.action} type="button" disabled={report.isFetching}
             onClick={()=>void report.refetch().then(r=>{if(r.data)setOriginal(false);})}>Check for trends</button>
         </p>

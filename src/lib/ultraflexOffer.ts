@@ -3,7 +3,7 @@ import { isPaidCampaign, type PaidCampaign } from "./paidCampaign";
 
 type OfferSource =
   | { source: "facebook" | "instagram" | "meta"; medium: "paid_social"; campaign: "ultraflex_retarget"; content: "video_a" | "image_b" }
-  | Extract<PaidCampaign, { source: "google"; campaign: "ultraflex_search" | "ultraflex_pmax" }>
+  | Extract<PaidCampaign, { source: "google"; content: "asset_en" | "core_en" }>
   | { source: "unattributed"; medium: ""; campaign: ""; content: "" };
 
 export type OfferCohort = OfferSource & {
@@ -40,7 +40,7 @@ export function offerReportPath(range: FilesOverviewRange) {
 
 function validLabels({ source, medium, campaign, content }: OfferCohort) {
   if (source === "unattributed") return medium === "" && campaign === "" && content === "";
-  if (source === "google") return (campaign === "ultraflex_search" || campaign === "ultraflex_pmax")
+  if (source === "google") return (content === "core_en" || content === "asset_en")
     && isPaidCampaign({ source, medium, campaign, content });
   return (source === "facebook" || source === "instagram" || source === "meta")
     && medium === "paid_social" && campaign === "ultraflex_retarget"

@@ -6,8 +6,10 @@ const ids = {
   google_search:["ultraflex_search","core_en"],google_pmax:["ultraflex_pmax","asset_en"],
   facebook:["ultraflex_retarget","video_a"], instagram:["ultraflex_retarget","image_b"],
 };
-export type Mode = "normal"|"empty"|"missing"|"small"|"private"|"malformed"|"denied"|"finance"|"noFeed";
+export type Mode = "normal"|"empty"|"missing"|"small"|"private"|"malformed"|"denied"|"finance"|"noFeed"|"spanish";
 export function demo(params: URLSearchParams, mode: Mode="normal"): Acquisition {
+  const spanish=mode==="spanish"&&params.get("product")==="ultraflex";
+  if (mode==="spanish") mode="finance";
   const range={from:params.get("date_from")!,to:params.get("date_to")!};
   const source=params.get("source") as Filter, product=params.get("product") as Product;
   const weekly=params.get("grain")==="week";
@@ -76,7 +78,9 @@ export function demo(params: URLSearchParams, mode: Mode="normal"): Acquisition 
       const stableIndex=channels.indexOf(key);
       sources.push(row);
       if (!(key in ids))return;
-      const [campaign,content]=product==="playbook"?["underwriting_secrets",key==="facebook"?"earnings_gap":"tax_filing"]:ids[key as keyof typeof ids];
+      const [campaign,content]=product==="playbook"?["underwriting_secrets",key==="facebook"?"earnings_gap":"tax_filing"]:
+        spanish&&key==="google_search"?["ultraflex_search","core_es"]:
+        spanish&&(key==="facebook"||key==="instagram")?["ultraflex_es","image_a"]:ids[key as keyof typeof ids];
       const creative={...row,campaign,content};
       campaigns.push(creative);
       const google=key.startsWith("google");

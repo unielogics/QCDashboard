@@ -1,6 +1,6 @@
 import { SOURCES } from "./applicationFunnel";
 import { FILES_OVERVIEW_TIMEZONE, filesOverviewDateError, filesOverviewToday, type FilesOverviewRange, type FilesOverviewRead } from "./filesOverview";
-import { isPaidCampaign } from "./paidCampaign";
+import { isPaidPlacement } from "./paidCampaign";
 import { adIdQuery } from "./fileAcquisition";
 import { validRate } from "./ultraflexOffer";
 
@@ -154,10 +154,8 @@ function validRow(r: Placement, dim: Dimension, scope: Scope, minimum: number, i
   if (dim === "sources") return r.campaign === null && r.content === null;
   if (dim === "ads" && (!ids.some(Boolean) || (info?.origin!=="reviewed_snapshot" && money.some(k => r.metrics[k] !== null)))) return false;
   const google = r.source === "google_search" || r.source === "google_pmax";
-  if ((scope.product === "playbook") !== (r.campaign === "underwriting_secrets")) return false;
-  if (google ? r.adset_id !== null || r.campaign !== (r.source === "google_search" ? "ultraflex_search" : "ultraflex_pmax")
-    : r.ad_group_id !== null || !["facebook","instagram","meta"].includes(r.source)) return false;
-  return isPaidCampaign({ source: google ? "google" : "meta", medium: google ? "cpc" : "paid_social", campaign: r.campaign, content: r.content });
+  if (google ? r.adset_id !== null : r.ad_group_id !== null) return false;
+  return isPaidPlacement(scope.product, r.source, r.campaign, r.content);
 }
 function validWindow(w: WindowData, scope: Scope, range: FilesOverviewRange, minimum: number, info:DeliveryInfo|undefined) {
   if (!exact(w, ["period","totals","series","sources","campaigns","ads","groups_hidden"]) ||

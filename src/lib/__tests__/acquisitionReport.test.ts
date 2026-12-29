@@ -13,6 +13,31 @@ const financial=(s=closed, mode:"finance"|"noFeed"="finance")=>
   demo(new URLSearchParams(acquisitionPath(s)!.split("?")[1]),mode);
 
 describe("reviewed delivery and confirmed outcomes",()=>{
+  it("keeps Spanish campaigns in UltraFlex and rejects unsupported product, platform or spend claims",()=>{
+    const options:Scope={...closed,source:"all"};
+    const spanish=()=>demo(new URLSearchParams(acquisitionPath(options)!.split("?")[1]),"spanish");
+    const data=spanish();
+    expect(isAcquisition(data,options)).toBe(true);
+    expect(data.current.campaigns.map(row=>row.content)).toEqual(["core_es","image_a","image_a","asset_en"]);
+    expect(data.current.campaigns[0].metrics.cost_per_start_usd).toBe(14);
+    const stale=spanish();
+    delete stale.delivery!.source_as_of.facebook;
+    expect(isAcquisition(stale,options)).toBe(false);
+    const unpriced=financial(options,"noFeed");
+    unpriced.current.campaigns[0].content="core_es";
+    expect(isAcquisition(unpriced,options)).toBe(true);
+    expect(unpriced.current.campaigns[0].metrics.cost_per_start_usd).toBeNull();
+    for(const change of [{source:"meta"},{source:"google_pmax"},{content:"image_b"},{campaign:"ultraflex_retarget"}]){
+      const bad=spanish();Object.assign(bad.current.campaigns[1],change);
+      expect(isAcquisition(bad,options)).toBe(false);
+    }
+    for(const product of ["offer","playbook"] as const){
+      const scope={...options,product};
+      const wrong=financial(scope);
+      Object.assign(wrong.current.campaigns[0],product==="offer"?{content:"core_es"}:{campaign:"ultraflex_es",content:"image_a"});
+      expect(isAcquisition(wrong,scope)).toBe(false);
+    }
+  });
   it.each(["ultraflex","offer","ez_term","playbook"] as const)("retains independent series for %s",product=>{
     const s:Scope={...closed,source:"all",product};
     const r=financial(s);
