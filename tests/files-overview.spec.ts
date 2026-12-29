@@ -607,6 +607,41 @@ test.describe("Acquisition cockpit",()=>{
     expect(f.errors).toEqual([]);
   });
 
+  test("Meta Ads Manager observations keep partial metrics unknown and distinguish API state from coverage", async ({page}, info) => {
+    const combined = { ...metaReport, source: "ads_manager", ads_manager_from: "2026-12-11",
+      clicks: null, impressions: null, recorded_at: "2026-12-28T14:00:00Z" };
+    let body: unknown = { report: combined, automation: "unconfigured", error: null, last_attempt_at: null };
+    const f = await fixture(page, { ads: true, cockpit: "noFeed", meta: () => ({ body }) });
+    const section = metaPanel(page);
+    await expect(section).toContainText("Verified export + Ads Manager");
+    await expect(section).toContainText("Through Dec 12, 2026 · 15 days behind");
+    await expect(section).toContainText("Ads Manager from Dec 11, 2026");
+    await expect(section).toContainText("API refresh off");
+    await expect(section).toContainText("Clicks unavailable");
+    await expect(section).toContainText("Impressions unavailable");
+    await expect(section).not.toContainText("Daily refresh scheduled");
+    await expect(section).toContainText("$97.50");
+    await expect(cards(page)).not.toContainText("$97.50");
+    await bothThemes(page, info, "manager");
+    const reload = section.getByRole("button", { name: "Reload Meta report" });
+    body = { ...synced, automation: "attention", error: "authorization", report: { ...combined, clicks: 0 } };
+    await reload.click();
+    await expect(section).toContainText("API refresh needs attention");
+    await expect(section).toContainText("0 clicks (all)");
+    await expect(section).toContainText("Impressions unavailable");
+    body = { ...synced, report: { ...combined, ads_manager_from: combined.date_from, impressions: 123 } };
+    await reload.click();
+    await expect(section).toContainText("Ads Manager daily totals");
+    await expect(section).not.toContainText("Verified export");
+    await expect(section).toContainText("123 impressions");
+    await expect(section).toContainText("Clicks unavailable");
+    await expect(section).toContainText("API refresh scheduled");
+    body = { ...synced, report: { ...combined, ads_manager_from: "2027-01-01" } };
+    await reload.click();
+    await expect(section.getByRole("alert")).toContainText("Could not verify");
+    expect(f.errors).toEqual([]);
+  });
+
   test("Meta period totals never imply daily amounts, clicks or matched product costs", async ({page}, info) => {
     const periodReport = { ...metaReport, source: "reported", clicks: null, impressions: null, days: [],
       campaigns: ["Prior campaign", "Awareness", "Retargeting", "Follower acquisition"].map((label,i) =>

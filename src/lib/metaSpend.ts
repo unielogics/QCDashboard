@@ -1,8 +1,10 @@
-import { isOverviewDate } from "./filesOverview";
+import { filesOverviewToday, isOverviewDate } from "./filesOverview";
 
 export const META_SPEND_PATH = "/admin/ai-underwriter-leads/meta-spend";
-export type MetaSpendReport = {
-  source: "reported" | "verified_csv" | "meta_api";
+export type MetaSpendReport = (
+  | { source: "reported" | "verified_csv" | "meta_api" }
+  | { source: "ads_manager"; ads_manager_from: string }
+) & {
   date_from: string;
   date_to: string;
   recorded_at: string;
@@ -27,6 +29,11 @@ const stamp = (v: unknown) => typeof v === "string" &&
   isOverviewDate(v.slice(0, 10)) && Number.isFinite(Date.parse(v));
 const sum = (rows: { spend_cents: number }[]) => rows.reduce((total, row) => total + row.spend_cents, 0);
 
+// Compare calendar dates, not elapsed hours across New York DST transitions.
+export function missingMetaDays(through: string, now = new Date()) {
+  return Math.max(0, (Date.parse(filesOverviewToday(now)) - Date.parse(through)) / 86400000 - 1);
+}
+
 // Account delivery is never joined to the acquisition cohort in this view.
 // Validate currency in whole cents and preserve publisher identifiers as text.
 export function isMetaSpend(input: unknown): input is MetaSpend {
@@ -36,8 +43,10 @@ export function isMetaSpend(input: unknown): input is MetaSpend {
       (last_attempt_at !== null && !stamp(last_attempt_at)) ||
       (error !== null && !["authorization", "rate_limit", "unavailable", "invalid_response"].includes(error))) return false;
   if (report === null) return true;
-  if (!exact(report, ["source", "date_from", "date_to", "recorded_at", "spend_cents", "clicks", "impressions", "campaigns", "days"]) ||
-      !["reported", "verified_csv", "meta_api"].includes(report.source) ||
+  const manager = report?.source === "ads_manager";
+  const fields = ["source", "date_from", "date_to", "recorded_at", "spend_cents", "clicks", "impressions", "campaigns", "days"];
+  if (manager) fields.push("ads_manager_from");
+  if (!exact(report, fields) || !["reported", "verified_csv", "ads_manager", "meta_api"].includes(report.source) ||
       !stamp(report.recorded_at) || !count(report.spend_cents) ||
       ![report.clicks, report.impressions].every(v => v === null || count(v)) ||
       ![report.date_from, report.date_to].every(d => typeof d === "string" && isOverviewDate(d)) ||
@@ -48,6 +57,9 @@ export function isMetaSpend(input: unknown): input is MetaSpend {
   const length = (Date.parse(date_to) - start) / 86400000 + 1;
   const periodOnly = report.source === "reported";
   if (length < 1 || length > 366 || days.length > length || (periodOnly && days.length)) return false;
+  if (manager && (typeof report.ads_manager_from !== "string" || !isOverviewDate(report.ads_manager_from) ||
+      report.ads_manager_from < date_from || report.ads_manager_from > date_to || days.length !== length ||
+      date_to >= filesOverviewToday(new Date(report.recorded_at)))) return false;
   const seen = new Set<string>();
   for (const row of campaigns) {
     if (!exact(row, ["campaign_id", "label", "spend_cents"]) || !count(row.spend_cents)) return false;
