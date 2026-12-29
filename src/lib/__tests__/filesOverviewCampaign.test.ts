@@ -1,12 +1,33 @@
 import { describe, it, expect } from "vitest";
 import { isFilesOverviewPaidCampaign } from "../filesOverview";
-import { paidCampaignHint } from "../paidCampaign";
+import { campaignLanguage, isPaidCampaign, paidCampaignHint } from "../paidCampaign";
+import { acquisitionForDisplay, type FileAcquisition } from "../fileAcquisition";
 
 describe("internal paid campaign report only accepts fixed tags and numeric counts", () => {
   const row = { source: "meta", medium: "paid_social", campaign: "ultraflex_retarget", content: "video_a",
     playbook_signups: 0, playbook_converted: 0, application_starts: 10, application_submissions: 3, funding_confirmations: 1 };
   const google = { ...row, tagged_files: 10, source: "google", medium: "cpc", campaign: "ultraflex_pmax", content: "asset_en" };
   const tags = { utm_source: "google", utm_medium: "cpc", utm_campaign: "ultraflex_pmax", utm_content: "asset_en" };
+  it.each([
+    ["google","cpc","ultraflex_search","core_es","google_search"],
+    ["facebook","paid_social","ultraflex_es","image_a","facebook"],
+    ["instagram","paid_social","ultraflex_es","image_a","instagram"],
+  ] as const)("preserves only the exact Spanish %s marker on individual UltraFlex files", (source, medium, campaign, content, placement)=>{
+    const marker={source,medium,campaign,content};
+    expect(isPaidCampaign(marker)).toBe(true);
+    expect(paidCampaignHint({utm_source:source,utm_medium:medium,utm_campaign:campaign,utm_content:content})).toContain("click unverified");
+    expect(isFilesOverviewPaidCampaign({...google,...marker})).toBe(false);
+    expect(campaignLanguage(campaign,content)).toBe("Spanish");
+    const item: FileAcquisition={source:placement,utm_campaign:campaign,utm_content:content,evidence:"url_tagged",
+      funnel:"ultraflex",acquired_at:null,ad_id:"9123456789012345678",campaign_id:"112",adset_id:"113",ad_group_id:"114"};
+    expect(acquisitionForDisplay(item)).toMatchObject({source:placement,utm_campaign:campaign,utm_content:content,
+      ad_id:item.ad_id,campaign_id:item.campaign_id,ad_group_id:source==="google"?"114":null,adset_id:source==="google"?null:"113"});
+    for(const change of [{content:content+" "},{content:"image_b"},{source:"meta"},{source:"google_pmax"},{medium:"organic"},{campaign:"underwriting_secrets"}])
+      expect(isPaidCampaign({...marker,...change})).toBe(false);
+    for(const change of [{source:"meta"},{source:"google_pmax"},{evidence:"recorded"},{funnel:"playbook"},{funnel:"unknown"},{utm_content:content+" "}] as const)
+      expect(acquisitionForDisplay({...item,...change})).toMatchObject({source:"unknown",evidence:"unknown"});
+    expect(campaignLanguage("ultraflex_retarget","image_b")).toBeNull();
+  });
   it("accepts the exact Google tuple and allows legacy receipts without a staged start", () => {
     expect(isFilesOverviewPaidCampaign(google)).toBe(true);
     expect(isFilesOverviewPaidCampaign({ ...google, tagged_files: 0, application_starts: 0, application_submissions: 0, funding_confirmations: 0 })).toBe(true);

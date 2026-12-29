@@ -246,6 +246,35 @@ test("Acquisition detail shows read-only source, exact ad ID and unverified tag 
   await expect(panel).toContainText("202");
   await expect(panel.locator("input,button,a")).toHaveCount(0);
 });
+test("Spanish campaign files retain separate channel identifiers and unverified source text", async ({page}) => {
+  const f=await fixture(page);
+  await expect(page.getByRole("link",{name:"All files"})).toBeVisible();
+  let source="google_search";
+  await page.route(`**/api/v1/admin/ai-underwriter-leads/${INTAKE}*`, route => route.fulfill({
+    json:{...workspaceDetail(PROFILE),application_source:{recorded:true,acquisition:{
+      source,evidence:"url_tagged",funnel:"ultraflex",acquired_at:"2026-12-01T12:15:00Z",
+      campaign_id:"100",ad_id:"9123456789012345678",
+      ...(source==="google_search"?{utm_campaign:"ultraflex_search",utm_content:"core_es",ad_group_id:"200"}:
+        {utm_campaign:"ultraflex_es",utm_content:"image_a",adset_id:"300"}),
+    }}},
+  }));
+  for (const [channel,label] of [["google_search","Google Search"],["facebook","Facebook"],["instagram","Instagram"]]) {
+    source=channel;
+    await page.reload();
+    const summary=page.locator("summary").filter({hasText:"Acquisition"});
+    await expect(summary).toContainText(label);
+    await summary.click();
+    const panel=page.locator("details").filter({has:summary});
+    await expect(panel).toContainText("Spanish");
+    await expect(panel).toContainText(source==="google_search"?"core_es":"image_a");
+    await expect(panel).toContainText(source==="google_search"?"Ad group ID":"Ad set ID");
+    await expect(panel).toContainText("9123456789012345678");
+    await expect(panel).toContainText("ad click unverified");
+    await expect(panel.locator("input,button,a")).toHaveCount(0);
+  }
+  expect(mutations(f)).toEqual([]);
+});
+
 test("the file opens the selected small business program and its intake terms", async ({ page }) => {
   const desk = await fixture(page);
   await expect(page.getByRole("link", { name: "All files" })).toBeVisible();

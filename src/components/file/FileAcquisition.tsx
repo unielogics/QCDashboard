@@ -2,6 +2,7 @@
 
 import { Select } from "@/components/ds";
 import { acquisitionForDisplay, SOURCE_LABELS, type AcquisitionSource, type FileAcquisition } from "@/lib/fileAcquisition";
+import { campaignLanguage } from "@/lib/paidCampaign";
 import styles from "./FileAcquisition.module.css";
 
 export function AcquisitionFilter({ value, onChange }: {
@@ -53,7 +54,8 @@ export function AcquisitionDetails({ value }: Props) {
   }).format(new Date(item.acquired_at));
   const fields = [
     ["First recorded by QC", created], ["Funnel", funnel], ["Campaign", item.utm_campaign],
-    ["Creative", item.utm_content], ["Campaign ID", item.campaign_id], ["Ad set ID", item.adset_id],
+    ["Creative", item.utm_content], ["Ad language", campaignLanguage(item.utm_campaign, item.utm_content)],
+    ["Campaign ID", item.campaign_id], ["Ad set ID", item.adset_id],
     ["Ad group ID", item.ad_group_id], ["Ad ID", item.ad_id ?? (item.evidence === "url_tagged" ? "Not provided" : null)],
   ].filter(([, val]) => val);
   return <details className={styles.details}>

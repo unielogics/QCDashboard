@@ -38,6 +38,8 @@ describe("UltraFlex offer report", () => {
 
   it("keeps Google Search and Performance Max labels, spend and click counts separate", () => {
     expect(valid(search)).toBe(true);
+    expect(valid({ ...search, content: "core_es" })).toBe(false);
+    expect(valid({ ...facebook, campaign: "ultraflex_es", content: "image_a" })).toBe(false);
     expect(valid({ ...search, ...noSpend }, pmax)).toBe(true);
     expect(valid(search, search)).toBe(false);
     expect(valid({ ...search, cost_per_application_start_usd: pmax.cost_per_application_start_usd })).toBe(false);

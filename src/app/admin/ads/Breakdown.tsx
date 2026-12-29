@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { Drawer } from "@/components/ds/Drawer";
 import { SOURCES } from "@/lib/applicationFunnel";
+import { campaignLanguage } from "@/lib/paidCampaign";
 import { availableFields, placementKey, type Acquisition, type Dimension, type Metric, type Placement, type Source } from "@/lib/acquisitionReport";
 import { cohort, comparison, definition, display, label, numeric, span } from "./metrics";
 import s from "./cockpit.module.css";
@@ -14,9 +15,12 @@ const colors: Record<Source, string> = {
   facebook:"var(--sky)", direct:"var(--muted)", organic:"var(--ok)", referral:"var(--warn)", unknown:"var(--faint)",
 };
 const campaigns: Record<string,string> = {ultraflex_search:"UltraFlex Search",ultraflex_pmax:"UltraFlex PMax",
-  ultraflex_retarget:"UltraFlex retargeting",underwriting_secrets:"Underwriting secrets"};
+  ultraflex_es:"UltraFlex Spanish",ultraflex_retarget:"UltraFlex retargeting",underwriting_secrets:"Underwriting secrets"};
 const creative: Record<string,string> = {video_a:"Video A", image_b:"Image B", core_en:"English search",
-  asset_en:"English asset", earnings_gap:"Earnings gap", tax_filing:"Tax filing"};
+  core_es:"Spanish search",image_a:"Spanish image A",asset_en:"English asset", earnings_gap:"Earnings gap", tax_filing:"Tax filing"};
+const bases:Partial<Record<Metric,Metric>> = {
+  cost_per_start_usd:"starts",cost_per_submission_usd:"submitted",cost_per_funded_usd:"funded",
+};
 const nameOf=(r:Placement,dim:Dimension) => dim==="sources" ? SOURCES[r.source] : dim==="campaigns" ?
   campaigns[r.campaign!] : r.ad_id ? "Ad "+r.ad_id : r.adset_id ? "Ad set "+r.adset_id :
     r.ad_group_id ? "Group "+r.ad_group_id : "Campaign "+r.campaign_id;
@@ -51,14 +55,19 @@ export function Breakdown({ data, filter, columns }: {data: Acquisition; columns
   const {current, product, previous}=data;
   const defaultKey=columns?.[0]??cohort[product].funnel[0];
   const [dim,setDim]=useState<Dimension>("sources");
-  const [sort,setSort]=useState<Metric>(defaultKey), [desc,setDesc]=useState(true);
+  const [order,setSort]=useState<Metric>(defaultKey), [desc,setDesc]=useState(true);
   const [selection,select]=useState<{dim:Dimension;key:string}>();
   const [q,query]=useState("");
+  const [language,setLanguage]=useState("");
   const [limit,setLimit]=useState(10);
   const featured:Metric[]= columns??(product==="offer" ? ["landing_visits","spend_usd","starts","submitted","funded"] :
     product==="ultraflex"? ["starts","verified","bank","submitted","funded"] : cohort[product].overview);
+  const sort=featured.includes(order)?order:defaultKey;
   const term=q.trim().toLowerCase();
+  const byLanguage=product==="ultraflex"&&dim!=="sources";
+  const unitCosts=product==="ultraflex"&&featured.includes("cost_per_start_usd");
   const rows=current[dim].filter(r=>{
+    if (byLanguage && language && (campaignLanguage(r.campaign,r.content) ?? "Unknown") !== language) return false;
     if (!term) return true;
     if (dim==="ads" && /^\d+$/.test(term)) {
       return [r.ad_id,r.adset_id,r.ad_group_id,r.campaign_id].includes(term);
@@ -85,6 +94,12 @@ export function Breakdown({ data, filter, columns }: {data: Acquisition; columns
         <div className={s.flex}>
           <div className={s.find}><Icon name="search" size={15} aria-hidden/><input type="search" aria-label={search}
             placeholder={search} value={q} onChange={e=>{query(e.target.value);setLimit(10);}}/></div>
+          {byLanguage&&<label>Ad language{" "}
+            <select aria-label="Ad language" className={s.select} value={language}
+              onChange={e=>{setLanguage(e.target.value);setLimit(10);}}>
+              <option value="">All languages</option><option>English</option><option>Spanish</option><option>Unknown</option>
+            </select>
+          </label>}
           <span>{rows.length} visible {rows.length===1?"group":"groups"}</span>
           <label className={s.mobileSort}>Order by
             <select aria-label="Order groups by" className={s.select} value={sort}
@@ -95,7 +110,11 @@ export function Breakdown({ data, filter, columns }: {data: Acquisition; columns
               onClick={()=>setDesc(!desc)}><Icon name={desc?"chevD":"chevU"} aria-hidden/></button>
           </label>
         </div>
-        {rows.length>0 ? <table aria-label={groups[dim]+" performance"}>
+        {byLanguage&&<p className={s.note}>Language comes from the campaign tag and filters only this table. Totals, trends and exports keep the full selection.</p>}
+        {unitCosts&&<p className={s.note}>
+          Cost per eligible application is unavailable. QC has no confirmed eligibility event. Unit costs require matched spend and counts.
+        </p>}
+        {rows.length>0 ? <table aria-label={groups[dim]+" performance"} data-unit-costs={unitCosts}>
           <thead><tr><th scope="col">{dim==="ads"?"Recorded ID":dim==="campaigns"?"Campaign & creative":"Source"}</th>
             {featured.map(k=><th key={k} scope="col" aria-sort={sort===k?desc?"descending":"ascending":"none"}>
               <button type="button" onClick={()=>{setDesc(sort!==k||!desc);setSort(k);}}>
@@ -113,11 +132,15 @@ export function Breakdown({ data, filter, columns }: {data: Acquisition; columns
                   <Icon name="chevR" size={14} aria-hidden/>
                 </button>
               </th>
-              {featured.map(k=><td key={k} data-active={sort===k} data-label={label(product,k)}><span>{display(row.metrics,k)}
-                {k===sort&&delta&&<small data-tone={delta.tone}>{delta.text}</small>}</span></td>)}
+              {featured.map(k=>{
+                const base=product==="ultraflex"?bases[k]:undefined;
+                return <td key={k} data-active={sort===k} data-label={label(product,k)}><span>{display(row.metrics,k)}
+                {base&&<small>{label(product,base)} · {display(row.metrics,base)}</small>}
+                {k===sort&&delta&&<small data-tone={delta.tone}>{delta.text}</small>}</span></td>;
+              })}
             </tr>;
           })}</tbody>
-        </table> : <p className={s.empty}>{q ? "No matching groups." : current.groups_hidden ?
+        </table> : <p className={s.empty}>{q ? "No matching groups." : byLanguage&&language ? "No matching visible groups." : current.groups_hidden ?
           "Small groups are hidden. Try a wider date range." : dim==="ads"?"No publishable ad identifiers for this view." :
           dim==="campaigns"?"No recognized campaign and creative pairs for this view.":"No sources to report for this period."}</p>}
         {limit<rows.length&&<button className={s.action} onClick={()=>setLimit(x=>x+10)}>Show more</button>}
