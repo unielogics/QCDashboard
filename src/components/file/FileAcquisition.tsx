@@ -21,6 +21,17 @@ const evidenceText = {
   unknown: "Acquisition source unavailable",
 };
 
+export function FieldAttribution({ assist, detail = false }: { assist?: import("@/lib/pipelineReviews").FieldAssist | null; detail?: boolean }) {
+  if (!assist) return null;
+  const product = assist.program_key === "small_business_ez_term" ? "EZ Term" : assist.program_key === "small_business_fast_working_capital" ? "UltraFlex" : null;
+  const text = ({ requested:"Room text requested", sending:"Check message log", sent:"Room text accepted", needs_review:"Room text needs review" } as Record<string,string>)[assist.room_text || ""];
+  return <div className="sub" style={{overflowWrap:"anywhere",marginBlock:6}}>
+    <strong>Field Desk</strong> · {[assist.rep_name || "Rep-assisted", product].filter(Boolean).join(" · ")}
+    {!detail && text && <div>{text}</div>}
+    {detail && <div>{[assist.campaign && "Campaign " + assist.campaign, assist.referral && "Referral " + assist.referral, text].filter(Boolean).join(" · ")}</div>}
+  </div>;
+}
+
 type Props = { value?: FileAcquisition | null };
 export function SourceBadge({ value }: Props) {
   const item = acquisitionForDisplay(value);

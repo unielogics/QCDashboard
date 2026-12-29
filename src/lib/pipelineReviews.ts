@@ -19,7 +19,10 @@ export type PlaybookLead = AlertSummary & {
   acknowledged_at: string | null;
 };
 
+export type FieldAssist = { rep_name?: string; campaign?: string; referral?: string; program_key?: string; room_text?: string };
+
 export type ApplicationSource = UltraFlexProgressRow & {
+  field_assist?: FieldAssist | null;
   acquisition?: import("./fileAcquisition").FileAcquisition | null;
   public_page?: string | null;
   public_page_inferred?: boolean;
