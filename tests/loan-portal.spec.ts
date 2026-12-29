@@ -21,10 +21,12 @@ test.beforeAll(async ({ browser }) => {
       "import {createRoot} from 'react-dom/client'; import {QueryClient,QueryClientProvider} from '@tanstack/react-query';",
       "import Portal from '@/app/loan-portal/page'; import {StaffLoanPortal,PortfolioWires} from '@/components/loan-portal/StaffPortal';",
       "import {CustomerLoanMessages} from '@/components/loan-portal/CustomerLoanMessages';",
+      "import {CustomerPortalSettings} from '@/components/loan-portal/CustomerPortalSettings';",
       "import '@/app/globals.css'; import '@/app/app-extras.css';",
       "const qc=new QueryClient();",
       "createRoot(document.getElementById('app')).render(<QueryClientProvider client={qc}><main className='content'>",
-      " {location.pathname==='/messages'?<CustomerLoanMessages funding userId='customer'>Application inbox</CustomerLoanMessages>:location.pathname==='/staff'?<StaffLoanPortal id='first' userId='manager'/>:location.pathname==='/queue'?<PortfolioWires userId='manager'/>:<Portal/>}",
+      " {location.pathname==='/access'?<CustomerPortalSettings id='first' userId='manager'/>:",
+      " location.pathname==='/messages'?<CustomerLoanMessages funding userId='customer'>Application inbox</CustomerLoanMessages>:location.pathname==='/staff'?<StaffLoanPortal id='first' userId='manager'/>:location.pathname==='/queue'?<PortfolioWires userId='manager'/>:<Portal/>}",
       "</main></QueryClientProvider>);",
     ].join("\n") }, write: false, outdir: "bundle", bundle: true, format: "iife", platform: "browser", jsx: "automatic",
     alias: { "@": path.join(root, "src") }, external: ["/images/*", "/fonts/*", "/icons/*", "node:*", "@napi-rs/canvas"],
@@ -33,7 +35,14 @@ test.beforeAll(async ({ browser }) => {
       build.onResolve({filter:/^(@\/hooks\/useApi|next\/link)$/}, (a: {path:string}) => ({ path:a.path, namespace:"session" }));
       build.onLoad({filter:/.*/,namespace:"session"}, (a: {path:string}) => ({resolveDir:root, loader:"tsx", contents:a.path==="next/link"
         ? "export default function Link({href,children}) {return <a href={href}>{children}</a>}"
-        : "import {api} from '@/lib/api';const request=(p,o)=>api(p,{...o,retryDelaysMs:[],authToken:'fixture'});export const useAuthedApi=()=>request;export const useCurrentUser=()=>({data:{id:'customer'}});"}));
+        : `import {api} from '@/lib/api';
+          const request=(p,o)=>api(p,{...o,retryDelaysMs:[],authToken:'fixture'});
+          export const useAuthedApi=()=>request;
+          export const useCurrentUser=()=>({data:location.pathname==='/access'
+            ? {id:'manager',role:'super_admin',account_status:'active'} : {id:'customer'},authScope:'fixture'});
+          export function useClientAccessDetail(){throw new Error('Unexpected account drawer')}
+          export const useInviteClientAccess=useClientAccessDetail, useResendClientInvite=useClientAccessDetail,
+            useRevokeClientSessions=useClientAccessDetail, useUpdateClientAccess=useClientAccessDetail;` }));
     }}],
   });
   js = result.outputFiles.find((f: {path:string}) => f.path.endsWith(".js")).text;
@@ -63,15 +72,23 @@ async function sampleImage(page: Page) {
 const staffBase = "/loan-portal/staff/first";
 const loanBase = "/loan-portal/loans/first";
 
-async function fixture(page: Page, options: { existing?: boolean; processing?: boolean; retry?: boolean } = {}) {
+async function fixture(page: Page, options: {
+  existing?: boolean; processing?: boolean; retry?: boolean; paused?: boolean; unpublished?: boolean;
+} = {}) {
   const posts: { url:string; body:string }[] = [];
+  const customerDocuments = staffBase + "/customer-documents";
+  const terms = {key:"terms", title:"Accepted loan terms", shared:false, version:"a".repeat(64)};
+  let settings = {
+    version:1, reporting_enabled:true, customer_reference:"LOAN-1A2B3C4D5E6F7890",
+    wire:"Demo Bank\nWire routing: SAMPLE-WIRE", ach:null, updated_at:"2027-01-05T12:30:00Z",
+  };
   const image = await sampleImage(page);
   let seen = false;
   const messages = [{id:"reply",body:"How can I help with your wire?",mine:false,seen:false,sent_at:"2027-01-05T12:00:00Z"}];
   let policy: LoanPolicy | null = { ready:true, version:1, allocation_order:["interest","principal","fees"],
     overdue_first:true, extra_principal_method:"keep_payment", agreement_reference:"Loan agreement § 3" };
   let report: StaffReport = {
-    id:"report", amount_cents:100000, sent_on:"2027-01-05", reference:"Bank-123",
+    id:"report", amount_cents:100000, sent_on:"2027-01-05", reference:"Bank-123", transfer_method:"wire",
     extra_to_principal:false, status:"pending", submitted_at:"2027-01-05", proof_name:"wire.png",
     proof_path:staffBase + "/reports/report/proof", ach_status:options.processing ? "processing" : "held",
     note:null, received_cents:null, received_on:null, customer_name:"Alex Doe",
@@ -87,12 +104,38 @@ async function fixture(page: Page, options: { existing?: boolean; processing?: b
     if (url.origin !== origin) return route.abort();
     if (address === "/app.js") return route.fulfill({contentType:"text/javascript",body:js});
     if (address === "/style.css") return route.fulfill({contentType:"text/css",body:css});
-    if (["/portal","/staff","/queue","/messages"].includes(address)) return route.fulfill({contentType:"text/html",
+    if (["/portal","/staff","/access","/queue","/messages"].includes(address)) return route.fulfill({contentType:"text/html",
       body:'<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script></body></html>'});
-    if (!address.startsWith("/api/v1/loan-portal/")) return route.abort();
+    if (!address.startsWith("/api/v1/loan-portal/") && address !== "/api/v1/admin/client-access/loans/first") return route.abort();
     expect(request.headers().authorization).toBe("Bearer fixture");
     const resource = address.slice(7);
     const json = (data: unknown) => route.fulfill({ json:data });
+    if (resource === "/admin/client-access/loans/first") {
+      expect(request.method()).toBe("GET");
+      return json({facility_id:"first",loan_status:"active",loan_portal_enabled:true,customers:[],guidance:null});
+    }
+    if (resource === staffBase + "/instructions") {
+      if (request.method() === "PUT") {
+        posts.push({url:resource,body:request.postData()!});
+        const { version, verified, wire, ach, reporting_enabled } = request.postDataJSON();
+        expect(version).toBe(settings.version);
+        expect(verified).toBe(true);
+        settings = {...settings, wire, ach, reporting_enabled, version:version+1};
+      } else expect(request.method()).toBe("GET");
+      return json(settings);
+    }
+    if (resource === customerDocuments) {
+      expect(request.method()).toBe("GET");
+      return json({items:[terms]});
+    }
+    if (resource === customerDocuments + "/terms") {
+      if (request.method() === "GET") return route.fulfill({contentType:"application/pdf",body:pdf.buffer});
+      expect(request.method()).toBe("PUT");
+      posts.push({url:resource,body:request.postData()!});
+      expect(request.postDataJSON().version).toBe(terms.version);
+      terms.shared = request.postDataJSON().shared;
+      return json({items:[terms]});
+    }
     if (resource === "/loan-portal/messages") return json({items:[{...loan,unread_count:seen?0:1},{...other,unread_count:0}]});
     if (resource === loanBase + "/messages/seen") {
       expect(request.postDataJSON()).toEqual({message_ids:["reply"]});
@@ -114,6 +157,16 @@ async function fixture(page: Page, options: { existing?: boolean; processing?: b
     if (resource.endsWith("/proof")) return route.fulfill({ contentType:"image/png",body:image.buffer });
     if (resource.endsWith("/statement") || resource.endsWith("/agreement") || resource.endsWith("/receipts/report"))
       return route.fulfill({contentType:"application/pdf",body:pdf.buffer});
+    if (resource === loanBase + "/instructions" || resource === "/loan-portal/loans/second/instructions") {
+      expect(request.method()).toBe("GET");
+      const tag = resource.startsWith(loanBase) ? "FIRST" : "SECOND";
+      return json({
+        version:1, reporting_enabled:!options.paused,
+        wire:options.unpublished ? null : "Demo Bank\nWire routing: SAMPLE-WIRE-" + tag,
+        ach:options.unpublished ? null : "Demo Bank\nACH routing: SAMPLE-ACH-" + tag,
+        updated_at:"2027-01-05T12:30:00Z",
+      });
+    }
     if (resource === loanBase || resource === "/loan-portal/loans/second") {
       const confirmed = report.status === "confirmed";
       const first = resource === loanBase;
@@ -121,7 +174,9 @@ async function fixture(page: Page, options: { existing?: boolean; processing?: b
         ...(first ? loan : other), as_of:"2027-01-05",closed_on:"2026-12-05",maturity_date:"2027-05-05",
         outstanding_principal_cents:first ? 5000000 : 350000, remaining_scheduled_cents:first ? confirmed ? 5275000 : 5375000 : 375000,
         next_due_on:confirmed ? "2027-02-05" : "2027-01-05", next_due_cents:confirmed ? 50000 : 75000,
-        past_due_cents:0,interest_only:first,can_report:true,
+        past_due_cents:0,interest_only:first,can_report:!options.paused,
+        reporting_enabled:!options.paused, instruction_version:1,
+        wire_available:!options.unpublished && !options.paused, ach_available:!options.unpublished && !options.paused,
         installments:[1,2,3,4,5].map(sequence => {
           const paid = confirmed ? (sequence === 1 ? 75000 : sequence === 2 ? 25000 : 0) : 0;
           const scheduled = first && sequence === 5 ? 5075000 : 75000;
@@ -152,6 +207,7 @@ async function fixture(page: Page, options: { existing?: boolean; processing?: b
     if (resource.endsWith("/reports")) {
       if (body.includes('filename="damaged.pdf"')) return route.fulfill({status:422,json:{detail:"The PDF could not be read."}});
       if (body.includes('filename="confirmation.pdf"')) report.proof_name = pdf.name;
+      report.transfer_method = body.includes('name="transfer_method"\r\n\r\nach') ? "ach" : "wire";
       submitted = true;
       if (options.retry && !interrupted) { interrupted = true; return route.abort(); }
       return json(reportCustomer());
@@ -215,7 +271,67 @@ test("customer proof is required and retry cannot create a different report", as
   expect(key(posts[1].body)).toEqual(key(posts[0].body));
   expect(posts[0].body).toContain('name="proof"; filename="wire.png"');
   expect(posts[0].body).toContain('name="extra_to_principal"\r\n\r\nfalse');
+  expect(posts[0].body).toContain('name="transfer_method"\r\n\r\nwire');
   await visual(page, info, "pending");
+});
+
+test("customer-initiated bank ACH requires proof and does not enable in-app debit", async ({page}) => {
+  const posts = await fixture(page);
+  await page.goto(origin + "/portal");
+  await expect(page.getByRole("button", {name:/In-app ACH payment/})).toBeDisabled();
+  await page.getByRole("button", {name:"Transfer instructions"}).click();
+  await expect(page.getByText(/SAMPLE-WIRE-FIRST/)).toBeVisible();
+  await page.getByRole("tab", {name:"Bank ACH"}).or(page.getByRole("button", {name:"Bank ACH", exact:true})).click();
+  await expect(page.getByText(/SAMPLE-ACH-FIRST/)).toBeVisible();
+  await expect(page.getByText(/SAMPLE-WIRE-FIRST/)).not.toBeVisible();
+  await page.getByRole("button", {name:"Report this transfer"}).click();
+  await expect(page.getByLabel("Transfer method")).toHaveValue("ach");
+  await page.getByLabel("Amount sent").fill("1000");
+  await page.getByLabel("Bank ACH reference").fill("Bank-123");
+  const submit = page.getByRole("button", {name:"Submit payment report"});
+  await expect(submit).toBeDisabled();
+  await page.getByLabel("Proof of transfer").setInputFiles(pdf);
+  await submit.click();
+  await expect(page.getByRole("heading", {name:"Bank ACH report submitted"})).toBeVisible();
+  expect(posts.map(p => p.url)).toEqual([loanBase + "/reports"]);
+  expect(posts[0].body).toContain('name="transfer_method"\r\n\r\nach');
+  expect(posts[0].body).toContain('name="proof"; filename="confirmation.pdf"');
+});
+
+test("transfer details are confined to the selected loan", async ({page}) => {
+  const posts = await fixture(page);
+  await page.goto(origin + "/portal");
+  const open = page.getByRole("button", {name:"Transfer instructions"});
+  await open.click();
+  await expect(page.getByText(/SAMPLE-WIRE-FIRST/)).toBeVisible();
+  await page.getByLabel("Choose loan").selectOption("second");
+  await expect(page.getByText(/SAMPLE-WIRE-FIRST/)).toHaveCount(0);
+  await open.click();
+  await expect(page.getByText(/SAMPLE-WIRE-SECOND/)).toBeVisible();
+  await expect(page.getByText(/SAMPLE-WIRE-FIRST/)).toHaveCount(0);
+  expect(posts).toEqual([]);
+});
+
+test("paused reporting keeps the schedule available and blocks new reports", async ({page}) => {
+  const posts = await fixture(page, {paused:true});
+  await page.goto(origin + "/portal");
+  await expect(page.getByRole("table", {name:"Payment schedule"})).toBeVisible();
+  await expect(page.getByRole("button", {name:"Pay now", disabled:false})).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Submit payment report"})).toHaveCount(0);
+  await page.getByRole("button", {name:"Payment history"}).click();
+  await expect(page.getByRole("heading", {name:"Payment history"})).toBeVisible();
+  expect(posts).toEqual([]);
+});
+
+test("unpublished instructions do not expose any bank details", async ({page}) => {
+  const posts = await fixture(page, {unpublished:true});
+  await page.goto(origin + "/portal");
+  await page.getByRole("button", {name:"Transfer instructions"}).click();
+  await expect(page.getByText(/No instructions are published/)).toBeVisible();
+  await expect(page.getByRole("button", {name:"Copy instructions"})).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Report this transfer"})).toHaveCount(0);
+  await expect(page.getByRole("link", {name:"Message the servicing team"})).toBeVisible();
+  expect(posts).toEqual([]);
 });
 
 test("switching loans clears drafts and principal election uses a server estimate", async ({page}) => {
@@ -264,6 +380,75 @@ test("a server-rejected proof preserves the wire fields and a valid PDF can repl
   await submit.click();
   await expect(page.getByRole("heading",{name:"Wire report submitted"})).toBeVisible();
   expect(posts[1].body).toContain('name="proof"; filename="confirmation.pdf"');
+});
+
+test("staff must preview each loan's instructions and verify the changes before publication", async ({page}) => {
+  const posts = await fixture(page);
+  await page.goto(origin + "/access");
+  const review = page.getByRole("button", {name:"Review changes"});
+  const publish = page.getByRole("button", {name:"Publish changes"});
+  const verify = page.getByRole("checkbox", {name:/I verified the recipient/});
+  const wire = "Demo Bank\nRouting: SAMPLE-WIRE-ONLY\nMemo: LOAN-1A2B3C4D5E6F7890";
+  const ach = "Demo Bank\nRouting: SAMPLE-ACH-ONLY";
+  await expect(page.getByText("LOAN-1A2B3C4D5E6F7890")).toBeVisible();
+  await page.getByRole("button", {name:"Edit instructions"}).click();
+  await expect(review).toBeDisabled();
+  await page.getByLabel("Wire instructions", {exact:true}).fill(wire);
+  await page.getByLabel("Bank ACH instructions", {exact:true}).fill(ach);
+  await review.click();
+  await expect(page.getByText(/SAMPLE-WIRE-ONLY/)).toBeVisible();
+  await expect(page.getByText(/SAMPLE-ACH-ONLY/)).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await verify.check();
+  await page.getByRole("button", {name:"Back to edit"}).click();
+  await review.click();
+  await expect(publish).toBeDisabled();
+  expect(posts).toEqual([]);
+  await verify.check();
+  await publish.click();
+  await expect(page.getByText("Customer settings updated for this loan.")).toBeVisible();
+  await page.getByRole("button", {name:"Edit instructions"}).click();
+  await expect(page.getByLabel("Bank ACH instructions", {exact:true})).toHaveValue(ach);
+  await page.getByLabel("Enable transfer reporting").uncheck();
+  await review.click();
+  await expect(page.getByText("Reporting paused")).toBeVisible();
+  await verify.check();
+  await publish.click();
+  await expect(page.getByText("Customer settings updated for this loan.")).toBeVisible();
+  expect(posts.map(p => p.url)).toEqual([staffBase + "/instructions",staffBase + "/instructions"]);
+  expect(posts.map(p => JSON.parse(p.body))).toEqual([
+    {version:1,wire,ach,reporting_enabled:true,verified:true},
+    {version:2,wire,ach,reporting_enabled:false,verified:true},
+  ]);
+});
+
+test("staff document sharing requires opening and approving the exact PDF and supports withdrawal", async ({page}) => {
+  const posts = await fixture(page);
+  await page.goto(origin + "/access");
+  const review = page.getByRole("checkbox", {name:/I reviewed every page/});
+  const share = page.getByRole("button", {name:"Share with customers"});
+  const resource = staffBase + "/customer-documents/terms";
+  await expect(page.getByText("Accepted loan terms")).toBeVisible();
+  await expect(share).toBeDisabled();
+  await expect(review).toBeDisabled();
+  const request = page.waitForRequest(r => r.url() === origin + "/api/v1" + resource && r.method() === "GET");
+  await page.getByRole("button", {name:"Review PDF"}).click();
+  await request;
+  await expect(page.getByRole("link", {name:"Open PDF in new tab"})).toHaveAttribute("href",/^blob:/);
+  await expect(share).toBeDisabled();
+  await review.check();
+  expect(posts).toEqual([]);
+  await share.click();
+  await expect(page.getByText("Shared with customers")).toBeVisible();
+  await page.getByRole("button", {name:"Stop sharing"}).click();
+  await expect(page.getByText("Private", {exact:true})).toBeVisible();
+  await expect(review).toBeDisabled();
+  await expect(share).toBeDisabled();
+  expect(posts.map(p => p.url)).toEqual([resource,resource]);
+  expect(posts.map(p => JSON.parse(p.body))).toEqual([
+    {version:"a".repeat(64),shared:true},
+    {version:"a".repeat(64),shared:false},
+  ]);
 });
 
 test("review confirms without a staff file, adding one later leaves cash untouched", async ({page}, info) => {

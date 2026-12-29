@@ -1,0 +1,13 @@
+.bankText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  padding: 16px;
+  font: 500 14px/1.7 var(--fb);
+  font-variant-numeric: tabular-nums;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+}
+.methods {display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));}
+.methods textarea {resize: vertical; min-height: 12rem;}

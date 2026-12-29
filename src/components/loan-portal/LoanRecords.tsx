@@ -51,7 +51,7 @@ export function History({ loan }: LoanProps) {
         <div className={s.row}>
           <strong>{amount(item.amount_cents)}</strong><Status status={item.status} />
         </div>
-        <p className={s.caption}>{calendarDate(item.date)} · {item.method === "plaid_ach" ? "ACH" : stateLabel(item.method)}
+        <p className={s.caption}>{calendarDate(item.date)} · {item.method === "plaid_ach" ? "ACH" : item.method === "external_ach" ? "Bank ACH" : stateLabel(item.method)}
           {item.reference && " · " + item.reference}</p>
         {!!item.unapplied_cents && <p className={s.warning}>{amount(item.credited_cents)} applied · {amount(item.unapplied_cents)} awaiting allocation</p>}
         {!!item.refunded_cents && <p className={s.caption}>{amount(item.refunded_cents)} refunded</p>}
@@ -66,7 +66,7 @@ export function History({ loan }: LoanProps) {
       </article>)}
     </section>
     {loan.reports.length > 0 && <section className={s.card}>
-      <h2>Wire reports</h2>
+      <h2>Transfer reports</h2>
       {loan.reports.map(report => <details key={report.id} className={s.entry}>
         <summary><span>{calendarDate(report.sent_on)} · {amount(report.amount_cents)}</span> <Status status={report.status} /></summary>
         <WireDetails report={report} />

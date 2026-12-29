@@ -35,6 +35,7 @@ test.beforeAll(async () => {
   ].join("\n")},write:false,outdir:"bundle",bundle:true,format:"iife",platform:"browser",jsx:"automatic",
     alias:{"@":path.join(root,"src")},external:["/images/*","/fonts/*","/icons/*","node:module","node:fs","node:fs/promises","node:url","node:path","@napi-rs/canvas"],define:{"process.env.NODE_ENV":'"production"', "process.env.NEXT_PUBLIC_API_URL":JSON.stringify(origin)},
     plugins:[{name:"signed-test-session",setup(build: {onResolve:Function; onLoad:Function}) {
+      build.onResolve({filter:/^@\/components\/loan-portal\/CustomerPortalSettings$/},()=>({path:"CustomerPortalSettings",namespace:"qa-loan-tools"}));
       build.onResolve({filter:/^@\/components\/loans\/(LoanCollectionPolicy|LoanCommunications|LoanEconomics)$/},(a:{path:string})=>({path:a.path.split("/").at(-1),namespace:"qa-loan-tools"}));
       build.onLoad({filter:/.*/,namespace:"qa-loan-tools"},(a:{path:string})=>({resolveDir:root,loader:"tsx",contents:`export function ${a.path}({loan}){return <div data-testid="${a.path}">${a.path} for {loan.id}</div>}`}));
       build.onResolve({filter:/^react-plaid-link$/},()=>({path:"plaid",namespace:"qa-plaid"}));
@@ -221,6 +222,7 @@ test("loan workspace opens each tool, lists from earnings and closes to the port
   await setup(page);
   await page.goto(origin+"/loans/servicing/facility-1");
   const workspace = page.getByRole("tablist", {name:"Loan workspace"});
+  await expect(workspace.getByRole("tab", {name:"Customer access"})).toHaveCount(0);
   for (const [label, component] of [["Reminders & late fees", "LoanCollectionPolicy"], ["Communications", "LoanCommunications"], ["Earnings & fees", "LoanEconomics"]]) {
     await workspace.getByRole("tab", {name:label, exact:true}).click();
     await expect(page.getByTestId(component)).toBeVisible();
@@ -228,6 +230,7 @@ test("loan workspace opens each tool, lists from earnings and closes to the port
   }
   await workspace.getByRole("tab", {name:"Payments", exact:true}).click();
   await page.getByRole("button", {name:"Actions", exact:true}).click();
+  await expect(page.getByRole("menuitem", {name:"Manage customer access"})).toHaveCount(0);
   await page.getByRole("menuitem", {name:"List for sale", exact:true}).click();
   await expect(page.getByRole("menu", {name:"Actions", exact:true})).toHaveCount(0);
   await expect(workspace.getByRole("tab", {name:"Earnings & fees", exact:true})).toHaveAttribute("aria-selected", "true");

@@ -15,6 +15,7 @@ import {
 import type { AccessMutationResult, AuditBusinessScope, ClientAccessDetail, ClientAccessDirectoryRow, ProductAccountType } from "@/lib/types";
 import { accessLabel, clientAccessRowId, formatDate, HISTORY_LABEL, labelize, LOGIN_TONE, passcodeSummary, shortId } from "./clientAccessLabels";
 import styles from "./ClientAccessDrawer.module.css";
+import { customerAccessDraft, type LoanAccessContext } from "../loan-portal/customerAccessDraft";
 
 type Target = Pick<ClientAccessDirectoryRow, "subject_kind" | "subject_id">;
 type Action = "save" | "resend" | "sessions";
@@ -98,11 +99,11 @@ function opensIn(products: ProductAccountType[], suspended: boolean) {
   return products.includes("funding") ? "Funding for loan files and applications." : "Choose at least one workspace.";
 }
 
-export function ClientAccessDrawer({ row, onClose }: { row: Target | null; onClose: () => void }) {
-  return row ? <AccessRecord key={clientAccessRowId(row)} row={row} onClose={onClose} /> : null;
+export function ClientAccessDrawer({ row, onClose, loanContext }: { row: Target | null; onClose: () => void; loanContext?: LoanAccessContext }) {
+  return row ? <AccessRecord key={clientAccessRowId(row)} row={row} onClose={onClose} loanContext={loanContext} /> : null;
 }
 
-function AccessRecord({ row, onClose }: { row: Target; onClose: () => void }) {
+function AccessRecord({ row, onClose, loanContext }: { row: Target; onClose: () => void; loanContext?: LoanAccessContext }) {
   const detail = useClientAccessDetail(row.subject_kind, row.subject_id);
   // The detail query always refetches on mount. Never enable editing from
   // a cached record before resolving the current login.
@@ -122,19 +123,20 @@ function AccessRecord({ row, onClose }: { row: Target; onClose: () => void }) {
     </Drawer>;
   }
 
-  return <AccessEditor key={revision} initial={initial} detail={detail} row={row} onClose={onClose}
+  return <AccessEditor key={revision} initial={initial} detail={detail} row={row} onClose={onClose} loanContext={loanContext}
     reload={() => {
       if (fresh && !detail.error) { setInitial(fresh); setRevision(v => v + 1); }
       else void refetch();
     }} />;
 }
 
-function AccessEditor({ row, initial, detail, onClose, reload }: {
+function AccessEditor({ row, initial, detail, onClose, reload, loanContext }: {
   row: Target;
   initial: ClientAccessDetail;
   detail: ReturnType<typeof useClientAccessDetail>;
   onClose: () => void;
   reload: () => void;
+  loanContext?: LoanAccessContext;
 }) {
   const invite = useInviteClientAccess();
   const update = useUpdateClientAccess();
@@ -148,9 +150,9 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
   const assigned = initial.audit_scopes.filter(scope => scope.enabled_for_user);
   const [email, setEmail] = useState(subject.email ?? "");
   const [name, setName] = useState(subject.client_name);
-  const [products, setProducts] = useState(subject.account_types);
+  const [products, setProducts] = useState(() => customerAccessDraft(initial, loanContext).products);
   const [selection, setSelection] = useState(() => assigned.map(scopeKey));
-  const [loanSelection, setLoanSelection] = useState(initial.loan_facility_ids ?? []);
+  const [loanSelection, setLoanSelection] = useState(() => customerAccessDraft(initial, loanContext).loans);
   const initiallySuspended = subject.account_status === "suspended" || subject.login_state === "suspended";
   const [suspended, setSuspended] = useState(initiallySuspended);
   const [reason, setReason] = useState("");
@@ -179,7 +181,7 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
   const hasAudit = products.includes("audit");
   const hasLoans = products.includes("loans");
   const selectedLoans = hasLoans && !suspended ? loanSelection : (initial.loan_facility_ids ?? []);
-  const loanScopeValid = !hasLoans || suspended || (selectedLoans.length > 0 && selectedLoans.every(id => initial.available_loan_facilities?.some(loan => loan.id === id)));
+  const loanScopeValid = !hasLoans || suspended || ((selectedLoans.length > 0 || (!isNew && subject.account_types.includes("loans"))) && selectedLoans.every(id => initial.available_loan_facilities?.some(loan => loan.id === id)));
   // The API retains the associations while Audit or the login is disabled.
   // Only an active Audit grant can replace the remembered business list.
   const editingScopes = hasAudit && !suspended;
@@ -335,12 +337,14 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
         {error && !detail.error && !stale && <div role="alert" className={styles.error}>{error}</div>}
         <Callout tone="warn"><b>{actionText}</b> · The change takes effect when you confirm.</Callout>
         <Panel title="Effects" bodyClass={styles.details}>
+          {loanContext && <ReviewRow label="This loan" value={`${loanContext.label} · ${(showDraft ? selectedLoans : initial.loan_facility_ids ?? []).includes(loanContext.facilityId) && reviewedProducts.includes("loans") && !reviewedSuspension ? "Access enabled" : "Access disabled"}`} />}
           <ReviewRow label="Client" value={name.trim()} />
           <ReviewRow label={isNew ? "Invite to" : "Login email"} value={email.trim() || "No email"} />
           {showDraft && <ReviewRow label="Current access" value={currentAccess} />}
           <ReviewRow label={showDraft ? "After confirmation" : "Account"} value={reviewedSuspension ? "Sign-in blocked" : productLabel(reviewedProducts)} />
           <ReviewRow label="Opens in" value={opensIn(reviewedProducts, reviewedSuspension)} />
           {(showDraft ? selectedLoans : initial.loan_facility_ids ?? []).length > 0 && <ReviewRow label="Loan facilities" value={(showDraft ? selectedLoans : initial.loan_facility_ids ?? []).map(id => initial.available_loan_facilities?.find(loan => loan.id === id)?.label ?? shortId(id)).join("; ")} />}
+          {showDraft && hasLoans && !selectedLoans.length && <Callout tone="warn">No loans will be visible. The login and other workspace access stay enabled.</Callout>}
           {reviewedProducts.includes("loans") && !initial.loan_portal_enabled && <Callout tone="warn">Loans access will be saved. Customer entry remains unavailable until the portal rollout is enabled.</Callout>}
           {reviewedProducts.includes("audit") && !reviewedSuspension
             ? <ScopeReview label="Audit businesses" scopes={reviewedScopes} />
@@ -358,6 +362,12 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
         </Panel>
         {!showDraft && changed && <Callout tone="mut">Only this action will run. The unsaved workspace and status changes will not be applied.</Callout>}
       </> : <>
+        {loanContext && <Callout tone="acc"><b>This servicing loan · {loanContext.label}</b><br />
+          {initial.available_loan_facilities?.some(loan => loan.id === loanContext.facilityId)
+            ? "Review the highlighted loan below. Changes require confirmation and a reason. Other selections remain as saved."
+            : "This loan is no longer eligible for the selected account. Close this record, verify its linked owner, and refresh."}
+          <Btn size="sm" onClick={() => jumpTo(hasLoans ? "loans" : "products")}>{hasLoans ? "Find this loan" : "Choose workspace access"}</Btn>
+        </Callout>}
         {isNew && <div data-access="identity"><Panel title="Create a client login" sub="Confirm the recipient before inviting.">
           <div className="client-access-form-grid">
             <label><span className="lbl">Name</span><Input maxLength={160} value={name} onChange={e => setName(e.target.value)} /></label>
@@ -394,9 +404,9 @@ function AccessEditor({ row, initial, detail, onClose, reload }: {
         {hasLoans && <div data-access="loans"><Panel title="Loan access" sub={`${selectedLoans.length} selected`}>
           {!initial.loan_portal_enabled && <Callout tone="warn">Portal rollout is off. You can configure access now; customer entry remains unavailable.</Callout>}
           <p className="sub">Select each closed facility this customer can service. Funding and Audit access remain separate.</p>
-          {(initial.available_loan_facilities ?? []).map(loan => <label className={cx("itemrow", styles.scope)} key={loan.id}>
+          {[...(initial.available_loan_facilities ?? [])].sort((a, b) => Number(b.id === loanContext?.facilityId) - Number(a.id === loanContext?.facilityId)).map(loan => <label className={cx("itemrow", styles.scope, loanContext?.facilityId === loan.id && "tone-acc")} key={loan.id}>
             <input type="checkbox" checked={selectedLoans.includes(loan.id)} disabled={suspended} onChange={() => setLoanSelection(ids => toggle(ids, loan.id))} />
-            <span><b>{loan.label}</b><span className="sub">File {shortId(loan.profile_id)} · {loan.status}</span></span>
+            <span><b>{loan.label}{loanContext?.facilityId === loan.id ? " · This loan" : ""}</b><span className="sub">File {shortId(loan.profile_id)} · {loan.status}</span></span>
           </label>)}
           {selectedLoans.filter(id => !initial.available_loan_facilities?.some(loan => loan.id === id)).map(id => <label className={cx("itemrow", styles.scope)} key={id}>
             <input type="checkbox" checked disabled={suspended} onChange={() => setLoanSelection(ids => ids.filter(value => value !== id))} />

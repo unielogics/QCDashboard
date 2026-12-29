@@ -17,13 +17,13 @@ export function PortfolioWires({ userId }: { userId: string }) {
     queryKey: ["portal-review-queue", userId], retry: false, refetchInterval: 60_000,
     queryFn: ({ signal }) => api<{ items: ReviewQueueLoan[] }>(portalPath + "/staff", { signal }),
   });
-  if (queue.error) return <Callout tone="warn">Couldn’t load wire reports. <Btn onClick={() => void queue.refetch()}>Retry</Btn></Callout>;
+  if (queue.error) return <Callout tone="warn">Couldn’t load transfer reports. <Btn onClick={() => void queue.refetch()}>Retry</Btn></Callout>;
   const rows = queue.data?.items ?? [];
   if (!rows.length) return null;
   const count = rows.reduce((n, item) => n + item.pending_count, 0);
   return <div className={s.portal}>
     <details className={s.card}>
-      <summary>{count} wire {count === 1 ? "report needs" : "reports need"} review</summary>
+      <summary>{count} transfer {count === 1 ? "report needs" : "reports need"} review</summary>
       {rows.map(row => <div className={s.row} key={row.id}>
         <div><strong>{loanLabel(row)}</strong><small>{row.pending_count} open · Oldest {calendarDate(row.oldest_submitted_at)}</small></div>
         <Link href={servicingHref(row.id) + "?view=wires"}>Review reports</Link>
@@ -112,11 +112,11 @@ export function StaffLoanPortal({ id, userId }: { id: string; userId: string }) 
   const [selected, setSelected] = useState("");
   const [notice, setNotice] = useState("");
   const data = detail.data;
-  if (detail.isLoading) return <Loading>Loading wire reports…</Loading>;
+  if (detail.isLoading) return <Loading>Loading transfer reports…</Loading>;
   if (detail.error || !data) return <Callout tone="bad">
-    {portalError(detail.error, "Couldn’t load wire reports.")} <Btn onClick={() => void detail.refetch()}>Retry</Btn>
+    {portalError(detail.error, "Couldn’t load transfer reports.")} <Btn onClick={() => void detail.refetch()}>Retry</Btn>
   </Callout>;
-  if (!data.can_review) return <Callout>This account cannot review wire payments.</Callout>;
+  if (!data.can_review) return <Callout>This account cannot review transfers.</Callout>;
   const open = data.reports.filter(needsReview);
   const reports = [...open, ...data.reports.filter(report => !needsReview(report))];
   const report = reports.find(item => item.id === selected) ?? reports[0];
@@ -135,7 +135,7 @@ export function StaffLoanPortal({ id, userId }: { id: string; userId: string }) 
   }
   return <div className={s.portal}>
     <div className={s.row}>
-      <h2>Wire reports · {open.length} open</h2>
+      <h2>Transfer reports · {open.length} open</h2>
       <button type="button" className={s.secondary} onClick={() => void detail.refetch()} disabled={detail.isFetching}>
         {detail.isFetching ? "Refreshing…" : "Refresh reports"}
       </button>
@@ -147,11 +147,11 @@ export function StaffLoanPortal({ id, userId }: { id: string; userId: string }) 
         setNotice("Allocation settings saved · Version " + policy.version);
         refresh();
       }} />
-    {!report ? <section className={s.card}><p>No customers have reported a wire on this loan.</p></section> : <>
+    {!report ? <section className={s.card}><p>No customers have reported a transfer on this loan.</p></section> : <>
       <label>Customer transfer
         <select value={report.id} onChange={e => { setSelected(e.target.value); setNotice(""); }}>
           {reports.map(row => <option key={row.id} value={row.id}>
-            {wireLabels[row.status]} · {calendarDate(row.sent_on)} · {amount(row.amount_cents)} · {row.reference}
+            {row.transfer_method === "ach" ? "Bank ACH" : "Wire"} · {wireLabels[row.status]} · {calendarDate(row.sent_on)} · {amount(row.amount_cents)} · {row.reference}
           </option>)}
         </select>
       </label>
