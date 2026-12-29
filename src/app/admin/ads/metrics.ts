@@ -1,4 +1,4 @@
-import { measureState, type Product, type Metric, type Measures } from "@/lib/acquisitionReport";
+import { measureState, type Acquisition, type Product, type Metric, type Measures } from "@/lib/acquisitionReport";
 
 export const cohort: Record<Product, {title: string; basis: string; overview: Metric[]; funnel: Metric[]}> = {
   ultraflex: {
@@ -65,6 +65,19 @@ export function definition(product: Product, key: Metric) {
   })[key];
 }
 const usd = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD"});
+// The server withholds cost per start on unmatched spend. Never substitute
+// opt-in visits, anonymous events or an all-platform total for this cohort.
+export function searchContactCost(data: Acquisition, measures: Measures) {
+  const {spend_usd: spend, verified, starts} = measures;
+  if (data.product !== "ultraflex" || data.source !== "google_search" ||
+      data.delivery?.origin !== "reviewed_snapshot" || !data.delivery.source_as_of.google_search ||
+      measures.cost_per_start_usd == null || spend == null || !verified || !starts ||
+      verified < data.minimum || verified > starts || measures.hidden.includes("verified") ||
+      (verified < starts && starts - verified < data.minimum)) return "Unavailable";
+  // Round half up in cents using the same rule as the validated spend rates.
+  const cents = BigInt(Math.round(spend * 100)), count = BigInt(verified);
+  return usd.format(Number((2n * cents + count) / (2n * count)) / 100);
+}
 export const numeric = (k: Metric, value: number) => k.endsWith("_usd") ? usd.format(value) : k==="collected_roas"?value.toFixed(2)+"×":value.toLocaleString("en-US");
 export const display = (m: Measures, k: Metric) => m[k] == null ? measureState(m,k) : numeric(k,m[k]);
 export const displayDate = (date: string, year = false) => new Date(date+"T12:00:00Z").toLocaleDateString("en-US", {

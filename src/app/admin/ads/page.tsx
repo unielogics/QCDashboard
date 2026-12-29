@@ -9,6 +9,7 @@ import { acquisitionPath, canGroupWeeks, isAcquisition, PRODUCTS, sourcesFor, ty
 import { cohort } from "./metrics";
 import { Workspace, type Panel } from "./Workspace";
 import { MetaSpendPanel } from "./MetaSpendPanel";
+import { SearchPanel } from "./SearchPanel";
 import s from "./cockpit.module.css";
 import { ActionIcon } from "@/components/ds/ActionIcon";
 import { ApplicationFunnel } from "@/components/operator/ApplicationFunnel";
@@ -133,7 +134,7 @@ function Ads({actor}:{actor:string}) {
   const legacy=original||data===null;
   function refresh() {
     void report.refetch();
-    for (const prefix of ["application-funnel","ultraflex-offer"])
+    for (const prefix of ["application-funnel","ultraflex-offer","ultraflex-search"])
       void client.refetchQueries({queryKey:[prefix],type:"active"});
   }
   return <>
@@ -188,6 +189,8 @@ function Ads({actor}:{actor:string}) {
           <>
             <Workspace key={actor+path} data={data} filter={setSource} metric={metric} change={changeMetric}
               panel={panel} setPanel={setPanel}/>
+            {product==="ultraflex"&&(source==="all"||source==="google_search")&&
+              <SearchPanel actor={actor} period={data.current.period} today={today}/>}
             {(product==="ultraflex"||product==="ez_term")&&<ApplicationFunnel key={product+source} range={range} product={product} source={source}/>}
             {product==="offer"&&(!data.delivery||data.delivery.origin==="unconfigured")&&(hidden ? <section className={s.coverage}><OfferMethod/></section> :
               <UltraFlexOfferReport range={range} source={source} minimum={data.minimum}/>)}
