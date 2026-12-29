@@ -91,6 +91,7 @@ async function setup(page:Page, scenario: "normal" | "newer-term" | "client-term
     if (!address.startsWith("/api/v1/")) return route.abort();
     expect(route.request().headers().authorization).toBe("Bearer fixture");
     const apiPath = address.slice(7);
+    if (apiPath === "/loan-portal/staff") return route.fulfill({json:{items:[]}});
     calls.push(apiPath);
     const json = (data:unknown) => route.fulfill({json:data});
     const ledger = () => ({
@@ -235,12 +236,13 @@ test("loan workspace opens each tool, lists from earnings and closes to the port
   await expect(page).toHaveURL(origin+"/loans");
 });
 
-test("client credits appear as noncash adjustments in payment history", async ({page}) => {
+test("payment history distinguishes noncash credits, wire allocations and ACH", async ({page}) => {
   await setup(page);
   await page.route(origin+"/api/v1/servicing/loans/facility-1/payments", route => route.fulfill({json:{
-    as_of:today,summary:{scheduled_cents:110000,paid_cents:5000,remaining_scheduled_cents:105000,past_due_cents:105000,past_due_count:1,next_due_date:installment.due_date,next_due_cents:105000},
-    installments:[{...installment,paid_cents:5000,remaining_cents:105000}],
-    history:[{id:"credit-1",installment_id:installment.id,method:"client_credit",amount_cents:5000,credited_cents:5000,status:"credited",date:today,reference:"Service courtesy"}],
+    as_of:today,summary:{scheduled_cents:110000,paid_cents:10000,remaining_scheduled_cents:100000,past_due_cents:100000,past_due_count:1,next_due_date:installment.due_date,next_due_cents:100000},
+    installments:[{...installment,paid_cents:10000,remaining_cents:100000}],
+    history:[{id:"credit-1",installment_id:installment.id,method:"client_credit",amount_cents:5000,credited_cents:5000,status:"credited",date:today,reference:"Service courtesy"},
+      {id:"wire-1",installment_id:installment.id,method:"wire",amount_cents:5000,credited_cents:5000,status:"received",date:today,reference:"Wire-123",component:"interest"}],
     ach:{eligible:false,plan_id:null,status:"not_configured",production_term_sheet_id:null,production_term_sheet_version:null},
   }}));
   await page.goto(origin+"/loans/servicing/facility-1");
@@ -250,6 +252,9 @@ test("client credits appear as noncash adjustments in payment history", async ({
   await expect(entry).toContainText("Client credit · noncash");
   await expect(entry).not.toContainText("Plaid ACH");
   await expect(entry.getByRole("button",{name:/receipt|proof/i})).toHaveCount(0);
+  const wire = page.getByRole("row").filter({hasText:"Wire-123"});
+  await expect(wire).toContainText("Interest allocation · Installment 1");
+  await expect(wire).not.toContainText("Plaid ACH");
 });
 
 test("portfolio opens a funded loan with records and an idempotent, PDF-backed manual payment",async({page})=>{

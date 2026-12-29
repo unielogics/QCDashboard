@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Icon } from "@/components/design-system/Icon";
 import { useUI } from "@/store/ui";
 import {
@@ -29,7 +29,9 @@ export default function TopBar() {
   const theme = useUI((s) => s.theme);
   const toggleTheme = useUI((s) => s.toggleTheme);
   const { data: user } = useCurrentUser();
-  const { data: tasks = [] } = useAITasks();
+  const servingOnly = !!user && (user.role === Role.CLIENT || user.role === Role.DEALER) && !user.can_access_funding;
+  const fixedLight = usePathname().startsWith("/loan-portal") || servingOnly;
+  const { data: tasks = [] } = useAITasks(!!user && !servingOnly);
   const searchShortcutLabel = usePrimaryShortcutLabel("k");
 
   const isClient = user?.role === Role.CLIENT;
@@ -67,7 +69,7 @@ export default function TopBar() {
       </button>
 
       {/* Search trigger — fixed-width 360px per design */}
-      <button
+      {!servingOnly && <button
         type="button"
         onClick={() => isDealerPartner ? router.push("/broker/buckets") : setSearchOpen(true)}
         className={cx("btn topsearch", styles.search)}
@@ -75,7 +77,7 @@ export default function TopBar() {
         <Icon name="search" size={14} />
         <span className="grow">{isDealerPartner ? "Search your files and document rooms…" : "Search loans, clients, properties…"}</span>
         {!isDealerPartner ? <span className="kbd">{searchShortcutLabel}</span> : null}
-      </button>
+      </button>}
 
       {/* Read-only badge for borrower-view (client role) */}
       {isClient && (
@@ -87,7 +89,7 @@ export default function TopBar() {
 
       <span className="sp" />
 
-      <button
+      {!fixedLight && <button
         type="button"
         onClick={toggleTheme}
         aria-label={theme === "dark" ? "Switch to light theme" : "Switch to Obsidian theme"}
@@ -97,19 +99,19 @@ export default function TopBar() {
       >
         <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
         <span className="themebtn-l">{theme === "dark" ? "Light" : "Obsidian"}</span>
-      </button>
+      </button>}
 
       {/* The same login opens its available consoles and any administrator previews. */}
-      <div className={cx(styles.views, user?.role === Role.SUPER_ADMIN && styles.adminViews, spaces?.funding && styles.clientViews)}>
-        {spaces?.funding
-          ? <ClientWorkspaceMenu auditUrl={spaces.auditUrl} locale={user?.ui_locale ?? "en"} />
+      <div className={cx(styles.views, user?.role === Role.SUPER_ADMIN && styles.adminViews, spaces && (spaces.funding || spaces.loans) && styles.clientViews)}>
+        {spaces && (spaces.funding || spaces.loans)
+          ? <ClientWorkspaceMenu auditUrl={spaces.auditUrl} funding={spaces.funding} servicing={spaces.loans} locale={user?.ui_locale ?? "en"} />
           : <ConsoleSwitcher consoles={user?.consoles} current="funding" role={user?.role} />}
       </div>
 
-      <div className={styles.alerts}><NotificationCenter /></div>
+      {!servingOnly && <div className={styles.alerts}><NotificationCenter /></div>}
 
       {/* One Elara control opens the shared chat, task, and context rail. */}
-      {!isDealerPartner && (
+      {!isDealerPartner && !servingOnly && (
         <button
           type="button"
           onClick={() => setAiOpen(!aiOpen)}

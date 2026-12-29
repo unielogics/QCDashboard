@@ -89,6 +89,9 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
     account, reads: [] as string[],
     mutations: [] as { method: string; path: string; body: Record<string, unknown> }[],
     scopeIds: [] as string[],
+    loanScopeIds: [] as string[],
+    portalEnabled: false,
+    facilities: [] as Array<{ id: string; label: string; profile_id: string; status: string }>,
     scopes: [
       { profile_id: "profile-1", dealer_id: null, business_name: "North Valley Logistics LLC", source_kind: "intake", vertical: "mca" },
       { profile_id: "profile-2", dealer_id: "dealer-2", business_name: "North Valley Leasing", source_kind: "intake", vertical: "main_street" },
@@ -147,6 +150,7 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
             enabled_for_user: state.scopeIds.includes(scope.profile_id ?? scope.dealer_id!),
           })),
           invitation_status: null, invitation_error: null, access_history: [],
+          loan_facility_ids: state.loanScopeIds, available_loan_facilities: state.facilities, loan_portal_enabled: state.portalEnabled,
         } });
       }
     } else {
@@ -162,6 +166,7 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
         if (invite) Object.assign(row, { user_id: "login-2", login_state: "invited", account_status: "active" });
         if (update) {
           row.account_status = row.login_state = body.account_status;
+          if (body.loan_facility_ids) state.loanScopeIds = body.loan_facility_ids;
           if (body.account_types.includes("audit") && body.account_status === "active") {
             state.scopeIds = [...body.audit_profile_ids, ...body.audit_dealer_ids];
           }
@@ -171,6 +176,7 @@ async function fixture(page: Page, { query = "", paged = false, role = "super_ad
           ...row, invitation_sent: invite, clerk_synced: true, sessions_revoked: revoke || row.account_status === "suspended",
           audit_scope_ids: state.scopeIds.filter(id => !id.startsWith("dealer-")),
           audit_dealer_ids: state.scopeIds.filter(id => id.startsWith("dealer-")),
+          loan_facility_ids: state.loanScopeIds,
         } });
       }
     }
@@ -451,7 +457,7 @@ test("missing workspaces and missing business files have visible next steps with
   const drawer = clientDialog(page);
   const review = drawer.getByRole("button", { name: "Review changes" });
   await product(page, "Funding").click();
-  await expect(drawer).toContainText("Select Funding, Audit or both");
+  await expect(drawer).toContainText("Select Funding, Audit or Loans");
   await expect(review).toBeDisabled();
   await product(page, "Audit").click();
   await expect(drawer).toContainText("Link a business file first or turn off Audit.");
@@ -542,4 +548,78 @@ test("detail and save failures stay visible and recover without leaking to anoth
   expect(state.mutations[2]).toMatchObject({ method: "POST", path: clientPath + "/invite",
     body: { subject_kind: "intake", subject_id: intake.subject_id, email: intake.email, account_types: ["funding"],
       audit_profile_ids: [], reason: "Invite from intake" } });
+});
+
+
+test("Loans access requires explicit facilities and shows rollout status before confirmation", async ({ page }) => {
+  const state = await fixture(page);
+  state.facilities = [
+    { id: "facility-one", label: "Operating loan · ABC12345", profile_id: "profile-1", status: "closed" },
+    { id: "facility-two", label: "Equipment loan · XYZ12345", profile_id: "profile-1", status: "closed" },
+  ];
+  await manage(page, client.client_name).click();
+  const drawer = clientDialog(page);
+  await product(page, "Loans").click();
+  const review = drawer.getByRole("button", { name: "Review changes" });
+  await expect(review).toBeDisabled();
+  await expect(drawer).toContainText("Portal rollout is off");
+  await drawer.getByRole("checkbox", { name: /Operating loan/ }).check();
+  await expect(drawer.getByRole("checkbox", { name: /Equipment loan/ })).not.toBeChecked();
+  await product(page, "Funding").click();
+  await expect(review).toBeEnabled();
+  await review.click();
+  const panel = reviewDialog(page);
+  await expect(panel).toContainText("Operating loan");
+  await expect(panel).toContainText("Customer entry remains unavailable");
+  await expect(panel).not.toContainText("Equipment loan");
+  await panel.getByLabel("Reason for change").fill("Enable servicing for the approved operating loan");
+  await panel.getByRole("button", { name: "Apply changes" }).click();
+  await expect(page.getByRole("dialog", { name: "Access updated" })).toBeVisible();
+  expect(state.mutations).toHaveLength(1);
+  expect(state.mutations[0].body).toMatchObject({ account_types: ["loans"], loan_facility_ids: ["facility-one"] });
+});
+
+test("adding Loans shows both workspaces and only grants the selected loan", async ({ page }) => {
+  const state = await fixture(page);
+  state.portalEnabled = true;
+  state.facilities = [
+    { id: "facility-one", label: "Operating loan", profile_id: "profile-1", status: "closed" },
+    { id: "facility-two", label: "Equipment loan", profile_id: "profile-1", status: "closed" },
+  ];
+  await manage(page, client.client_name).click();
+  const drawer = clientDialog(page);
+  await product(page, "Loans").click();
+  await expect(drawer).not.toContainText("Portal rollout is off");
+  await expect(drawer).toContainText("Select the closed loans this customer can manage.");
+  await drawer.getByRole("checkbox", { name: /Operating loan/ }).check();
+  await checkWidth(page);
+  const summary = "Funding for files and applications. Loans for payment schedules and support.";
+  await expect(drawer).toContainText(summary);
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  const panel = reviewDialog(page);
+  await expect(panel).toContainText(summary);
+  await expect(panel).toContainText("Operating loan");
+  await expect(panel).not.toContainText("Equipment loan");
+  await panel.getByLabel("Reason for change").fill("Enable servicing for the operating loan");
+  await panel.getByRole("button", { name: "Apply changes" }).click();
+  await expect(page.getByRole("dialog", { name: "Access updated" })).toBeVisible();
+  expect(state.mutations).toHaveLength(1);
+  expect(state.mutations[0].body).toMatchObject({ account_types: ["funding", "loans"], loan_facility_ids: ["facility-one"] });
+});
+
+test("Loans scope can remove an unavailable saved assignment without losing other capabilities", async ({ page }) => {
+  const state = await fixture(page);
+  state.account.account_types = ["funding", "loans"];
+  state.loanScopeIds = ["facility-old", "facility-one"];
+  state.facilities = [{ id: "facility-one", label: "Operating loan", profile_id: "profile-1", status: "closed" }];
+  await manage(page, client.client_name).click();
+  const drawer = clientDialog(page);
+  await drawer.getByRole("checkbox", { name: /Unavailable loan/ }).click();
+  await expect(drawer.getByRole("checkbox", { name: /Unavailable loan/ })).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Review changes" }).click();
+  const panel = reviewDialog(page);
+  await panel.getByLabel("Reason for change").fill("Remove a reassigned facility");
+  await panel.getByRole("button", { name: "Apply changes" }).click();
+  await expect(page.getByRole("dialog", { name: "Access updated" })).toBeVisible();
+  expect(state.mutations[0].body).toMatchObject({ account_types: ["funding", "loans"], loan_facility_ids: ["facility-one"] });
 });

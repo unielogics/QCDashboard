@@ -7,6 +7,7 @@ import { Btn, BtnLink, Callout, CellChip, IconBtn, Kpi, KpiRow, Loading, PageHea
 import { Icon } from "@/components/design-system/Icon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { LoanPayments } from "@/components/loans/LoanPayments";
+import { StaffLoanPortal } from "@/components/loan-portal/StaffPortal";
 import { LoanReferences } from "@/components/loans/LoanDocuments";
 import { LoanCollectionPolicy } from "@/components/loans/LoanCollectionPolicy";
 import { LoanCommunications } from "@/components/loans/LoanCommunications";
@@ -22,6 +23,7 @@ import styles from "../../servicing.module.css";
 
 const allLoanViews = [
   ["payments", "Payments"],
+  ["wires", "Wire reports"],
   ["rules", "Reminders & late fees"],
   ["economics", "Earnings & fees"],
   ["communications", "Communications"],
@@ -31,12 +33,13 @@ const allLoanViews = [
 ] as const;
 type LoanView = typeof allLoanViews[number][0];
 
-export default function ServicingPage({params}: {params:{id:string}}) {
+export default function ServicingPage({params, searchParams}: {params:{id:string}; searchParams?: {view?: string}}) {
   const router = useRouter();
   const tabsId = useId();
-  const [view, setView] = useState<LoanView>("payments");
+  const initialView = searchParams?.view === "wires" ? "wires" : "payments";
+  const [view, setView] = useState<LoanView>(initialView);
   const [marketplaceFocusRequest, setMarketplaceFocusRequest] = useState(0);
-  const [visited, setVisited] = useState<Partial<Record<LoanView, boolean>>>({ payments: true });
+  const [visited, setVisited] = useState<Partial<Record<LoanView, boolean>>>({ [initialView]: true });
   function changeView(next: LoanView) { setView(next); setVisited(current => ({ ...current, [next]: true })); }
   const {data:user, isLoading, error} = useCurrentUser();
   const api = useAuthedApi();
@@ -75,6 +78,7 @@ export default function ServicingPage({params}: {params:{id:string}}) {
     }}>{loanViews.map(([key, label]) => <button key={key} id={`${tabsId}-${key}-tab`} role="tab" type="button" aria-selected={visibleView === key} aria-controls={`${tabsId}-${key}-panel`} tabIndex={visibleView === key ? 0 : -1} onClick={() => changeView(key)}>{label}</button>)}</nav>
     {loanViews.map(([key]) => <section key={key} className={styles.loanTabPanel} role="tabpanel" id={`${tabsId}-${key}-panel`} aria-labelledby={`${tabsId}-${key}-tab`} hidden={visibleView !== key}>
       {visited[key] && (key === "payments" ? <div className={styles.layout}><LoanPayments loan={loan} user={user} /><LoanReferences loan={loan} onFiled={async () => {await detail.refetch();}} /></div>
+        : key === "wires" ? <StaffLoanPortal key={loan.id} id={loan.id} userId={user.id} />
         : key === "rules" ? <LoanCollectionPolicy loan={loan} user={user} />
           : key === "economics" ? <LoanEconomics loan={loan} user={user} marketplaceFocusRequest={marketplaceFocusRequest} />
             : key === "communications" ? <LoanCommunications loan={loan} user={user} />

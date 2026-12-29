@@ -271,7 +271,9 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
   }
 
   const spaces = clientWorkspaces(user);
-  if (spaces && !spaces.funding && !spaces.auditUrl && !isAccountRoute) {
+  const servicingOnly = !!spaces && !spaces.funding;
+  const fixedLight = pathname.startsWith("/loan-portal") || servicingOnly;
+  if (spaces && !spaces.funding && !spaces.loans && !spaces.auditUrl && !isAccountRoute) {
     return <ConsoleAccessNotice consoles={[]} />;
   }
 
@@ -327,8 +329,8 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
     // `.app` ships `min-height: 100vh`; the console pins it to exactly the
     // viewport instead so <main> below can be the only scroller. That
     // correction lives in app-extras.css, not here.
-    <div className={sidebarCollapsed ? "app app--collapsed" : "app"} data-dark={theme === "dark" ? "1" : undefined}>
-      {user.role === Role.CLIENT && !isAccountRoute ? <CapitalReadinessClaimGate key={user.id} user={user} /> : null}
+    <div className={sidebarCollapsed ? "app app--collapsed" : "app"} data-dark={!fixedLight && theme === "dark" ? "1" : undefined}>
+      {user.role === Role.CLIENT && spaces?.funding && !isAccountRoute ? <CapitalReadinessClaimGate key={user.id} user={user} /> : null}
       <Sidebar />
       {/* min-height:0 + minWidth:0 are REQUIRED on the flex column so the
           inner <main> can actually shrink and scroll instead of pushing the
@@ -351,16 +353,16 @@ function AuthenticatedAppShell({ children, pathname }: { children: ReactNode; pa
               <MfaBanner />
               {children}
             </main>
-            <AIRail />
+            {!servicingOnly && <AIRail />}
           </div>
         </LeadResponseProvider>
       </div>
       <MobileBottomNav />
-      <GlobalSearch />
+      {!servicingOnly && <GlobalSearch />}
     </div>
   );
-  if (!spaces?.auditUrl || isAccountRoute) return content;
-  return <ClientWorkspaceEntry key={user.id} userId={user.id} auditUrl={spaces.auditUrl} funding={spaces.funding}>
+  if (!spaces || isAccountRoute) return content;
+  return <ClientWorkspaceEntry key={user.id} userId={user.id} auditUrl={spaces.auditUrl} funding={spaces.funding} loans={spaces.loans}>
     {content}
   </ClientWorkspaceEntry>;
 }

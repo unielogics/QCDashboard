@@ -79,11 +79,15 @@ export function LoanPayments({loan, user}: {loan:ServicingDetail; user:User}) {
     {view === "Payment history" && <Panel title="Payment activity" noPad>
       {data.history.length ? <Table keyboardScroll caption="Recorded payments" cols={[{label:"Date"},{label:"Method / reference"},{label:"Amount",align:"r"},{label:"Status"},{label:"Proof"}]}>
         {data.history.slice(historyPage * paymentPageSize, (historyPage + 1) * paymentPageSize).map((entry) => <Tr key={entry.id}>
-          <Td>{calendarDate(entry.date)}</Td><Td>{entry.method === "manual" ? "Manual" : entry.method === "client_credit" ? "Client credit · noncash" : "Plaid ACH"}<Sub>{entry.reference}</Sub></Td>
+          <Td>{calendarDate(entry.date)}</Td>
+          <Td>{entry.method === "manual" ? "Manual" : entry.method === "client_credit" ? "Client credit · noncash" : entry.method === "wire" ? "Wire" : "Plaid ACH"}
+            <Sub>{entry.reference}</Sub>
+            {entry.component && <Sub>{stateLabel(entry.component)} allocation · Installment {data.installments.find(row => row.id === entry.installment_id)?.sequence ?? "—"}</Sub>}
+          </Td>
           <Td align="r">{amount(entry.amount_cents)}{(entry.refunded_cents ?? 0) > 0 && <Sub>{amount(entry.refunded_cents)} refunded</Sub>}</Td><Td><CellChip tone={stateTone(entry.status)}>{stateLabel(entry.status)}</CellChip></Td>
           <Td>{entry.proof_path ? <LoanDocument path={entry.proof_path} title={"Receipt " + (entry.reference || entry.id)} /> : "—"}</Td>
         </Tr>)}
-      </Table> : <Empty title="No payment activity">Manual receipts, Plaid ACH activity and noncash client credits appear here.</Empty>}
+      </Table> : <Empty title="No payment activity">Wire payments, manual receipts, Plaid ACH activity and noncash client credits appear here.</Empty>}
       <Pager page={historyPage} total={data.history.length} size={paymentPageSize} onPage={setHistoryPage} />
     </Panel>}
     {view === "Plaid ACH" && <LoanAch loan={loan} data={data.ach} refresh={refresh}

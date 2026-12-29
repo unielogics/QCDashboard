@@ -17,13 +17,13 @@ const dual = {
 
 describe("client workspace destinations", () => {
   it("uses the two active grants and the configured audit host", () => {
-    expect(clientWorkspaces(dual)).toEqual({ funding: true, auditUrl: audit });
+    expect(clientWorkspaces(dual)).toEqual({ funding: true, loans: false, auditUrl: audit });
     expect(clientWorkspaces({ ...dual, role: Role.DEALER, can_access_funding: false }))
-      .toEqual({ funding: false, auditUrl: audit });
-    expect(clientWorkspaces({ ...dual, can_access_audit: false })).toEqual({ funding: true, auditUrl: null });
-    expect(clientWorkspaces({ ...dual, consoles: [] })).toEqual({ funding: false, auditUrl: null });
-    expect(clientWorkspaces({ ...dual, account_types: ["funding"] })).toEqual({ funding: true, auditUrl: null });
-    expect(clientWorkspaces({ ...dual, account_types: ["audit"] })).toEqual({ funding: false, auditUrl: audit });
+      .toEqual({ funding: false, loans: false, auditUrl: audit });
+    expect(clientWorkspaces({ ...dual, can_access_audit: false })).toEqual({ funding: true, loans: false, auditUrl: null });
+    expect(clientWorkspaces({ ...dual, consoles: [] })).toEqual({ funding: false, loans: false, auditUrl: null });
+    expect(clientWorkspaces({ ...dual, account_types: ["funding"] })).toEqual({ funding: true, loans: false, auditUrl: null });
+    expect(clientWorkspaces({ ...dual, account_types: ["audit"] })).toEqual({ funding: false, loans: false, auditUrl: audit });
     expect(clientWorkspaces({ ...dual, consoles: [{ key: "audit", label: "Audit", url: "javascript:void(0)" }] })?.auditUrl).toBeNull();
   });
 

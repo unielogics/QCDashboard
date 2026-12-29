@@ -17,7 +17,13 @@ test.beforeAll(async () => {
       data: window.viewer, isLoading: false, authReady: true, authScope: "fixture:session"
     });
     export const useAITasks = () => ({data: []});
-    export const useAuthedApi = () => async () => { throw new Error("Unexpected staff query"); };
+    async function request(path) {
+      if (!path.startsWith("/loan-portal/")) throw new Error("Unexpected staff query");
+      const response = await fetch("/api/v1" + path);
+      if (!response.ok) throw new Error("Portal unavailable");
+      return response.json();
+    }
+    export const useAuthedApi = () => request;
     export const useContractStatus = () => ({data: {required: false}});
   `;
   const mocks: Record<string, string> = {
@@ -54,11 +60,18 @@ test.beforeAll(async () => {
         import { createRoot } from "react-dom/client";
         import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
         import AppShell from "@/components/shell/AppShell";
+        import LoanPortalPage from "@/app/loan-portal/page";
+        import { CustomerLoanMessages } from "@/components/loan-portal/CustomerLoanMessages";
         import "@/app/globals.css";
         import "@/app/app-extras.css";
         const query = new QueryClient({defaultOptions: {queries: {retry: false}}});
         createRoot(document.getElementById("root")).render(<QueryClientProvider client={query}>
-          <AppShell><h1>Funding workspace</h1></AppShell>
+          <AppShell>
+            {location.pathname === "/loan-portal" ? <LoanPortalPage /> :
+              location.pathname === "/messages" ? <CustomerLoanMessages userId="viewer" funding={window.viewer.can_access_funding}>
+                Application inbox
+              </CustomerLoanMessages> : <h1>Funding workspace</h1>}
+          </AppShell>
         </QueryClientProvider>);
       `,
     },
@@ -71,6 +84,7 @@ test.beforeAll(async () => {
     alias: { "@": path.join(root, "src") },
     define: { "process.env": JSON.stringify({ NODE_ENV: "development" }) },
     loader: { ".module.css": "local-css", ".woff2": "dataurl", ".svg": "dataurl" },
+    external: ["node:*", "@napi-rs/canvas"],
     plugins: [{ name: "fixture-auth", setup(build: any) {
       build.onResolve({ filter: /.*/ }, ({ path: name }: { path: string }) => name in mocks ? { path: name, namespace: "fixture" } : undefined);
       build.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path: name }: { path: string }) => ({ contents: mocks[name], resolveDir: root, loader: "tsx" }));
@@ -80,14 +94,18 @@ test.beforeAll(async () => {
   css = result.outputFiles.find((file: { path: string }) => file.path.endsWith(".css")).contents;
 });
 
-async function fixture(page: Page, access: "dual" | "funding" | "audit" = "dual", locale = "en") {
+async function fixture(page: Page, access: "dual" | "funding" | "audit" | "loans" | "audit-loans" | "all" = "dual", locale = "en") {
+  const funding = ["dual", "funding", "all"].includes(access);
+  const hasAudit = ["dual", "audit", "audit-loans", "all"].includes(access);
+  const loans = ["loans", "audit-loans", "all"].includes(access);
   const viewer = {
-    id: "viewer", role: access === "audit" ? "dealer" : "client", name: "Alex Test", ui_locale: locale,
-    account_status: "active", can_access_funding: access !== "audit", can_access_audit: access !== "funding",
-    account_types: access === "dual" ? ["funding", "audit"] : [access],
+    id: "viewer", role: hasAudit && !funding ? "dealer" : "client", name: "Alex Test", ui_locale: locale,
+    account_status: "active", can_access_funding: funding, can_access_audit: hasAudit,
+    can_access_loans: loans, loan_portal_enabled: loans,
+    account_types: [...(funding ? ["funding"] : []), ...(hasAudit ? ["audit"] : []), ...(loans ? ["loans"] : [])],
     consoles: [
-      ...(access === "audit" ? [] : [{ key: "funding", label: "Funding", url: origin }]),
-      ...(access === "funding" ? [] : [{ key: "audit", label: "Audit", url: audit }]),
+      ...(funding || loans ? [{ key: "funding", label: "Funding", url: origin }] : []),
+      ...(hasAudit ? [{ key: "audit", label: "Audit", url: audit }] : []),
     ],
   };
   await page.route("**/*", async route => {
@@ -96,6 +114,27 @@ async function fixture(page: Page, access: "dual" | "funding" | "audit" = "dual"
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/fixture.js") return route.fulfill({ body: Buffer.from(script), contentType: "application/javascript" });
     if (url.pathname === "/fixture.css") return route.fulfill({ body: Buffer.from(css), contentType: "text/css" });
+    if (url.pathname.startsWith("/api/v1/loan-portal/")) {
+      expect(loans).toBe(true);
+      const loan = { id: "171cf821-67ff-4d15-a922-ca43bd41777e", business_name: "Service Test", closing_reference: "QC-75" };
+      const resource = url.pathname.slice("/api/v1/loan-portal/".length);
+      if (resource === "loans") return route.fulfill({json:{items:[loan]}});
+      if (resource === "loans/" + loan.id) return route.fulfill({json:{
+        ...loan, as_of:"2027-01-05", closed_on:"2026-12-01", maturity_date:"2027-01-05",
+        outstanding_principal_cents:70000, remaining_scheduled_cents:75000,
+        next_due_on:"2027-01-05",next_due_cents:75000,amount_due_cents:77500,outstanding_fee_cents:2500,
+        past_due_cents:0,interest_only:false,can_report:true,
+        installments:[{id:"i1",sequence:1,due_date:"2027-01-05",amount_cents:75000,paid_cents:0,remaining_cents:75000,status:"upcoming"}],
+        reports:[],history:[],documents:[],preferences:{email:false,sms:false},support:{phone:null,email:null},
+      }});
+      if (resource === "loans/" + loan.id + "/preview") return route.fulfill({json:{
+        applied_cents:77500,extra_cents:0,next_due_on:null,next_due_cents:0,outstanding_principal_cents:0,
+        maturity_date:null,final_payment_cents:0,note:null,
+      }});
+      if (resource === "messages") return route.fulfill({json:{items:[{...loan,unread_count:0}]}});
+      if (resource === "loans/" + loan.id + "/messages") return route.fulfill({json:{items:[]}});
+      throw Error("Unexpected portal request " + resource);
+    }
     return route.fulfill({ contentType: "text/html", body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script>window.viewer=${JSON.stringify(viewer)};</script><script src="/fixture.js"></script>` });
   });
 }
@@ -128,6 +167,42 @@ test("single product accounts stay within their grants", async ({ page }) => {
   await fixture(page, "audit");
   await page.goto(origin + "/client/apply");
   await expect(page).toHaveURL(audit + "/");
+});
+
+test("Loans-only enters servicing and support without Funding menus or routes", async ({ page }) => {
+  await fixture(page, "loans");
+  await page.goto(origin + "/");
+  await expect(page).toHaveURL(origin + "/loan-portal");
+  await page.getByRole("button", { name: "Switch workspace" }).click();
+  await expect(page.getByRole("menuitem", { name: "Loans", exact: true })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Start a new application" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Loan files" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Switch to Obsidian theme" })).toHaveCount(0);
+  await page.goto(origin + "/pipeline");
+  await expect(page).toHaveURL(origin + "/loan-portal");
+  await expect(page.getByRole("heading", {name:"Loan overview"})).toBeVisible();
+  await expect(page.getByText("Unpaid fees")).toBeVisible();
+  await expect(page.getByText("$775.00")).toBeVisible();
+  await page.getByRole("button", { name: "Pay now" }).click();
+  await expect(page.getByLabel("Amount sent")).toHaveValue("775.00");
+  await expect(page.getByRole("button", { name: "Submit payment report" })).toBeDisabled();
+  await page.getByRole("button", {name:"Cancel"}).click();
+  const support = origin + "/messages?loan=171cf821-67ff-4d15-a922-ca43bd41777e";
+  await page.getByRole("link", {name:"Message the servicing team"}).click();
+  await expect(page.getByRole("heading", {name:"Loan support"})).toBeVisible();
+  await expect(page.getByRole("button", { name: "Applications", exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(support);
+});
+
+test("Audit plus Loans keeps Audit primary and permits a servicing deep link", async ({ page }) => {
+  await fixture(page, "audit-loans");
+  await page.goto(origin + "/");
+  await expect(page).toHaveURL(audit + "/");
+  await page.goto(origin + "/loan-portal");
+  await page.getByRole("button", { name: "Switch workspace" }).click();
+  await expect(page.getByRole("menuitem", { name: "Capital OS" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Loans", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Start a new application" })).toHaveCount(0);
 });
 
 test("the Spanish client menu fits a small screen and supports the keyboard", async ({ page }) => {
