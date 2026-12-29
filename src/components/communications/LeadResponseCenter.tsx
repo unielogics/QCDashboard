@@ -14,6 +14,7 @@ import {
   type ResponseAction, type ResponseItem, type ResponseMetrics, type ResponsePage,
 } from "@/lib/leadResponse";
 import { responseInbox, responseLink } from "@/lib/leadResponseLinks";
+import { FollowupLog } from "./FollowupLog";
 import styles from "./LeadResponse.module.css";
 
 function timestamp(value: string | null) {
@@ -178,6 +179,7 @@ function Detail(props: ItemProps) {
       </div>
     </Panel>
     <FileGuidance item={item} />
+    <FollowupLog entries={item.followup_log} />
     <Panel title="Response history">
       <div className={styles.stack}>
         <dl className={styles.facts}>

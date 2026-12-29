@@ -12,6 +12,7 @@ import {
   duration, leadClosed, responseClock, scopedItems,
   type ConciergeAction, type ConciergeLead, type ConciergeMetrics, type ConciergePage,
 } from "@/lib/concierge";
+import { FollowupLog } from "./FollowupLog";
 import styles from "./ConciergeInbox.module.css";
 
 function timestamp(value: string | null) {
@@ -178,6 +179,7 @@ function LeadDetail({ item, actorId, clock, aiAvailable, refresh }: LeadProps) {
       </div>
     </Panel>
 
+    <FollowupLog entries={item.followup_log} />
     <Panel title="Contact history">
       <div className={styles.stack}>
         <dl className={styles.facts}>
