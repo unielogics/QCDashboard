@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { portalError, staffPath, type TransferInstructions } from "@/lib/loanPortal";
 import { CustomerAccess } from "./CustomerAccess";
@@ -16,17 +17,22 @@ type List = { items: Document[] };
 const methods = ["wire", "ach"] as const;
 const labels = { wire: "Wire instructions", ach: "Bank ACH instructions" };
 
-export function CustomerPortalSettings(props: Props) {
+export function CustomerPortalSettings({ section, onInstructions, ...props }: Props & {
+  section: "customer" | "instructions"; onInstructions?: () => void;
+}) {
+  if (section === "instructions") return <div className={s.portal + " " + s.staffSettings}>
+    <Publisher {...props} />
+  </div>;
   return <div className={s.stack}>
-    <CustomerAccess {...props} />
+    <CustomerAccess {...props} onInstructions={onInstructions} />
     <div className={s.portal + " " + s.staffSettings}>
-      <Publisher {...props} />
       <Documents {...props} />
     </div>
   </div>;
 }
 
 function Publisher({ id, userId }: Props) {
+  const heading = useRef<HTMLHeadingElement>(null);
   const api = useAuthedApi();
   const cache = useQueryClient();
   const queryKey = ["staff-loan-instructions", userId, id];
@@ -51,6 +57,7 @@ function Publisher({ id, userId }: Props) {
     setVerified(false);
     setSaved(false);
     setError("");
+    heading.current?.focus();
   }
   async function publish() {
     if (!draft || !review || !verified || busy || stale || query.error) return;
@@ -79,52 +86,66 @@ function Publisher({ id, userId }: Props) {
   return <section className={s.card} aria-label="Transfer instructions">
     <header className={s.row}>
       <div className={s.tight}>
-        <h2>{review ? "Review transfer instructions" : "Transfer instructions"}</h2>
-        <p className={s.caption}>Only customers with access to this loan can see the published details.</p>
+        <h2 ref={heading} tabIndex={-1}>{review ? "Review transfer instructions" : "Wire & ACH instructions"}</h2>
+        <p className={s.caption}>{draft && !review
+          ? "Paste the exact text customers should see for each method. Leave unused methods blank."
+          : <>Customers with access to this loan see published details under <strong>Transfer instructions</strong>.</>}</p>
       </div>
-      {!draft && values && !query.error && <button className={s.secondary} onClick={() => edit(values)}>Edit instructions</button>}
+      {!draft && values && !query.error && <button className={s.primary} onClick={() => edit(values)}>
+        <Icon name={values.wire || values.ach ? "sliders" : "plus"} size={16} aria-hidden="true" />
+        {values.wire || values.ach ? "Edit instructions" : "Set up instructions"}
+      </button>}
     </header>
     {query.error && <div role="alert" className={s.warning}>Couldn’t verify the latest details. <button className={s.textButton} onClick={() => void query.refetch()}>Retry</button></div>}
     {!query.error && !values && <p role="status">Checking publication status…</p>}
     {values && (!query.error || draft) && <>
       {saved && <p role="status" className={s.success}>Customer settings updated for this loan.</p>}
-      {values.customer_reference && <p className={s.caption}>Loan reference shown to the customer · <strong translate="no">{values.customer_reference}</strong></p>}
+      <div className={s.row + " " + styles.reference}>
+        {values.customer_reference && <p className={s.caption}>Customer reference · <strong translate="no">{values.customer_reference}</strong></p>}
+        {!draft && values.updated_at && <small>Updated {new Date(values.updated_at).toLocaleString("en-US")}</small>}
+        {(!draft || review) && <span className={s.tag} data-tone={values.reporting_enabled ? "ok" : "warn"}>
+          {values.reporting_enabled ? "Reporting enabled" : "Reporting paused"}
+        </span>}
+      </div>
       {stale && <p role="alert" className={s.warning}>Another administrator changed this loan. Cancel this draft and review the current details.</p>}
       {draft && !review ? <>
-        <label className={s.check}><input type="checkbox" checked={values.reporting_enabled}
-          onChange={event => setDraft({ ...values, reporting_enabled: event.target.checked })} />Enable transfer reporting</label>
-        <p className={s.caption}>Pausing hides both sets of instructions and blocks new reports. Customers keep access to their schedule, history and support. Existing reports still need review.</p>
         <div className={styles.methods}>{methods.map(key => <label key={key}>{labels[key]}
-          <textarea rows={9} aria-label={labels[key]} value={values[key] ?? ""} spellCheck={false} autoComplete="off"
+          <textarea rows={7} aria-label={labels[key]} value={values[key] ?? ""} spellCheck={false} autoComplete="off"
+            aria-invalid={(values[key]?.length ?? 0) > 5000}
             dir="ltr" onChange={event => setDraft({ ...values, [key]: event.target.value })}
             placeholder={["Bank name and address", "Beneficiary and address", "Account number and type",
               key === "ach" ? "ACH routing number" : "Wire routing number", "Memo or loan reference"].join("\n")} />
-          <small>{values[key]?.length ?? 0} / 5,000 · Clear this field to withdraw these instructions.</small>
+          <small className={s.row}>
+            <span>{query.data?.[key] ? "Clear to withdraw these instructions." : key === "ach" ? "Use the ACH routing number." : "Use the wire routing number."}</span>
+            <span className={(values[key]?.length ?? 0) > 5000 ? s.error : undefined}>{values[key]?.length ?? 0} / 5,000</span>
+          </small>
         </label>)}</div>
-        <p className={s.notice}>Paste the exact customer-facing text for each method. Include the bank and beneficiary addresses, account details, correct routing number and payment reference. Never include login credentials, private notes or investor details.</p>
-      </> : <>
-        <div className={s.row}>
-          <span className={s.tag} data-tone={values.reporting_enabled ? "ok" : undefined}>
-            {values.reporting_enabled ? "Reporting enabled" : "Reporting paused"}
-          </span>
-          {!draft && values.updated_at && <small>Updated {new Date(values.updated_at).toLocaleString("en-US")}</small>}
+        <p className={s.caption}>Include bank and beneficiary addresses, account details, the correct routing number and a payment reference. Keep login credentials, internal notes and investor information private.</p>
+        <div className={s.divider}>
+          <label className={s.check}><input type="checkbox" checked={values.reporting_enabled}
+            onChange={event => setDraft({ ...values, reporting_enabled: event.target.checked })} />Enable transfer reporting</label>
+          <p className={s.caption}>Pausing hides both sets of instructions and blocks new reports. Customers keep their schedule, history and support. Existing reports still need review.</p>
         </div>
+      </> : <>
         {!values.reporting_enabled && <p className={s.warning}>Both methods are hidden. New payment reports are paused, including wires.</p>}
         <div className={styles.methods}>
-          {methods.map(key => <section className={s.tight} key={key}>
-            <div className={s.row}><h3>{labels[key]}</h3>
-              <span className={s.tag}>{!values[key] ? (draft ? "Unpublished" : "Not published") :
+          {methods.map(key => <section className={styles.method} key={key}>
+            <div className={s.row}><h3 className={s.withIcon}>
+              <Icon name={key === "wire" ? "send" : "bldg"} size={17} aria-hidden="true" />{key === "wire" ? "Wire transfer" : "Bank ACH"}</h3>
+              <span className={s.tag} data-tone={values[key] && values.reporting_enabled ? (draft ? "info" : "ok") : undefined}>{!values[key] ? (draft ? "Unpublished" : "Not published") :
                 !values.reporting_enabled ? "Hidden" : draft ? "Ready to publish" : "Published"}</span>
             </div>
             {values[key] ? (draft ? <BankText value={values[key]} /> :
               <details key={values.version}><summary>Show saved details</summary><BankText value={values[key]} /></details>)
-              : <p className={s.caption}>{key === "wire" ? "No wire details will appear." : "Customers can’t report bank ACH without published instructions."}</p>}
+              : <p className={s.caption}>{key === "wire" ? "Customers can contact servicing for wire details." : "Publish ACH instructions to accept reports of transfers sent through the customer’s bank."}</p>}
           </section>)}
         </div>
         {review && <label className={s.check}><input type="checkbox" checked={verified} disabled={busy}
           onChange={event => setVerified(event.target.checked)} />I verified the recipient, routing and account details for each method and reviewed what customers will see.</label>}
       </>}
-      <p className={s.caption}>Customers can report wires already sent while reporting is enabled. Bank ACH is sent by the customer through their bank. In-app ACH debits stay locked.</p>
+      <p className={s.caption + " " + s.withIcon}><Icon name="lock" size={15} aria-hidden="true" />
+        In-app ACH debits stay locked. When reporting is enabled, customers can report wires they’ve already sent.
+      </p>
       {error && <p role="alert" className={s.error}>{error}</p>}
       {draft && <div className={s.actions}>
         {review ? <>
@@ -134,6 +155,7 @@ function Publisher({ id, userId }: Props) {
           onClick={() => {
             setDraft({ ...draft, wire: draft.wire?.trim() || null, ach: draft.ach?.trim() || null });
             setReview(true);
+            heading.current?.focus();
           }}>Review changes</button>}
         <button className={s.textButton} disabled={busy} onClick={() => edit()}>Cancel</button>
       </div>}

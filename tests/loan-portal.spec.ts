@@ -21,17 +21,24 @@ test.beforeAll(async ({ browser }) => {
       "import {createRoot} from 'react-dom/client'; import {QueryClient,QueryClientProvider} from '@tanstack/react-query';",
       "import Portal from '@/app/loan-portal/page'; import {StaffLoanPortal,PortfolioWires} from '@/components/loan-portal/StaffPortal';",
       "import {CustomerLoanMessages} from '@/components/loan-portal/CustomerLoanMessages';",
-      "import {CustomerPortalSettings} from '@/components/loan-portal/CustomerPortalSettings';",
+      "import Servicing from '@/app/loans/servicing/[id]/page';",
       "import '@/app/globals.css'; import '@/app/app-extras.css';",
       "const qc=new QueryClient();",
       "createRoot(document.getElementById('app')).render(<QueryClientProvider client={qc}><main className='content'>",
-      " {location.pathname==='/access'?<CustomerPortalSettings id='first' userId='manager'/>:",
+      " {location.pathname==='/access'?<Servicing params={{id:'first'}} searchParams={{view:new URLSearchParams(location.search).get('view')}}/>:",
       " location.pathname==='/messages'?<CustomerLoanMessages funding userId='customer'>Application inbox</CustomerLoanMessages>:location.pathname==='/staff'?<StaffLoanPortal id='first' userId='manager'/>:location.pathname==='/queue'?<PortfolioWires userId='manager'/>:<Portal/>}",
       "</main></QueryClientProvider>);",
     ].join("\n") }, write: false, outdir: "bundle", bundle: true, format: "iife", platform: "browser", jsx: "automatic",
     alias: { "@": path.join(root, "src") }, external: ["/images/*", "/fonts/*", "/icons/*", "node:*", "@napi-rs/canvas"],
     define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(origin) },
     plugins: [{ name: "portal-signed-fixture", setup(build: {onResolve: Function; onLoad: Function}) {
+      build.onResolve({filter:/^next\/navigation$/}, () => ({path:"router", namespace:"navigation"}));
+      build.onLoad({filter:/.*/, namespace:"navigation"}, () => ({contents:"export const useRouter=()=>({push:()=>{}});"}));
+      build.onResolve({filter:/^@\/components\/loans\/(LoanPayments|LoanDocuments|LoanCollectionPolicy|LoanCommunications|LoanEconomics|LoanInvestorAccess|LoanInvestorDocuments|LoanMiddeskResearch)$/},
+        (args: {path:string}) => ({path:args.path.split("/").at(-1),namespace:"other-loan-tools"}));
+      build.onLoad({filter:/.*/,namespace:"other-loan-tools"}, (args: {path:string}) => ({
+        contents:`export function ${args.path === "LoanDocuments" ? "LoanReferences" : args.path}(){return null;}`,
+      }));
       build.onResolve({filter:/^(@\/hooks\/useApi|next\/link)$/}, (a: {path:string}) => ({ path:a.path, namespace:"session" }));
       build.onLoad({filter:/.*/,namespace:"session"}, (a: {path:string}) => ({resolveDir:root, loader:"tsx", contents:a.path==="next/link"
         ? "export default function Link({href,children}) {return <a href={href}>{children}</a>}"
@@ -80,7 +87,7 @@ async function fixture(page: Page, options: {
   const terms = {key:"terms", title:"Accepted loan terms", shared:false, version:"a".repeat(64)};
   let settings = {
     version:1, reporting_enabled:true, customer_reference:"LOAN-1A2B3C4D5E6F7890",
-    wire:"Demo Bank\nWire routing: SAMPLE-WIRE", ach:null, updated_at:"2027-01-05T12:30:00Z",
+    wire:options.unpublished ? null : "Demo Bank\nWire routing: SAMPLE-WIRE", ach:null, updated_at:options.unpublished ? null : "2027-01-05T12:30:00Z",
   };
   const image = await sampleImage(page);
   let seen = false;
@@ -106,6 +113,11 @@ async function fixture(page: Page, options: {
     if (address === "/style.css") return route.fulfill({contentType:"text/css",body:css});
     if (["/portal","/staff","/access","/queue","/messages"].includes(address)) return route.fulfill({contentType:"text/html",
       body:'<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="app"></div><script src="/app.js"></script></body></html>'});
+    if (address === "/api/v1/servicing/loans/first") return route.fulfill({ json: {
+      id:"first", business_name:"Juniper Studio LLC", borrower_name:"Taylor Reed", status:"current",
+      original_principal_cents:12000000, outstanding_principal_cents:12000000, next_due_cents:100000,
+      next_due_on:"2027-01-05", past_due_cents:0, days_past_due:0, maturity_date:"2027-12-05", rate_pct:10,
+    } });
     if (!address.startsWith("/api/v1/loan-portal/") && address !== "/api/v1/admin/client-access/loans/first") return route.abort();
     expect(request.headers().authorization).toBe("Bearer fixture");
     const resource = address.slice(7);
@@ -382,9 +394,56 @@ test("a server-rejected proof preserves the wire fields and a valid PDF can repl
   expect(posts[1].body).toContain('name="proof"; filename="confirmation.pdf"');
 });
 
-test("staff must preview each loan's instructions and verify the changes before publication", async ({page}) => {
-  const posts = await fixture(page);
+test("wire and ACH setup stays visible beside payments and opens from customer access and transfer reports", async ({page}, info) => {
+  const posts = await fixture(page, {unpublished:true});
   await page.goto(origin + "/access");
+  const tabs = page.getByRole("tablist", {name:"Loan workspace"});
+  const instructions = tabs.getByRole("tab", {name:"Wire & ACH instructions"});
+  await expect(instructions).toBeInViewport({ratio:0.99});
+  await expect(tabs.getByRole("tab", {name:"Payments"})).toHaveAttribute("aria-selected","true");
+  await instructions.click();
+  const setup = page.getByRole("button", {name:"Set up instructions"});
+  await expect(setup).toBeVisible();
+  await expect(page.getByText("Not published", {exact:true})).toHaveCount(2);
+  await expect(page.getByText(/In-app ACH debits stay locked/)).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Customer documents"})).toHaveCount(0);
+  await page.mouse.move(0,0);
+  await page.screenshot({path:info.outputPath("instructions.png"),fullPage:true});
+  await setup.click();
+  await expect(page.getByLabel("Wire instructions",{exact:true})).toBeEmpty();
+  await expect(page.getByLabel("Bank ACH instructions",{exact:true})).toBeEmpty();
+  await page.screenshot({path:info.outputPath("editor.png"),fullPage:true});
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  for (const view of ["customer","wires"]) {
+    await page.goto(origin + "/access?view=" + view);
+    await page.getByRole("button",{name:"Wire & ACH instructions",exact:true}).click();
+    await expect(instructions).toHaveAttribute("aria-selected","true");
+    await expect(setup).toBeVisible();
+  }
+  expect(posts).toEqual([]);
+});
+
+test("loan navigation adapts to a compact workspace without clipping the active tab", async ({page}) => {
+  await fixture(page);
+  await page.goto(origin + "/access?view=instructions");
+  const tabs = page.getByRole("tablist", {name:"Loan workspace"});
+  const instructions = tabs.getByRole("tab", {name:"Wire & ACH instructions"});
+  await expect(instructions).toHaveAttribute("aria-selected","true");
+  for (const width of [268,301,338,540,560,760,940,1120]) {
+    await page.setViewportSize({width:width+52,height:810});
+    await page.locator("main.content").evaluate((el, w) => {
+      el.style.paddingInline = "0";
+      el.style.width = w + "px";
+    }, width);
+    await expect(tabs.getByRole("tab")).toHaveCount(width >= 1120 ? 6 : width >= 940 ? 5 : width >= 760 ? 4 : width >= 560 ? 3 : 2);
+    await expect.poll(() => tabs.evaluate(el => el.scrollWidth - el.clientWidth),{message:"Workspace width " + width}).toBeLessThanOrEqual(1);
+    await expect(instructions).toBeInViewport({ratio:0.99});
+  }
+});
+
+test("staff must preview each loan's instructions and verify the changes before publication", async ({page}, info) => {
+  const posts = await fixture(page);
+  await page.goto(origin + "/access?view=instructions");
   const review = page.getByRole("button", {name:"Review changes"});
   const publish = page.getByRole("button", {name:"Publish changes"});
   const verify = page.getByRole("checkbox", {name:/I verified the recipient/});
@@ -398,6 +457,8 @@ test("staff must preview each loan's instructions and verify the changes before 
   await review.click();
   await expect(page.getByText(/SAMPLE-WIRE-ONLY/)).toBeVisible();
   await expect(page.getByText(/SAMPLE-ACH-ONLY/)).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Review transfer instructions"})).toBeFocused();
+  await page.screenshot({path:info.outputPath("review.png"),fullPage:true});
   await expect(publish).toBeDisabled();
   await verify.check();
   await page.getByRole("button", {name:"Back to edit"}).click();
@@ -424,7 +485,7 @@ test("staff must preview each loan's instructions and verify the changes before 
 
 test("staff document sharing requires opening and approving the exact PDF and supports withdrawal", async ({page}) => {
   const posts = await fixture(page);
-  await page.goto(origin + "/access");
+  await page.goto(origin + "/access?view=customer");
   const review = page.getByRole("checkbox", {name:/I reviewed every page/});
   const share = page.getByRole("button", {name:"Share with customers"});
   const resource = staffBase + "/customer-documents/terms";

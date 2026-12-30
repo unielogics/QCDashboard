@@ -218,19 +218,35 @@ test("both funded schedules download from the loan's closing version",async({pag
   }
 });
 
+async function openLoanSection(page: Page, name: string) {
+  const workspace = page.getByRole("tablist", { name: "Loan workspace" });
+  await expect(workspace).toBeVisible();
+  const tab = workspace.getByRole("tab", { name, exact: true });
+  if (await tab.isVisible()) {
+    await tab.click();
+  } else {
+    await page.getByRole("button", { name: "More loan sections" }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(tab).toBeVisible();
+}
+
 test("loan workspace opens each tool, lists from earnings and closes to the portfolio", async ({page}) => {
   await setup(page);
   await page.goto(origin+"/loans/servicing/facility-1");
   const workspace = page.getByRole("tablist", {name:"Loan workspace"});
-  await expect(workspace.getByRole("tab", {name:"Customer access"})).toHaveCount(0);
+  await expect(workspace.getByRole("tab", {name:"Payments", exact:true})).toBeVisible();
+  const restricted = /Investor|Customer access|Wire & ACH instructions/i;
+  await expect(workspace.getByRole("tab", {name:restricted})).toHaveCount(0);
   for (const [label, component] of [["Reminders & late fees", "LoanCollectionPolicy"], ["Communications", "LoanCommunications"], ["Earnings & fees", "LoanEconomics"]]) {
-    await workspace.getByRole("tab", {name:label, exact:true}).click();
+    await openLoanSection(page, label);
     await expect(page.getByTestId(component)).toBeVisible();
     await expect(page.getByTestId(component)).toContainText("facility-1");
   }
   await workspace.getByRole("tab", {name:"Payments", exact:true}).click();
   await page.getByRole("button", {name:"Actions", exact:true}).click();
-  await expect(page.getByRole("menuitem", {name:"Manage customer access"})).toHaveCount(0);
+  await expect(page.getByRole("menuitem", {name:restricted})).toHaveCount(0);
   await page.getByRole("menuitem", {name:"List for sale", exact:true}).click();
   await expect(page.getByRole("menu", {name:"Actions", exact:true})).toHaveCount(0);
   await expect(workspace.getByRole("tab", {name:"Earnings & fees", exact:true})).toHaveAttribute("aria-selected", "true");
@@ -487,7 +503,7 @@ test("staff Loans continues monitoring on the exact funded profile", async ({ pa
   const workspace = page.getByRole("tablist", { name: "Loan workspace" });
   await expect(workspace.getByRole("tab", { name: "Payments" })).toHaveAttribute("aria-selected", "true");
   expect(fixture.calls.some(call => call.endsWith("/middesk"))).toBe(false);
-  await workspace.getByRole("tab", { name: "Extended Research" }).click();
+  await openLoanSection(page, "Extended Research");
   const monitor = page.getByRole("region", { name: "Monthly monitoring", exact: true });
   await expect(monitor).toContainText("Last research run");
   await expect(monitor).toContainText("Last monitoring check");
@@ -509,5 +525,6 @@ test("broker role cannot access a servicing loan's monitoring tab or its profile
   await page.goto(origin + "/loans/servicing/facility-1?partner");
   await expect(page.getByText("Loan servicing is available to underwriting staff.")).toBeVisible();
   await expect(page.getByRole("tab", { name: "Extended Research" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "More loan sections" })).toHaveCount(0);
   expect(fixture.calls).toEqual([]);
 });
