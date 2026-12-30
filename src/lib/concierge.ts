@@ -85,7 +85,7 @@ export function scopedItems(items: ConciergeLead[], intakeId: string | null) {
 }
 
 export const followupLabels = new Map(Object.entries({
-  auto_grant: "Follow-up allowed", auto_revoke: "Follow-up permission revoked",
+  auto_grant: "Permission recorded", auto_revoke: "Follow-up permission revoked",
   auto_reminder: "Check-in created", auto_accepted: "Provider accepted",
   auto_delivered: "Delivery confirmed", auto_reply: "Reply received",
   auto_blocked: "Check-in blocked", auto_failed: "Check-in failed",

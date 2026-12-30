@@ -17,20 +17,57 @@ describe("application follow-up log", () => {
     expect(render([{ ...grant, channel: null, kind: "response_attempt" }])).toBe("");
   });
 
-  it("separates acceptance, delivery and reply times from reminder creation", () => {
+  it.each([
+    ["sms", "SMS"], ["whatsapp", "WhatsApp"], ["email", "Email"],
+  ])("preserves separate %s receipts and their timestamps", (channel, name) => {
     const html = render([
-      grant,
-      { ...grant, kind: "auto_reminder", status: "delivered", at: "2026-12-21T15:10:02+00:00" },
-      { ...grant, kind: "auto_accepted", status: "accepted", at: "2026-12-21T15:10:03Z" },
-      { ...grant, kind: "auto_delivered", status: "delivered", at: "2026-12-21T15:10:12Z" },
-      { ...grant, kind: "auto_reply", status: "reply", at: "2026-12-21T15:11:02.123456Z" },
+      { ...grant, channel },
+      { channel, kind: "auto_reminder", status: "delivered", at: "2026-12-21T15:10:02+00:00" },
+      { channel, kind: "auto_accepted", status: "accepted", at: "2026-12-21T15:10:03Z" },
+      { channel, kind: "auto_delivered", status: "delivered", at: "2026-12-21T15:10:12Z" },
+      { channel, kind: "auto_reply", status: "reply", at: "2026-12-21T15:11:02.123456Z" },
     ]);
     expect(html).toContain("Follow-up log");
-    expect(html).toContain("SMS");
+    expect(html).toContain(name);
     expect(html).toContain("10:11:02 AM ET");
-    expect(html).toMatch(/Reply received.*Delivery confirmed.*Provider accepted.*Check-in created.*Follow-up allowed/);
+    expect(html).toMatch(/Reply received.*Delivery confirmed.*Provider accepted.*Check-in created.*Permission recorded/);
     expect(html.match(/Delivery confirmed/g)).toHaveLength(1);
+    expect(html).not.toMatch(/Reminders off|Verify outcome|Follow-up allowed/);
     expect(html).toContain("Earlier activity (1)");
+  });
+
+  it("keeps prior WhatsApp permissions and reservations without inferring a send outcome", () => {
+    const prior = { ...grant, channel: "whatsapp" };
+    const html = render([
+      prior,
+      { ...prior, kind: "auto_reminder", status: "pending" },
+      { ...prior, kind: "auto_reminder", status: "reserved" },
+      { ...prior, kind: "auto_revoke" },
+    ]);
+    expect(html).toContain("Permission recorded");
+    expect(html).toContain("Reminders off");
+    expect(html).toContain("Previous reservation · Verify outcome");
+    expect(html).toContain("Follow-up permission revoked");
+    expect(html).not.toMatch(/Queued|Awaiting provider|Canceled|Provider accepted|Delivery confirmed|Check-in failed/);
+  });
+
+  it("keeps confirmed WhatsApp cancellations and failures visible", () => {
+    const html = render([
+      { ...grant, channel: "whatsapp", kind: "auto_reminder", status: "cancelled" },
+      { ...grant, channel: "whatsapp", kind: "auto_failed", status: "failed" },
+    ]);
+    expect(html).toContain("Canceled");
+    expect(html).toContain("Check-in failed");
+    expect(html).not.toMatch(/Reminders off|Verify outcome/);
+  });
+
+  it.each(["sms", "email"])("retains %s queue labels", channel => {
+    const html = render([
+      { ...grant, channel, kind: "auto_reminder", status: "pending" },
+      { ...grant, channel, kind: "auto_reminder", status: "reserved" },
+    ]);
+    expect(html).toContain("Queued");
+    expect(html).toContain("Awaiting provider confirmation");
   });
 
   it("uses fixed channel and status labels even for a blocked or uncertain result", () => {

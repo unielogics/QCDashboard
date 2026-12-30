@@ -8,6 +8,10 @@ const reminderStates = new Map(Object.entries({
   draft: "Draft only", pending: "Queued", reserved: "Awaiting provider confirmation",
   cancelled: "Canceled",
 }));
+// A retained reservation does not prove whether the provider accepted a message.
+const whatsappReminderStates = new Map(reminderStates)
+  .set("pending", "Reminders off")
+  .set("reserved", "Previous reservation · Verify outcome");
 const terminal = new Set(["accepted", "delivered", "blocked", "failed", "uncertain"]);
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric",
@@ -26,7 +30,7 @@ function activity(entry: FollowupEntry) {
   if (!Number.isFinite(time)) return [];
   let label = conciergeLabel(kind);
   if (kind === "auto_reminder") {
-    const current = reminderStates.get(status);
+    const current = (channel === "whatsapp" ? whatsappReminderStates : reminderStates).get(status);
     // A subsequent receipt has its own timestamp. Never show it at creation time.
     if (!current && !terminal.has(status)) return [];
     label = current ?? label;
