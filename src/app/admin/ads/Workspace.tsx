@@ -4,8 +4,9 @@ import { useState, useRef, type RefObject } from "react";
 import { Icon } from "@/components/design-system/Icon";
 import { ConfirmDialog } from "@/components/design-system/ConfirmDialog";
 import { SOURCES } from "@/lib/applicationFunnel";
+import { campaignLanguage } from "@/lib/paidCampaign";
 import { acquisitionCsv, availableFields, money, delivery, ledger, type Acquisition, type Metric, type Source } from "@/lib/acquisitionReport";
-import { cohort, label, definition, comparison, display, span } from "./metrics";
+import { cohort, label, definition, comparison, display, searchContactCost, span } from "./metrics";
 import { Trend } from "./Trend";
 import { Breakdown } from "./Breakdown";
 import s from "./cockpit.module.css";
@@ -75,6 +76,14 @@ function Performance({data,metric,change}:{data:Acquisition;metric:Metric;change
       product==="ez_term"?"Only verified saves enter this view. Direct submissions without a save are excluded.":
       "A file can reach multiple stages. Each stage counts it once."}
       {previous&&" Later outcomes can change earlier totals."}</p>
+    {product==="ultraflex" && data.source==="google_search" && data.delivery &&
+      <div className={s.evidence} role="group" aria-label="Search cost per verified contact">
+        <strong>Cost per verified contact · {searchContactCost(data,current.totals)}</strong>
+        {current.campaigns.map(row => <span key={row.content}>
+          {campaignLanguage(row.campaign,row.content)} · {searchContactCost(data,row.metrics)}
+        </span>)}
+        <p className={s.note}>Matched Search spend per file with a verified channel. Requires complete spend and a visible count.</p>
+      </div>}
   </section>;
 }
 

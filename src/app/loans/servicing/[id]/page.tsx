@@ -8,6 +8,7 @@ import { Icon } from "@/components/design-system/Icon";
 import { PageActionMenu } from "@/components/ds/PageActionMenu";
 import { LoanPayments } from "@/components/loans/LoanPayments";
 import { StaffLoanPortal } from "@/components/loan-portal/StaffPortal";
+import { CustomerPortalSettings } from "@/components/loan-portal/CustomerPortalSettings";
 import { LoanReferences } from "@/components/loans/LoanDocuments";
 import { LoanCollectionPolicy } from "@/components/loans/LoanCollectionPolicy";
 import { LoanCommunications } from "@/components/loans/LoanCommunications";
@@ -23,7 +24,8 @@ import styles from "../../servicing.module.css";
 
 const allLoanViews = [
   ["payments", "Payments"],
-  ["wires", "Wire reports"],
+  ["wires", "Wire reports & ACH"],
+  ["customer", "Customer access"],
   ["rules", "Reminders & late fees"],
   ["economics", "Earnings & fees"],
   ["communications", "Communications"],
@@ -36,7 +38,7 @@ type LoanView = typeof allLoanViews[number][0];
 export default function ServicingPage({params, searchParams}: {params:{id:string}; searchParams?: {view?: string}}) {
   const router = useRouter();
   const tabsId = useId();
-  const initialView = searchParams?.view === "wires" ? "wires" : "payments";
+  const initialView = searchParams?.view === "wires" || searchParams?.view === "customer" ? searchParams.view : "payments";
   const [view, setView] = useState<LoanView>(initialView);
   const [marketplaceFocusRequest, setMarketplaceFocusRequest] = useState(0);
   const [visited, setVisited] = useState<Partial<Record<LoanView, boolean>>>({ [initialView]: true });
@@ -44,7 +46,7 @@ export default function ServicingPage({params, searchParams}: {params:{id:string
   const {data:user, isLoading, error} = useCurrentUser();
   const api = useAuthedApi();
   const staff = user?.role === Role.SUPER_ADMIN || user?.role === Role.LOAN_EXEC;
-  const loanViews = allLoanViews.filter(([key]) => user?.role === Role.SUPER_ADMIN || !["investors", "investor-documents"].includes(key));
+  const loanViews = allLoanViews.filter(([key]) => user?.role === Role.SUPER_ADMIN || !["customer", "investors", "investor-documents"].includes(key));
   const visibleView = loanViews.some(([key]) => key === view) ? view : "payments";
   const detail = useQuery({
     queryKey:["servicing-detail", user?.id, params.id], enabled:staff, retry:false,
@@ -59,6 +61,7 @@ export default function ServicingPage({params, searchParams}: {params:{id:string
   return <main className={styles.page} key={loan.id}>
     <PageHeader title={loan.business_name || loan.borrower_name || "Serviced loan"} lede={["Loan servicing", loan.borrower_name !== loan.business_name && loan.borrower_name].filter(Boolean).join(" · ")}
       meta={<CellChip tone={stateTone(loan.status)}>{stateLabel(loan.status)}</CellChip>} actions={<><LoanInvestorReport loan={loan} renderTrigger={openReport => <PageActionMenu label="Actions" showLabel items={[
+        ...(user.role === Role.SUPER_ADMIN ? [{ label: "Manage customer access", onSelect: () => changeView("customer") }] : []),
         { label: "List for sale", onSelect: () => { setMarketplaceFocusRequest(request => request + 1); changeView("economics"); } },
         { label: "Print report", onSelect: openReport },
       ]} />} /><IconBtn aria-label="Close loan and return to portfolio" title="Close loan" onClick={() => router.push("/loans")}><Icon name="close" size={18} /></IconBtn></>} />
@@ -79,6 +82,7 @@ export default function ServicingPage({params, searchParams}: {params:{id:string
     {loanViews.map(([key]) => <section key={key} className={styles.loanTabPanel} role="tabpanel" id={`${tabsId}-${key}-panel`} aria-labelledby={`${tabsId}-${key}-tab`} hidden={visibleView !== key}>
       {visited[key] && (key === "payments" ? <div className={styles.layout}><LoanPayments loan={loan} user={user} /><LoanReferences loan={loan} onFiled={async () => {await detail.refetch();}} /></div>
         : key === "wires" ? <StaffLoanPortal key={loan.id} id={loan.id} userId={user.id} />
+        : key === "customer" ? (visibleView === key ? <CustomerPortalSettings key={user.id + loan.id} id={loan.id} userId={user.id} /> : null)
         : key === "rules" ? <LoanCollectionPolicy loan={loan} user={user} />
           : key === "economics" ? <LoanEconomics loan={loan} user={user} marketplaceFocusRequest={marketplaceFocusRequest} />
             : key === "communications" ? <LoanCommunications loan={loan} user={user} />

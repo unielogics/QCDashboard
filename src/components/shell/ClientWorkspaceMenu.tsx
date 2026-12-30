@@ -1,12 +1,14 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import styles from "./TopBar.module.css";
 import { PageActionMenu, type PageActionMenuItem } from "@/components/ds/PageActionMenu";
 import { APPLICATIONS_PATH, LOAN_FILES_PATH, LOAN_PORTAL_PATH, NEW_APPLICATION_PATH } from "@/lib/clientWorkspaces";
 
 export function ClientWorkspaceMenu({ auditUrl, locale, funding = true, servicing = false }: { auditUrl: string | null; locale: "en" | "es"; funding?: boolean; servicing?: boolean }) {
   const pathname = usePathname();
+  const search = useSearchParams();
+  const loanSupport = servicing && pathname === "/messages" && !!search.get("loan");
   const es = locale === "es";
   const loans = es ? "Expedientes de préstamo" : "Loan files";
   const applications = es ? "Mis solicitudes" : "My applications";
@@ -20,7 +22,7 @@ export function ClientWorkspaceMenu({ auditUrl, locale, funding = true, servicin
       disabled: pathname === NEW_APPLICATION_PATH },
     ] : []),
   ];
-  const active = pathname === LOAN_PORTAL_PATH || !funding ? (es ? "Préstamos" : "Loans") : pathname === APPLICATIONS_PATH ? applications
+  const active = pathname === LOAN_PORTAL_PATH || loanSupport || !funding ? (es ? "Préstamos" : "Loans") : pathname === APPLICATIONS_PATH ? applications
     : pathname === NEW_APPLICATION_PATH ? (es ? "Nueva solicitud" : "New application")
     : loans;
   const compact = active === loans && es ? "Expedientes"

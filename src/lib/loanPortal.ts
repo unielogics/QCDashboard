@@ -8,6 +8,15 @@ export const staffPath = (id: string) => portalPath + "/staff/" + encodeURICompo
 // GET /loan-portal/loans -> {items: PortalLoan[]}
 export type PortalLoan = Pick<ServicedLoan, "id" | "business_name" | "closing_reference">;
 export type Preferences = { email: boolean; sms: boolean };
+export type TransferMethod = "wire" | "ach";
+export type TransferInstructions = {
+  customer_reference?: string;
+  version: number;
+  reporting_enabled: boolean;
+  wire: string | null;
+  ach: string | null;
+  updated_at: string | null;
+};
 export type LoanPolicy = {
   version: number;
   ready: boolean;
@@ -18,6 +27,7 @@ export type LoanPolicy = {
 };
 export type WireStatus = "pending" | "needs_info" | "declined" | "duplicate" | "unapplied" | "confirmed" | "reversed";
 export type WireReport = {
+  transfer_method?: TransferMethod;
   id: string;
   amount_cents: number;
   sent_on: string;
@@ -54,6 +64,10 @@ export type PortalDetail = PortalLoan & {
   next_due_cents: number | null;
   interest_only: boolean;
   can_report: boolean;
+  reporting_enabled?: boolean;
+  wire_available?: boolean;
+  ach_available?: boolean;
+  instruction_version?: number;
   installments: Pick<ServicingInstallment, "id" | "sequence" | "due_date" | "amount_cents" | "paid_cents" | "remaining_cents" | "status">[];
   history: PortalPayment[];
   reports: WireReport[];
@@ -78,6 +92,7 @@ export type LoanPreview = {
 };
 // POST /loan-portal/loans/{id}/reports -> WireReport (multipart)
 export type ReportRequest = PreviewRequest & {
+  transfer_method: TransferMethod;
   sent_on: string;
   reference: string;
   idempotency_key: string;
@@ -134,6 +149,12 @@ export function portalError(error: unknown, fallback: string) {
 
 export function loanLabel(loan: PortalLoan) {
   return [loan.business_name, loan.closing_reference || "Loan ••" + loan.id.slice(-4)].filter(Boolean).join(" · ");
+}
+
+export function loanOption(loan: PortalLoan) {
+  return loan.business_name && loan.closing_reference?.startsWith("LOAN-")
+    ? loan.business_name + " · ••" + loan.closing_reference.slice(-6)
+    : loanLabel(loan);
 }
 
 export const maxProofBytes = 10 * 1024 * 1024;

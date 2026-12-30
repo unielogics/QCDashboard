@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/components/design-system/Icon";
 import { useAuthedApi } from "@/hooks/useApi";
 import { ApiError } from "@/lib/api";
-import { META_SPEND_PATH, isMetaSpend, type MetaSpend, type MetaSpendReport } from "@/lib/metaSpend";
+import { META_SPEND_PATH, isMetaSpend, missingMetaDays, type MetaSpend, type MetaSpendReport } from "@/lib/metaSpend";
 import { displayDate, span } from "./metrics";
 import s from "./metaSpend.module.css";
 
@@ -17,6 +17,7 @@ const stamp = (date: string) => new Intl.DateTimeFormat("en-US", {
 const sourceText = {
   reported: "Reported totals · Ad rows pending verification",
   verified_csv: "Verified daily export",
+  ads_manager: "Ads Manager daily totals",
   meta_api: "Verified daily delivery from Meta",
 };
 const syncErrors = {
@@ -28,11 +29,23 @@ const syncErrors = {
 
 function Sync({ feed }: { feed: MetaSpend }) {
   const warning = feed.error || feed.automation === "attention";
+  const manager = feed.report?.source === "ads_manager" ? feed.report : null;
+  const lag = manager ? missingMetaDays(manager.date_to) : 0;
   return <div className={s.sync}>
-    <strong className={warning ? s.warning : undefined}>
+    {manager ? <>
+      <strong className={lag ? s.warning : undefined}>
+        Through {displayDate(manager.date_to, true)}{lag > 0 && ` · ${lag} ${lag === 1 ? "day" : "days"} behind`}
+      </strong>
+      {manager.ads_manager_from > manager.date_from &&
+        <span>Ads Manager from {displayDate(manager.ads_manager_from, true)}</span>}
+      <span className={warning ? s.warning : undefined}>
+        {warning ? "API refresh needs attention" : feed.automation === "scheduled" ?
+          "API refresh scheduled" : "API refresh off"}
+      </span>
+    </> : <strong className={warning ? s.warning : undefined}>
       {warning ? "Sync needs attention" : feed.automation === "scheduled" ?
         "Daily refresh scheduled" : "Daily refresh awaits a read-only Meta connection"}
-    </strong>
+    </strong>}
     {feed.error && <span>{syncErrors[feed.error]}{feed.report && " Showing the saved report."}</span>}
     {feed.last_attempt_at && <span>Last attempt {stamp(feed.last_attempt_at)}</span>}
     {feed.report && <span>QC recorded {stamp(feed.report.recorded_at)}</span>}
@@ -140,16 +153,21 @@ export function MetaSpendPanel({ actor }: { actor: string }) {
     {report && feed ? <>
       <div className={s.top}>
         <h2>Meta-reported spend</h2>
-        <span className={s.source} data-pending={report.source === "reported"}>{sourceText[report.source]}</span>
+        <span className={s.source} data-pending={report.source === "reported"}>
+          {report.source === "ads_manager" && report.ads_manager_from > report.date_from ?
+            "Verified export + Ads Manager" : sourceText[report.source]}
+        </span>
         {reload}
       </div>
       <div className={s.summary}>
         <div className={s.stat}>
           <strong>{amount(report.spend_cents)}</strong>
           <span>{span(report, true)} ET · USD</span>
-          {(report.clicks !== null || report.impressions !== null) && <span className={s.counts}>
-            {report.clicks !== null && <span>{report.clicks.toLocaleString("en-US")} clicks (all)</span>}
-            {report.impressions !== null && <span>{report.impressions.toLocaleString("en-US")} impressions</span>}
+          {(report.source === "ads_manager" || report.clicks !== null || report.impressions !== null) && <span className={s.counts}>
+            {report.clicks !== null ? <span>{report.clicks.toLocaleString("en-US")} clicks (all)</span>
+              : report.source === "ads_manager" && <span>Clicks unavailable</span>}
+            {report.impressions !== null ? <span>{report.impressions.toLocaleString("en-US")} impressions</span>
+              : report.source === "ads_manager" && <span>Impressions unavailable</span>}
           </span>}
         </div>
         {report.source === "reported" ? <CampaignShare report={report}/> :

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isMetaSpend, type MetaSpend } from "../metaSpend";
+import { isMetaSpend, missingMetaDays, type MetaSpend } from "../metaSpend";
 
 const sample: MetaSpend = {
   automation: "scheduled", error: null, last_attempt_at: "2026-03-10T14:25:00Z",
@@ -24,6 +24,27 @@ test("accepts New York calendar dates through a DST boundary and precise IDs", (
 test("permits reconciled sparse days and distinguishes a recorded zero from an absent report", () => {
   expect(isMetaSpend({ ...sample, report: { ...report, days: [report.days[0], report.days[2]] } })).toBe(true);
   expect(isMetaSpend({ ...sample, report: { ...report, clicks: 0, impressions: 0, spend_cents: 0, campaigns: [], days: [] } })).toBe(true);
+});
+test("Ads Manager extends a verified export only across complete, reconciled closed days", () => {
+  const combined = { ...report, source: "ads_manager", ads_manager_from: "2026-03-08", clicks: null, impressions: null };
+  const valid = (field: object) => isMetaSpend({ ...sample, report: { ...combined, ...field } });
+  expect(valid({})).toBe(true);
+  expect(valid({ ads_manager_from: report.date_from })).toBe(true);
+  expect(valid({ ads_manager_from: report.date_to, clicks: 0 })).toBe(true);
+  expect(valid({ impressions: 0 })).toBe(true);
+  expect(isMetaSpend({ ...sample, report: { ...report, source: "ads_manager" } })).toBe(false);
+  for (const field of [
+    ...["verified_csv", "reported", "meta_api"].map(source => ({ source })),
+    ...[null, "2026-03-06", "2026-03-10", "2026-02-30", "private"].map(ads_manager_from => ({ ads_manager_from })),
+    { recorded_at: "2026-03-10T03:59:00Z" }, { days: [report.days[0], report.days[2]] },
+    { spend_cents: 999 }, { clicks: -1 }, { impressions: "0" }, { account_id: "123" },
+  ]) expect(valid(field)).toBe(false);
+});
+test("coverage lags only after a full New York day closes, even across daylight saving time", () => {
+  expect(missingMetaDays("2026-03-07", new Date("2026-03-09T03:59:00Z"))).toBe(0);
+  expect(missingMetaDays("2026-03-07", new Date("2026-03-09T04:00:00Z"))).toBe(1);
+  expect(missingMetaDays("2026-10-31", new Date("2026-11-02T04:59:00Z"))).toBe(0);
+  expect(missingMetaDays("2026-10-31", new Date("2026-11-02T05:00:00Z"))).toBe(1);
 });
 test("period reports can contain plain labels but no daily values or private details", () => {
   expect(isMetaSpend({ ...sample, report: reported })).toBe(true);
