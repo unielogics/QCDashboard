@@ -5,6 +5,7 @@ export const conciergePath = "/communications/concierge";
 export const PAGE_SIZE = 25;
 
 export type ConciergeAction = "claim" | "handoff" | "release" | "escalate" | "callback_done" | "suggest" | "retry" | "sms_recorded";
+export type FollowupEntry = { channel: string | null; kind: string; at: string; status: string };
 export type ConciergeLead = {
   intake_id: string;
   profile_id: string | null;
@@ -38,6 +39,7 @@ export type ConciergeLead = {
   guidance: string;
   ai_assisted: boolean;
   timeline: { event: string; at: string }[];
+  followup_log?: FollowupEntry[];
   version: number;
 };
 
@@ -82,6 +84,17 @@ export function scopedItems(items: ConciergeLead[], intakeId: string | null) {
   return items.length === 1 && items[0].intake_id === intakeId && validIntake(intakeId) ? items : [];
 }
 
+export const followupLabels = new Map(Object.entries({
+  auto_grant: "Permission recorded", auto_revoke: "Follow-up permission revoked",
+  auto_reminder: "Check-in created", auto_accepted: "Provider accepted",
+  auto_delivered: "Delivery confirmed", auto_reply: "Reply received",
+  auto_blocked: "Check-in blocked", auto_failed: "Check-in failed",
+  auto_uncertain: "Send unconfirmed · Review before contacting",
+  response_claim: "Claimed by staff", response_takeover: "Ownership changed",
+  response_release: "Returned to team", response_close: "Task closed", response_resume: "Task reopened",
+  response_attempt: "Human attempt", response_connected: "Human conversation",
+}));
+
 const labels = new Map(Object.entries({
   contact: "Contact details", business: "Business", verification: "Contact verification", pin: "Secure PIN",
   banking: "Banking", applicant: "Applicant", owners: "Owners", owner_authorization: "Owner authorization",
@@ -100,7 +113,7 @@ const labels = new Map(Object.entries({
 }));
 
 export function conciergeLabel(key: string | null) {
-  return key === null ? "None" : labels.get(key) ?? "Check file";
+  return key === null ? "None" : labels.get(key) ?? followupLabels.get(key) ?? "Check file";
 }
 
 export function leadClosed(item: ConciergeLead) {

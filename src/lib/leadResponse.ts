@@ -1,5 +1,5 @@
 import { Role } from "@/lib/enums.generated";
-import { validIntake, duration } from "@/lib/concierge";
+import { validIntake, duration, type FollowupEntry } from "@/lib/concierge";
 import { responseLink } from "@/lib/leadResponseLinks";
 import type { Notification, User } from "@/lib/types";
 
@@ -26,6 +26,7 @@ export type ResponseItem = {
   assistant_accepted_at: string | null; assistant_delivered_at: string | null;
   callback_requested_at: string | null; callback_completed_at: string | null;
   timeline: {event: string; at: string}[];
+  followup_log?: FollowupEntry[];
 };
 type Outcomes = {
   eligible: number; attempted: number; connected: number; within_120_pct: number | null; completed_after_contact: number;
