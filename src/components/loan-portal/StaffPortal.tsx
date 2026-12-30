@@ -101,7 +101,7 @@ function PaymentRules({ id, policy, onSaved }: { id: string; policy: LoanPolicy 
   </details>;
 }
 
-export function StaffLoanPortal({ id, userId }: { id: string; userId: string }) {
+export function StaffLoanPortal({ id, userId, onInstructions }: { id: string; userId: string; onInstructions?: () => void }) {
   const api = useAuthedApi();
   const cache = useQueryClient();
   const key = ["loan-portal-review", userId, id];
@@ -136,9 +136,12 @@ export function StaffLoanPortal({ id, userId }: { id: string; userId: string }) 
   return <div className={s.portal}>
     <div className={s.row}>
       <h2>Transfer reports · {open.length} open</h2>
-      <button type="button" className={s.secondary} onClick={() => void detail.refetch()} disabled={detail.isFetching}>
-        {detail.isFetching ? "Refreshing…" : "Refresh reports"}
-      </button>
+      <div className={s.actions}>
+        {onInstructions && <button type="button" className={s.textButton} onClick={onInstructions}>Wire &amp; ACH instructions</button>}
+        <button type="button" className={s.secondary} onClick={() => void detail.refetch()} disabled={detail.isFetching}>
+          {detail.isFetching ? "Refreshing…" : "Refresh reports"}
+        </button>
+      </div>
     </div>
     {notice && <p className={s.success} role="status">{notice}</p>}
     <PaymentRules key={data.policy?.version ?? 0} id={id} policy={data.policy}

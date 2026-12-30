@@ -96,10 +96,24 @@ async function setup(page: Page, options: { uploadFailure?: boolean; memberError
   return { calls, errors, get storageWrites() { return storageWrites; } };
 }
 
+async function openInvestorSection(page: Page, name: "Investor access" | "Investor documents") {
+  const workspace = page.getByRole("tablist", { name: "Loan workspace" });
+  await expect(workspace).toBeVisible();
+  const tab = workspace.getByRole("tab", { name, exact: true });
+  if (await tab.isVisible()) {
+    await tab.click();
+  } else {
+    await page.getByRole("button", { name: "More loan sections" }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(tab).toBeVisible();
+}
+
 test("super admins assign pending members and remove investor access", async ({ page }) => {
   const fixture = await setup(page);
   await page.goto(origin + "/loans/servicing/facility-1");
-  await page.getByRole("tab", { name: "Investor access", exact: true }).click();
+  await openInvestorSection(page, "Investor access");
   await expect(page.getByRole("button", { name: "Remove access for Alex Investor" })).toBeVisible();
   await page.getByLabel("Find a marketplace investor").fill("blair@example.test");
   await page.getByLabel("Investor", { exact: true }).selectOption("member-b");
@@ -117,7 +131,7 @@ test("super admins assign pending members and remove investor access", async ({ 
 test("suspended members cannot be newly assigned", async ({ page }) => {
   await setup(page);
   await page.goto(origin + "/loans/servicing/facility-1");
-  await page.getByRole("tab", { name: "Investor access", exact: true }).click();
+  await openInvestorSection(page, "Investor access");
   await expect(page.getByRole("option", { name: /Casey Investor/ })).toHaveJSProperty("disabled", true);
   await expect(page.getByRole("button", { name: "Assign investor", exact: true })).toBeDisabled();
 });
@@ -126,7 +140,7 @@ test("member lookup failure blocks assignment and can be retried", async ({ page
   const options = { memberError: true };
   const fixture = await setup(page, options);
   await page.goto(origin + "/loans/servicing/facility-1");
-  await page.getByRole("tab", { name: "Investor access", exact: true }).click();
+  await openInvestorSection(page, "Investor access");
   await expect(page.getByRole("alert").filter({ hasText: "Marketplace members could not be loaded" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Assign investor", exact: true })).toBeDisabled();
   expect(fixture.calls.filter(call => call.method === "PUT")).toHaveLength(0);
@@ -138,7 +152,7 @@ test("member lookup failure blocks assignment and can be retried", async ({ page
 test("shared documents link and unlink while exact loan documents stay automatic", async ({ page }) => {
   const fixture = await setup(page);
   await page.goto(origin + "/loans/servicing/facility-1");
-  await page.getByRole("tab", { name: "Investor documents", exact: true }).click();
+  await openInvestorSection(page, "Investor documents");
   await expect(page.getByText("Accepted terms v2", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Unlink investor document Accepted/ })).toHaveCount(0);
   const trigger = page.getByRole("button", { name: "Bucket file", exact: true });
@@ -170,7 +184,7 @@ test("shared documents link and unlink while exact loan documents stay automatic
 test("upload retry confirms the stored file without uploading the bytes again", async ({ page }) => {
   const fixture = await setup(page, { uploadFailure: true });
   await page.goto(origin + "/loans/servicing/facility-1");
-  await page.getByRole("tab", { name: "Investor documents", exact: true }).click();
+  await openInvestorSection(page, "Investor documents");
   await page.getByLabel("New investor document", { exact: true }).setInputFiles({ name: "Archive.zip", mimeType: "application/zip", buffer: Buffer.from("archive") });
   await expect(page.getByRole("alert").filter({ hasText: "Extract ZIP archives" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Upload and share file" })).toBeDisabled();
@@ -188,19 +202,26 @@ test("upload retry confirms the stored file without uploading the bytes again", 
   expect(fixture.errors).toEqual([]);
 });
 
-test("underwriters retain staff tools without investor management tabs or requests", async ({ page }) => {
+test("underwriters have no investor or customer setup tools in the tabs or More menu", async ({ page }) => {
   const fixture = await setup(page);
   await page.goto(origin + "/loans/servicing/facility-1?underwriter=1");
   await expect(page.getByRole("tab", { name: "Payments", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Investor/ })).toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Customer access" })).toHaveCount(0);
-  expect(fixture.calls.some(call => call.path.startsWith("/capital/"))).toBeFalsy();
+  const restricted = /Investor|Customer access|Wire & ACH instructions/i;
+  await expect(page.getByRole("tab", { name: restricted })).toHaveCount(0);
+  const more = page.getByRole("button", { name: "More loan sections" });
+  if (await more.isVisible()) {
+    await more.click();
+    await expect(page.getByRole("menuitem").first()).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: restricted })).toHaveCount(0);
+  }
+  expect(fixture.calls.some(call => call.path.startsWith("/capital/") ||
+    call.path.startsWith("/admin/client-access/") || call.path.endsWith("/instructions"))).toBeFalsy();
 });
 
 test("switching staff sessions clears assignments and form selections", async ({ page }) => {
   const fixture = await setup(page);
   await page.goto(origin + "/loans/servicing/facility-1");
-  await page.getByRole("tab", { name: "Investor access", exact: true }).click();
+  await openInvestorSection(page, "Investor access");
   await page.getByLabel("Investor", { exact: true }).selectOption("member-b");
   await page.evaluate(() => { (window as Window & { fixtureScope?: string }).fixtureScope = "staff-b"; window.dispatchEvent(new Event("auth-change")); });
   await expect(page.getByLabel("Investor", { exact: true })).toHaveValue("");

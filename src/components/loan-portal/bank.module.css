@@ -10,4 +10,16 @@
   background: var(--sunken);
 }
 .methods {display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));}
-.methods textarea {resize: vertical; min-height: 12rem;}
+.methods label textarea {resize: vertical; min-height: 12rem;}
+.method {display: grid; align-content: start; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 10px;}
+.method h3 svg, .method summary {color: var(--accent);}
+.method summary {font-size: 13px;}
+.method details[open] summary {margin-bottom: 10px;}
+.reference {padding-block: 12px; border-block: 1px solid var(--line);}
+.reference strong {color: var(--ink2); font-variant-numeric: tabular-nums;}
+.methods label small {display: flex;}
+.methods textarea[aria-invalid="true"] {border-color: var(--danger);}
+@container portal (max-width: 460px) {
+  .method {padding: 12px; gap: 8px;}
+  .method h3 {gap: 6px; font-size: 14px;}
+}

@@ -22,7 +22,7 @@ const loginLabel: Record<string, string> = {
   invite_failed: "Invitation failed", no_login: "No login", passcode: "PIN / code only",
 };
 
-export function CustomerAccess({ id, userId }: { id: string; userId: string }) {
+export function CustomerAccess({ id, userId, onInstructions }: { id: string; userId: string; onInstructions?: () => void }) {
   const operator = useCurrentUser();
   const api = useAuthedApi();
   const allowed = operator.data?.id === userId && operator.data.role === "super_admin" && operator.data.account_status === "active";
@@ -40,9 +40,12 @@ export function CustomerAccess({ id, userId }: { id: string; userId: string }) {
     context: { facilityId: id, label: `Loan ${id.slice(0, 8)}`, intent } });
   return <section className={s.panel} aria-label="Customer portal access">
     <div className={s.heading}><div><h2>Customer portal access</h2><p>Manage the linked customer’s login and access to this loan.</p></div>
-      <button type="button" className={s.secondary} disabled={lookup.isFetching} onClick={() => void lookup.refetch()}>
-        {lookup.isFetching ? "Refreshing…" : "Refresh access"}
-      </button>
+      <div className={s.actions}>
+        {onInstructions && <button type="button" className={s.secondary} onClick={onInstructions}>Wire &amp; ACH instructions</button>}
+        <button type="button" className={s.secondary} disabled={lookup.isFetching} onClick={() => void lookup.refetch()}>
+          {lookup.isFetching ? "Refreshing…" : "Refresh access"}
+        </button>
+      </div>
     </div>
     {lookup.error ? <div className={s.notice} role="alert">Couldn’t verify customer access. Refresh before making changes.</div>
       : !data ? <p role="status">Loading linked accounts…</p> : <>
